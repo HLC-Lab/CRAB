@@ -197,3 +197,22 @@ def test_dev_docs_and_tests_do_not_cite_plan_numbers() -> None:
         if cited.search(line)
     ]
     assert hits == []
+
+
+UMBRELLA_URL = "https://github.com/HLC-Lab/crab-sbatchman"
+
+
+def test_readme_and_docs_home_send_partners_to_the_umbrella_repo() -> None:
+    """A partner who wants CRAB with SbatchMan on a cluster finds the umbrella repo from both entry pages.
+
+    Before: the README and the docs home named only the `sbatchman` branch guide.
+    """
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    home = (DOCS / "index.md").read_text(encoding="utf-8")
+    assert UMBRELLA_URL in readme
+    assert UMBRELLA_URL in home
+    bullet = next(
+        " ".join(item.split()) for item in home.split("\n- ") if f"]({UMBRELLA_URL})" in item
+    )
+    assert "install" in bullet.lower()
+    assert "run a benchmark" in bullet
