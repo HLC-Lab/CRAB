@@ -216,3 +216,27 @@ def test_readme_and_docs_home_send_partners_to_the_umbrella_repo() -> None:
     )
     assert "install" in bullet.lower()
     assert "run a benchmark" in bullet
+
+
+def test_sbatchman_line_docs_say_python_311_while_the_package_stays_on_310() -> None:
+    """The install page and the SbatchMan page say the SbatchMan line needs Python 3.11 or newer.
+
+    SbatchMan imports `tomllib` (standard library since 3.11); CRAB alone runs on 3.10, so
+    `requires-python` stays at 3.10.
+
+    Before: the install page said "Python 3.10 or newer" with no exception, and a 3.10 user
+    got `No module named 'tomllib'` from `sbatchman`.
+    """
+    for name in ("installation.md", "sbatchman-integration.md"):
+        text = " ".join((DOCS / "using" / name).read_text(encoding="utf-8").split())
+        sentence = next(
+            (s for s in re.split(r"(?<=[.!?])\s", text) if "3.11" in s and "SbatchMan" in s), ""
+        )
+        assert "3.11 or newer" in sentence, name
+    install = " ".join((DOCS / "using" / "installation.md").read_text(encoding="utf-8").split())
+    assert "Python 3.10 or newer" in install
+    assert "No module named 'tomllib'" in (DOCS / "using" / "sbatchman-integration.md").read_text(
+        encoding="utf-8"
+    )
+    pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'requires-python = ">=3.10"' in pyproject
