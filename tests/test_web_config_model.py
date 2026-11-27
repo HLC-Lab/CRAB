@@ -35,6 +35,26 @@ def test_wrong_types_warn_with_locations():
     assert any("collect" in w for w in warnings)
 
 
+def test_save_app_output_is_a_declared_boolean_in_both_option_blocks():
+    assert (
+        validate_config(
+            {
+                "global_options": {"save_app_output": False},
+                "experiments": {"e": {"local_options": {"save_app_output": True}}},
+            }
+        )
+        == []
+    )
+    warnings = validate_config(
+        {
+            "global_options": {"save_app_output": "maybe"},
+            "experiments": {"e": {"local_options": {"save_app_output": "maybe"}}},
+        }
+    )
+    assert any("global_options" in w and "save_app_output" in w for w in warnings)
+    assert any("local_options" in w and "save_app_output" in w for w in warnings)
+
+
 def test_structural_nonsense_warns_not_raises():
     assert validate_config("just a string") == ["config is not a JSON object"]
     assert validate_config({"experiments": "nope"})  # non-dict experiments → warning

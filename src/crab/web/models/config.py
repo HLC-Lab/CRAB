@@ -51,6 +51,7 @@ class OptionsModel(_Permissive):
     beta: _Num | None = None
     outformat: str | None = None
     retain_files: bool | None = None
+    save_app_output: bool | None = None
     tags: str | None = None
     extrainfo: str | None = None
     walltime: str | None = None
