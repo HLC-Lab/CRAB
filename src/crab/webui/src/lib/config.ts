@@ -281,6 +281,7 @@ export interface OptionsDraft {
   beta: string;
   outformat: "" | "csv";
   retainFiles: TriBool;
+  saveAppOutput: TriBool;
   tags: string;
   extrainfo: string;
   walltime: string;
@@ -306,6 +307,7 @@ export function emptyOptions(): OptionsDraft {
     beta: "",
     outformat: "",
     retainFiles: "",
+    saveAppOutput: "",
     tags: "",
     extrainfo: "",
     walltime: "",
@@ -334,6 +336,7 @@ export function applyOptions(target: Record<string, unknown>, o: OptionsDraft): 
   if (o.outformat) target.outformat = o.outformat;
   if (o.convergeall) target.convergeall = o.convergeall === "true";
   if (o.retainFiles) target.retain_files = o.retainFiles === "true";
+  if (o.saveAppOutput) target.save_app_output = o.saveAppOutput === "true";
   s("launcher", o.launcher);
   if (o.launcherFlagsRaw !== undefined) target.launcher_flags = o.launcherFlagsRaw;
   else if (o.replaceLauncherFlags)
@@ -365,6 +368,7 @@ export function readOptions(src: Record<string, unknown>): OptionsDraft {
   o.outformat = fmt === "csv" ? fmt : ""; // the engine accepts csv only
   o.convergeall = tri(src.convergeall);
   o.retainFiles = tri(src.retain_files);
+  o.saveAppOutput = tri(src.save_app_output);
   o.launcher = str(src.launcher);
   if ("launcher_flags" in src) {
     const flags = src.launcher_flags;
