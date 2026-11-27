@@ -3,7 +3,7 @@
 CRAB installs a single console script, `crab`. Activate the virtual
 environment first (`source .venv/bin/activate`); shell tab-completion is registered during install.
 
-The sections follow the order of `crab --help`. Every command takes `-h` and `--help`. The `--json`
+The sections follow the order of `crab --help`. Every command takes `-h` and `--help`. `crab --version` prints `crab <version>` and exits; it needs no command. The `--json`
 answers carry a `schema` field, the version of the `--json` contract, which is `2`. The [web
 dashboard](../using/dashboard.md) reads these answers on each cluster.
 
