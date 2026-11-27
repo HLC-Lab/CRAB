@@ -163,7 +163,8 @@ Each app runs in its own working directory, `<experiment>/run_<n>/app_<id>/`, av
 wrapper as `self.run_dir`, so co-running apps never overwrite each other's files. `read_data()` can
 read files there as well as stdout. Files listed by `get_extra_artifacts()` are copied to
 `<experiment>/artifacts/run_<n>/app_<id>/` after every run, including failed ones, so they survive
-`retain_files: false`.
+`retain_files: false`. CRAB also saves each app's stdout and stderr, separately, as
+`<experiment>/logs/run_<n>/app_<id>.out` and `.err`.
 
 ## Testing with real samples
 
