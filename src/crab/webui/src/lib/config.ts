@@ -272,6 +272,15 @@ export function emptyExperiment(name = ""): ExperimentDraft {
 
 export type TriBool = "" | "true" | "false";
 
+// Global-pane checkbox for a tri-state whose engine default is true: checked is
+// the omitted default ("") or an explicit "true" as loaded; unchecked is "false".
+export function triChecked(v: TriBool): boolean {
+  return v !== "false";
+}
+export function checkedToTri(checked: boolean): TriBool {
+  return checked ? "" : "false";
+}
+
 export interface OptionsDraft {
   minruns: string;
   maxruns: string;
