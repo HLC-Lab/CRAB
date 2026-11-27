@@ -281,7 +281,10 @@ def handle_export(args):
 
 
 def cli_router():
+    from crab import __version__
+
     parser = argparse.ArgumentParser(prog="crab", description="CRAB Benchmarking Framework")
+    parser.add_argument("--version", action="version", version=f"crab {__version__}")
     # 'metavar' is used to hide the "worker" entry
     subparsers = parser.add_subparsers(
         title="commands",

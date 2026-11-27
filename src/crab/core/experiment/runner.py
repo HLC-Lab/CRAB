@@ -24,6 +24,7 @@ from crab.log import CrabLogger
 from ..allocation import NodeAllocator
 from ..data import check_CI
 from ..process import cancel_leftover_steps, stop_processes
+from .app_output import save_app_output
 from .apps import load_apps
 from .artifacts import copy_artifacts
 from .registry import write_registry_row
@@ -284,6 +285,10 @@ class ExperimentRunner:
                     run_successful = False
                     if experiment_status != "TIMEOUT":
                         experiment_status = "FAILED"
+
+                # Failed and successful runs alike, before any cleanup below.
+                if parse_bool(self.exp_opts.get("save_app_output", True), "save_app_output"):
+                    save_app_output(self.apps, self.exp_dir, runs + 1, run_log)
 
                 # Before any cleanup below can remove the run directory.
                 copy_artifacts(self.apps, self.exp_dir, runs + 1, run_log)

@@ -58,7 +58,7 @@ is refused before anything runs, with a hint to run `crab update`.
 
 !!! note "Checked before anything runs"
     Values CRAB would otherwise misread are errors before the job starts: `convergeall`,
-    `retain_files` and `collect` must be `true` or `false` (the strings `"true"` and `"false"` are
+    `retain_files`, `save_app_output` and `collect` must be `true` or `false` (the strings `"true"` and `"false"` are
     accepted too), `outformat` must be `csv`, allocation `mode`s must be one of `linear`,
     `interleaved`, `random` or `shared`, and every app needs a `path`. The allocation keys used before
     the nested `allocation` block (`allocationmode`, `partitionsplit`, `partitionlayout`,
@@ -109,7 +109,8 @@ Settings applied to the whole run. An experiment can override most of these in i
 | `alpha` | float | `0.05` | Confidence-interval significance level. |
 | `beta` | float | `0.05` | Convergence threshold: CI width must be smaller than `beta × mean`. |
 | `outformat` | `csv` | `csv` | Output file format. `csv` is the only format. |
-| `retain_files` | bool | `true` | Keep per-run working directories. If `false`, successful runs' scratch dirs are deleted. |
+| `retain_files` | bool | `true` | Keep per-run working directories. If `false`, successful runs' scratch dirs are deleted. It does not touch the saved app output (`save_app_output`) nor the artifacts a wrapper asked to keep. |
+| `save_app_output` | bool | `true` | Save each app's stdout and stderr for every run, successful or failed, to `<experiment>/logs/run_<n>/app_<i>.out` and `app_<i>.err` (UTF-8). Both files exist for an app that ran, even when empty; an app that did not run gets none. A write error is logged and does not fail the run. `false` saves nothing. Needs the CRAB release after 1.5.1: an older CRAB ignores the option and does not save the output. |
 | `tags` | string | `none` | Free-form label recorded in the run registry (`metadata.csv`). |
 | `launcher` | string | the preset's `launcher` | How each application starts: `"srun"`, `"mpirun"` or `"direct"`. See [Presets](presets.md). |
 | `launcher_flags` | list of strings | the preset's flags for that launcher | Replaces the preset's flags for the chosen launcher; `[]` means no extra flags. |

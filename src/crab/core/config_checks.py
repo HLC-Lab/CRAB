@@ -23,7 +23,7 @@ from crab.fsutil import relative_path_word
 ALLOCATION_MODES = ("linear", "interleaved", "random", "shared")
 CORES_MODES = ("disjoint", "shared")
 OUTPUT_FORMATS = ("csv",)
-_BOOL_OPTIONS = ("convergeall", "retain_files")
+_BOOL_OPTIONS = ("convergeall", "retain_files", "save_app_output")
 _LEGACY_ALLOCATION_KEYS = ("allocationmode", "partitionsplit", "partitionlayout", "allocationsplit")
 # Slurm reads these once for the whole job, so an experiment's local_options cannot change them.
 _JOB_LEVEL_OPTIONS = ("numnodes", "sbatch_directives", "walltime")

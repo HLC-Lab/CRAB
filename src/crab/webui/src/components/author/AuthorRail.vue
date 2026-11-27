@@ -27,6 +27,7 @@ const CONVERGE_KEYS = ["minruns", "maxruns", "timeout", "convergeall", "alpha", 
 const OUTPUT_KEYS = [
   "outformat",
   "retainFiles",
+  "saveAppOutput",
   "tags",
   "extrainfo",
   "walltime",

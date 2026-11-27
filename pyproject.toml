@@ -77,6 +77,12 @@ where = ["src"]
 # crab/webui/node_modules and similar trees never reach the wheel).
 namespaces = false
 
+[tool.setuptools]
+# The data files below are listed explicitly. With the pyproject default (True) setuptools also
+# scans the manifest and warns that the folders under web/static are importable packages that
+# are absent from `packages`.
+include-package-data = false
+
 [tool.setuptools.package-data]
 # Ship the legacy export template and the built web UI assets inside the wheel.
 crab = ["crab_dashboard.html", "web/static/**/*"]

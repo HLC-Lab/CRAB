@@ -15,6 +15,10 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- **Every run saves each app's stdout and stderr.** They go to `<experiment>/logs/run_<n>/app_<i>.out` and `.err`, for successful and failed runs, whatever `retain_files` says. Set `save_app_output: false` to turn it off.
+
 ## [1.5.1] - 2026-11-21
 
 ### Added

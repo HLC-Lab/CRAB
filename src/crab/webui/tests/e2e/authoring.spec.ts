@@ -81,3 +81,28 @@ test.skip("author, save, reopen, override", async ({ page }) => {
   await expect(ovSlices.nth(0)).toHaveValue("victim");
   await expect(ovSlices.nth(1)).toHaveValue("aggressor");
 });
+
+test.skip("run settings: keep run files and save app output checkboxes", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Author" }).click();
+  await page.getByRole("button", { name: "{ } JSON" }).click();
+  const json = page.locator(".jsonpane pre");
+
+  await page.locator(".rail li", { hasText: "Run settings" }).click();
+  const keep = page.getByLabel("Keep run files");
+  const save = page.getByLabel("Save app output");
+  await expect(keep).toBeChecked();
+  await expect(save).toBeChecked();
+  await expect(
+    page.getByText("Each run's files stay on disk until you delete them."),
+  ).toBeVisible();
+  await expect(json).not.toContainText("save_app_output");
+  await expect(json).not.toContainText("retain_files");
+
+  await save.uncheck();
+  await expect(json).toContainText('"save_app_output": false');
+  await expect(json).not.toContainText("retain_files");
+
+  await save.check();
+  await expect(json).not.toContainText("save_app_output");
+});

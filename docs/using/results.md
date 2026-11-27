@@ -32,6 +32,8 @@ data/leonardo/
     └── a2a_vs_g500/
         ├── data_app_0.csv               # the collected metrics of app 0
         ├── error_app_1.log              # only for an app that exited non-zero
+        ├── logs/
+        │   └── run_3/app_0.out, app_0.err   # each app's stdout and stderr
         ├── artifacts/
         │   └── run_3/app_0/...          # files a wrapper asked to keep
         └── run_3/app_1/                 # only when the app wrote visible files
@@ -48,11 +50,13 @@ Each file, from the job folder down:
 | `<experiment>/data_app_<i>.csv` | The metrics of app `i`, if the app has `collect: true`. See [`data_app_<i>.csv`](#data_app_icsv). |
 | `<experiment>/error_app_<i>.log` | The exit code, stdout and stderr of app `i` after a run in which it exited non-zero. Each failure overwrites the file, so it shows the latest one. |
 | `<experiment>/node_check_spec.json`, `<experiment>/node_check.log` | Only for an experiment whose apps use `bind`: what the node check was asked to verify, and the raw output of each attempt, with the launcher's errors. Read the log when the check stops a run. |
+| `<experiment>/logs/run_<n>/app_<i>.out`, `app_<i>.err` | The stdout and the stderr of app `i` in run `n`, saved for every run, successful or failed, whatever `retain_files` says. Both files exist for an app that ran, even when empty; an app that did not run has none. Set `save_app_output: false` to save nothing. See [`save_app_output`](../reference/configuration.md#global_options). |
 | `<experiment>/bindings_app_<i>.log` | The launcher's stderr for app `i`, with a `# run <n>` line before each run. It records how `mpirun` or `srun` bound the ranks. |
 | `<experiment>/artifacts/run_<n>/app_<i>/` | The files a wrapper's `get_extra_artifacts()` named, copied for every run, failed ones included. |
 | `<experiment>/run_<n>/app_<i>/` | The working directory of app `i` in run `n`. It holds the files the app wrote, and a hidden `.wrappers/` folder with the launch scripts. CRAB deletes a folder that holds nothing else. With `retain_files: false`, it deletes the whole `run_<n>/` of every successful run. |
 
-CRAB does not keep the stdout of an app that exits 0, only the metrics parsed from it. It writes
+CRAB parses the metrics from each app's stdout and, unless `save_app_output` is `false`, also keeps the
+stdout and the stderr themselves in `<experiment>/logs/`. It writes
 `data_app_<i>.csv` when the experiment ends, so an experiment that is still running has none. If an
 error stops an experiment after at least one run finished, CRAB writes the runs it has.
 
@@ -220,7 +224,7 @@ These commands run where the data is: on the cluster, or on your laptop for a lo
 | Command | What it does |
 |---|---|
 | [`crab history`](../reference/cli.md#crab-history) | Lists the experiments in the registries under the `data/` folder of the CRAB checkout. It does not read a custom `datapath`. `-s SYSTEM` reads one system. |
-| [`crab logs`](../reference/cli.md#crab-logs) `--data-dir DIR` | Prints the end of a job's `slurm_output.log` and `slurm_error.log`. With `--experiment NAME` it prints that experiment's `error_app_<i>.log` files instead. |
+| [`crab logs`](../reference/cli.md#crab-logs) `--data-dir DIR` | Prints the end of a job's `slurm_output.log` and `slurm_error.log`. With `--experiment NAME` it prints that experiment's `error_app_<i>.log` files instead. It does not read the saved app output in `<experiment>/logs/`. |
 | [`crab parse`](../reference/cli.md#crab-parse) `WRAPPER OUTPUT` | Runs a wrapper's parser on a file that holds an app's stdout and prints the rows as CSV. Use it to see what a wrapper makes of output you saved by hand, such as text copied from the `STDOUT` section of an `error_app_<i>.log`. See [Writing a wrapper](../extending/wrappers.md). |
 
 ## Read in the web dashboard

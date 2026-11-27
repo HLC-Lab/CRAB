@@ -49,3 +49,15 @@ def test_run_only_flag_parses(monkeypatch: pytest.MonkeyPatch):
     )
     assert args.app_config_file == "config.json"
     assert args.only == "01_a,02_b"
+
+
+def test_version_flag_prints_version_without_subcommand(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    import crab
+
+    monkeypatch.setattr(sys, "argv", ["crab", "--version"])
+    with pytest.raises(SystemExit) as excinfo:
+        main.cli_router()
+    assert excinfo.value.code == 0
+    assert capsys.readouterr().out == f"crab {crab.__version__}\n"

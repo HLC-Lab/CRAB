@@ -34,7 +34,7 @@ def _passes_checks(**kwargs) -> None:
         _run(**kwargs)
 
 
-@pytest.mark.parametrize("key", ["convergeall", "retain_files"])
+@pytest.mark.parametrize("key", ["convergeall", "retain_files", "save_app_output"])
 @pytest.mark.parametrize("value", ["yes", 1, "", None])
 def test_option_booleans_must_be_true_or_false(key: str, value: object) -> None:
     with pytest.raises(ValueError, match=rf"e1.*{key}"):
@@ -44,6 +44,8 @@ def test_option_booleans_must_be_true_or_false(key: str, value: object) -> None:
 @pytest.mark.parametrize("value", [True, False, "true", "False"])
 def test_option_booleans_accept_real_and_spelled_booleans(value: object) -> None:
     _passes_checks(global_options={"convergeall": value}, local={"retain_files": value})
+    _passes_checks(global_options={"save_app_output": value})
+    _passes_checks(local={"save_app_output": value})
 
 
 def test_spelled_false_means_false() -> None:
