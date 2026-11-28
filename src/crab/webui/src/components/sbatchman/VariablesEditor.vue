@@ -22,6 +22,11 @@ function setValues(v: SbatchmanVar, text: string): void {
     .map((s) => s.trim())
     .filter(Boolean);
 }
+// The name is trimmed when the field is left, not on every keystroke, so typing stays smooth.
+function setName(v: SbatchmanVar, input: HTMLInputElement): void {
+  v.name = input.value.trim();
+  input.value = v.name;
+}
 function addVar() {
   vars.value.push({ name: "", values: [] });
 }
@@ -39,6 +44,7 @@ function removeVar(i: number) {
         :value="v.name"
         placeholder="name"
         @input="v.name = ($event.target as HTMLInputElement).value"
+        @change="setName(v, $event.target as HTMLInputElement)"
       />
       <input
         class="values"

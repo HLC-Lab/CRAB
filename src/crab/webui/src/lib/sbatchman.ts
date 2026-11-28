@@ -67,11 +67,22 @@ type RunFilesFlags = Pick<SbatchmanCampaign, "keepRunFiles" | "saveAppOutput">;
 
 // -- Variable analysis / preview --------------------------------------------
 
-/** Group-scoped variables win over campaign-global ones of the same name. */
+/** A variable's name as it is used and written: surrounding spaces never count. */
+function varName(v: SbatchmanVar): string {
+  return v.name.trim();
+}
+
+/** The only names `{name}` can expand: the dashboard's own token rule (see TOKEN_RE). */
+const IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Group-scoped variables win over campaign-global ones of the same (trimmed) name. A name that
+ * is not an identifier can never be referenced, so it is left out (varIssues reports it). */
 function effectiveVars(campaign: SbatchmanCampaign, group: SbatchmanGroup): SbatchmanVar[] {
   const byName = new Map<string, SbatchmanVar>();
-  for (const v of campaign.variables) byName.set(v.name, v);
-  for (const v of group.variables) byName.set(v.name, v);
+  for (const v of [...campaign.variables, ...group.variables]) {
+    const name = varName(v);
+    if (IDENTIFIER_RE.test(name)) byName.set(name, { ...v, name });
+  }
   return [...byName.values()];
 }
 
@@ -161,9 +172,14 @@ function listItem(v: string | number): string | number {
   return Number.isFinite(n) && String(n) === v ? n : v;
 }
 
+/** The `variables` mapping: trimmed names; a name that is not an identifier is not written (it
+ * could never expand, and varIssues reports it), so it cannot look like a working variable. */
 function varsObject(vars: SbatchmanVar[]): Record<string, Array<string | number>> {
   const out: Record<string, Array<string | number>> = {};
-  for (const v of vars) out[v.name] = v.values.map(listItem);
+  for (const v of vars) {
+    const name = varName(v);
+    if (IDENTIFIER_RE.test(name)) out[name] = v.values.map(listItem);
+  }
   return out;
 }
 
@@ -278,10 +294,12 @@ export function composeCampaignYaml(campaign: SbatchmanCampaign): string {
   const doc: Record<string, unknown> = {};
   const configsFile = campaign.configsFile?.trim();
   if (configsFile) doc.configs = configsFile;
-  if (campaign.variables.length) doc.variables = varsObject(campaign.variables);
+  const campaignVars = varsObject(campaign.variables);
+  if (Object.keys(campaignVars).length) doc.variables = campaignVars;
   doc.jobs = campaign.groups.map((group) => {
     const job: Record<string, unknown> = { config: group.configName, tag: group.tag };
-    if (group.variables.length) job.variables = varsObject(group.variables);
+    const groupVars = varsObject(group.variables);
+    if (Object.keys(groupVars).length) job.variables = groupVars;
     // Trailing newline so the heredoc's `JSON` terminator line is newline-ended.
     job.preprocess = preprocessLines(campaign, group).join("\n") + "\n";
     job.command = `crab worker --workdir "${WORKDIR}"`;
@@ -297,9 +315,13 @@ function varIssues(vars: SbatchmanVar[], where: string): string[] {
   const issues: string[] = [];
   const seen = new Set<string>();
   for (const v of vars) {
-    const name = v.name.trim();
+    const name = varName(v);
     if (!name) {
       issues.push(`${where}: a variable has no name.`);
+      continue;
+    }
+    if (!IDENTIFIER_RE.test(name)) {
+      issues.push(`${where}: variable "${name}" can only use letters, digits and underscores.`);
       continue;
     }
     if (seen.has(name)) issues.push(`${where}: "${name}" is defined twice.`);
@@ -465,7 +487,7 @@ export function validateCampaign(campaign: SbatchmanCampaign, catalog?: WrapperC
       }
     }
 
-    const defined = new Set(effectiveVars(campaign, group).map((v) => v.name.trim()));
+    const defined = new Set(effectiveVars(campaign, group).map(varName));
     const referenced = tokenNames([group.tag, group.configName, JSON.stringify(group.config)]);
     const unknown = [...referenced].filter(([n, plain]) => plain && !defined.has(n));
     for (const [n] of unknown) issues.push(`${where}: {${n}} is not a defined variable.`);

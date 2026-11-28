@@ -306,11 +306,11 @@ describe("composeCampaignYaml", () => {
   it("stays valid YAML whatever the user types in names and values", () => {
     const c = campaign();
     c.variables.push({ name: "", values: [1] });
-    c.variables.push({ name: "a: b #c", values: ["x: y", "it's", '"q"', "- dash"] });
+    c.variables.push({ name: "odd", values: ["a: b #c", "x: y", "it's", '"q"', "- dash"] });
     c.groups[0].tag = "tag: with # specials";
     const doc = yaml.load(composeCampaignYaml(c)) as ParsedDoc;
-    expect(doc.variables[""]).toEqual([1]);
-    expect(doc.variables["a: b #c"]).toEqual(["x: y", "it's", '"q"', "- dash"]);
+    expect(doc.variables.odd).toEqual(["a: b #c", "x: y", "it's", '"q"', "- dash"]);
+    expect(Object.keys(doc.variables)).toEqual(["scale", "ef", "odd"]); // the blank name is not written
     expect(doc.jobs[0].tag).toBe("tag: with # specials");
   });
 
@@ -413,6 +413,66 @@ describe("composeCampaignYaml", () => {
     const c = campaign();
     composeCampaignYaml(c);
     expect(c.groups[0].config.global_options).toEqual({ numnodes: "{nodes}" });
+  });
+});
+
+type ParsedWithJobVars = ParsedDoc & { jobs: Array<{ variables: Record<string, unknown[]> }> };
+
+describe("variable names", () => {
+  it('trims a name: "nodes " is written as nodes and {nodes} expands and counts as used', () => {
+    const c = campaign();
+    c.groups[0].variables = [{ name: "nodes ", values: [8, 16, 32] }];
+    const doc = yaml.load(composeCampaignYaml(c)) as ParsedWithJobVars;
+    expect(Object.keys(doc.jobs[0].variables)).toEqual(["nodes"]);
+    expect(doc.jobs[0].variables.nodes).toEqual([8, 16, 32]);
+    expect(groupJobCount(c, c.groups[0])).toBe(2 * 2 * 3);
+    expect(sampleTags(c, c.groups[0], 1)).toEqual(["g500_baseline_20_8_8"]);
+    expect(validateCampaign(c)).toEqual([]);
+  });
+
+  it("trims a campaign-wide name too, and a group's trimmed name overrides it", () => {
+    const c = campaign();
+    c.variables.push({ name: " nodes", values: [1] });
+    const doc = yaml.load(composeCampaignYaml(c)) as ParsedDoc;
+    expect(Object.keys(doc.variables)).toEqual(["scale", "ef", "nodes"]);
+    expect(groupJobCount(c, c.groups[0])).toBe(2 * 2 * 3); // the group's `nodes` wins
+    expect(validateCampaign(c)).toEqual([]);
+  });
+
+  it("compares trimmed names for duplicates", () => {
+    const c = campaign();
+    c.variables.push({ name: "scale ", values: [28] });
+    expect(validateCampaign(c)).toContain('Campaign variables: "scale" is defined twice.');
+  });
+
+  it.each(["a-b", "a.b", "1x", "a b"])("refuses the name %j and never writes it", (name) => {
+    const c = campaign();
+    c.variables.push({ name, values: [1, 2] });
+    expect(validateCampaign(c)).toContain(
+      `Campaign variables: variable "${name}" can only use letters, digits and underscores.`,
+    );
+    c.groups[0].variables.push({ name, values: [1, 2] });
+    expect(validateCampaign(c)).toContain(
+      `Group "g500_baseline_{scale}_{ef}_{nodes}": variable "${name}" can only use letters, digits and underscores.`,
+    );
+    const doc = yaml.load(composeCampaignYaml(c)) as ParsedWithJobVars;
+    expect(Object.keys(doc.variables)).toEqual(["scale", "ef"]);
+    expect(Object.keys(doc.jobs[0].variables)).toEqual(["nodes"]);
+    expect(groupJobCount(c, c.groups[0])).toBe(2 * 2 * 3); // the bad name sweeps nothing
+  });
+
+  it("omits the variables key when no valid name is left", () => {
+    const c = campaign();
+    c.variables = [{ name: "a-b", values: [1] }];
+    c.groups[0].variables = [];
+    const doc = yaml.load(composeCampaignYaml(c)) as Record<string, unknown>;
+    expect("variables" in doc).toBe(false);
+  });
+
+  it.each(["nodes", "node_2", "_x"])("accepts the name %j", (name) => {
+    const c = campaign();
+    c.variables.push({ name, values: [1] });
+    expect(validateCampaign(c)).toEqual([]);
   });
 });
 
