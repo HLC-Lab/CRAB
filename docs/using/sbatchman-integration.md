@@ -170,6 +170,8 @@ sbatchman launch -f <campaign-slug>.yaml --dry-run
 
 If the dashboard cannot check the install (a dropped connection, an unexpected answer), a write that names a benchmark folder stops with an error and writes nothing, instead of falling back to the staging folder.
 
+The campaign settings also hold two **Run files** checkboxes, both checked by default, that are saved with the campaign. Unchecking **Keep run files** writes `retain_files: false` into the `global_options` of every group, so a successful run's `run_<n>/` folder is deleted. Unchecking **Save app output** writes `save_app_output: false` there, so the apps' stdout and stderr are not saved under `logs/run_<n>/`. A checked box writes nothing: a value a group sets itself, in its config or in an experiment's local options, stands. See [`retain_files` and `save_app_output`](../reference/configuration.md#global_options). Some applications write hundreds of megabytes per run, so check the size of one run before launching a large job.
+
 A group whose config uses a shell variable such as `$CRAB_ROOT` (in a [wrapper attribute](#receipts-and-wrapper-attributes), say) gets an unquoted `<<JSON` heredoc, so the shell expands it, as in `qe-alone.yaml`. Such a group must not contain a backtick, a backslash or `$(`: the preview lists it as a problem. Every other group keeps the quoted `<<'JSON'` form.
 
 ## Troubleshooting

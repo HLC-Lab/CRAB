@@ -50,12 +50,20 @@ export interface SbatchmanCampaign {
   /** The `configs:` value: where SbatchMan reads the cluster's configs file from, relative
    * to the jobs file. Empty or missing writes no key. */
   configsFile?: string;
+  /** False writes `retain_files: false` into every group's global options. True or missing
+   * writes nothing, so a group's own value stands. */
+  keepRunFiles?: boolean;
+  /** False writes `save_app_output: false` into every group's global options. True or missing
+   * writes nothing, so a group's own value stands. */
+  saveAppOutput?: boolean;
   /** Campaign-global variables (merged into every group). */
   variables: SbatchmanVar[];
   groups: SbatchmanGroup[];
 }
 
 const WORKDIR = "$SBATCHMAN_JOB_DIR";
+
+type RunFilesFlags = Pick<SbatchmanCampaign, "keepRunFiles" | "saveAppOutput">;
 
 // -- Variable analysis / preview --------------------------------------------
 
@@ -199,12 +207,20 @@ function withRunName(group: SbatchmanGroup): CrabConfig {
   return { ...group.config, global_options: { ...group.config.global_options, name: group.tag } };
 }
 
+/** The config with `retain_files` / `save_app_output` set to false in its global options when
+ * the campaign unchecks that box. A checked box leaves the config as it is. Returns a copy. */
+function withRunFiles(config: CrabConfig, run: RunFilesFlags): CrabConfig {
+  const off: Record<string, boolean> = {};
+  if (run.keepRunFiles === false) off.retain_files = false;
+  if (run.saveAppOutput === false) off.save_app_output = false;
+  if (!Object.keys(off).length) return config;
+  return { ...config, global_options: { ...config.global_options, ...off } };
+}
+
 /** config.json text, with numeric-position placeholders unquoted. */
-function configJson(group: SbatchmanGroup): string {
-  return JSON.stringify(markNumericTokens(withRunName(group)), null, 2).replace(
-    SENTINEL_QUOTED,
-    "{$1}",
-  );
+function configJson(group: SbatchmanGroup, run: RunFilesFlags = {}): string {
+  const config = withRunFiles(withRunName(group), run);
+  return JSON.stringify(markNumericTokens(config), null, 2).replace(SENTINEL_QUOTED, "{$1}");
 }
 
 /** A shell variable the group wants bash to expand: `$NAME` or `${NAME}`. A `{var}`
@@ -232,8 +248,8 @@ const UNQUOTED_HAZARDS: Array<[string, RegExp]> = [
  * column 0. The heredoc is quoted (`<<'JSON'`, no expansion) unless the config uses a
  * shell variable such as $CRAB_ROOT. environment.json is NOT written here (ADR-045):
  * the job environment comes from the SbatchMan config, which `crab worker` inherits. */
-function preprocessLines(_campaign: SbatchmanCampaign, group: SbatchmanGroup): string[] {
-  const json = configJson(group);
+function preprocessLines(campaign: SbatchmanCampaign, group: SbatchmanGroup): string[] {
+  const json = configJson(group, campaign);
   const opener = needsShellExpansion(json) ? "<<JSON" : "<<'JSON'";
   return [
     `mkdir -p "${WORKDIR}"`,

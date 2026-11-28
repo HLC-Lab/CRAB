@@ -134,6 +134,63 @@ describe("composeCampaignYaml configs key", () => {
   });
 });
 
+/** Every group's parsed config.json, read out of the composed jobs YAML. */
+function groupConfigs(c: SbatchmanCampaign): any[] {
+  const doc = yaml.load(composeCampaignYaml(c)) as ParsedDoc;
+  return doc.jobs.map((j) => JSON.parse(heredocBody(j.preprocess, "config.json")));
+}
+
+describe("composeCampaignYaml run files options", () => {
+  it.each([
+    ["absent", {}],
+    ["both true", { keepRunFiles: true, saveAppOutput: true }],
+  ])("writes nothing for the options when they are %s", (_label, flags) => {
+    const base = composeCampaignYaml(campaign());
+    expect(composeCampaignYaml({ ...campaign(), ...flags })).toBe(base);
+    expect(base).not.toMatch(/retain_files|save_app_output/);
+  });
+
+  it("keepRunFiles false writes retain_files false in every group's global_options only", () => {
+    const c = campaign();
+    c.groups.push({ ...c.groups[0], tag: "second" });
+    const text = composeCampaignYaml({ ...c, keepRunFiles: false });
+    expect(text).not.toMatch(/save_app_output/);
+    expect(text.match(/retain_files/g)).toHaveLength(2);
+    for (const cfg of groupConfigs({ ...c, keepRunFiles: false })) {
+      expect(cfg.global_options.retain_files).toBe(false);
+      expect(cfg.experiments).not.toHaveProperty("retain_files");
+    }
+  });
+
+  it("saveAppOutput false writes save_app_output false in every group's global_options only", () => {
+    const c = campaign();
+    c.groups.push({ ...c.groups[0], tag: "second" });
+    const text = composeCampaignYaml({ ...c, saveAppOutput: false });
+    expect(text).not.toMatch(/retain_files/);
+    expect(text.match(/save_app_output/g)).toHaveLength(2);
+    for (const cfg of groupConfigs({ ...c, saveAppOutput: false })) {
+      expect(cfg.global_options.save_app_output).toBe(false);
+    }
+  });
+
+  it("leaves a group's own values alone while the boxes are checked", () => {
+    const c = campaign();
+    c.groups[0].config.global_options.retain_files = false;
+    c.groups[0].config.global_options.save_app_output = false;
+    for (const flags of [{}, { keepRunFiles: true, saveAppOutput: true }]) {
+      const [cfg] = groupConfigs({ ...c, ...flags });
+      expect(cfg.global_options.retain_files).toBe(false);
+      expect(cfg.global_options.save_app_output).toBe(false);
+    }
+  });
+
+  it("does not modify the group it reads", () => {
+    const c = campaign();
+    composeCampaignYaml({ ...c, keepRunFiles: false, saveAppOutput: false });
+    expect(c.groups[0].config.global_options).toEqual({ numnodes: "{nodes}" });
+  });
+});
+
 describe("composeCampaignYaml", () => {
   it("emits YAML that parses to the expected structure", () => {
     const doc = yaml.load(composeCampaignYaml(campaign())) as any;

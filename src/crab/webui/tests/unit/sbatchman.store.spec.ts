@@ -508,8 +508,65 @@ describe("sbatchman store: campaign format version", () => {
       "benchmark",
       "configsFile",
       "groups",
+      "keepRunFiles",
+      "saveAppOutput",
       "variables",
       "version",
     ]);
+  });
+});
+
+describe("sbatchman store: run files options", () => {
+  it("are on by default and the YAML names neither option", () => {
+    const store = useSbatchmanStore();
+    expect(store.keepRunFiles).toBe(true);
+    expect(store.saveAppOutput).toBe(true);
+    expect(store.yaml).not.toMatch(/retain_files|save_app_output/);
+  });
+
+  it("reach the YAML when unchecked", () => {
+    const store = useSbatchmanStore();
+    store.keepRunFiles = false;
+    expect(store.yaml).toMatch(/"retain_files": false/);
+    expect(store.yaml).not.toMatch(/save_app_output/);
+    store.keepRunFiles = true;
+    store.saveAppOutput = false;
+    expect(store.yaml).toMatch(/"save_app_output": false/);
+    expect(store.yaml).not.toMatch(/retain_files/);
+  });
+
+  it("are saved in the spec and read back", async () => {
+    const store = useSbatchmanStore();
+    store.keepRunFiles = false;
+    store.saveAppOutput = false;
+    createMock.mockResolvedValueOnce(entry({ id: "new-id", name: "c" }));
+    listMock.mockResolvedValueOnce([]);
+    store.name = "c";
+    expect(await store.save()).toBe(true);
+    const sent = createMock.mock.calls[0][1] as unknown as Record<string, unknown>;
+    expect(sent.keepRunFiles).toBe(false);
+    expect(sent.saveAppOutput).toBe(false);
+
+    setActivePinia(createPinia());
+    getMock.mockResolvedValueOnce(entry({ spec: sent }));
+    const reopened = useSbatchmanStore();
+    await reopened.open("new-id");
+    expect(reopened.keepRunFiles).toBe(false);
+    expect(reopened.saveAppOutput).toBe(false);
+    expect(reopened.isDirty).toBe(false);
+  });
+
+  it("load as true from a spec that predates them, and New resets them", async () => {
+    getMock.mockResolvedValueOnce(entry());
+    const store = useSbatchmanStore();
+    store.keepRunFiles = false;
+    store.saveAppOutput = false;
+    await store.open("a2a-baseline");
+    expect(store.keepRunFiles).toBe(true);
+    expect(store.saveAppOutput).toBe(true);
+    store.keepRunFiles = false;
+    store.newCampaign();
+    expect(store.keepRunFiles).toBe(true);
+    expect(store.saveAppOutput).toBe(true);
   });
 });

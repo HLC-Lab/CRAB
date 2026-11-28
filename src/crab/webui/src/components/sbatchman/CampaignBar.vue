@@ -27,6 +27,21 @@ const derived = computed(() => (store.configsFile.trim() ? "" : store.configsRef
         Written as the configs: key, relative to this file. Leave it empty to write no key.
       </small>
     </label>
+    <div class="run-files">
+      <span class="label">Run files</span>
+      <label class="check">
+        <input v-model="store.keepRunFiles" type="checkbox" />
+        Keep run files
+      </label>
+      <label class="check">
+        <input v-model="store.saveAppOutput" type="checkbox" />
+        Save app output
+      </label>
+      <small>
+        Each run's files stay on disk until you delete them. Some applications write hundreds of
+        megabytes per run: check the size of one run before launching a large job.
+      </small>
+    </div>
     <small class="note">
       Jobs take their environment from the SbatchMan config. Define it in your SbatchMan configs
       file (see the integration guide).
@@ -48,7 +63,22 @@ const derived = computed(() => (store.configsFile.trim() ? "" : store.configsRef
   color: var(--text2);
   font-size: var(--t-md);
 }
-input {
+.run-files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 38rem;
+  color: var(--text2);
+  font-size: var(--t-md);
+}
+label.check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+}
+input[type="text"],
+input:not([type]) {
   background: var(--bg2);
   border: 1px solid var(--border);
   color: var(--text);
@@ -57,12 +87,17 @@ input {
   font-family: var(--mono);
   font-size: var(--t-md);
 }
+input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
 input:focus {
   outline: none;
   border-color: var(--accent);
 }
 .note,
-.configs small {
+.configs small,
+.run-files small {
   display: block;
   max-width: 38rem;
   color: var(--text3);

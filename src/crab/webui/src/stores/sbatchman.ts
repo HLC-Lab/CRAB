@@ -69,6 +69,10 @@ export interface CampaignSpec {
   configsFile?: string;
   /** The benchmark folder the user typed; empty means the default. Missing in an older spec. */
   benchmark?: string;
+  /** The "Keep run files" checkbox; missing in a spec saved before it existed, which means true. */
+  keepRunFiles?: boolean;
+  /** The "Save app output" checkbox; missing in an older spec, which means true. */
+  saveAppOutput?: boolean;
   variables: SbatchmanVar[];
   groups: GroupState[];
 }
@@ -112,6 +116,8 @@ function normalizeSpec(raw: unknown): CampaignSpec {
     version: CAMPAIGN_SPEC_VERSION,
     configsFile: str(s.configsFile),
     benchmark: str(s.benchmark),
+    keepRunFiles: s.keepRunFiles !== false,
+    saveAppOutput: s.saveAppOutput !== false,
     variables: list(s.variables).map((v) => ({ name: str(v?.name), values: list(v?.values) })),
     groups: list(s.groups).map((g) => ({
       tag: str(g?.tag),
@@ -138,6 +144,10 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
   const selected = ref(0);
   // The `configs:` value of the jobs file (empty = no key).
   const configsFile = ref("");
+  // The "Run files" checkboxes: unchecked writes retain_files / save_app_output false into
+  // every group's global options, checked writes nothing.
+  const keepRunFiles = ref(true);
+  const saveAppOutput = ref(true);
 
   // Destination + write state: which connected profile to push the
   // campaign to, and the outcome of the last write round-trip. Launching is
@@ -199,6 +209,8 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     version: CAMPAIGN_SPEC_VERSION,
     configsFile: configsFile.value,
     benchmark: benchmark.value,
+    keepRunFiles: keepRunFiles.value,
+    saveAppOutput: saveAppOutput.value,
     variables: variables.map((v) => ({ ...v })),
     groups: groups.map((g) => ({
       tag: g.tag,
@@ -231,6 +243,8 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
 
   const campaign = computed<SbatchmanCampaign>(() => ({
     configsFile: configsRef.value,
+    keepRunFiles: keepRunFiles.value,
+    saveAppOutput: saveAppOutput.value,
     variables: variables.map((v) => ({ ...v })),
     groups: groups.map((g) => ({
       tag: g.tag,
@@ -391,6 +405,8 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
   function _load(s: CampaignSpec) {
     configsFile.value = s.configsFile ?? "";
     benchmark.value = s.benchmark ?? "";
+    keepRunFiles.value = s.keepRunFiles !== false;
+    saveAppOutput.value = s.saveAppOutput !== false;
     variables.splice(0, variables.length, ...s.variables.map((v) => ({ ...v })));
     groups.splice(
       0,
@@ -574,6 +590,8 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
   return {
     name,
     configsFile,
+    keepRunFiles,
+    saveAppOutput,
     configsRef,
     configNames,
     benchmark,
