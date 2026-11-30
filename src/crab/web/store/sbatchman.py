@@ -22,9 +22,9 @@ MAX_SLUG_LENGTH = 60
 
 
 def campaign_slug(name: str) -> str:
-    """The file-name form of a campaign name, shared by the local copy and the staged file."""
+    """The file-name form of a jobs file name, shared by the local copy and the written file."""
     s = _NON_SLUG.sub("-", name.strip().lower()).strip("-")[:MAX_SLUG_LENGTH].rstrip("-")
-    return s or "campaign"
+    return s or "jobs"
 
 
 def save_campaign_yaml(yaml_text: str, name: str, settings: Settings | None = None) -> Path:

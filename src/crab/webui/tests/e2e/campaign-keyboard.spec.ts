@@ -55,7 +55,7 @@ test("the group rail is operated with the keyboard", async ({ page }) => {
 
 test("the Browse dialog and its entries work with the keyboard", async ({ page }) => {
   await page.goto("/sbatchman");
-  const name = page.getByPlaceholder("Campaign name");
+  const name = page.getByPlaceholder("Jobs file name");
   const browse = page.getByRole("button", { name: "Browse…" });
 
   // A saved campaign to open, then a fresh editor (not dirty, so Browse opens at once).
@@ -63,12 +63,12 @@ test("the Browse dialog and its entries work with the keyboard", async ({ page }
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator("p.banner.info")).toContainText('Saved "kbd campaign"');
   await page.getByRole("button", { name: "+ New" }).click();
-  await expect(name).toHaveValue("campaign");
+  await expect(name).toHaveValue("jobs");
 
   // The dialog has a name, takes the focus, keeps it, and gives it back on Escape.
   await browse.focus();
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Open a saved campaign" });
+  const dialog = page.getByRole("dialog", { name: "Open a saved jobs file" });
   await expect(dialog).toBeVisible();
   expect(await focusInside(page)).toBe(true);
   for (let i = 0; i < 8; i++) {
@@ -82,7 +82,7 @@ test("the Browse dialog and its entries work with the keyboard", async ({ page }
   // Open the entry by keyboard: search, Tab to its button, Enter.
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
-  await page.getByPlaceholder(/Search saved campaigns/).fill("kbd campaign");
+  await page.getByPlaceholder(/Search saved jobs files/).fill("kbd campaign");
   await page.keyboard.press("Tab");
   const open = dialog.getByRole("button", { name: /^kbd campaign/ });
   await expect(open).toBeFocused();
@@ -92,10 +92,10 @@ test("the Browse dialog and its entries work with the keyboard", async ({ page }
 
   // Leave the shared library as it was: delete the entry again.
   await browse.click();
-  await page.getByPlaceholder(/Search saved campaigns/).fill("kbd campaign");
-  await page.getByTitle("Delete campaign").click();
+  await page.getByPlaceholder(/Search saved jobs files/).fill("kbd campaign");
+  await page.getByTitle("Delete jobs file").click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(name).toHaveValue("campaign");
+  await expect(name).toHaveValue("jobs");
 });
 
 test("the page has exactly one main landmark", async ({ page }) => {

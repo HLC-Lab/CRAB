@@ -112,8 +112,8 @@ function confirmDiscard(): void {
       <input
         v-model="store.name"
         class="name"
-        placeholder="Campaign name"
-        title="Campaign name (used for the saved entry and the pushed YAML filename)"
+        placeholder="Jobs file name"
+        title="Jobs file name (used for the saved entry and the YAML file name)"
       />
       <button class="btn primary" :disabled="store.busy" @click="store.save">
         {{ store.busy ? "Saving…" : "Save" }}
@@ -125,7 +125,7 @@ function confirmDiscard(): void {
   <ConfirmModal
     v-if="showDiscardConfirm"
     title="Discard unsaved changes?"
-    :message="`${pendingAction === 'new' ? 'Starting a new campaign' : 'Opening another campaign'} will discard the changes you haven't saved.`"
+    :message="`${pendingAction === 'new' ? 'Starting a new jobs file' : 'Opening another jobs file'} will discard the changes you haven't saved.`"
     confirm-label="Discard"
     @confirm="confirmDiscard"
     @cancel="showDiscardConfirm = false"
@@ -136,10 +136,10 @@ function confirmDiscard(): void {
     v-if="showOpen"
     class="modal-bg"
     dialog-class="open-modal"
-    label="Open a saved campaign"
+    label="Open a saved jobs file"
     @close="showOpen = false"
   >
-    <input v-model="openQuery" class="search" placeholder="Search saved campaigns…" autofocus />
+    <input v-model="openQuery" class="search" placeholder="Search saved jobs files…" autofocus />
     <ul class="open-list">
       <li v-for="e in filteredLibrary" :key="e.id" :class="{ current: e.id === store.entryId }">
         <div class="open-main">
@@ -155,7 +155,7 @@ function confirmDiscard(): void {
             <button
               type="button"
               class="icon-btn"
-              title="Duplicate campaign"
+              title="Duplicate jobs file"
               @click.stop="duplicateLibraryEntry(e.id)"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -166,7 +166,7 @@ function confirmDiscard(): void {
             <button
               type="button"
               class="icon-btn danger"
-              title="Delete campaign"
+              title="Delete jobs file"
               @click.stop="requestRemoveLibraryEntry(e.id, e.name)"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -185,14 +185,14 @@ function confirmDiscard(): void {
         </div>
       </li>
       <li v-if="!filteredLibrary.length" class="empty">
-        {{ store.library.length ? "No matching campaigns." : "No saved campaigns yet." }}
+        {{ store.library.length ? "No matching jobs files." : "No saved jobs files yet." }}
       </li>
     </ul>
   </ModalDialog>
 
   <ConfirmModal
     v-if="removeLibraryTarget"
-    title="Delete this campaign?"
+    title="Delete this jobs file?"
     :message="removeMessage"
     confirm-label="Delete"
     @confirm="confirmRemoveLibraryEntry"

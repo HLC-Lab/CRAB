@@ -5,7 +5,13 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CONFIG_HINT, CONFIG_PLACEHOLDER, validateCampaign } from "@/lib/sbatchman";
+import {
+  CONFIG_HINT,
+  CONFIG_PLACEHOLDER,
+  VARIABLES_COPY,
+  campaignFileName,
+  validateCampaign,
+} from "@/lib/sbatchman";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "../../src");
 const componentDir = join(src, "components/sbatchman");
@@ -66,6 +72,37 @@ describe("SbatchMan editor copy", () => {
   it("the hint says where the config names come from", () => {
     expect(CONFIG_HINT).not.toContain("docs/using");
     expect(CONFIG_HINT).toContain("configs file");
+  });
+
+  // ADR-048: the user-facing word is "Jobs file". Identifiers keep their names, so the check
+  // drops component tags, bound attributes and {{ expressions }} (code, not text).
+  for (const file of vueFiles) {
+    it(`${file.slice(src.length + 1)}: no template text says campaign`, () => {
+      const text = template(file)
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/<\/?[A-Z][\w]*/g, "")
+        .replace(/\{\{[\s\S]*?\}\}/g, "")
+        .replace(/\s(?:[:@]|v-)[\w.:-]*="[^"]*"/g, "");
+      expect(text).not.toMatch(/campaign/i);
+    });
+  }
+
+  it("lib text and messages do not say campaign", () => {
+    expect(campaignFileName("")).toBe("jobs.yaml");
+    const config = {
+      global_options: {},
+      experiments: {
+        e: { apps: { "0": { path: "x/y.py", args: "", collect: true, start: "0", end: "" } } },
+      },
+    };
+    const messages = validateCampaign({
+      variables: [{ name: "", values: [] }],
+      groups: [{ tag: "", configName: "", variables: [], config }],
+    } as never);
+    expect(messages.length).toBeGreaterThan(0);
+    for (const text of [CONFIG_HINT, ...messages, ...Object.values(VARIABLES_COPY)]) {
+      expect(String(text)).not.toMatch(/campaign/i);
+    }
   });
 
   it("the group label and the settings card say config", () => {

@@ -42,13 +42,13 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   await expect(writeBar.getByRole("button", { name: /problems?/ })).toHaveCount(0);
   // The header names the file the campaign gets on the cluster: the backend's slug of the
   // campaign name (lower-case, runs of non-alphanumerics become "-"), plus ".yaml".
-  const campaignName = await page.getByPlaceholder("Campaign name").inputValue();
+  const campaignName = await page.getByPlaceholder("Jobs file name").inputValue();
   const slug = campaignName
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  await expect(preview.getByText(`${slug || "campaign"}.yaml · 2 jobs`)).toBeVisible();
+  await expect(preview.getByText(`${slug || "jobs"}.yaml · 2 jobs`)).toBeVisible();
 
   // A blank variable name is flagged, and the preview is still valid YAML.
   await page.getByRole("button", { name: "+ Add variable" }).first().click();
@@ -62,7 +62,7 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
 
   // Write: the file lands in the umbrella's benchmarks folder (the first one by default) and the
   // notice names the next steps: sync, then launch on the cluster. Nothing is launched.
-  await page.getByPlaceholder("Campaign name").fill("e2e campaign");
+  await page.getByPlaceholder("Jobs file name").fill("e2e campaign");
   await page.locator(".var-row").last().getByTitle("Remove variable").click();
   await expect(write).toBeEnabled();
   await write.click();
@@ -94,10 +94,10 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   await page.getByLabel("SbatchMan config").fill("gpu");
   await page.getByRole("button", { name: "Browse…" }).click();
   await page.getByRole("button", { name: "Discard" }).click(); // opens the overlay only
-  await page.getByTitle("Delete campaign").click();
+  await page.getByTitle("Delete jobs file").click();
   await expect(page.getByText(/unsaved changes, which will be lost too/)).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page.getByPlaceholder("Campaign name")).toHaveValue("campaign");
+  await expect(page.getByPlaceholder("Jobs file name")).toHaveValue("jobs");
 });
 
 test("shared variables are edited in Jobs file settings and read only in the group", async ({
@@ -217,7 +217,7 @@ test("a QE-like campaign is written with the configs key and an unquoted heredoc
 }) => {
   await page.goto("/sbatchman");
   await fillQeGroup(page);
-  await page.getByPlaceholder("Campaign name").fill("qe alone");
+  await page.getByPlaceholder("Jobs file name").fill("qe alone");
   await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();
   await page.getByLabel("Configs file").fill("../../.local/configs.x.yaml");
 
@@ -255,9 +255,9 @@ test("the page suggests the umbrella's folders and configs and derives configs:"
 
   // Where the file will land follows the folder and the name.
   const writeBar = page.getByRole("region", { name: "Write to umbrella" });
-  await expect(writeBar.locator(".staging")).toContainText("/benchmarks/blink/campaign.yaml");
+  await expect(writeBar.locator(".staging")).toContainText("/benchmarks/blink/jobs.yaml");
   await folder.fill("fresh");
-  await expect(writeBar.locator(".staging")).toContainText("/benchmarks/fresh/campaign.yaml");
+  await expect(writeBar.locator(".staging")).toContainText("/benchmarks/fresh/jobs.yaml");
 
   // configs: is derived from the umbrella's filled configs file, and the field says so.
   await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();

@@ -336,7 +336,7 @@ def test_staging_path_for_a_local_profile_is_under_the_data_dir(tmp_path: Path):
 
 
 @requires_remotes
-def test_staging_path_blank_name_falls_back_to_campaign(tmp_path: Path):
+def test_staging_path_blank_name_falls_back_to_jobs(tmp_path: Path):
     with _client(tmp_path, FakeTransport()) as client:
         client.post("/api/remotes", json=_leonardo_profile_body())
 
@@ -344,7 +344,7 @@ def test_staging_path_blank_name_falls_back_to_campaign(tmp_path: Path):
             "/api/sbatchman/staging-path", params={"profile_name": "leonardo", "name": "  "}
         )
 
-        assert resp.json() == {"path": "~/base/CRAB/.web_staging/campaign.yaml"}
+        assert resp.json() == {"path": "~/base/CRAB/.web_staging/jobs.yaml"}
 
 
 def test_staging_path_unknown_profile_is_not_found(tmp_path: Path):

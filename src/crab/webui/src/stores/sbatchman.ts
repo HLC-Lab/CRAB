@@ -117,7 +117,7 @@ function normalizeSpec(raw: unknown): CampaignSpec {
   const saved = s.version ?? 1;
   if (!Number.isInteger(saved) || saved > CAMPAIGN_SPEC_VERSION) {
     throw new CampaignVersionError(
-      `This campaign was saved by a newer dashboard (format ${saved}). Run crab update on this laptop to open it.`,
+      `This jobs file was saved by a newer dashboard (format ${saved}). Run crab update on this laptop to open it.`,
     );
   }
   const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
@@ -147,7 +147,7 @@ interface WriteSnapshot {
 }
 
 export const useSbatchmanStore = defineStore("sbatchman", () => {
-  const name = ref("campaign");
+  const name = ref("jobs");
   const variables = reactive<SbatchmanVar[]>([]);
   const groups = reactive<GroupState[]>([emptyGroup("run")]);
   const selected = ref(0);
@@ -383,7 +383,7 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
 
   function newCampaign(): void {
     entryId.value = null;
-    name.value = "campaign";
+    name.value = "jobs";
     _load({
       version: CAMPAIGN_SPEC_VERSION,
       variables: [],
@@ -422,7 +422,7 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
   async function save(): Promise<boolean> {
     error.value = null;
     if (!name.value.trim()) {
-      error.value = "Name the campaign before saving.";
+      error.value = "Name the jobs file before saving.";
       return false;
     }
     busy.value = true;

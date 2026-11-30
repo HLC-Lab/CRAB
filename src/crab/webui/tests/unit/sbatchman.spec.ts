@@ -443,14 +443,14 @@ describe("variable names", () => {
   it("compares trimmed names for duplicates", () => {
     const c = campaign();
     c.variables.push({ name: "scale ", values: [28] });
-    expect(validateCampaign(c)).toContain('Campaign variables: "scale" is defined twice.');
+    expect(validateCampaign(c)).toContain('Jobs file variables: "scale" is defined twice.');
   });
 
   it.each(["a-b", "a.b", "1x", "a b"])("refuses the name %j and never writes it", (name) => {
     const c = campaign();
     c.variables.push({ name, values: [1, 2] });
     expect(validateCampaign(c)).toContain(
-      `Campaign variables: variable "${name}" can only use letters, digits and underscores.`,
+      `Jobs file variables: variable "${name}" can only use letters, digits and underscores.`,
     );
     c.groups[0].variables.push({ name, values: [1, 2] });
     expect(validateCampaign(c)).toContain(
@@ -573,10 +573,10 @@ describe("campaignFileName", () => {
     expect(campaignFileName("already-slugged_ok")).toBe("already-slugged-ok.yaml");
   });
 
-  it("falls back to campaign.yaml for an empty or symbol-only name", () => {
-    expect(campaignFileName("")).toBe("campaign.yaml");
-    expect(campaignFileName("   ")).toBe("campaign.yaml");
-    expect(campaignFileName("!!!")).toBe("campaign.yaml");
+  it("falls back to jobs.yaml for an empty or symbol-only name", () => {
+    expect(campaignFileName("")).toBe("jobs.yaml");
+    expect(campaignFileName("   ")).toBe("jobs.yaml");
+    expect(campaignFileName("!!!")).toBe("jobs.yaml");
   });
 
   it("caps the slug at 60 characters without a trailing dash", () => {
@@ -597,8 +597,8 @@ describe("validateCampaign", () => {
     c.variables.push({ name: "scale", values: [28] });
     c.groups[0].variables.push({ name: "empty", values: [] });
     const issues = validateCampaign(c);
-    expect(issues).toContain("Campaign variables: a variable has no name.");
-    expect(issues).toContain('Campaign variables: "scale" is defined twice.');
+    expect(issues).toContain("Jobs file variables: a variable has no name.");
+    expect(issues).toContain('Jobs file variables: "scale" is defined twice.');
     expect(issues).toContain(
       'Group "g500_baseline_{scale}_{ef}_{nodes}": variable "empty" has no values.',
     );

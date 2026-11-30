@@ -210,7 +210,7 @@ describe("sbatchman store: campaign library", () => {
     await store.removeCampaign("a2a-baseline");
 
     expect(store.entryId).toBeNull();
-    expect(store.name).toBe("campaign");
+    expect(store.name).toBe("jobs");
   });
 
   it("isDirty flips true after an edit and false again after a matching save", async () => {

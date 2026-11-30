@@ -317,9 +317,9 @@ function preprocessLines(campaign: SbatchmanCampaign, group: SbatchmanGroup): st
   ];
 }
 
-/** The file name the campaign is written under on the cluster: the backend's
- * `campaign_slug` (lower-case, runs of non-alphanumerics become `-`, at most 60
- * characters, `campaign` when nothing is left) plus `.yaml`. */
+/** The file name the jobs file is written under: the backend's `campaign_slug` (lower-case,
+ * runs of non-alphanumerics become `-`, at most 60 characters, `jobs` when nothing is left)
+ * plus `.yaml`. */
 export function campaignFileName(name: string): string {
   const slug = name
     .trim()
@@ -328,7 +328,7 @@ export function campaignFileName(name: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60)
     .replace(/-+$/, "");
-  return `${slug || "campaign"}.yaml`;
+  return `${slug || "jobs"}.yaml`;
 }
 
 /** Compose the full SbatchMan jobs YAML for a campaign. */
@@ -495,7 +495,7 @@ function groupExperimentIssues(
  * skips without a message (ADR-045). With a catalog (the write target's wrappers) a wrapper
  * path the cluster lacks is a problem too. */
 export function validateCampaign(campaign: SbatchmanCampaign, catalog?: WrapperCatalog): string[] {
-  const issues = varIssues(campaign.variables, "Campaign variables");
+  const issues = varIssues(campaign.variables, "Jobs file variables");
   const firstGroupOfPair = new Map<string, number>();
   const reported = new Set<string>();
   campaign.groups.forEach((group, i) => {
@@ -543,7 +543,8 @@ export function validateCampaign(campaign: SbatchmanCampaign, catalog?: WrapperC
 /** The "SbatchMan config" field's placeholder and hint: what name goes there and where it
  * comes from. The names in the cluster's configs file are offered as suggestions. */
 export const CONFIG_PLACEHOLDER = "crab_run";
-export const CONFIG_HINT = "Name of a config in the configs file; names found there are suggested.";
+export const CONFIG_HINT =
+  "Name of a config in the umbrella's configs file; names found there are suggested.";
 
 /** Every word of the shared and group variable editors. A rename is an edit here only. */
 export const VARIABLES_COPY = {

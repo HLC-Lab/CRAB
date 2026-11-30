@@ -348,7 +348,7 @@ def test_the_file_name_is_the_slug_of_the_name(tmp_path: Path, umbrella: Path):
     for name, expected in (
         ("Blink: noise #2!", "blink-noise-2.yaml"),
         ("../../evil", "evil.yaml"),
-        ("  ", "campaign.yaml"),
+        ("  ", "jobs.yaml"),
         ("x" * 200, "x" * 60 + ".yaml"),
     ):
         posted = client.post(
