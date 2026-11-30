@@ -192,7 +192,7 @@ The bar under the editor has the **Benchmark folder** and **Save jobs file**:
 - **Benchmark folder** names the folder under `benchmarks/` that gets the file. The existing folders are suggested, and it starts on
   the first one. A new name creates the folder.
 - **Save jobs file** writes `<umbrella>/benchmarks/<folder>/<name>.yaml`. The page then shows the path it wrote.
-  Saving the file you opened, or the one you just saved, replaces it without a question. A name that another file already has asks
+  Saving the file you opened, or the one you saved a moment ago, replaces it without a question. A name that another file already has asks
   `This file already exists in the umbrella.` with a **Replace** button.
 - The file starts with `configs: ../../.local/configs.yaml`, the filled copy of the template, as seen from the benchmark folder. An
   older umbrella with a single template such as `leonardo.yaml` gets `../../.local/<template name>`. The **Configs file** field in the
@@ -244,9 +244,9 @@ The **Configs** page edits the umbrella's configs template, with one tab for eac
 - Each config has a form: `Name`, `Nodes`, `GPUs per node`, `Time` (`[D-]HH:MM:SS`), `Exclusive nodes`, `Modules` and `Environment`, one entry per line, and `Partition` and `QoS` when the block uses them. **+ Add config** adds
   one, and **Remove** deletes one. A value that holds a `<TOKEN>` (`<YOUR_ACCOUNT>`, `<CRAB_DIR>`) is shown read only: `install.sh` fills it.
 - `variables.nodes` is the list of values `{nodes}` takes in config names. A config name with `{nodes}` needs it.
-- The keys a config may set are the ones SbatchMan itself defines for the scheduler. When SbatchMan cannot be imported in the environment
+- A config can set only the keys SbatchMan itself defines for the scheduler. When SbatchMan cannot be imported in the environment
   of `crab web`, the page says the keys are not checked.
-- **Save configs** writes the template back. Comments, order and quoting stay as they were, and only the fields above change. When the file changed on disk
+- **Save configs** writes the template back. Comments, order and quoting stay as they were, and only the fields listed here change. When the file changed on disk
   since the page loaded it, the save is refused and says to reload the tab and make the edit again.
 - **+ Add cluster** asks for a name, a partition and a QoS. It appends a block with the CRAB `env` entries, the account, partition and QoS tokens and
   no configs yet, and creates `site/<name>.env` with the partition and the QoS. An existing block, or an existing `site/<name>.env`, is
