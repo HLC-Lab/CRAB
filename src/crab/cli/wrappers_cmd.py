@@ -173,11 +173,15 @@ def handle_wrappers_show(args: argparse.Namespace) -> None:
     from crab.cli.wrappers_show import BadWrapperPath, show_wrapper
 
     try:
-        data = show_wrapper(args.relpath)
+        data = show_wrapper(args.relpath, source=args.source)
     except LookupError as exc:
         _fail(str(exc))
-    except BadWrapperPath:
-        _fail(f"show takes a path relative to the wrappers folders, got {args.relpath}")
+    except BadWrapperPath as exc:
+        reason = str(exc) if str(exc) != args.relpath else ""
+        _fail(
+            f"show takes a path relative to the wrappers folders, got {args.relpath}"
+            + (f" ({reason})" if reason else "")
+        )
 
     def human(data: dict[str, Any]) -> None:
         print(data["relpath"])
@@ -199,6 +203,14 @@ def handle_wrappers_show(args: argparse.Namespace) -> None:
         print(f"  executable: {data['executable'] or '-'}, binary {where}")
         source = data["source"]
         print(f"  source: {source['url'] or 'no GitHub URL'}")
+        print(f"  local: {'yes' if data['local'] else 'no'}")
+        if data["samples"]:
+            print("  samples: " + ", ".join(s["name"] for s in data["samples"]))
+        if "code" in data:
+            print()
+            print(data["code"]["text"], end="")
+            if data["code"]["truncated"]:
+                print("\n[truncated]")
 
     contract.emit(data, args.json, human)
 
@@ -368,6 +380,11 @@ def register(subparsers: Any) -> None:
         "relpath", help="Wrapper path relative to the wrappers folders, e.g. blink/alltoall/a.py."
     )
     parser_show.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+    parser_show.add_argument(
+        "--source",
+        action="store_true",
+        help="Include the wrapper's source text (at most 256 KiB).",
+    )
     parser_show.set_defaults(func=handle_wrappers_show)
     parser_status = wrappers_sub.add_parser(
         "status",
