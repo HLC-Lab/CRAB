@@ -5,6 +5,13 @@ plus a Vue single-page app that let a researcher manage clusters, author experim
 and submit, monitor, and analyze runs, for all their clusters from one
 UI. It never runs on the HPC system itself.
 
+!!! note "The `sbatchman` line is smaller"
+    On the `sbatchman` line the dashboard works on the umbrella clone on this laptop and opens no SSH
+    connection ([ADR-048](decisions/adr-048-sbatchman-dashboard-works-on-the-local-umbrella.md)). The
+    Remotes, Connect, Install CRAB, Author, Jobs and Results code stays in the tree but is not mounted. The
+    sections below say which pieces are live on that line and which are unmounted; the rest describes
+    `develop`.
+
 ## The one immovable fact
 
 The CRAB worker runs *inside the Slurm allocation*, on the cluster. The dashboard is a control
@@ -27,7 +34,9 @@ crab web → uvicorn (127.0.0.1) → browser SPA        researcher's CRAB checko
 | `run.py` | `crab web` entry: uvicorn on localhost, opens the browser |
 | `settings.py` | `platformdirs` paths; env overrides `CRAB_WEB_CONFIG_DIR` / `CRAB_WEB_DATA_DIR` / `CRAB_WEB_LIBRARY_DIR` / `CRAB_WEB_PORT` |
 | `errors.py` | Error taxonomy; every API error is the stable envelope `{code, message, detail?}` |
-| `api/` | Routes only, no business logic: `remotes.py`, `bootstrap.py`, `wrappers.py`, `experiments.py`, `local.py`, `jobs.py`, `jobs_submit.py`, `jobs_report.py`, `results.py` |
+| `api/` | Routes only, no business logic. Mounted on the `sbatchman` line: `umbrella.py`, `wrappers.py` and `progress.py`. Unmounted there: `remotes.py`, `bootstrap.py`, `sbatchman.py`, `local.py`, `experiments.py`, `jobs.py`, `jobs_submit.py`, `jobs_report.py`, `results.py` |
+| `umbrella_local.py` | The umbrella clone on this laptop: finds it, lists and reads `benchmarks/<folder>/*.yaml`, writes a jobs file atomically, reads and edits the configs template (`ruamel.yaml` round trip, comments kept), adds a cluster block and its `site/<name>.env`. `api/umbrella.py` calls it and nothing else does (`sbatchman` line only) |
+| `progress.py` | The in-memory board of what a slow step is doing; `api/progress.py` mounts only its poll route `GET /api/remotes/{name}/progress`, which the Wrappers page uses for `local` |
 | `connections/` | `transport.py` (`Transport` ABC; `SSHTransport` via asyncssh, `LocalTransport` via subprocess), `manager.py` (one reused live connection per remote, liveness eviction) |
 | `remoteops/` | `crab_cli.py` (builds/runs `bash -lc "… crab <args> --json"`, parses JSON), `bootstrap.py` (guided CRAB install, for profiles without a `crab_command`) |
 | `store/` | `profiles.py` (`clusters.json`), `library.py` (experiment configs) — atomic writes, slug-validated ids |
@@ -56,17 +65,39 @@ SSH profile the command has two shapes:
 (SSH and local are interchangeable), with a timeout on every call, and every failure mapped to
 an `errors.py` class — the process must never crash on a remote or user error.
 
+On the `sbatchman` line `api/umbrella.py` reaches `umbrella_local.py` directly. That module reuses two
+pure helpers of the unmounted `remoteops/umbrella.py` (`config_names`, `check_benchmark_folder`) and
+`store/sbatchman.py::campaign_slug`, which names a jobs file. `api/wrappers.py` accepts only the
+`local` target there: the laptop's own `crab`, through `LocalTransport`.
+
 ### HTTP API
+
+Routes mounted on the `sbatchman` line:
 
 | Route | Purpose |
 |---|---|
-| `GET /api/health` | Liveness + version handshake |
+| `GET /api/health` | Liveness + version handshake; `sbatchman: true` |
+| `GET /api/umbrella` | The umbrella clone: root, template, the `configs:` value a new jobs file gets, benchmark folders, config names per cluster. A folder that is not an umbrella answers `ok: false` with the reason, not an error |
+| `GET /api/umbrella/jobs-files` · `GET /api/umbrella/jobs-files/{folder}/{file}` | The clone's `benchmarks/*/*.yaml` files, and one file's text |
+| `POST /api/umbrella/jobs-files` | Write `benchmarks/<folder>/<slug>.yaml`: folder through `check_benchmark_folder`, name through `campaign_slug`, the resolved path must stay inside `benchmarks/`; `409` when the file exists and `overwrite` is false |
+| `GET /api/umbrella/configs` · `PUT /api/umbrella/configs` | The configs template as the Configs form shows it (clusters, per-config fields, token-marked values, problems, a `revision`); save the form back through managed fields only, `409` when the file changed since `revision` |
+| `POST /api/umbrella/configs/clusters` | Append a cluster block and create `site/<name>.env`; `409` for an existing block or site file |
+| `GET /api/wrappers/{target}/list` · `/show?relpath=` · `/source?relpath=` · `/status`, `POST /api/wrappers/{target}/pull` · `/receipts` · `/test` | Wrappers section. `{target}` is `local` only on this line, any other name is `not_found`. Each runs this laptop's `crab wrappers ...` / `crab receipts set` with `--json` (`/source` is `show --json --source`, `/test` is `test <app> --json`; an older crab answers `crab_outdated`) |
+| `GET /api/remotes/{name}/progress` | What the slow step of that target is doing now (the Wrappers page polls it for `local`) |
+| `GET /{path}` | SPA fallback (serves `web/static/`) |
+
+Routes that exist in the tree and are **unmounted** on the `sbatchman` line (`create_app(include_unmounted_routers=True)`
+adds them for the API type generator only): `/api/remotes` (profile CRUD, connect, disconnect, benchmarks,
+nodes), `/api/remotes/{name}/bootstrap/...`, `/api/sbatchman/...` (the SSH write path and the drafts library),
+`/api/local/benchmarks`, `/api/experiments`, `/api/jobs...`, and `/api/results...`. On `develop` they are all mounted:
+
+| Route | Purpose |
+|---|---|
 | `GET/POST /api/remotes`, `PUT/DELETE /api/remotes/{name}` | Cluster profile CRUD (non-secret) |
 | `POST /api/remotes/{name}/connect` · `/disconnect` | Open/close the SSH session; connect runs `crab info --json` |
 | `GET /api/remotes/{name}/benchmarks` · `/nodes` | Cluster catalog (wrapper picker, node reference) |
 | `POST /api/remotes/{name}/bootstrap/plan` · `/install` · `/verify` | Guided CRAB install on a bare cluster |
 | `GET /api/local/benchmarks` | Same catalog introspection for the CRAB checkout on this machine |
-| `GET /api/wrappers/{target}/list` · `/show?relpath=` · `/source?relpath=` · `/status`, `POST /api/wrappers/{target}/pull` · `/receipts` · `/test` | Wrappers section: `local` = this laptop, else a connected cluster; each runs the target's `crab wrappers ...` / `crab receipts set` with `--json` (`/source` is `show --json --source`, `/test` is `test <app> --json`; an older crab answers `crab_outdated`) |
 | `GET/POST /api/experiments`, `GET/PUT/DELETE /api/experiments/{id}`, `POST .../duplicate` | Local experiment library |
 | `POST /api/jobs/submit` · `GET /api/jobs/submissions/{id}` | Submit an authored config to a cluster; poll the submission |
 | `GET /api/jobs` · `POST /api/jobs/{id}/cancel` | Job list and cancel |
@@ -74,9 +105,12 @@ an `errors.py` class — the process must never crash on a remote or user error.
 | `GET /api/results` · `GET /api/results/{cluster}/{system}/{job}` · `.../experiments` | Fetched results: list, one job, its experiments |
 | `POST /api/results/{cluster}/{system}/{job}/fetch` · `GET .../fetch/{fetch_id}` | Start a result download from the cluster; poll it |
 | `GET/DELETE /api/results/cache` | Inspect or clear the local results cache |
-| `GET /{path}` | SPA fallback (serves `web/static/`) |
 
 ### Local state (laptop)
+
+On the `sbatchman` line the dashboard's own state is small: the Wrappers page uses the session and the
+wrapper files of this laptop, and the jobs files and the configs template live in the umbrella clone
+(`benchmarks/`, `configs/`, `site/`), where SbatchMan reads them. The folders below are what `develop` keeps.
 
 ```
 <user_config_dir>/crab/clusters.json      cluster profiles (never secrets)
@@ -130,21 +164,27 @@ the relative path as for `show`, and the app name as a folder name that cannot b
 ## Frontend map — `src/crab/webui/`
 
 Vue 3 (`<script setup lang="ts">`, strict TS) + Vite + Pinia + vue-router. The top navigation
-is Remotes · Author · Wrappers · Jobs · Results (`App.vue`); `/` redirects to `/remotes`.
+is Remotes · Author · Wrappers · Jobs · Results (`App.vue`); `/` redirects to `/remotes`. On the `sbatchman`
+line it is SbatchMan · Configs · Wrappers, `/` redirects to `/sbatchman`, and every other path lands there too.
+The `/sbatchman` and `/configs` routes check `lib/mode.ts` (the served page carries a `crab-sbatchman` meta tag) and
+fall back to `/wrappers` without it.
 
 | Route | View |
 |---|---|
-| `/remotes` | Cluster profiles and connections |
-| `/author` | Experiment authoring and library |
+| `/sbatchman` (`sbatchman` line) | The jobs file editor: New, Open, Save jobs file, Jobs file settings, groups, the YAML preview |
+| `/configs` (`sbatchman` line) | The configs template: one tab per cluster block, a form per config, add a cluster |
+| `/remotes` (`develop`) | Cluster profiles and connections |
+| `/author` (`develop`) | Experiment authoring and library |
 | `/wrappers` | Wrappers of This laptop and each connected cluster: Status (clone against GitHub, wrappers that cannot load) and Library (tree with a Registered-only filter; summary with source, samples, keys and a Test button) |
-| `/jobs` · `/jobs/:recordId` · `/jobs/report/:configName` | Job list, one submission, use-case report |
-| `/results` · `/results/compare` · `/results/:cluster/:system/:jobBasename` | Fetched results, comparison, one job's results |
+| `/jobs` · `/jobs/:recordId` · `/jobs/report/:configName` (`develop`) | Job list, one submission, use-case report |
+| `/results` · `/results/compare` · `/results/:cluster/:system/:jobBasename` (`develop`) | Fetched results, comparison, one job's results |
 
 | Where | Role |
 |---|---|
 | `src/api/` | `client.ts` (the only place `fetch` is called; errors normalized to the envelope) + `types.ts` |
 | `src/lib/config.ts` | The config brain: UI `Draft` ⇄ engine JSON (`toConfig`/`fromConfig`). Validation lives in `configValidate.ts`, flow-diagram layout in `flow.ts`, helpers both sides share in `configShared.ts`; `config.ts` re-exports their public names. All pure — no IO — and covered by the unit suite |
-| `src/stores/` | Pinia: `app` (health/theme), `remotes`, `author` (draft + library), `catalog` (per-cluster benchmark/node cache), `wrappers`, `jobs`, `jobDetail`, `report`, `results` |
+| `src/lib/sbatchman.ts` · `lib/configs.ts` | `sbatchman` line, pure like `config.ts`: the jobs file model (`composeCampaignYaml` writes the YAML, `parseJobsFile` reads one back and refuses what it cannot represent) and the Configs form model with its client-side checks |
+| `src/stores/` | Pinia: `app` (health/theme), `remotes`, `author` (draft + library), `catalog` (per-cluster benchmark/node cache), `wrappers`, `jobs`, `jobDetail`, `report`, `results`; on the `sbatchman` line `sbatchman` (the open jobs file and its umbrella state), `configs` and `progress` are the live ones, and `wrappers` is read by the picker too (one catalog, ADR-048) |
 | `src/views/`, `src/components/` | Presentation; components never fetch directly |
 
 Config-mapping rules that must not regress (enforced by the round-trip suite): options are

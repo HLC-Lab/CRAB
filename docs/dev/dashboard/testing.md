@@ -123,6 +123,37 @@ time and randomness, and the filesystem through `tmp_path`. Never mock your own 
 - **E2E**: one spec per user flow, not per widget. E2E is expensive; units are not.
 - A fix starts with a failing test at one of the seams above, then the change.
 
+## The `sbatchman` line
+
+The `sbatchman` line keeps the code of the routes and pages it does not mount ([architecture](architecture.md#http-api)),
+so merges from `develop` stay clean. Its gates skip what has no subject there, in these places:
+
+- **Backend.** `tests/conftest.py` has `collect_ignore`, the test files whose subject is only an unmounted router
+  (`test_web_remotes.py`, `test_web_bootstrap.py`, `test_web_jobs.py`, `test_web_results.py` and the like). A single test
+  in a file that is otherwise live carries `requires_route("/api/...")`, which skips it when no mounted path starts with that
+  prefix. After a merge from `develop` the routers are mounted again and the same tests run.
+  `tests/test_web_route_order.py` names the live and the dead prefixes.
+- **Frontend unit.** `vitest.config.ts` has an `exclude` list for the Jobs, Results and Remotes specs.
+- **End to end.** `playwright.config.ts` has a `testIgnore` list for the Remotes and progress specs.
+- **API types.** `npm run gen:api` builds the app with `include_unmounted_routers=True`, so `generated.ts` keeps the
+  shapes the unmounted code still imports.
+
+The new pieces have their own suites:
+
+| Subject | Where |
+|---|---|
+| Umbrella discovery, jobs files (list, read, write, `409`, path guard, symlink escape) | `tests/test_web_umbrella.py`, with a `tmp_path` umbrella and `CRAB_UMBRELLA_ROOT` |
+| The configs template (read, validate, edit, add a cluster, comments kept, token edits refused) | `tests/test_web_umbrella_configs.py` |
+| The jobs file model: compose, parse back, refusals | `tests/unit/sbatchman.spec.ts`, `sbatchman.examples.spec.ts` (every file of `examples/sbatchman/`) and `sbatchman.parse.spec.ts` |
+| The stores | `tests/unit/sbatchman.*.store.spec.ts` and `configs.store.spec.ts`; the Configs form model is `configs.lib.spec.ts` |
+| User flows | `campaign.spec.ts`, `configs.spec.ts`, `wrapper-picker.spec.ts`, `wrappers-used.spec.ts` and `partner_path.spec.ts` (open the dashboard, write a jobs file, open it, edit a config, see the next step) |
+
+The Playwright server never sees a real clone. `playwright.config.ts` builds a throwaway umbrella next to the temporary
+config and data folders: two benchmark folders, a `configs/clusters.yaml` with one cluster block, and a few jobs files for
+the Open dialog. It starts `crab web` with `CRAB_UMBRELLA_ROOT` pointing there, and `CRAB_PATH_WRAPPERS` pointing at
+`tests/fixtures/wrappers`. A spec that changes the template or leaves a file puts it back, because one server and one
+umbrella serve every spec.
+
 ## Visual verification
 
 Type checks cannot see pixels. For user-visible UI changes, verify in a real browser: build,
