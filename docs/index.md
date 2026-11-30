@@ -39,6 +39,8 @@ program can take part.
   the [configuration schema](reference/configuration.md), the [presets format](reference/presets.md),
   the [glossary](glossary.md) and the [changelog](changelog.md).
 - To work on CRAB itself, read [Contributing](contributing.md).
+- To install CRAB and SbatchMan together on a cluster and run a benchmark end to end, follow
+  [crab-sbatchman](https://github.com/HLC-Lab/crab-sbatchman).
 - To use CRAB with SbatchMan, see
   [Using CRAB with SbatchMan](https://github.com/HLC-Lab/CRAB/blob/sbatchman/docs/using/sbatchman-integration.md)
   on the `sbatchman` branch.

@@ -120,7 +120,11 @@ mkdocs serve                # serves http://127.0.0.1:8000
 
 ## SbatchMan
 
-The integration with SbatchMan lives on the `sbatchman` branch. Install that branch instead of the
+To run CRAB with SbatchMan on a Slurm cluster, from install to plots, follow the partner repository
+[crab-sbatchman](https://github.com/HLC-Lab/crab-sbatchman). It installs CRAB and SbatchMan
+together, connects you to the cluster, runs a benchmark, adds your own and reads the results.
+
+The integration code lives on the `sbatchman` branch. Install that branch instead of the
 default one and follow
 [Using CRAB with SbatchMan](https://github.com/HLC-Lab/CRAB/blob/sbatchman/docs/using/sbatchman-integration.md).
 
