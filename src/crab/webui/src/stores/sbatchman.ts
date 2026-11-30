@@ -241,6 +241,16 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     selected.value = Math.min(selected.value, groups.length - 1);
   }
 
+  /** Copy a shared variable into the selected group's own list, so the group can change it.
+   * Does nothing when the group already has that name or no shared row has it. */
+  function replaceForGroup(name: string) {
+    const target = name.trim();
+    const g = groups[selected.value];
+    const shared = variables.find((v) => v.name.trim() === target);
+    if (!g || !shared || g.variables.some((v) => v.name.trim() === target)) return;
+    g.variables.push({ name: target, values: [...shared.values] });
+  }
+
   const campaign = computed<SbatchmanCampaign>(() => ({
     configsFile: configsRef.value,
     keepRunFiles: keepRunFiles.value,
@@ -613,6 +623,7 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     syncDestination,
     addGroup,
     removeGroup,
+    replaceForGroup,
     campaign,
     yaml,
     totalJobs,

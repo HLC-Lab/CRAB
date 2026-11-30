@@ -545,3 +545,19 @@ export function validateCampaign(campaign: SbatchmanCampaign, catalog?: WrapperC
 export const CONFIG_PLACEHOLDER = "crab_run";
 export const CONFIG_HINT =
   "A SbatchMan config is a named set of Slurm settings (partition, account, time) in the umbrella's configs file on the cluster, .local/configs.<cluster>.yaml, written by ./install.sh. Type one of its names, for example crab_run_{nodes}. The names found there are suggested.";
+
+/** Every word of the shared and group variable editors. A rename is an edit here only. */
+export const VARIABLES_COPY = {
+  /** Where the shared variables are edited. */
+  settingsName: "Jobs file settings",
+  sharedTitle: "Shared variables",
+  sharedGroupLabel: "Shared variables, read only",
+  ownTitle: "This group",
+  ownGroupLabel: "This group variables",
+  sharedHint: "Shared variables are edited in Jobs file settings.",
+  replaceButton: "Replace for this group",
+  used: "used",
+  unused: "not used here",
+  replacedHere: "replaced here",
+  replacesShared: "replaces the shared one",
+} as const;
