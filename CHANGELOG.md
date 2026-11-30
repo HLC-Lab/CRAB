@@ -15,6 +15,8 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-30
+
 ### Added
 
 - **The Wrappers page shows a wrapper's source, samples and keys, and has a Test button.** Pick a wrapper
