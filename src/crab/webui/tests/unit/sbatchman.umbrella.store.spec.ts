@@ -141,6 +141,15 @@ describe("config names and the configs: value", () => {
     expect(store.yaml.startsWith("configs: ../../.local/configs.leonardo.yaml\n")).toBe(true);
   });
 
+  it("writes ../../.local/configs.yaml for the installer's single configs file", async () => {
+    const store = await umbrellaStore({
+      ...UMBRELLA,
+      configs_file: "/home/u/umbrella/.local/configs.yaml",
+    });
+    expect(store.configsRef).toBe("../../.local/configs.yaml");
+    expect(store.yaml.startsWith("configs: ../../.local/configs.yaml\n")).toBe(true);
+  });
+
   it("prefers what the user typed", async () => {
     const store = await umbrellaStore();
     store.configsFile = " mine.yaml ";

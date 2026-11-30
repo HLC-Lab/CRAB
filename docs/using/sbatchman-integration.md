@@ -151,12 +151,12 @@ Copy the project's `SbatchMan/` folder to your laptop and run `sbatchman visuali
 
 The dashboard's **SbatchMan** view writes a jobs file for a campaign. A copy of each written file stays on your laptop in `sbatchman_campaigns/` in the dashboard's data folder. Connect the cluster as in [Connect a cluster](dashboard.md#connect-a-cluster); where the file lands depends on what the cluster's install directory (**Install dir** of the remote) holds.
 
-**An umbrella install** has a `benchmarks/` folder and a configs file `.local/configs.<cluster>.yaml` under its install directory ([Partner umbrella](#partner-umbrella)). The view detects this when the cluster is connected, and then:
+**An umbrella install** has a `benchmarks/` folder and a configs file `.local/configs.yaml` (older installs: `.local/configs.<cluster>.yaml`) under its install directory ([Partner umbrella](#partner-umbrella)). The view detects this when the cluster is connected, and then:
 
 - The **Benchmark folder** field names the folder under `benchmarks/` that gets the file. The existing folders are suggested, and it starts on the first one. A new name creates the folder.
 - The file is written to `<Install dir>/benchmarks/<folder>/<campaign-slug>.yaml`, next to the SbatchMan project that `sbatchman launch` runs in. Copy nothing by hand.
 - The file starts with `configs: ../../.local/<configs file name>`, the umbrella's own configs file as seen from the benchmark folder. The **Configs file** field in the campaign settings overrides it.
-- The **SbatchMan config** field suggests the config names of that configs file. It accepts any name.
+- The **SbatchMan config** field suggests the config names of the cluster block in that file (the one `SBATCHMAN_CLUSTER_NAME` names in the install directory's `env.sh`; every block when that is unknown). It accepts any name.
 - A new folder has no SbatchMan project yet. The view says so: run `./install.sh` in the install directory, which runs `sbatchman init` in it and checks the file.
 
 Then, in the folder:

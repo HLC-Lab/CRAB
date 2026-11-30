@@ -17,10 +17,7 @@ const derived = computed(() => (store.configsFile.trim() ? "" : store.configsRef
   <div class="bar">
     <label class="configs">
       Configs file
-      <input
-        v-model="store.configsFile"
-        :placeholder="derived || '../../.local/configs.<cluster>.yaml'"
-      />
+      <input v-model="store.configsFile" :placeholder="derived || '../../.local/configs.yaml'" />
       <small v-if="derived">Empty = {{ derived }} (this cluster's file).</small>
       <small v-else>Empty = no configs: key.</small>
     </label>

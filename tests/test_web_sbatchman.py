@@ -643,6 +643,86 @@ async def test_the_probe_script_reads_a_real_umbrella_folder(tmp_path: Path):
     assert found.configs_names == ["crab_run_{nodes}", "crab_qe_{nodes}", "gpu_box"]
 
 
+def _umbrella_dir(tmp_path: Path) -> Path:
+    root = tmp_path / "umbrella"
+    (root / "benchmarks" / "blink").mkdir(parents=True)
+    (root / ".local").mkdir()
+    return root
+
+
+async def test_the_probe_finds_the_single_configs_file_of_the_installer(tmp_path: Path):
+    from crab.web.remoteops.umbrella import probe_umbrella
+
+    root = _umbrella_dir(tmp_path)
+    (root / ".local" / "configs.yaml").write_text(_CONFIGS)
+    profile = _leonardo().model_copy(update={"remote_crab": str(root)})
+
+    found = await probe_umbrella(ShellTransport(), profile)
+
+    assert found.kind == "umbrella"
+    assert found.configs_file == f"{root.resolve()}/.local/configs.yaml"
+    assert found.benchmarks == ["blink"]
+
+
+async def test_the_probe_prefers_configs_yaml_over_the_old_per_cluster_file(tmp_path: Path):
+    from crab.web.remoteops.umbrella import probe_umbrella
+
+    root = _umbrella_dir(tmp_path)
+    (root / ".local" / "configs.yaml").write_text(_CONFIGS)
+    (root / ".local" / "configs.leonardo.yaml").write_text(_CONFIGS)
+    profile = _leonardo().model_copy(update={"remote_crab": str(root)})
+
+    found = await probe_umbrella(ShellTransport(), profile)
+
+    assert found.configs_file == f"{root.resolve()}/.local/configs.yaml"
+
+
+async def test_the_probe_offers_only_the_block_of_the_installed_cluster(tmp_path: Path):
+    from crab.web.remoteops.umbrella import probe_umbrella
+
+    root = _umbrella_dir(tmp_path)
+    (root / ".local" / "configs.yaml").write_text(_CONFIGS)
+    (root / "env.sh").write_text(
+        '# env.sh\nexport CRAB_PATH_WRAPPERS="$X/crab-wrappers"\n'
+        'export SBATCHMAN_CLUSTER_NAME="other"\necho done\n'
+    )
+    profile = _leonardo().model_copy(update={"remote_crab": str(root)})
+
+    found = await probe_umbrella(ShellTransport(), profile)
+
+    assert found.configs_names == ["gpu_box"]
+
+
+async def test_the_probe_offers_every_block_when_the_cluster_is_unknown(tmp_path: Path):
+    from crab.web.remoteops.umbrella import probe_umbrella
+
+    root = _umbrella_dir(tmp_path)
+    (root / ".local" / "configs.yaml").write_text(_CONFIGS)
+    profile = _leonardo().model_copy(update={"remote_crab": str(root)})
+
+    no_env = await probe_umbrella(ShellTransport(), profile)
+    (root / "env.sh").write_text('export SBATCHMAN_CLUSTER_NAME="naxos"\n')  # no such block
+    no_block = await probe_umbrella(ShellTransport(), profile)
+    (root / "env.sh").write_text("export CRAB_WEB_PORT=8899\n")  # a laptop's env.sh
+    no_name = await probe_umbrella(ShellTransport(), profile)
+
+    expected = ["crab_run_{nodes}", "crab_qe_{nodes}", "gpu_box"]
+    assert no_env.configs_names == no_block.configs_names == no_name.configs_names == expected
+
+
+def test_the_target_narrows_the_names_to_the_cluster_the_probe_reports(tmp_path: Path):
+    def answer(command: str) -> CmdResult:
+        out = _probe_output(command, configs=".local/configs.yaml")
+        mark = _MARKER.search(command).group(1)  # type: ignore[union-attr]
+        out = out.replace(f"@@{mark}:benchmarks", f"@@{mark}:cluster\nother\n@@{mark}:benchmarks")
+        return CmdResult(0, out, "")
+
+    body = _target(tmp_path, ProbeTransport(answer))
+
+    assert body["configs_file"] == f"{_ROOT}/.local/configs.yaml"
+    assert body["configs_names"] == ["gpu_box"]
+
+
 def test_a_configs_file_cannot_redirect_the_probe_with_marker_lines(tmp_path: Path):
     hostile = _CONFIGS + "@@root\n/etc\n@@configs\n.local/x.yaml\n@@benchmarks\nevil\n"
 

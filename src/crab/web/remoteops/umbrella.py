@@ -1,10 +1,18 @@
 """Tell an umbrella cluster from a plain CRAB install.
 
-An umbrella install keeps its SbatchMan projects in ``<root>/benchmarks/<name>/`` and the
-cluster's configs file in ``<root>/.local/configs.<cluster>.yaml``, where ``<root>`` is the
-profile's install directory (``remote_crab``). The dashboard writes a campaign into one of
-those project folders so ``sbatchman launch`` needs no hand copy. A plain install has
-neither, and the campaign stays in the staging directory.
+An umbrella install keeps its SbatchMan projects in ``<root>/benchmarks/<name>/`` and its
+configs file in ``<root>/.local/configs.yaml``, where ``<root>`` is the profile's install
+directory (``remote_crab``). ``install.sh`` fills that one file from the template
+``configs/clusters.yaml``; it holds one block per cluster, and SbatchMan loads the block named
+by ``SBATCHMAN_CLUSTER_NAME``, which the installer writes into ``<root>/env.sh``. An older
+install has ``.local/configs.<cluster>.yaml`` instead; the probe uses it when there is no
+``configs.yaml``. The dashboard writes a campaign into one of the project folders so
+``sbatchman launch`` needs no hand copy. A plain install has neither, and the campaign stays
+in the staging directory.
+
+The config names offered are those of the block ``env.sh`` names. When the probe cannot tell
+which block that is (no ``env.sh``, no such line, no such block in the file), it offers the
+names of every block, without repeats.
 
 The probe is a convenience: any failure (not an SSH profile, a command that fails, a
 configs file that does not parse) answers "plain" or an empty name list, never an error,
@@ -33,16 +41,21 @@ BENCHMARK_FOLDER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$")
 _SCRIPT = """\
 cd {root} 2>/dev/null || exit 2
 test -d benchmarks || exit 3
-set -- .local/configs.*.yaml
+if test -f .local/configs.yaml; then set -- .local/configs.yaml; else set -- .local/configs.*.yaml; fi
 test -f "$1" || exit 4
 echo '@@{mark}:root'
 pwd
 echo '@@{mark}:configs'
 echo "$1"
+echo '@@{mark}:cluster'
+sed -n 's/^export SBATCHMAN_CLUSTER_NAME=//p' env.sh 2>/dev/null | head -n 1
 echo '@@{mark}:benchmarks'
 for d in benchmarks/*/; do test -d "$d" && basename "$d"; done
 {content}exit 0
 """
+
+# The cluster name written by install.sh into env.sh, as the text after the `=`.
+_CLUSTER_NAME = re.compile(r"""^["']?([A-Za-z0-9][A-Za-z0-9._-]*)["']?$""")
 
 # The configs file, capped, as the last section. Left out when only the folders are wanted.
 _CONTENT = """echo '@@{mark}:content'
@@ -79,12 +92,13 @@ def check_benchmark_folder(folder: str) -> str:
     return folder
 
 
-def config_names(text: str) -> list[str]:
+def config_names(text: str, cluster: str = "") -> list[str]:
     """The config names a SbatchMan configs file defines, in file order, without repeats.
 
     The file has one block per cluster, each with a ``configs:`` list of mappings that
-    carry a ``name``. Anything else (the top-level ``variables:`` block, a malformed entry,
-    text that is not YAML) is skipped.
+    carry a ``name``. With ``cluster`` naming one of the blocks, only that block counts;
+    otherwise every block does. Anything else (the top-level ``variables:`` block, a
+    malformed entry, text that is not YAML) is skipped.
     """
     try:
         doc: Any = yaml.safe_load(text)
@@ -92,8 +106,9 @@ def config_names(text: str) -> list[str]:
         return []
     if not isinstance(doc, dict):
         return []
+    blocks = [doc[cluster]] if cluster and isinstance(doc.get(cluster), dict) else doc.values()
     names: list[str] = []
-    for block in doc.values():
+    for block in blocks:
         entries = block.get("configs") if isinstance(block, dict) else None
         if not isinstance(entries, list):
             continue
@@ -112,7 +127,8 @@ def _parse(output: str, mark: str) -> UmbrellaTarget | None:
     starts nothing switches section again.
     """
     names = {
-        f"@@{mark}:{section}": section for section in ("root", "configs", "benchmarks", "content")
+        f"@@{mark}:{section}": section
+        for section in ("root", "configs", "cluster", "benchmarks", "content")
     }
     sections: dict[str, list[str]] = {}
     current: str | None = None
@@ -126,6 +142,10 @@ def _parse(output: str, mark: str) -> UmbrellaTarget | None:
     relative = next((x.strip() for x in sections.get("configs", []) if x.strip()), "")
     if not root.startswith("/") or not relative:
         return None
+    match = _CLUSTER_NAME.fullmatch(
+        next((x.strip() for x in sections.get("cluster", []) if x.strip()), "")
+    )
+    cluster = match.group(1) if match else ""
     benchmarks = sorted(
         {x.strip() for x in sections.get("benchmarks", []) if BENCHMARK_FOLDER.fullmatch(x.strip())}
     )
@@ -133,7 +153,7 @@ def _parse(output: str, mark: str) -> UmbrellaTarget | None:
         kind="umbrella",
         root=root,
         configs_file=f"{root}/{relative}",
-        configs_names=config_names("\n".join(sections.get("content", []))),
+        configs_names=config_names("\n".join(sections.get("content", [])), cluster),
         benchmarks=benchmarks,
     )
 
