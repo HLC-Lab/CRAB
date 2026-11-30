@@ -19,7 +19,11 @@ describe("routes", () => {
 
   it("gives every named route a title", () => {
     const named = routes.filter((r) => "name" in r && r.name);
-    expect(named.map((r) => ("name" in r ? r.name : ""))).toEqual(["sbatchman", "wrappers"]);
+    expect(named.map((r) => ("name" in r ? r.name : ""))).toEqual([
+      "sbatchman",
+      "configs",
+      "wrappers",
+    ]);
     for (const r of named) {
       expect(typeof (r.meta as { title?: unknown } | undefined)?.title).toBe("string");
     }

@@ -10,7 +10,12 @@ const nav = computed(() => [
   { to: "/wrappers", label: "Wrappers" },
   // The SbatchMan mode is always on on this branch (ADR-026): the backend
   // injects the meta tag and Author/Jobs/Results are unhooked here.
-  ...(app.sbatchman ? [{ to: "/sbatchman", label: "SbatchMan" }] : []),
+  ...(app.sbatchman
+    ? [
+        { to: "/sbatchman", label: "SbatchMan" },
+        { to: "/configs", label: "Configs" },
+      ]
+    : []),
 ]);
 
 onMounted(() => app.checkHealth());

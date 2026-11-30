@@ -263,6 +263,26 @@ export type JobsFileText = components["schemas"]["JobsFileText"];
 /** POST /api/umbrella/jobs-files: where the jobs file was written. */
 export type JobsFileWritten = components["schemas"]["JobsFileWritten"];
 
+// -- The umbrella's configs template (Configs tab) -----------------
+
+/** GET/PUT /api/umbrella/configs: the template's cluster blocks and what is wrong in it. */
+export type ConfigsInfo = components["schemas"]["ConfigsInfo"];
+
+/** One cluster block: its shared defaults (read-only) and its configs. */
+export type ClusterConfig = components["schemas"]["ClusterConfigModel"];
+
+/** One config of a block, as the form shows it. */
+export type ConfigEntry = components["schemas"]["ConfigEntryModel"];
+
+/** One config as the form sends it back. */
+export type ConfigUpdate = components["schemas"]["ConfigUpdateModel"];
+
+/** PUT /api/umbrella/configs body. */
+export type ConfigsUpdateBody = components["schemas"]["ConfigsUpdateBody"];
+
+/** POST /api/umbrella/configs/clusters: the new site file and the fresh state. */
+export type ClusterAdded = components["schemas"]["ClusterAdded"];
+
 // -- Wrappers page -------------------------------------------------
 
 /** Where a wrapper's binary comes from (`crab wrappers list --json`, cli/wrappers_catalog.py). */

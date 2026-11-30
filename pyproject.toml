@@ -44,7 +44,9 @@ web = [
     "uvicorn[standard]>=0.30.0",
     "asyncssh>=2.18.0",
     "pydantic>=2",
-    "pyyaml>=6.0"
+    "pyyaml>=6.0",
+    # Reads and edits the umbrella configs template without losing its comments (Configs tab).
+    "ruamel.yaml>=0.18"
 ]
 # Everything an end user can opt into. The TUI is gone, so this equals `web`.
 all = [
@@ -59,6 +61,7 @@ dev = [
     "mypy>=1.13.0",
     "build>=1.2",
     "pyyaml>=6.0",
+    "ruamel.yaml>=0.18",
     # The same SbatchMan commit as the umbrella's sbatchman/ submodule (it needs Python 3.11).
     # Move both together: the umbrella's RELEASING.md, "Move the SbatchMan pin".
     "sbatchman @ git+https://github.com/LorenzoPichetti/SbatchMan.git@64ce29970b3b147df856bf6dd760a3fb8b2d93dd ; python_version >= '3.11'"

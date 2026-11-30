@@ -16,4 +16,6 @@ test("the tab title carries the page name", async ({ page }) => {
   await expect(page).toHaveTitle(/SbatchMan - CRAB/);
   await page.goto("/wrappers");
   await expect(page).toHaveTitle(/Wrappers - CRAB/);
+  await page.goto("/configs");
+  await expect(page).toHaveTitle(/Configs - CRAB/);
 });

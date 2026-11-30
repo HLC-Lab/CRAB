@@ -1,0 +1,16 @@
+# The single-template layout of an older umbrella: one block, filled into .local/leonardo.yaml.
+variables:
+  nodes: [1, 2]
+
+alpha:
+  scheduler: slurm
+
+  default_conf:
+    account: "<YOUR_ACCOUNT>"
+    partition: "<SLURM_PARTITION>"
+    time: "00:10:00"
+
+  configs:
+    - name: "crab_run_{nodes}"
+      nodes: "{nodes}"
+      modules: ["gcc/12.2.0"]
