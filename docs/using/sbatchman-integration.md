@@ -29,6 +29,8 @@ A jobs file is a YAML file that SbatchMan reads. CRAB never reads it: the `prepr
 
 SbatchMan replaces `{var}` in `tag`, `preprocess` and `command`. It does not replace `{EXP_DIR}`: write the shell variable `$SBATCHMAN_JOB_DIR` for the job folder.
 
+`variables` can also sit under a job (`jobs[].variables`). A job's own name replaces the shared values of the same name, whole; the other shared names still apply. SbatchMan sweeps only the variables a job references as `{name}` and ignores the rest. In the dashboard, shared variables are edited once, in the jobs file settings. Each group's Variables card shows them read only, marked "used", "not used here" or "replaced here". **Replace for this group** copies one into the group's own list; removing that copy brings the shared one back. A variable marked "not used here" is only a hint: it never blocks writing.
+
 Write the heredoc marker quoted (`<<'JSON'`) so the shell leaves the JSON as it is. The QE examples leave it unquoted, so the shell expands `$CRAB_ROOT` inside the JSON.
 
 SbatchMan skips a job whose cluster, config and tag match an earlier job, archived and failed ones included. To run it again, change the `tag` and the `"name"` in the JSON together, or pass `--force`.
