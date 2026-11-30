@@ -51,7 +51,7 @@ const emit = defineEmits<{
             :aria-current="selected === i ? 'true' : undefined"
             @click="emit('select', i)"
           >
-            <span class="g-name">{{ g.tag || "untitled group" }}</span>
+            <span class="g-name" :title="g.tag">{{ g.tag || "untitled group" }}</span>
             <span class="g-meta"
               >{{ jobsForGroup(i) }} job{{ jobsForGroup(i) === 1 ? "" : "s" }}</span
             >
@@ -168,7 +168,8 @@ const emit = defineEmits<{
   justify-content: space-between;
   gap: 0.5rem;
   min-width: 0;
-  padding: 0.4rem 2.4rem 0.4rem 0.55rem;
+  /* Room for the job count (and, on hover, the remove button) that sit over the right edge. */
+  padding: 0.4rem 4.6rem 0.4rem 0.55rem;
 }
 .g-name {
   flex: 1;

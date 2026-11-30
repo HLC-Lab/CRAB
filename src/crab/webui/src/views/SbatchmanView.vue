@@ -261,7 +261,7 @@ function confirmRemoveGroup(): void {
 }
 @media (min-width: 1280px) {
   .layout {
-    grid-template-columns: 13rem minmax(0, 1fr) auto;
+    grid-template-columns: 14rem minmax(0, 1fr) auto;
   }
   .layout > :deep(.yamlpane) {
     grid-column: auto;
