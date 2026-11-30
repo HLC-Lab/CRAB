@@ -126,6 +126,7 @@ function confirmRemoveGroup(): void {
               :tag="group.tag"
               :config-name="group.configName"
               :config-names="store.configNames"
+              :clusters="store.umbrella?.clusters"
               :draft="group.draft"
               :samples="store.tagSamples(store.selected)"
               @update:tag="group.tag = $event"

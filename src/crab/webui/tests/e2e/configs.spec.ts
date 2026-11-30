@@ -80,3 +80,51 @@ test("edit a config, add a config and a cluster, and the jobs editor offers the 
     rmSync(siteFile, { force: true });
   }
 });
+
+test("a group links to its config and the jobs file is intact when you come back", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/sbatchman");
+  const token = (await page.locator('meta[name="crab-token"]').getAttribute("content")) ?? "";
+  const info = (await (
+    await request.get("/api/umbrella", { headers: { "x-crab-token": token } })
+  ).json()) as { root: string; template: string };
+  const templatePath = join(info.root, info.template);
+  const original = readFileSync(templatePath, "utf8");
+
+  try {
+    // A group with a tag and a config name the template defines.
+    await page.getByPlaceholder("e.g. run_{nodes}").fill("link_{nodes}");
+    await page.getByLabel("SbatchMan config").fill("crab_qe_{nodes}");
+
+    // The link opens the config's cluster tab at that config.
+    await page.getByRole("link", { name: "Edit configs" }).click();
+    await expect(page).toHaveURL(/\/configs\?cluster=leonardo&config=/);
+    await expect(page.getByRole("tab", { name: "leonardo" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const card = page.getByRole("article", { name: "Config crab_qe_{nodes}" });
+    await expect(card).toBeVisible();
+
+    // An unsaved edit survives a trip to the jobs file and back, and so does the jobs file.
+    await card.getByLabel("Time").fill("03:00:00");
+    await page.getByRole("link", { name: "SbatchMan" }).click();
+    await expect(page.getByPlaceholder("e.g. run_{nodes}")).toHaveValue("link_{nodes}");
+    await expect(page.getByLabel("SbatchMan config")).toHaveValue("crab_qe_{nodes}");
+    await page.getByRole("link", { name: "Configs", exact: true }).click();
+    await expect(
+      page.getByRole("article", { name: "Config crab_qe_{nodes}" }).getByLabel("Time"),
+    ).toHaveValue("03:00:00");
+
+    // Saved there, the jobs file is still as it was.
+    await page.getByRole("button", { name: "Save configs" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    expect(readFileSync(templatePath, "utf8")).toContain("03:00:00");
+    await page.getByRole("link", { name: "SbatchMan" }).click();
+    await expect(page.getByPlaceholder("e.g. run_{nodes}")).toHaveValue("link_{nodes}");
+  } finally {
+    writeFileSync(templatePath, original);
+  }
+});
