@@ -216,3 +216,78 @@ async def read_configs() -> ConfigsInfo:
     """The configs template: its cluster blocks, each config's form fields, and what is wrong."""
     found = local.require_umbrella()
     return _configs_info(await asyncio.to_thread(local.read_configs, found))
+
+
+class ConfigUpdateModel(BaseModel):
+    """One config as the form sends it. ``index`` is its position when the tab loaded it, or
+    null for a new config. A field left empty removes its key."""
+
+    index: int | None = None
+    name: str
+    nodes: str | None = None
+    gpus: str | None = None
+    time: str | None = None
+    exclusive: bool | None = None
+    modules: list[str] = []
+    env: list[str] = []
+    partition: str | None = None
+    qos: str | None = None
+
+
+class ClusterUpdateModel(BaseModel):
+    name: str
+    # The complete list: a config that is not here is deleted from the block.
+    configs: list[ConfigUpdateModel]
+
+
+class ConfigsUpdateBody(BaseModel):
+    # The `revision` of the state the form was filled from; a changed file answers 409.
+    revision: str
+    # Replace `variables.nodes`; null leaves it as it is.
+    variables_nodes: list[int] | None = None
+    clusters: list[ClusterUpdateModel] = []
+
+
+@router.put("/configs", response_model=ConfigsInfo)
+async def update_configs(body: ConfigsUpdateBody) -> ConfigsInfo:
+    """Save the Configs form into the template: managed fields only, comments kept, tokens
+    never changed. Answers the fresh state."""
+    found = local.require_umbrella()
+    update = local.ConfigsUpdate(
+        revision=body.revision,
+        variables_nodes=body.variables_nodes,
+        clusters=[
+            local.ClusterUpdate(
+                name=c.name,
+                configs=[local.ConfigUpdate(**cfg.model_dump()) for cfg in c.configs],
+            )
+            for c in body.clusters
+        ],
+    )
+    await asyncio.to_thread(local.update_configs, found, update)
+    return _configs_info(await asyncio.to_thread(local.read_configs, found))
+
+
+class ClusterAdd(BaseModel):
+    name: str
+    # Written to `site/<name>.env`, which install.sh reads.
+    partition: str
+    qos: str
+
+
+class ClusterAdded(BaseModel):
+    # The new site file, relative to the umbrella root.
+    site_env: str
+    configs: ConfigsInfo
+
+
+@router.post("/configs/clusters", response_model=ClusterAdded)
+async def add_cluster(body: ClusterAdd) -> ClusterAdded:
+    """Append a cluster block (the skeleton, no configs yet) and create `site/<name>.env`.
+    An existing block or site file answers 409 and nothing is written."""
+    found = local.require_umbrella()
+    site_env = await asyncio.to_thread(
+        local.add_cluster, found, body.name, body.partition, body.qos
+    )
+    state = await asyncio.to_thread(local.read_configs, found)
+    return ClusterAdded(site_env=site_env, configs=_configs_info(state))

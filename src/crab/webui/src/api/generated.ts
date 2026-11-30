@@ -427,6 +427,52 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/umbrella/configs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read Configs
+     * @description The configs template: its cluster blocks, each config's form fields, and what is wrong.
+     */
+    get: operations["read_configs_api_umbrella_configs_get"];
+    /**
+     * Update Configs
+     * @description Save the Configs form into the template: managed fields only, comments kept, tokens
+     *     never changed. Answers the fresh state.
+     */
+    put: operations["update_configs_api_umbrella_configs_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/umbrella/configs/clusters": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add Cluster
+     * @description Append a cluster block (the skeleton, no configs yet) and create `site/<name>.env`.
+     *     An existing block or site file answers 409 and nothing is written.
+     */
+    post: operations["add_cluster_api_umbrella_configs_clusters_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/experiments": {
     parameters: {
       query?: never;
@@ -980,6 +1026,41 @@ export interface components {
       /** Detail */
       detail?: string | null;
     };
+    /** ClusterAdd */
+    ClusterAdd: {
+      /** Name */
+      name: string;
+      /** Partition */
+      partition: string;
+      /** Qos */
+      qos: string;
+    };
+    /** ClusterAdded */
+    ClusterAdded: {
+      /** Site Env */
+      site_env: string;
+      configs: components["schemas"]["ConfigsInfo"];
+    };
+    /** ClusterConfigModel */
+    ClusterConfigModel: {
+      /** Name */
+      name: string;
+      /**
+       * Scheduler
+       * @default
+       */
+      scheduler: string;
+      /**
+       * Defaults
+       * @default []
+       */
+      defaults: components["schemas"]["DefaultValueModel"][];
+      /**
+       * Configs
+       * @default []
+       */
+      configs: components["schemas"]["ConfigEntryModel"][];
+    };
     /**
      * ClusterConfigs
      * @description One cluster block of the configs template and the config names it defines.
@@ -989,6 +1070,13 @@ export interface components {
       name: string;
       /** Configs */
       configs: string[];
+    };
+    /** ClusterUpdateModel */
+    ClusterUpdateModel: {
+      /** Name */
+      name: string;
+      /** Configs */
+      configs: components["schemas"]["ConfigUpdateModel"][];
     };
     /** ConfigBody */
     ConfigBody: {
@@ -1002,10 +1090,150 @@ export interface components {
         [key: string]: unknown;
       };
     };
+    /**
+     * ConfigEntryModel
+     * @description One config of a cluster block. ``locked`` names the fields that hold a `<TOKEN>`.
+     */
+    ConfigEntryModel: {
+      /** Index */
+      index: number;
+      /** Name */
+      name: string;
+      /** Nodes */
+      nodes?: string | null;
+      /** Gpus */
+      gpus?: string | null;
+      /** Time */
+      time?: string | null;
+      /** Exclusive */
+      exclusive?: boolean | null;
+      /**
+       * Modules
+       * @default []
+       */
+      modules: string[];
+      /**
+       * Env
+       * @default []
+       */
+      env: string[];
+      /** Partition */
+      partition?: string | null;
+      /** Qos */
+      qos?: string | null;
+      /**
+       * Locked
+       * @default []
+       */
+      locked: string[];
+      /**
+       * Other Keys
+       * @default []
+       */
+      other_keys: string[];
+    };
+    /**
+     * ConfigUpdateModel
+     * @description One config as the form sends it. ``index`` is its position when the tab loaded it, or
+     *     null for a new config. A field left empty removes its key.
+     */
+    ConfigUpdateModel: {
+      /** Index */
+      index?: number | null;
+      /** Name */
+      name: string;
+      /** Nodes */
+      nodes?: string | null;
+      /** Gpus */
+      gpus?: string | null;
+      /** Time */
+      time?: string | null;
+      /** Exclusive */
+      exclusive?: boolean | null;
+      /**
+       * Modules
+       * @default []
+       */
+      modules: string[];
+      /**
+       * Env
+       * @default []
+       */
+      env: string[];
+      /** Partition */
+      partition?: string | null;
+      /** Qos */
+      qos?: string | null;
+    };
+    /**
+     * ConfigsInfo
+     * @description The umbrella's configs template as the Configs tab shows it.
+     */
+    ConfigsInfo: {
+      /** Exists */
+      exists: boolean;
+      /** Path */
+      path: string;
+      /**
+       * Revision
+       * @default
+       */
+      revision: string;
+      /** Variables Nodes */
+      variables_nodes?: number[] | null;
+      /**
+       * Clusters
+       * @default []
+       */
+      clusters: components["schemas"]["ClusterConfigModel"][];
+      /**
+       * Allowed Keys
+       * @default {}
+       */
+      allowed_keys: {
+        [key: string]: string[];
+      };
+      /**
+       * Notice
+       * @default
+       */
+      notice: string;
+      /**
+       * Problems
+       * @default []
+       */
+      problems: string[];
+      /**
+       * Error
+       * @default
+       */
+      error: string;
+    };
+    /** ConfigsUpdateBody */
+    ConfigsUpdateBody: {
+      /** Revision */
+      revision: string;
+      /** Variables Nodes */
+      variables_nodes?: number[] | null;
+      /**
+       * Clusters
+       * @default []
+       */
+      clusters: components["schemas"]["ClusterUpdateModel"][];
+    };
     /** ConnectRequest */
     ConnectRequest: {
       /** Password */
       password?: string | null;
+    };
+    /** DefaultValueModel */
+    DefaultValueModel: {
+      /** Key */
+      key: string;
+      /** Value */
+      value: string;
+      /** Token */
+      token: boolean;
     };
     /** DetectResult */
     DetectResult: {
@@ -2462,6 +2690,92 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["JobsFileText"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  read_configs_api_umbrella_configs_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConfigsInfo"];
+        };
+      };
+    };
+  };
+  update_configs_api_umbrella_configs_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfigsUpdateBody"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConfigsInfo"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_cluster_api_umbrella_configs_clusters_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ClusterAdd"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClusterAdded"];
         };
       };
       /** @description Validation Error */
