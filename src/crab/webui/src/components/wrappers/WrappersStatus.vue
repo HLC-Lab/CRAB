@@ -153,10 +153,7 @@ function select(t: WrapperTarget) {
               <td class="nowrap">
                 <template v-if="store.lists[t.id]">
                   {{ wrapperCount(t)
-                  }}<span v-if="attention(t)" class="warn"
-                    >, {{ attention(t) }}
-                    {{ attention(t) === 1 ? "needs" : "need" }} attention</span
-                  >
+                  }}<span v-if="attention(t)" class="bad">, {{ attention(t) }} cannot load</span>
                 </template>
                 <span v-else-if="store.listError[t.id]" class="error" role="alert">{{
                   errorText(t, store.listError[t.id]!)
@@ -296,6 +293,9 @@ td.nowrap {
 }
 .tone-ok {
   color: var(--text2);
+}
+.bad {
+  color: var(--danger);
 }
 .tone-warn,
 .warn {

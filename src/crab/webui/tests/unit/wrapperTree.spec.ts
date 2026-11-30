@@ -160,14 +160,14 @@ describe("summary text helpers", () => {
     expect(binaryLine(onPath, "leo")).toEqual({ tone: "ok", text: "found on PATH → /usr/bin/b" });
   });
 
-  it("words a missing binary with the target and the reason", () => {
+  it("words a binary that is not registered calmly, with the target and the reason", () => {
     const missing = summary({
       executable: "amg",
       binary: { status: "missing", path: null },
     });
     expect(binaryLine(missing, "leonardo")).toEqual({
-      tone: "warn",
-      text: "missing on leonardo: program amg not found (not built with crab setup, not imported, not set in the config, not on PATH)",
+      tone: "muted",
+      text: "not registered on leonardo: program amg not found (not built with crab setup, not imported, not set in the config, not on PATH)",
     });
   });
 

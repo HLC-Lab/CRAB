@@ -91,7 +91,7 @@ export function binaryLine(summary: WrapperSummary, targetLabel: string): Binary
   }
   const { status, path, detail } = summary.binary;
   if (status === "missing") {
-    return { tone: "warn", text: `missing on ${targetLabel}: ${missingReason(summary)}` };
+    return { tone: "muted", text: `not registered on ${targetLabel}: ${missingReason(summary)}` };
   }
   if (status === "error") {
     const why = detail ? ` (${detail})` : "";

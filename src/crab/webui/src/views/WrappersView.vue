@@ -29,11 +29,9 @@ const ready = ref(false);
 const targets = computed(() => wrapperTargets(remotes.items));
 const connectedTargets = computed(() => targets.value.filter((t) => t.connected));
 
+// Status opens on this laptop; nothing moves the selection but the owner.
 const selected = ref(LOCAL_TARGET);
-// Once the owner picks a row, the default (first target with problems) stops moving it.
-let picked = false;
 function pick(id: string) {
-  picked = true;
   selected.value = id;
 }
 const selectedTarget = computed(
@@ -94,9 +92,6 @@ onMounted(async () => {
   await Promise.all(connectedTargets.value.map((t) => loadTarget(t.id)));
   checkedAt.value = Date.now();
   now.value = Date.now();
-  if (!picked) {
-    selected.value = connectedTargets.value.find((t) => attentionOn(t.id) > 0)?.id ?? LOCAL_TARGET;
-  }
 });
 onUnmounted(() => clearInterval(ticker));
 </script>
@@ -205,7 +200,7 @@ h1 {
   border-bottom-color: var(--accent);
 }
 .count {
-  color: var(--warn);
+  color: var(--danger);
   margin-left: 0.35rem;
 }
 .right {

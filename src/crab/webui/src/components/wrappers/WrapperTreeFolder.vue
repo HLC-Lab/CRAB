@@ -47,9 +47,7 @@ function fileName(w: WrapperEntry): string {
   return w.relpath.split("/").pop() ?? w.relpath;
 }
 function mark(w: WrapperEntry): { text: string; bad: boolean } | null {
-  if (!w.loadable) return { text: "cannot load", bad: true };
-  if (w.binary.status === "missing") return { text: "no binary", bad: false };
-  return null;
+  return w.loadable ? null : { text: "cannot load", bad: true };
 }
 </script>
 
