@@ -9,6 +9,7 @@ dashboard only writes the file.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from typing import Any
 
 import yaml  # type: ignore[import-untyped]
@@ -158,3 +159,60 @@ async def write_jobs_file(body: JobsFileWrite) -> JobsFileWritten:
         file=written.file,
         new_folder=written.new_folder,
     )
+
+
+class DefaultValueModel(BaseModel):
+    key: str
+    value: str
+    token: bool
+
+
+class ConfigEntryModel(BaseModel):
+    """One config of a cluster block. ``locked`` names the fields that hold a `<TOKEN>`."""
+
+    index: int
+    name: str
+    nodes: str | None = None
+    gpus: str | None = None
+    time: str | None = None
+    exclusive: bool | None = None
+    modules: list[str] = []
+    env: list[str] = []
+    partition: str | None = None
+    qos: str | None = None
+    locked: list[str] = []
+    other_keys: list[str] = []
+
+
+class ClusterConfigModel(BaseModel):
+    name: str
+    scheduler: str = ""
+    defaults: list[DefaultValueModel] = []
+    configs: list[ConfigEntryModel] = []
+
+
+class ConfigsInfo(BaseModel):
+    """The umbrella's configs template as the Configs tab shows it."""
+
+    exists: bool
+    path: str
+    # Identifies the file text this was read from; a save must send it back.
+    revision: str = ""
+    variables_nodes: list[int] | None = None
+    clusters: list[ClusterConfigModel] = []
+    # The keys SbatchMan accepts per scheduler; empty when SbatchMan cannot be imported.
+    allowed_keys: dict[str, list[str]] = {}
+    notice: str = ""
+    problems: list[str] = []
+    error: str = ""
+
+
+def _configs_info(state: local.ConfigsState) -> ConfigsInfo:
+    return ConfigsInfo.model_validate(dataclasses.asdict(state))
+
+
+@router.get("/configs", response_model=ConfigsInfo)
+async def read_configs() -> ConfigsInfo:
+    """The configs template: its cluster blocks, each config's form fields, and what is wrong."""
+    found = local.require_umbrella()
+    return _configs_info(await asyncio.to_thread(local.read_configs, found))

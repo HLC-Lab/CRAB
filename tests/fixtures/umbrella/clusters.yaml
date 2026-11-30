@@ -1,0 +1,54 @@
+# TEMPLATE of the SbatchMan configs file, one block per cluster.
+# The installer replaces four tokens, written in angle brackets in the lines below:
+#   YOUR_ACCOUNT     your Slurm account
+#   SLURM_PARTITION  the partition, from site/<cluster>.env
+#   SLURM_QOS        the quality of service, from site/<cluster>.env
+#   CRAB_DIR         the absolute path of the umbrella's `CRAB` folder
+variables:
+  nodes: [1, 2, 4, 8, 16]
+
+alpha:
+  scheduler: slurm
+
+  default_conf:
+    account: "<YOUR_ACCOUNT>"
+    partition: "<SLURM_PARTITION>"
+    # The template asks for shared nodes (no `exclusive`), so jobs start sooner on a busy machine.
+    qos: "<SLURM_QOS>"      # the short debug QOS: check its node and time limits first
+    time: "00:30:00"
+    tasks_per_node: 4  # ranks per node
+    env:
+      # CRAB env block
+      - "PATH=<CRAB_DIR>/.venv/bin:$PATH"
+      - "CRAB_ROOT=<CRAB_DIR>"
+      - "CRAB_SYSTEM=alpha"
+      - "CRAB_PATH_WRAPPERS=<CRAB_DIR>/wrappers"
+      # Network settings
+      - "UCX_IB_SL=1"
+
+  # `modules` is set per config, not in default_conf: SbatchMan appends the list fields.
+  configs:
+    # CPU config for Blink.
+    - name: "crab_run_{nodes}"
+      nodes: "{nodes}"
+      modules:
+        - "gcc/12.2.0"
+        - "openmpi/4.1.6"
+
+    # GPU config for Quantum ESPRESSO.
+    - name: "crab_qe_{nodes}"
+      nodes: "{nodes}"
+      # QE timings need the nodes to themselves.
+      exclusive: true
+      gpus: 4
+      modules:
+        - "profile/chem-phys"
+        - "quantum-espresso"
+
+# Skeleton for a second cluster: remove the leading "# " of every line.
+# beta:
+#   scheduler: slurm
+#
+#   configs:
+#     - name: "crab_run_{nodes}"
+#       nodes: "{nodes}"

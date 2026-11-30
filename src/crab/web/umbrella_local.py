@@ -18,11 +18,16 @@ a write out of the clone.
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
+import importlib
 import os
 import re
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from crab import paths
 from crab.web.errors import ConflictError, InputError, NotFoundError
@@ -297,3 +302,344 @@ def write_jobs_file(root: Path, folder: str, name: str, text: str, *, overwrite:
     finally:
         tmp.unlink(missing_ok=True)
     return Written(path=target, folder=folder, file=file, new_folder=new_folder)
+
+
+# --- the configs template: read and validate ---------------------------------------------
+#
+# The Configs tab edits ``configs/clusters.yaml`` through ``ruamel.yaml``'s round trip, so
+# comments, order and quoting survive an edit. Only a few fields of a config are managed
+# (``MANAGED_FIELDS``); anything else a config sets is listed read-only. A value holding one of
+# install.sh's ``<TOKEN>`` placeholders is never edited here.
+
+# install.sh fills tokens such as <YOUR_ACCOUNT> and <CRAB_DIR> when it copies the template.
+TOKEN = re.compile(r"<[A-Z][A-Z0-9_]*>")
+
+SCALAR_FIELDS = ("nodes", "gpus", "time", "partition", "qos")
+LIST_FIELDS = ("modules", "env")
+# The fields a config form edits, in the order a new config writes them.
+MANAGED_FIELDS = (
+    "name",
+    "nodes",
+    "exclusive",
+    "gpus",
+    "time",
+    "partition",
+    "qos",
+    "modules",
+    "env",
+)
+
+# SbatchMan fills these two itself; a configs file does not set them.
+_LOADER_FIELDS = frozenset({"cluster_name", "template_path"})
+
+# The SbatchMan placeholder of a node count in a config's name or `nodes`.
+NODES_PLACEHOLDER = "{nodes}"
+
+NOT_CHECKED_NOTICE = (
+    "SbatchMan could not be imported here, so the config keys are not checked. "
+    "Install it in this environment (the `dev` extra) to check them."
+)
+
+
+@dataclass(frozen=True)
+class DefaultValue:
+    """One entry of a cluster's ``default_conf``, shown read-only."""
+
+    key: str
+    value: str
+    token: bool
+
+
+@dataclass(frozen=True)
+class ConfigEntry:
+    """One item of a cluster's ``configs:`` list, as the form shows it.
+
+    ``index`` is its position in the list. ``locked`` names the managed fields whose value
+    holds a ``<TOKEN>`` (or is not a plain value) and so cannot be edited; ``other_keys``
+    are the keys the form does not manage (``tasks_per_node``, ``mem``, ...).
+    """
+
+    index: int
+    name: str
+    nodes: str | None = None
+    gpus: str | None = None
+    time: str | None = None
+    exclusive: bool | None = None
+    modules: list[str] = field(default_factory=list)
+    env: list[str] = field(default_factory=list)
+    partition: str | None = None
+    qos: str | None = None
+    locked: list[str] = field(default_factory=list)
+    other_keys: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ClusterConfig:
+    name: str
+    scheduler: str = ""
+    defaults: list[DefaultValue] = field(default_factory=list)
+    configs: list[ConfigEntry] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ConfigsState:
+    """What the Configs tab shows. ``revision`` identifies the file text it was read from."""
+
+    exists: bool
+    path: str
+    revision: str = ""
+    variables_nodes: list[int] | None = None
+    clusters: list[ClusterConfig] = field(default_factory=list)
+    # The keys SbatchMan accepts per scheduler; empty when SbatchMan cannot be imported.
+    allowed_keys: dict[str, list[str]] = field(default_factory=dict)
+    notice: str = ""
+    problems: list[str] = field(default_factory=list)
+    error: str = ""
+
+
+def _yaml() -> Any:
+    """A ``ruamel.yaml`` round-trip loader/dumper that keeps this file's layout byte for byte."""
+    try:
+        from ruamel.yaml import YAML
+    except ImportError as e:
+        raise InputError(
+            "The Configs tab needs ruamel.yaml. Install it with `pip install 'crab-hpc[web]'`."
+        ) from e
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    yaml.width = 4096
+    # The template's layout: mappings by two, list items two columns inside their key.
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    return yaml
+
+
+def allowed_config_keys(scheduler: str) -> frozenset[str] | None:
+    """The keys a config of ``scheduler`` may set, from SbatchMan's own dataclass.
+
+    SbatchMan's ``schedulers/<scheduler>.py`` defines one dataclass of the config fields
+    (``SlurmConfig`` for slurm). ``None`` when SbatchMan, or that scheduler, cannot be imported.
+    """
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", scheduler):
+        return None
+    try:
+        module = importlib.import_module(f"sbatchman.schedulers.{scheduler}")
+    except Exception:  # not installed, or its own imports fail: the check is skipped
+        return None
+    for obj in vars(module).values():
+        if (
+            isinstance(obj, type)
+            and dataclasses.is_dataclass(obj)
+            and obj.__module__ == module.__name__
+        ):
+            names = {f.name for f in dataclasses.fields(obj)} - _LOADER_FIELDS
+            if "scheduler" in names:
+                return frozenset(names)
+    return None
+
+
+def _load(text: str) -> Any:
+    from ruamel.yaml import YAMLError
+
+    try:
+        doc = _yaml().load(text)
+    except (YAMLError, ValueError, RecursionError) as e:
+        reason = getattr(e, "problem", None) or (str(e).strip().splitlines() or [""])[0]
+        mark = getattr(e, "problem_mark", None)
+        where = f" (line {mark.line + 1})" if mark is not None else ""
+        raise InputError(
+            f"The configs file is not valid YAML{': ' + reason if reason else ''}{where}."
+        ) from e
+    if doc is None:
+        return _yaml().load("{}")
+    if not isinstance(doc, Mapping):
+        raise InputError("The configs file must be a mapping of cluster blocks.")
+    return doc
+
+
+def _cluster_blocks(doc: Mapping[Any, Any]) -> list[tuple[str, Any]]:
+    """The cluster blocks of a configs file: top-level mappings other than ``variables``."""
+    return [
+        (key, block)
+        for key, block in doc.items()
+        if isinstance(key, str)
+        and key != "variables"
+        and isinstance(block, Mapping)
+        and ("configs" in block or "scheduler" in block or "default_conf" in block)
+    ]
+
+
+def _default_conf(block: Mapping[Any, Any]) -> Mapping[Any, Any]:
+    found = block.get("default_conf", block.get("default_config"))
+    return found if isinstance(found, Mapping) else {}
+
+
+def _show(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return "\n".join(_show(item) for item in value)
+    return "" if value is None else str(value)
+
+
+def _entry(index: int, item: Mapping[Any, Any]) -> ConfigEntry:
+    locked: list[str] = []
+
+    def scalar(key: str) -> str | None:
+        value = item.get(key)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, str | int | float):
+            locked.append(key)
+            return None
+        text = str(value)
+        if TOKEN.search(text):
+            locked.append(key)
+        return text
+
+    def listing(key: str) -> list[str]:
+        value = item.get(key)
+        if value is None:
+            return []
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            locked.append(key)
+            return []
+        out = [str(v) for v in value]
+        if any(TOKEN.search(v) for v in out):
+            locked.append(key)
+        return out
+
+    exclusive = item.get("exclusive")
+    if exclusive is not None and not isinstance(exclusive, bool):
+        locked.append("exclusive")
+        exclusive = None
+    name = item.get("name")
+    return ConfigEntry(
+        index=index,
+        name=name if isinstance(name, str) else "",
+        nodes=scalar("nodes"),
+        gpus=scalar("gpus"),
+        time=scalar("time"),
+        exclusive=exclusive,
+        modules=listing("modules"),
+        env=listing("env"),
+        partition=scalar("partition"),
+        qos=scalar("qos"),
+        locked=[k for k in MANAGED_FIELDS if k in locked],
+        other_keys=[str(k) for k in item if str(k) not in MANAGED_FIELDS],
+    )
+
+
+def _variables_nodes(doc: Mapping[Any, Any]) -> list[int] | None:
+    variables = doc.get("variables")
+    values = variables.get("nodes") if isinstance(variables, Mapping) else None
+    if isinstance(values, list) and all(
+        isinstance(v, int) and not isinstance(v, bool) for v in values
+    ):
+        return [int(v) for v in values]
+    return None
+
+
+def _has_nodes_variable(doc: Mapping[Any, Any]) -> bool:
+    variables = doc.get("variables")
+    return isinstance(variables, Mapping) and "nodes" in variables
+
+
+def _uses_nodes(entry: ConfigEntry) -> bool:
+    return NODES_PLACEHOLDER in entry.name or NODES_PLACEHOLDER in (entry.nodes or "")
+
+
+def read_configs(umbrella: Umbrella) -> ConfigsState:
+    """The configs template as the Configs tab shows it, with what is wrong in it.
+
+    A template that is not there reads as ``exists=False``; one that is not YAML as
+    ``error`` set. Problems (an unknown key, a ``{nodes}`` name without ``variables.nodes``,
+    a repeated name) never stop the file from being listed.
+    """
+    template, root = umbrella.template, umbrella.root
+    if template is None or root is None:
+        return ConfigsState(exists=False, path="")
+    rel = str(template.relative_to(root))
+    try:
+        data = template.read_bytes()
+    except FileNotFoundError:
+        return ConfigsState(exists=False, path=rel)
+    except OSError as e:
+        return ConfigsState(exists=True, path=rel, error=f"Could not read {rel}: {e}")
+    revision = hashlib.sha256(data).hexdigest()
+    if len(data) > MAX_BYTES:
+        return ConfigsState(exists=True, path=rel, revision=revision, error=f"{rel} is too large.")
+    try:
+        doc = _load(data.decode("utf-8", errors="replace"))
+    except InputError as e:
+        return ConfigsState(exists=True, path=rel, revision=revision, error=e.message)
+
+    clusters: list[ClusterConfig] = []
+    problems: list[str] = []
+    allowed: dict[str, list[str]] = {}
+    unchecked = False
+    has_nodes = _has_nodes_variable(doc)
+    for name, block in _cluster_blocks(doc):
+        scheduler = block.get("scheduler")
+        scheduler = scheduler if isinstance(scheduler, str) else ""
+        defaults = _default_conf(block)
+        raw_items = block.get("configs")
+        items = (
+            [i for i in raw_items if isinstance(i, Mapping)] if isinstance(raw_items, list) else []
+        )
+        entries = [_entry(index, item) for index, item in enumerate(items)]
+        clusters.append(
+            ClusterConfig(
+                name=name,
+                scheduler=scheduler,
+                defaults=[
+                    DefaultValue(
+                        key=str(key),
+                        value=_show(value),
+                        token=bool(TOKEN.search(_show(value))),
+                    )
+                    for key, value in defaults.items()
+                ],
+                configs=entries,
+            )
+        )
+        keys = allowed_config_keys(scheduler) if scheduler else None
+        if scheduler and keys is None:
+            unchecked = True
+        if keys is not None:
+            allowed[scheduler] = sorted(keys)
+        seen: set[str] = set()
+        for entry, item in zip(entries, items, strict=True):
+            label = (
+                f"{name}: config `{entry.name}`"
+                if entry.name
+                else f"{name}: config #{entry.index + 1}"
+            )
+            if not entry.name:
+                problems.append(f"{label} has no name.")
+            elif entry.name in seen:
+                problems.append(f"{label} appears twice in the block.")
+            seen.add(entry.name)
+            if _uses_nodes(entry) and not has_nodes:
+                problems.append(f"{label} uses {{nodes}} but the file has no variables.nodes.")
+            if keys is not None:
+                problems.extend(
+                    f"{label} sets `{key}`, which SbatchMan's {scheduler} scheduler does not know."
+                    for key in item
+                    if str(key) not in keys
+                )
+        if keys is not None:
+            problems.extend(
+                f"{name}: default_conf sets `{key}`, which SbatchMan's {scheduler} scheduler does not know."
+                for key in defaults
+                if str(key) not in keys
+            )
+    return ConfigsState(
+        exists=True,
+        path=rel,
+        revision=revision,
+        variables_nodes=_variables_nodes(doc),
+        clusters=clusters,
+        allowed_keys=allowed,
+        notice=NOT_CHECKED_NOTICE if unchecked else "",
+        problems=problems,
+    )
