@@ -5,7 +5,7 @@
 import { computed, ref, watch } from "vue";
 import type { WrapperEntry, WrapperTarget, WrappersError } from "@/api/types";
 import ProgressLine from "@/components/ProgressLine.vue";
-import { canImport, missingReason, needsAttention } from "@/lib/wrappers";
+import { canImport, missingReason, needsAttention, statusAttention } from "@/lib/wrappers";
 import ImportBinaryForm from "./ImportBinaryForm.vue";
 
 const props = defineProps<{
@@ -14,9 +14,15 @@ const props = defineProps<{
   wrappers: WrapperEntry[] | undefined;
   loading: boolean;
   error: WrappersError | undefined;
+  /** The wrapper paths the open jobs file uses; only the laptop counts them. */
+  usedWrappers: string[];
 }>();
 
 const groups = computed(() => needsAttention(props.wrappers ?? []));
+// The unregistered wrappers the open jobs file uses: the one kind of unregistered that matters.
+const usedHere = computed(
+  () => statusAttention(props.wrappers ?? [], props.target.local ? props.usedWrappers : []).used,
+);
 const where = computed(() => (props.target.local ? "this machine" : props.target.label));
 const unregisteredLead = computed(() => {
   const n = groups.value.missing.length;
@@ -101,6 +107,32 @@ function firstLine(text: string | null): string {
         </div>
       </div>
 
+      <div v-if="usedHere.length" class="group" data-testid="used-unregistered">
+        <h3 class="warn">Your jobs file uses {{ usedHere.length }} not registered here</h3>
+        <template v-for="w in usedHere" :key="w.relpath">
+          <div class="row">
+            <code class="rel">{{ w.relpath }}</code>
+            <span class="why">{{ missingReason(w) }}</span>
+            <button
+              v-if="canImport(w) && openRelpath !== w.relpath"
+              class="btn"
+              :title="`Tell CRAB where this app's program is on ${target.label}`"
+              @click="openRelpath = w.relpath"
+            >
+              Import binary
+            </button>
+          </div>
+          <ImportBinaryForm
+            v-if="openRelpath === w.relpath"
+            :target="target.id"
+            :target-label="target.label"
+            :wrapper="w"
+            @done="openRelpath = ''"
+            @cancel="openRelpath = ''"
+          />
+        </template>
+      </div>
+
       <div v-if="groups.missing.length" class="lookup">
         <p>
           {{ unregisteredLead }}
@@ -179,6 +211,9 @@ h3 {
 }
 h3.bad {
   color: var(--danger);
+}
+h3.warn {
+  color: var(--warn);
 }
 .row {
   display: grid;

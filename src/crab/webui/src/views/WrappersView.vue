@@ -8,12 +8,14 @@ import WrappersAttention from "@/components/wrappers/WrappersAttention.vue";
 import NewWrapperPopover from "@/components/wrappers/NewWrapperPopover.vue";
 import WrappersLibrary from "@/components/wrappers/WrappersLibrary.vue";
 import WrappersStatus from "@/components/wrappers/WrappersStatus.vue";
-import { attentionCount, LOCAL_TARGET, wrapperTargets } from "@/lib/wrappers";
+import { LOCAL_TARGET, statusAttention, wrapperTargets } from "@/lib/wrappers";
+import { useSbatchmanStore } from "@/stores/sbatchman";
 import { useWrappersStore } from "@/stores/wrappers";
 
 const route = useRoute();
 const router = useRouter();
 const store = useWrappersStore();
+const jobsFile = useSbatchmanStore();
 
 const tab = computed(() => (route.query.tab === "library" ? "library" : "status"));
 function openTab(name: "status" | "library") {
@@ -58,8 +60,11 @@ function pickLibraryTarget(id: string) {
   openWrapper(id, has ? libraryWrapper.value : "");
 }
 
+// What the Status tab counts: wrappers that cannot load, and the unregistered ones the open jobs
+// file uses (it runs on this laptop only).
 function attentionOn(id: string): number {
-  return attentionCount(store.lists[id]?.wrappers ?? []);
+  const used = id === LOCAL_TARGET ? jobsFile.usedWrappers : [];
+  return statusAttention(store.lists[id]?.wrappers ?? [], used).total;
 }
 const totalAttention = computed(() =>
   connectedTargets.value.reduce((sum, t) => sum + attentionOn(t.id), 0),
@@ -141,6 +146,7 @@ onUnmounted(() => clearInterval(ticker));
           :selected="selected"
           :checked-at="checkedAt"
           :now="now"
+          :used-wrappers="jobsFile.usedWrappers"
           @select="pick"
           @check="checkAll"
         />
@@ -150,6 +156,7 @@ onUnmounted(() => clearInterval(ticker));
           :wrappers="store.lists[selectedTarget.id]?.wrappers"
           :loading="!!store.listLoading[selectedTarget.id]"
           :error="store.listError[selectedTarget.id]"
+          :used-wrappers="jobsFile.usedWrappers"
         />
       </template>
       <WrappersLibrary

@@ -6,7 +6,7 @@ import { computed } from "vue";
 import type { PullResult, WrapperTarget, WrappersError } from "@/api/types";
 import ModifiedFiles from "@/components/wrappers/ModifiedFiles.vue";
 import ProgressLine from "@/components/ProgressLine.vue";
-import { attentionCount, drift, driftLines, relativeTime, shortSha } from "@/lib/wrappers";
+import { drift, driftLines, relativeTime, shortSha, statusAttention } from "@/lib/wrappers";
 import { useProgressStore } from "@/stores/progress";
 import { useWrappersStore } from "@/stores/wrappers";
 
@@ -17,6 +17,8 @@ const props = defineProps<{
   checkedAt: number | null;
   /** The current time in ms; the view ticks it so "5 min ago" stays right. */
   now: number;
+  /** The wrapper paths the open jobs file uses; only the laptop's row counts them. */
+  usedWrappers: string[];
 }>();
 const emit = defineEmits<{ select: [id: string]; check: [] }>();
 
@@ -41,8 +43,8 @@ function wrapperCount(t: WrapperTarget): number {
   return store.lists[t.id]?.wrappers.length ?? 0;
 }
 
-function attention(t: WrapperTarget): number {
-  return attentionCount(store.lists[t.id]?.wrappers ?? []);
+function attention(t: WrapperTarget) {
+  return statusAttention(store.lists[t.id]?.wrappers ?? [], t.local ? props.usedWrappers : []);
 }
 
 function pullNote(r: PullResult): string {
@@ -120,7 +122,11 @@ function select(t: WrapperTarget) {
               <td class="nowrap">
                 <template v-if="store.lists[t.id]">
                   {{ wrapperCount(t)
-                  }}<span v-if="attention(t)" class="bad">, {{ attention(t) }} cannot load</span>
+                  }}<span v-if="attention(t).broken" class="bad"
+                    >, {{ attention(t).broken }} cannot load</span
+                  ><span v-if="attention(t).used.length" class="warn"
+                    >, {{ attention(t).used.length }} used by your jobs file, not registered</span
+                  >
                 </template>
                 <span v-else-if="store.listError[t.id]" class="error" role="alert">{{
                   errorText(t, store.listError[t.id]!)

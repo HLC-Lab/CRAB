@@ -285,3 +285,15 @@ export function relativeTime(elapsedMs: number): string {
   if (minutes < 60) return `${minutes} min ago`;
   return `${Math.floor(minutes / 60)} h ago`;
 }
+
+/** What the Status tab counts for one target: the wrappers that cannot load, plus the unregistered
+ * wrappers the open jobs file uses (`usedRelpaths`; pass none for a target the file does not run
+ * on). Nothing else counts. A used wrapper that cannot load is counted once, as broken. */
+export function statusAttention(
+  wrappers: WrapperEntry[],
+  usedRelpaths: string[],
+): { broken: number; used: WrapperEntry[]; total: number } {
+  const broken = attentionCount(wrappers);
+  const used = usedUnregistered(wrappers, usedRelpaths);
+  return { broken, used, total: broken + used.length };
+}

@@ -19,6 +19,7 @@ import {
   needsAttention,
   relativeTime,
   shortSha,
+  statusAttention,
   usedUnregistered,
   wrapperTargets,
 } from "@/lib/wrappers";
@@ -412,5 +413,40 @@ describe("shortSha", () => {
 
   it("is empty without a commit", () => {
     expect(shortSha(null)).toBe("");
+  });
+});
+
+describe("statusAttention", () => {
+  const wrappers = [
+    entry("a/1.py", "receipt"),
+    entry("a/2.py", "missing"),
+    entry("a/3.py", "unknown"),
+    entry("a/4.py", "error"),
+    entry("a/5.py", "missing"),
+  ];
+
+  it("counts the wrappers that cannot load, and nothing else, when no jobs file uses any", () => {
+    const s = statusAttention(wrappers, []);
+    expect(s.broken).toBe(1);
+    expect(s.used).toEqual([]);
+    expect(s.total).toBe(1);
+  });
+
+  it("adds the unregistered wrappers the jobs file uses", () => {
+    const s = statusAttention(wrappers, ["a/5.py", "a/1.py"]);
+    expect(s.used.map((w) => w.relpath)).toEqual(["a/5.py"]);
+    expect(s.total).toBe(2);
+  });
+
+  it("counts a used wrapper that cannot load once, as broken", () => {
+    const s = statusAttention(wrappers, ["a/3.py"]);
+    expect(s.broken).toBe(1);
+    expect(s.used).toEqual([]);
+    expect(s.total).toBe(1);
+  });
+
+  it("ignores a used path the list does not hold", () => {
+    expect(statusAttention(wrappers, ["x/none.py"]).total).toBe(1);
+    expect(statusAttention([], ["a/2.py"]).total).toBe(0);
   });
 });
