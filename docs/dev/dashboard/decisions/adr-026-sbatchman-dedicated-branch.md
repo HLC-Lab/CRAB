@@ -6,6 +6,8 @@
 **Amendment (2026-10-20):** the branch-model part (a one-time fork that never merges back) is
 superseded by [ADR-028](adr-028-branch-model.md): generic work merges down into `sbatchman`.
 
+**Amendment (2026-11-30):** on the SbatchMan line the dashboard works on the local umbrella clone; see [ADR-048](adr-048-sbatchman-dashboard-works-on-the-local-umbrella.md).
+
 ## Context
 
 ADR-025 built the SbatchMan campaign generator as a `--sbatchman`-flag-gated mode

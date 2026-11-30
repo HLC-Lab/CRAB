@@ -3,6 +3,8 @@
 - **Date:** 2026-06-19
 - **Status:** accepted
 
+**Amendment (2026-11-30):** on the SbatchMan line the dashboard no longer uses SSH; see [ADR-048](adr-048-sbatchman-dashboard-works-on-the-local-umbrella.md).
+
 ## Context
 
 CRAB needed one interactive surface for managing clusters, experiments, and results. HPC
