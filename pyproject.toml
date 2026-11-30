@@ -59,8 +59,9 @@ dev = [
     "mypy>=1.13.0",
     "build>=1.2",
     "pyyaml>=6.0",
-    # Keep in step with the SbatchMan version the umbrella pins (it needs Python 3.11).
-    "sbatchman==2.0.4; python_version >= '3.11'"
+    # The same SbatchMan commit as the umbrella's sbatchman/ submodule (it needs Python 3.11).
+    # Move both together: the umbrella's RELEASING.md, "Move the SbatchMan pin".
+    "sbatchman @ git+https://github.com/LorenzoPichetti/SbatchMan.git@64ce29970b3b147df856bf6dd760a3fb8b2d93dd ; python_version >= '3.11'"
 ]
 # Back-compat alias for the old extra name.
 web-dev = [
