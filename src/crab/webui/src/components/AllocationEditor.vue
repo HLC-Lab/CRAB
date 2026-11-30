@@ -702,11 +702,6 @@ function startDrag(e: PointerEvent, i: number): void {
   font-weight: 600;
   font-family: var(--sans);
 }
-.solo .txt p {
-  margin: 0;
-  color: var(--text2);
-  font-size: var(--t-sm);
-}
 
 .layout {
   margin-top: 2rem;

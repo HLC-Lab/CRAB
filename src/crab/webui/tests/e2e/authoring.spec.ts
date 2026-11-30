@@ -68,8 +68,11 @@ test("author, save, reopen, override", async ({ page }) => {
   await expect(page.locator(".slicepick select").nth(1)).toHaveValue("aggressor");
 
   // --- Placement override forks from the global allocation -------------------
+  // Advanced is closed while the experiment has no placement or run overrides of its own.
+  await expect(page.locator(".adv")).not.toHaveAttribute("open", "");
+  await page.locator(".adv-head").click();
   await expect(page.locator(".place .inh")).toHaveText("inherited");
-  await page.getByRole("button", { name: "Customize" }).click();
+  await page.getByRole("button", { name: "Customize placement" }).click();
   await expect(page.locator(".place .inh")).toHaveText("override");
   // The inline editor opens pre-filled with the global slices, not blank.
   const ovSlices = page.locator(".place-section .alloc .slice input.nm");
