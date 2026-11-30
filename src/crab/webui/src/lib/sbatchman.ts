@@ -26,7 +26,7 @@
 
 import yaml from "js-yaml";
 import type { CrabConfig } from "@/api/types";
-import { fromConfig, validateDraft, type WrapperCatalog } from "@/lib/config";
+import { fromConfig, toConfig, validateDraft, type Draft, type WrapperCatalog } from "@/lib/config";
 
 /** A sweep variable: a name and the list of values SbatchMan will expand. */
 export interface SbatchmanVar {
@@ -538,6 +538,302 @@ export function validateCampaign(campaign: SbatchmanCampaign, catalog?: WrapperC
     issues.push(...groupExperimentIssues(campaign, group, where, catalog));
   });
   return issues;
+}
+
+// -- Reading a jobs file back (Open) --------------------------------------------
+//
+// parseJobsFile is the inverse of composeCampaignYaml for the files that function writes. It
+// accepts nothing else: any key, line or value the editor would not write back is refused with
+// the cause, so a file is never opened lossy. The last step proves it: the parsed state is
+// composed again and must equal the file in every key and in the whole config.json.
+
+/** One group as the editor holds it: its own `Draft` with exactly one experiment. */
+export interface ParsedJobsGroup {
+  tag: string;
+  configName: string;
+  variables: SbatchmanVar[];
+  draft: Draft;
+}
+
+/** The editor state a jobs file stands for. */
+export interface ParsedJobsFile {
+  configsFile: string;
+  keepRunFiles: boolean;
+  saveAppOutput: boolean;
+  variables: SbatchmanVar[];
+  groups: ParsedJobsGroup[];
+}
+
+export type ParseJobsFileResult =
+  { ok: true; state: ParsedJobsFile } | { ok: false; reason: string };
+
+class Refusal extends Error {}
+
+function refuse(reason: string): never {
+  throw new Refusal(reason);
+}
+
+const WORKER_COMMAND = `crab worker --workdir "${WORKDIR}"`;
+const MKDIR_LINE = `mkdir -p "${WORKDIR}"`;
+const CAT_PREFIX = `cat > "${WORKDIR}/config.json" `;
+const SENTINEL_VALUE = /^@@crab-num:(\w+)@@$/;
+const BARE_TOKEN = /\{([A-Za-z_][A-Za-z0-9_]*)\}/y;
+
+/** The config.json text with each `{var}` outside a JSON string written as the sentinel string
+ * markNumericTokens uses, so JSON.parse can read it and a quoted `"{var}"` stays distinct. */
+function sentinelizeBareTokens(text: string): string {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      out += c;
+      if (c === "\\") {
+        out += text[i + 1] ?? "";
+        i++;
+      } else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === "{") {
+      BARE_TOKEN.lastIndex = i;
+      const m = BARE_TOKEN.exec(text);
+      if (m) {
+        out += `"${SENTINEL(m[1])}"`;
+        i += m[0].length - 1;
+        continue;
+      }
+    }
+    out += c;
+  }
+  return out;
+}
+
+/** The sentinel strings turned back into the `{var}` text they stand for. */
+function restoreTokens(node: unknown): unknown {
+  if (typeof node === "string") {
+    const m = SENTINEL_VALUE.exec(node);
+    return m ? `{${m[1]}}` : node;
+  }
+  if (Array.isArray(node)) return node.map(restoreTokens);
+  if (node && typeof node === "object")
+    return Object.fromEntries(
+      Object.entries(node as Record<string, unknown>).map(([k, v]) => [k, restoreTokens(v)]),
+    );
+  return node;
+}
+
+interface JobParts {
+  config: unknown;
+  tag: unknown;
+  variables: unknown;
+  opener: string;
+  /** config.json parsed with unquoted placeholders as sentinel strings. */
+  body: unknown;
+}
+
+interface DocParts {
+  configs: unknown;
+  variables: unknown;
+  jobs: JobParts[];
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+/** Split a preprocess script into the heredoc opener and the parsed config.json. */
+function readPreprocess(preprocess: string, where: string): { opener: string; body: unknown } {
+  const lines = preprocess.split("\n");
+  if (lines.pop() !== "") refuse(`${where}: preprocess must end with a newline.`);
+  if (lines[0] !== MKDIR_LINE)
+    refuse(
+      `${where}: preprocess does not start with ${MKDIR_LINE} (found: ${lines[0] ?? "nothing"}).`,
+    );
+  const opener = lines[1] ?? "";
+  if (opener !== `${CAT_PREFIX}<<'JSON'` && opener !== `${CAT_PREFIX}<<JSON`)
+    refuse(
+      `${where}: the second preprocess line is not the config.json heredoc the editor writes.`,
+    );
+  const end = lines.indexOf("JSON", 2);
+  if (end < 0) refuse(`${where}: the config.json heredoc has no JSON terminator line.`);
+  if (end !== lines.length - 1)
+    refuse(
+      `${where}: preprocess has an extra line after the config.json heredoc (${lines[end + 1]}).`,
+    );
+  const text = lines.slice(2, end).join("\n");
+  try {
+    return { opener, body: JSON.parse(sentinelizeBareTokens(text)) };
+  } catch (e) {
+    return refuse(
+      `${where}: config.json in preprocess is not valid JSON (${(e as Error).message}).`,
+    );
+  }
+}
+
+const DOC_KEYS = ["configs", "variables", "jobs"];
+const JOB_KEYS = ["config", "tag", "variables", "preprocess", "command"];
+
+/** The pieces of a jobs file the editor models, with a refusal for everything it does not. */
+function readDoc(text: string): DocParts {
+  let doc: unknown;
+  try {
+    doc = yaml.load(text);
+  } catch (e) {
+    return refuse(`This is not valid YAML (${(e as Error).message.split("\n")[0]}).`);
+  }
+  if (!isRecord(doc))
+    return refuse("The file is not a YAML mapping with configs, variables and jobs.");
+  for (const key of Object.keys(doc))
+    if (!DOC_KEYS.includes(key))
+      refuse(`The file has a "${key}" key; the editor only knows configs, variables and jobs.`);
+  if (!Array.isArray(doc.jobs) || !doc.jobs.length) refuse("The file has no jobs.");
+  const jobs = (doc.jobs as unknown[]).map((raw, i): JobParts => {
+    const where = `Job #${i + 1}`;
+    if (!isRecord(raw)) return refuse(`${where} is not a mapping.`);
+    for (const key of Object.keys(raw))
+      if (!JOB_KEYS.includes(key))
+        refuse(
+          `${where} has a "${key}" key; the editor only knows config, tag, variables, preprocess and command.`,
+        );
+    if (typeof raw.preprocess !== "string") return refuse(`${where} has no preprocess script.`);
+    if (raw.command !== WORKER_COMMAND)
+      refuse(`${where} runs a command other than ${WORKER_COMMAND}.`);
+    const { opener, body } = readPreprocess(raw.preprocess, where);
+    return { config: raw.config, tag: raw.tag, variables: raw.variables, opener, body };
+  });
+  return { configs: doc.configs, variables: doc.variables, jobs };
+}
+
+/** The first place two values differ, as a path, or null when they are equal. Key order is ignored. */
+function firstDifference(a: unknown, b: unknown, path: string): string | null {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return path;
+    for (let i = 0; i < a.length; i++) {
+      const d = firstDifference(a[i], b[i], `${path}[${i}]`);
+      if (d) return d;
+    }
+    return null;
+  }
+  if (isRecord(a) || isRecord(b)) {
+    if (!isRecord(a) || !isRecord(b)) return path;
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      const d = firstDifference(a[k], b[k], `${path}.${k}`);
+      if (d) return d;
+    }
+    return null;
+  }
+  return Object.is(a, b) ? null : path;
+}
+
+/** `variables` as the editor holds them: lists of text or numbers under plain names. */
+function readVariables(raw: unknown, where: string): SbatchmanVar[] {
+  if (raw === undefined) return [];
+  if (!isRecord(raw)) return refuse(`${where}: "variables" is not a mapping of lists.`);
+  return Object.entries(raw).map(([name, values]) => {
+    if (name.startsWith("__"))
+      return refuse(
+        `${where}: variable "${name}" is a SbatchMan special (such as __map__) the editor does not model.`,
+      );
+    if (!IDENTIFIER_RE.test(name))
+      return refuse(
+        `${where}: variable name "${name}" can only use letters, digits and underscores.`,
+      );
+    if (!Array.isArray(values))
+      return refuse(`${where}: variable "${name}" is not a list of values (a glob or a mapping?).`);
+    for (const v of values)
+      if (typeof v !== "string" && typeof v !== "number")
+        refuse(`${where}: variable "${name}" has a value that is not text or a number.`);
+    return { name, values: values as Array<string | number> };
+  });
+}
+
+/** Read a jobs file into the editor's state, or say why the editor cannot hold it. */
+export function parseJobsFile(text: string): ParseJobsFileResult {
+  try {
+    const parts = readDoc(text);
+    if (parts.configs !== undefined && typeof parts.configs !== "string")
+      refuse('The "configs" key is not a path.');
+    const variables = readVariables(parts.variables, "Jobs file variables");
+
+    const configs = parts.jobs.map((job, i) => {
+      const where = `Job #${i + 1}`;
+      if (typeof job.config !== "string" || typeof job.tag !== "string")
+        refuse(`${where} needs a text config and a text tag.`);
+      const config = restoreTokens(job.body);
+      const experiments = isRecord(config) ? config.experiments : undefined;
+      const count = isRecord(experiments) ? Object.keys(experiments).length : 0;
+      if (count !== 1)
+        refuse(
+          `${where} (${String(job.tag)}) has ${count} experiments in its config.json; the editor holds exactly one per job.`,
+        );
+      return config as Record<string, unknown>;
+    });
+
+    // A "Run files" checkbox is the same flag written into every job: lift it back out.
+    const lift = (key: "retain_files" | "save_app_output"): boolean => {
+      const all = configs.every(
+        (c) => isRecord(c.global_options) && c.global_options[key] === false,
+      );
+      if (all) for (const c of configs) delete (c.global_options as Record<string, unknown>)[key];
+      return !all;
+    };
+    const keepRunFiles = lift("retain_files");
+    const saveAppOutput = lift("save_app_output");
+
+    const groups = parts.jobs.map((job, i): ParsedJobsGroup => {
+      const where = `Job #${i + 1}`;
+      const tag = job.tag as string;
+      const config = configs[i];
+      // The editor names a run after its tag when the config sets no name, so a name equal to
+      // the tag is not part of the model.
+      const options = isRecord(config.global_options) ? config.global_options : {};
+      if (options.name === tag) delete options.name;
+      else if ((options.name === undefined || options.name === "") && tag.trim())
+        refuse(
+          `${where} (${tag}): its config.json sets no global_options.name; the editor names each run after its tag.`,
+        );
+      return {
+        tag,
+        configName: job.config as string,
+        variables: readVariables(job.variables, `${where} (${tag})`),
+        draft: fromConfig(config as unknown as CrabConfig),
+      };
+    });
+
+    const state: ParsedJobsFile = {
+      configsFile: (parts.configs as string | undefined) ?? "",
+      keepRunFiles,
+      saveAppOutput,
+      variables,
+      groups,
+    };
+
+    // Proof that nothing is lost: what the editor writes for this state is this file.
+    const written = readDoc(
+      composeCampaignYaml({
+        configsFile: state.configsFile,
+        keepRunFiles: state.keepRunFiles,
+        saveAppOutput: state.saveAppOutput,
+        variables: state.variables,
+        groups: state.groups.map((g) => ({
+          tag: g.tag,
+          configName: g.configName,
+          variables: g.variables,
+          config: toConfig(g.draft),
+        })),
+      }),
+    );
+    const where = firstDifference(parts, written, "file");
+    if (where)
+      refuse(
+        `The editor would not write this file back unchanged (first difference at ${where.replace(/^file\.?/, "")}), so it is not opened.`,
+      );
+    return { ok: true, state };
+  } catch (e) {
+    if (e instanceof Refusal) return { ok: false, reason: e.message };
+    throw e;
+  }
 }
 
 /** The "SbatchMan config" field's placeholder and hint: what name goes there and where it
