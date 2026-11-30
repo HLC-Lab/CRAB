@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,32 @@ import { defineConfig } from "@playwright/test";
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 const scratch = mkdtempSync(join(tmpdir(), "crab-e2e-"));
 const PORT = 8878;
+
+// The SbatchMan page works on the umbrella clone this server runs in (ADR-048). A throwaway one:
+// two benchmark folders and a configs template with one cluster block, so no spec touches a real
+// clone. Specs read what they wrote through the saved path the page shows (its title attribute).
+const umbrella = join(scratch, "umbrella");
+mkdirSync(join(umbrella, "benchmarks", "blink"), { recursive: true });
+mkdirSync(join(umbrella, "benchmarks", "qe"), { recursive: true });
+mkdirSync(join(umbrella, "configs"), { recursive: true });
+writeFileSync(
+  join(umbrella, "configs", "clusters.yaml"),
+  [
+    "variables:",
+    "  nodes: [1, 2]",
+    "",
+    "leonardo:",
+    "  scheduler: slurm",
+    "  default_conf:",
+    '    account: "<YOUR_ACCOUNT>"',
+    "  configs:",
+    '    - name: "crab_run_{nodes}"',
+    '      nodes: "{nodes}"',
+    '    - name: "crab_qe_{nodes}"',
+    '      nodes: "{nodes}"',
+    "",
+  ].join("\n"),
+);
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -34,6 +60,7 @@ export default defineConfig({
       // The Wrappers spec reads a fixed, offline wrappers folder instead of the developer's
       // clone (whose status would ask GitHub).
       CRAB_PATH_WRAPPERS: join(repoRoot, "tests/fixtures/wrappers"),
+      CRAB_UMBRELLA_ROOT: umbrella,
     },
   },
 });

@@ -1,6 +1,7 @@
 /**
- * The campaign preview checks wrapper paths against the write target cluster's catalog.
- * Mocks the API client, the true I/O boundary; the catalog store is the real one.
+ * The jobs file preview checks wrapper paths against this laptop's wrapper catalog (what
+ * `sbatchman sync` ships, ADR-048). Mocks the API client, the true I/O boundary; the catalog
+ * store is the real one.
  */
 import { createPinia, setActivePinia } from "pinia";
 import { nextTick } from "vue";
@@ -8,8 +9,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/api/client", () => ({
   api: {
-    sbatchman: { write: vi.fn(), stagingPath: vi.fn(), campaigns: {} },
-    remotes: { benchmarks: vi.fn() },
+    umbrella: { info: vi.fn(), write: vi.fn() },
+    local: { benchmarks: vi.fn() },
+    sbatchman: { campaigns: {} },
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -19,8 +21,8 @@ import type { BenchmarksResult } from "@/api/types";
 import { emptyApp } from "@/lib/config";
 import { useSbatchmanStore } from "@/stores/sbatchman";
 
-const benchmarksMock = vi.mocked(api.remotes.benchmarks);
-const stagingMock = vi.mocked(api.sbatchman.stagingPath);
+const localMock = vi.mocked(api.local.benchmarks);
+const infoMock = vi.mocked(api.umbrella.info);
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i++) await nextTick();
@@ -45,68 +47,61 @@ const wrapperIssues = (store: ReturnType<typeof useSbatchmanStore>) =>
 
 beforeEach(() => {
   setActivePinia(createPinia());
-  benchmarksMock.mockReset();
-  stagingMock.mockReset();
-  stagingMock.mockResolvedValue({ path: "~/x.yaml" });
+  localMock.mockReset();
+  infoMock.mockReset();
+  infoMock.mockResolvedValue({
+    ok: true,
+    reason: "",
+    root: "/home/u/umbrella",
+    template: "configs/clusters.yaml",
+    configs_ref: "../../.local/configs.yaml",
+    benchmarks: ["blink"],
+    clusters: [],
+    configs_names: [],
+  });
 });
 
-describe("wrapper check in the campaign preview", () => {
-  it("lists a wrapper path the target cluster lacks and blocks Write files", async () => {
-    benchmarksMock.mockResolvedValue(catalogOf("blink/alltoall/alltoall_b.py"));
+describe("wrapper check in the jobs file preview", () => {
+  it("lists a wrapper path this laptop lacks and blocks Write files", async () => {
+    localMock.mockResolvedValue(catalogOf("blink/alltoall/alltoall_b.py"));
     const store = useSbatchmanStore();
+    await store.loadUmbrella();
     makeWritable(store, "blink/a2a_b.py");
-    store.destination = "leonardo";
     await settle();
 
-    expect(benchmarksMock).toHaveBeenCalledWith("leonardo");
     const hits = wrapperIssues(store);
     expect(hits).toHaveLength(1);
     expect(hits[0]).toContain("blink/a2a_b.py");
-    expect(hits[0]).toContain("leonardo");
+    expect(hits[0]).toContain("this laptop");
     expect(store.canWrite).toBe(false);
   });
 
-  it("lists nothing when the cluster has the wrapper", async () => {
-    benchmarksMock.mockResolvedValue(catalogOf("blink/alltoall/alltoall_b.py"));
+  it("lists nothing when this laptop has the wrapper", async () => {
+    localMock.mockResolvedValue(catalogOf("blink/alltoall/alltoall_b.py"));
     const store = useSbatchmanStore();
+    await store.loadUmbrella();
     makeWritable(store, "blink/alltoall/alltoall_b.py");
-    store.destination = "leonardo";
     await settle();
 
     expect(wrapperIssues(store)).toEqual([]);
     expect(store.canWrite).toBe(true);
   });
 
-  it("loads nothing while no cluster is chosen", async () => {
-    const store = useSbatchmanStore();
-    makeWritable(store, "blink/a2a_b.py");
-    await settle();
-
-    expect(benchmarksMock).not.toHaveBeenCalled();
-    expect(wrapperIssues(store)).toEqual([]);
-  });
-
   it("loads nothing while no group has an app path", async () => {
     const store = useSbatchmanStore();
-    store.destination = "leonardo";
+    await store.loadUmbrella();
     await settle();
 
-    expect(benchmarksMock).not.toHaveBeenCalled();
+    expect(localMock).not.toHaveBeenCalled();
   });
 
-  it("re-checks against the new cluster when the target changes", async () => {
-    benchmarksMock.mockImplementation(async (cluster: string) =>
-      cluster === "leonardo" ? catalogOf("blink/a2a_b.py") : catalogOf("other/x.py"),
-    );
+  it("checks nothing when the catalog cannot be loaded", async () => {
+    localMock.mockRejectedValue(new Error("boom"));
     const store = useSbatchmanStore();
+    await store.loadUmbrella();
     makeWritable(store, "blink/a2a_b.py");
-    store.destination = "leonardo";
     await settle();
-    expect(wrapperIssues(store)).toEqual([]);
 
-    store.destination = "marenostrum";
-    await settle();
-    expect(benchmarksMock).toHaveBeenCalledWith("marenostrum");
-    expect(wrapperIssues(store)[0]).toContain("marenostrum");
+    expect(wrapperIssues(store)).toEqual([]);
   });
 });

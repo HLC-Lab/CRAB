@@ -118,7 +118,7 @@ async def read_jobs_file(folder: str, file: str) -> JobsFileText:
     return JobsFileText(folder=folder, file=file, text=text)
 
 
-class WriteRequest(BaseModel):
+class JobsFileWrite(BaseModel):
     folder: str
     name: str = "jobs"
     yaml: str
@@ -126,7 +126,7 @@ class WriteRequest(BaseModel):
     overwrite: bool = False
 
 
-class WriteResponse(BaseModel):
+class JobsFileWritten(BaseModel):
     # Absolute path on this machine, and the same path relative to the umbrella root.
     path: str
     relative_path: str
@@ -136,8 +136,8 @@ class WriteResponse(BaseModel):
     new_folder: bool = False
 
 
-@router.post("/jobs-files", response_model=WriteResponse)
-async def write_jobs_file(body: WriteRequest) -> WriteResponse:
+@router.post("/jobs-files", response_model=JobsFileWritten)
+async def write_jobs_file(body: JobsFileWrite) -> JobsFileWritten:
     """Write the jobs file into `benchmarks/<folder>/`. An existing file answers 409 unless
     ``overwrite`` is set."""
     _check_jobs_yaml(body.yaml)
@@ -151,7 +151,7 @@ async def write_jobs_file(body: WriteRequest) -> WriteResponse:
         body.yaml,
         overwrite=body.overwrite,
     )
-    return WriteResponse(
+    return JobsFileWritten(
         path=str(written.path),
         relative_path=str(written.path.relative_to(found.root)),
         folder=written.folder,

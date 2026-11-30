@@ -1189,6 +1189,39 @@ export interface components {
       /** Text */
       text: string;
     };
+    /** JobsFileWrite */
+    JobsFileWrite: {
+      /** Folder */
+      folder: string;
+      /**
+       * Name
+       * @default jobs
+       */
+      name: string;
+      /** Yaml */
+      yaml: string;
+      /**
+       * Overwrite
+       * @default false
+       */
+      overwrite: boolean;
+    };
+    /** JobsFileWritten */
+    JobsFileWritten: {
+      /** Path */
+      path: string;
+      /** Relative Path */
+      relative_path: string;
+      /** Folder */
+      folder: string;
+      /** File */
+      file: string;
+      /**
+       * New Folder
+       * @default false
+       */
+      new_folder: boolean;
+    };
     /** LibraryEntry */
     LibraryEntry: {
       /** Id */
@@ -1656,7 +1689,7 @@ export interface components {
       app: string;
     };
     /** WriteRequest */
-    crab__web__api__sbatchman__WriteRequest: {
+    WriteRequest: {
       /** Profile Name */
       profile_name: string;
       /** Yaml */
@@ -1675,44 +1708,11 @@ export interface components {
       benchmark?: string | null;
     };
     /** WriteResponse */
-    crab__web__api__sbatchman__WriteResponse: {
+    WriteResponse: {
       /** Local Path */
       local_path: string;
       /** Remote Path */
       remote_path: string;
-      /**
-       * New Folder
-       * @default false
-       */
-      new_folder: boolean;
-    };
-    /** WriteRequest */
-    crab__web__api__umbrella__WriteRequest: {
-      /** Folder */
-      folder: string;
-      /**
-       * Name
-       * @default jobs
-       */
-      name: string;
-      /** Yaml */
-      yaml: string;
-      /**
-       * Overwrite
-       * @default false
-       */
-      overwrite: boolean;
-    };
-    /** WriteResponse */
-    crab__web__api__umbrella__WriteResponse: {
-      /** Path */
-      path: string;
-      /** Relative Path */
-      relative_path: string;
-      /** Folder */
-      folder: string;
-      /** File */
-      file: string;
       /**
        * New Folder
        * @default false
@@ -2419,7 +2419,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["crab__web__api__umbrella__WriteRequest"];
+        "application/json": components["schemas"]["JobsFileWrite"];
       };
     };
     responses: {
@@ -2429,7 +2429,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["crab__web__api__umbrella__WriteResponse"];
+          "application/json": components["schemas"]["JobsFileWritten"];
         };
       };
       /** @description Validation Error */
@@ -3152,7 +3152,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["crab__web__api__sbatchman__WriteRequest"];
+        "application/json": components["schemas"]["WriteRequest"];
       };
     };
     responses: {
@@ -3162,7 +3162,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["crab__web__api__sbatchman__WriteResponse"];
+          "application/json": components["schemas"]["WriteResponse"];
         };
       };
       /** @description Validation Error */

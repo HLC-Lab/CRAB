@@ -1,35 +1,32 @@
 <script setup lang="ts">
-// The "Write to cluster" block in the SbatchMan page's sticky top bar: the ONE
-// cluster choice of the page (it also feeds the wrapper picker), the path the
-// file will land at, and Write files. When writing is not possible the reason
-// sits next to the button: a problem count that opens the problem list, or a
-// pointer to Remotes when no cluster is connected. On an umbrella install it also asks
-// for the benchmark folder the file goes into (existing folders are suggested, a new name
-// is allowed). When the cluster already has a file with this name it asks whether to
-// replace it. The problem count opens the list of problems right under the button (a
-// popover that hangs below the bar, so the sticky bar stays one compact row). Presentational
-// only: the store owns the state and does the API call.
+// The "Write to umbrella" block in the SbatchMan page's sticky top bar: where the file will
+// land in the umbrella clone on this machine, the benchmark folder it goes into (existing folders
+// are suggested, a new name is allowed) and Write files. When writing is not possible the reason
+// sits next to the button: a problem count that opens the problem list, or the reason there is no
+// umbrella. When the clone already has a file with this name it asks whether to replace it. The
+// problem count opens the list of problems right under the button (a popover that hangs below the
+// bar, so the sticky bar stays one compact row). Presentational only: the store owns the state and
+// does the API call.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
-import type { SbatchmanWriteResult } from "@/api/types";
+import type { JobsFileWritten } from "@/api/types";
 
 // What the folder is, for the field's tooltip.
 const BENCHMARK_HINT =
-  "A folder under benchmarks/ in the umbrella on the cluster. The jobs file is written there. Pick one or type a new name. Leave it empty to use the first folder in the list (alphabetical order); the grey text in the empty field is that default, not a value you typed.";
+  "A folder under benchmarks/ in the umbrella on this laptop. The jobs file is written there. Pick one or type a new name. Leave it empty to use the first folder in the list (alphabetical order); the grey text in the empty field is that default, not a value you typed.";
 
 const props = defineProps<{
-  connectedClusters: string[];
-  destination: string;
-  /** Where the file will land, from the backend. Empty until known. */
-  stagingPath: string;
+  /** The umbrella clone was found; without it nothing can be written. */
+  umbrellaOk: boolean;
+  /** Why there is no umbrella, with commands between backticks. */
+  noUmbrellaReason: string;
+  /** Where the file will land on this machine, from the store. Empty until known. */
+  targetPath: string;
   busy: boolean;
   /** Number of validation problems; Write files is disabled while it is above zero. */
   problemCount: number;
   /** The problems themselves (validateCampaign output), listed when the count is pressed. */
   issues: string[];
   canWrite: boolean;
-  /** The cluster is an umbrella install: the file goes into a benchmark folder. */
-  isUmbrella: boolean;
   /** The folder as typed, and the one used when it is empty. */
   benchmark: string;
   defaultBenchmark: string;
@@ -37,14 +34,13 @@ const props = defineProps<{
   benchmarks: string[];
   /** Why the folder blocks Write files, if it does. */
   benchmarkProblem: string | null;
-  lastWrite: SbatchmanWriteResult | null;
-  /** What to do after the write (nothing is launched); commands sit between backticks. */
+  lastWrite: JobsFileWritten | null;
+  /** What to do after the write (nothing is launched), one step per line; commands sit between backticks. */
   nextStep: string;
-  /** The cluster already has a file with this name: ask before replacing it. */
+  /** The clone already has a file with this name: ask before replacing it. */
   needsOverwrite: boolean;
 }>();
 const emit = defineEmits<{
-  "update:destination": [string];
   "update:benchmark": [string];
   write: [];
   replace: [];
@@ -77,41 +73,27 @@ watch(
   },
 );
 
-// The directory part is dimmed context, the file name is what changes with the campaign name.
-const stagingDir = computed(() =>
-  props.stagingPath.slice(0, props.stagingPath.lastIndexOf("/") + 1),
-);
-const stagingFile = computed(() => props.stagingPath.slice(props.stagingPath.lastIndexOf("/") + 1));
+// The directory part is dimmed context, the file name is what changes with the jobs file name.
+const targetDir = computed(() => props.targetPath.slice(0, props.targetPath.lastIndexOf("/") + 1));
+const targetFile = computed(() => props.targetPath.slice(props.targetPath.lastIndexOf("/") + 1));
 
-// The next-step text marks commands with backticks: odd parts are code.
-const nextStepParts = computed(() =>
-  props.nextStep.split("`").map((text, i) => ({ text, code: i % 2 === 1 })),
+/** Text with commands between backticks: odd parts are code. */
+function codeParts(text: string): { text: string; code: boolean }[] {
+  return text.split("`").map((part, i) => ({ text: part, code: i % 2 === 1 }));
+}
+const reasonParts = computed(() => codeParts(props.noUmbrellaReason));
+const nextStepLines = computed(() =>
+  props.nextStep
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => codeParts(line)),
 );
 </script>
 
 <template>
-  <section ref="root" class="write-target" aria-label="Write to cluster">
+  <section ref="root" class="write-target" aria-label="Write to umbrella">
     <div class="main">
-      <div class="lbl">
-        <span class="seclabel">Write to cluster</span>
-        <div class="row">
-          <template v-if="connectedClusters.length">
-            <select
-              aria-label="Cluster"
-              :value="destination"
-              @change="emit('update:destination', ($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="c in connectedClusters" :key="c" :value="c">{{ c }}</option>
-            </select>
-          </template>
-          <span v-else class="none"
-            >No cluster connected.
-            <RouterLink to="/remotes">Connect a cluster in Remotes</RouterLink></span
-          >
-        </div>
-      </div>
-
-      <div v-if="isUmbrella" class="lbl folder">
+      <div v-if="umbrellaOk" class="lbl folder">
         <label class="seclabel" for="benchmark-folder">Benchmark folder</label>
         <input
           id="benchmark-folder"
@@ -128,6 +110,12 @@ const nextStepParts = computed(() =>
           <option v-for="b in benchmarks" :key="b" :value="b" />
         </datalist>
       </div>
+      <p v-else class="none" role="status">
+        <template v-for="(part, i) in reasonParts" :key="i"
+          ><code v-if="part.code">{{ part.text }}</code
+          ><template v-else>{{ part.text }}</template></template
+        >
+      </p>
 
       <div class="go">
         <button
@@ -149,13 +137,9 @@ const nextStepParts = computed(() =>
 
     <!-- The whole path, wrapped rather than cut: it is where the file goes. After a write the
          notice below names the path it wrote, so this line makes way for it. -->
-    <p
-      v-if="connectedClusters.length && stagingPath && !lastWrite"
-      class="staging"
-      :title="stagingPath"
-    >
-      &rarr; <span class="dir">{{ stagingDir }}</span
-      ><b>{{ stagingFile }}</b>
+    <p v-if="targetPath && !lastWrite" class="staging" :title="targetPath">
+      &rarr; <span class="dir">{{ targetDir }}</span
+      ><b>{{ targetFile }}</b>
     </p>
 
     <div v-if="problemsOpen && issues.length" id="write-problems" class="problem-pop">
@@ -170,21 +154,17 @@ const nextStepParts = computed(() =>
     <p v-if="benchmarkProblem" class="out problem" role="alert">{{ benchmarkProblem }}</p>
 
     <div v-if="needsOverwrite" class="out replace" role="alert">
-      <span>This file already exists on the cluster.</span>
+      <span>This file already exists in the umbrella.</span>
       <button type="button" class="btn" :disabled="busy" @click="emit('replace')">Replace</button>
     </div>
 
     <div v-if="lastWrite" class="out written" role="status">
       <p class="line">
-        <b class="ok">Written</b> to
-        <span
-          class="written-path"
-          :title="`${lastWrite.remote_path}\nA copy is kept on this laptop: ${lastWrite.local_path}`"
-          >{{ lastWrite.remote_path }}</span
-        >
+        <b class="ok">Saved</b> to
+        <span class="written-path" :title="lastWrite.path">{{ lastWrite.relative_path }}</span>
       </p>
-      <p v-if="nextStep" class="line">
-        <template v-for="(part, i) in nextStepParts" :key="i"
+      <p v-for="(parts, n) in nextStepLines" :key="n" class="line">
+        <template v-for="(part, i) in parts" :key="i"
           ><code v-if="part.code">{{ part.text }}</code
           ><template v-else>{{ part.text }}</template></template
         >
@@ -226,26 +206,6 @@ const nextStepParts = computed(() =>
   letter-spacing: 0.06em;
   color: var(--text2);
   font-weight: 700;
-}
-.row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-}
-select {
-  min-width: 9.5rem;
-  background: var(--bg2);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: var(--r);
-  padding: 0.35rem 0.5rem;
-  font-family: var(--sans);
-  font-size: var(--t-md);
-}
-select:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 .folder input {
   width: 11rem;
@@ -307,12 +267,14 @@ select:focus {
   color: var(--text2);
 }
 .none {
+  margin: 0;
   color: var(--text2);
   font-size: var(--t-sm);
   padding: 0.4rem 0;
 }
-.none a {
-  color: var(--accent);
+.none code {
+  font-family: var(--mono);
+  color: var(--text);
 }
 .go {
   display: flex;

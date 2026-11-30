@@ -1,35 +1,39 @@
 /**
- * The write block's state on the sbatchman store: the one shared cluster
- * (destination), the staging path the backend computes for it, and why Write
- * files is disabled. Mocks the API client, the true I/O boundary.
+ * The write block's state on the sbatchman store, now local (ADR-048): why Write files is
+ * disabled (problems, no umbrella, folder) and the outcome of a write into the umbrella clone.
+ * Mocks the API client, the true I/O boundary.
  */
 import { createPinia, setActivePinia } from "pinia";
 import { nextTick } from "vue";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/api/client", () => ({
   api: {
-    sbatchman: {
-      write: vi.fn(),
-      stagingPath: vi.fn(),
-      target: vi.fn().mockRejectedValue(new Error("no target in this spec")),
-      campaigns: {},
-    },
+    umbrella: { info: vi.fn(), write: vi.fn() },
+    local: { benchmarks: vi.fn().mockRejectedValue(new Error("no catalog in this spec")) },
+    sbatchman: { campaigns: {} },
   },
   ApiError: class ApiError extends Error {},
 }));
 
 import { api, ApiError } from "@/api/client";
+import type { UmbrellaInfo } from "@/api/types";
 import { emptyApp } from "@/lib/config";
-import { STAGING_DEBOUNCE_MS, useSbatchmanStore } from "@/stores/sbatchman";
+import { useSbatchmanStore } from "@/stores/sbatchman";
 
-const stagingMock = vi.mocked(api.sbatchman.stagingPath);
+const infoMock = vi.mocked(api.umbrella.info);
+const writeMock = vi.mocked(api.umbrella.write);
 
-/** Let the store's watchers run, the path preview's debounce elapse and promises settle. */
-async function settle(): Promise<void> {
-  await nextTick();
-  await vi.advanceTimersByTimeAsync(STAGING_DEBOUNCE_MS);
-}
+const UMBRELLA: UmbrellaInfo = {
+  ok: true,
+  reason: "",
+  root: "/home/u/umbrella",
+  template: "configs/clusters.yaml",
+  configs_ref: "../../.local/configs.yaml",
+  benchmarks: ["blink", "qe"],
+  clusters: [{ name: "leonardo", configs: ["crab_run_{nodes}"] }],
+  configs_names: ["crab_run_{nodes}"],
+};
 
 function makeWritable(store: ReturnType<typeof useSbatchmanStore>): void {
   const g = store.groups[0];
@@ -41,229 +45,173 @@ function makeWritable(store: ReturnType<typeof useSbatchmanStore>): void {
   g.draft.experiments[0].apps.push(app);
 }
 
+async function writableStore() {
+  infoMock.mockResolvedValue(UMBRELLA);
+  const store = useSbatchmanStore();
+  makeWritable(store);
+  await store.loadUmbrella();
+  return store;
+}
+
 beforeEach(() => {
   setActivePinia(createPinia());
-  stagingMock.mockReset();
-  vi.useFakeTimers();
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-});
-
-describe("staging path", () => {
-  it("asks no one while no cluster is chosen", async () => {
-    const store = useSbatchmanStore();
-    store.name = "Pilot A2A";
-    await settle();
-
-    expect(stagingMock).not.toHaveBeenCalled();
-    expect(store.stagingPath).toBe("");
-  });
-
-  it("is fetched for the chosen cluster and the campaign name", async () => {
-    stagingMock.mockResolvedValue({ path: "~/CRAB/.web_staging/pilot-a2a.yaml" });
-    const store = useSbatchmanStore();
-    store.name = "Pilot A2A";
-    store.destination = "leonardo";
-    await settle();
-
-    expect(stagingMock).toHaveBeenCalledWith("leonardo", "Pilot A2A", undefined);
-    expect(store.stagingPath).toBe("~/CRAB/.web_staging/pilot-a2a.yaml");
-  });
-
-  it("is fetched again when the name changes", async () => {
-    stagingMock.mockResolvedValueOnce({ path: "~/CRAB/.web_staging/a.yaml" });
-    stagingMock.mockResolvedValueOnce({ path: "~/CRAB/.web_staging/b.yaml" });
-    const store = useSbatchmanStore();
-    store.destination = "leonardo";
-    store.name = "a";
-    await settle();
-    store.name = "b";
-    await settle();
-
-    expect(stagingMock).toHaveBeenLastCalledWith("leonardo", "b", undefined);
-    expect(store.stagingPath).toBe("~/CRAB/.web_staging/b.yaml");
-  });
-
-  it("is cleared when the cluster is cleared", async () => {
-    stagingMock.mockResolvedValue({ path: "~/CRAB/.web_staging/campaign.yaml" });
-    const store = useSbatchmanStore();
-    store.destination = "leonardo";
-    await settle();
-    store.destination = "";
-    await settle();
-
-    expect(store.stagingPath).toBe("");
-  });
-
-  it("ignores a slow answer for a cluster that is no longer chosen", async () => {
-    let resolveOld: (v: { path: string }) => void = () => {};
-    stagingMock.mockReturnValueOnce(new Promise((r) => (resolveOld = r)));
-    stagingMock.mockResolvedValueOnce({ path: "/lumi/campaign.yaml" });
-    const store = useSbatchmanStore();
-    store.destination = "leonardo";
-    await settle();
-    store.destination = "lumi";
-    await settle();
-    resolveOld({ path: "/leonardo/campaign.yaml" });
-    await settle();
-
-    expect(store.stagingPath).toBe("/lumi/campaign.yaml");
-  });
-
-  it("is empty, not an error banner, when the lookup fails", async () => {
-    stagingMock.mockRejectedValue(new Error("boom"));
-    const store = useSbatchmanStore();
-    store.destination = "leonardo";
-    await settle();
-
-    expect(store.stagingPath).toBe("");
-    expect(store.error).toBeNull();
-  });
-});
-
-describe("shared cluster choice", () => {
-  it("syncDestination picks the first connected cluster when none is chosen", () => {
-    const store = useSbatchmanStore();
-    store.syncDestination(["leonardo", "lumi"]);
-    expect(store.destination).toBe("leonardo");
-  });
-
-  it("syncDestination keeps a choice that is still connected", () => {
-    const store = useSbatchmanStore();
-    store.destination = "lumi";
-    store.syncDestination(["leonardo", "lumi"]);
-    expect(store.destination).toBe("lumi");
-  });
-
-  it("syncDestination moves off a cluster that disconnected", () => {
-    const store = useSbatchmanStore();
-    store.destination = "lumi";
-    store.syncDestination(["leonardo"]);
-    expect(store.destination).toBe("leonardo");
-  });
-
-  it("syncDestination clears the choice when nothing is connected", () => {
-    const store = useSbatchmanStore();
-    store.destination = "lumi";
-    store.syncDestination([]);
-    expect(store.destination).toBe("");
-  });
+  infoMock.mockReset();
+  writeMock.mockReset();
 });
 
 describe("write block", () => {
-  it("blocks on the problem count while the campaign has issues", () => {
+  it("blocks on the problem count while the jobs file has issues", async () => {
+    infoMock.mockResolvedValue(UMBRELLA);
     const store = useSbatchmanStore();
-    store.destination = "leonardo";
+    await store.loadUmbrella();
 
     expect(store.issues.length).toBeGreaterThan(0);
     expect(store.writeBlock).toEqual({ kind: "issues", count: store.issues.length });
     expect(store.canWrite).toBe(false);
   });
 
-  it("blocks on the missing cluster once the campaign is clean", () => {
+  it("blocks on the missing umbrella once the jobs file is clean, with the reason", () => {
     const store = useSbatchmanStore();
     makeWritable(store);
 
     expect(store.issues).toEqual([]);
-    expect(store.writeBlock).toEqual({ kind: "no-cluster" });
+    expect(store.writeBlock).toMatchObject({ kind: "no-umbrella" });
     expect(store.canWrite).toBe(false);
   });
 
-  it("does not block when there is a cluster and no problem", () => {
+  it("carries the server's reason when the umbrella was not found", async () => {
+    infoMock.mockResolvedValue({
+      ...UMBRELLA,
+      ok: false,
+      reason: "This is not an umbrella folder. Start crab web from the umbrella folder.",
+      root: "",
+    });
     const store = useSbatchmanStore();
     makeWritable(store);
-    store.destination = "leonardo";
+    await store.loadUmbrella();
+
+    expect(store.writeBlock).toEqual({
+      kind: "no-umbrella",
+      message: "This is not an umbrella folder. Start crab web from the umbrella folder.",
+    });
+  });
+
+  it("reads a failed lookup as no umbrella, with the error as the reason and no banner", async () => {
+    infoMock.mockRejectedValue(Object.assign(new ApiError("boom"), { code: "x", status: 500 }));
+    const store = useSbatchmanStore();
+    await store.loadUmbrella();
+
+    expect(store.isUmbrella).toBe(false);
+    expect(store.umbrella?.reason).toBe("boom");
+    expect(store.error).toBeNull();
+  });
+
+  it("does not block when there is an umbrella and no problem", async () => {
+    const store = await writableStore();
 
     expect(store.writeBlock).toBeNull();
     expect(store.canWrite).toBe(true);
   });
 
-  it("cannot write while busy", () => {
-    const store = useSbatchmanStore();
-    makeWritable(store);
-    store.destination = "leonardo";
+  it("cannot write while busy", async () => {
+    const store = await writableStore();
     store.busy = true;
 
     expect(store.writeBlock).toBeNull();
     expect(store.canWrite).toBe(false);
   });
+
+  it("refuses to write without an umbrella and says why", async () => {
+    const store = useSbatchmanStore();
+    makeWritable(store);
+
+    expect(await store.write()).toBe(false);
+
+    expect(writeMock).not.toHaveBeenCalled();
+    expect(store.error).toContain("source env.sh");
+  });
 });
 
 describe("write result", () => {
-  const writeMock = vi.mocked(api.sbatchman.write);
   const result = {
-    local_path: "/data/20260101T000000Z-pilot.yaml",
-    remote_path: "/c/pilot.yaml",
+    path: "/home/u/umbrella/benchmarks/blink/campaign.yaml",
+    relative_path: "benchmarks/blink/campaign.yaml",
+    folder: "blink",
+    file: "campaign.yaml",
     new_folder: false,
   };
 
   function conflict(): Error {
-    return Object.assign(new ApiError("A campaign file named pilot.yaml already exists."), {
+    return Object.assign(new ApiError("benchmarks/blink/campaign.yaml already exists."), {
       code: "conflict",
       status: 409,
     });
   }
 
-  function writableStore() {
-    const store = useSbatchmanStore();
-    makeWritable(store);
-    store.destination = "leonardo";
-    return store;
-  }
-
-  beforeEach(() => {
-    writeMock.mockReset();
-    stagingMock.mockResolvedValue({ path: "~/CRAB/.web_staging/campaign.yaml" });
-  });
-
   it("is kept after a successful write", async () => {
     writeMock.mockResolvedValue(result);
-    const store = writableStore();
+    const store = await writableStore();
 
     expect(await store.write()).toBe(true);
-    await settle();
+    await nextTick();
 
     expect(store.lastWrite).toEqual(result);
     expect(store.needsOverwrite).toBe(false);
   });
 
-  it("is cleared when the campaign YAML changes afterwards", async () => {
+  it("sends the folder, the name and the YAML, overwrite off by default", async () => {
     writeMock.mockResolvedValue(result);
-    const store = writableStore();
+    const store = await writableStore();
     await store.write();
-    await settle();
+
+    expect(writeMock).toHaveBeenCalledWith("blink", store.name, store.yaml, false);
+  });
+
+  it("sends the folder the user typed, trimmed", async () => {
+    writeMock.mockResolvedValue({ ...result, folder: "mine", new_folder: true });
+    const store = await writableStore();
+    store.benchmark = " mine ";
+    await store.write();
+
+    expect(writeMock).toHaveBeenCalledWith("mine", store.name, store.yaml, false);
+  });
+
+  it("is cleared when the jobs file YAML changes afterwards", async () => {
+    writeMock.mockResolvedValue(result);
+    const store = await writableStore();
+    await store.write();
 
     store.groups[0].draft.numnodes = "4";
-    await settle();
+    await nextTick();
 
     expect(store.lastWrite).toBeNull();
   });
 
-  it("is cleared when the campaign is renamed", async () => {
+  it("is cleared when the jobs file is renamed", async () => {
     writeMock.mockResolvedValue(result);
-    const store = writableStore();
+    const store = await writableStore();
     await store.write();
-    await settle();
 
     store.name = "another name";
-    await settle();
+    await nextTick();
 
     expect(store.lastWrite).toBeNull();
   });
 
-  it("is sent with the overwrite flag off by default", async () => {
+  it("is cleared when the folder changes", async () => {
     writeMock.mockResolvedValue(result);
-    const store = writableStore();
+    const store = await writableStore();
     await store.write();
 
-    expect(writeMock).toHaveBeenCalledWith("leonardo", store.yaml, store.name, false, undefined);
+    store.benchmark = "qe";
+    await nextTick();
+
+    expect(store.lastWrite).toBeNull();
   });
 
   it("turns a 409 into a replace question instead of an error", async () => {
     writeMock.mockRejectedValueOnce(conflict());
-    const store = writableStore();
+    const store = await writableStore();
 
     expect(await store.write()).toBe(false);
 
@@ -275,25 +223,50 @@ describe("write result", () => {
   it("re-sends the same write with overwrite on when the user agrees", async () => {
     writeMock.mockRejectedValueOnce(conflict());
     writeMock.mockResolvedValueOnce(result);
-    const store = writableStore();
+    const store = await writableStore();
     await store.write();
 
     expect(await store.write({ overwrite: true })).toBe(true);
 
-    expect(writeMock).toHaveBeenLastCalledWith("leonardo", store.yaml, store.name, true, undefined);
+    expect(writeMock).toHaveBeenLastCalledWith("blink", store.name, store.yaml, true);
     expect(store.needsOverwrite).toBe(false);
     expect(store.lastWrite).toEqual(result);
   });
 
   it("drops the replace question when the YAML changes", async () => {
     writeMock.mockRejectedValueOnce(conflict());
-    const store = writableStore();
+    const store = await writableStore();
     await store.write();
 
     store.groups[0].draft.numnodes = "4";
-    await settle();
+    await nextTick();
 
     expect(store.needsOverwrite).toBe(false);
+  });
+
+  it("drops the replace question when the folder changes", async () => {
+    writeMock.mockRejectedValueOnce(conflict());
+    const store = await writableStore();
+    await store.write();
+    expect(store.needsOverwrite).toBe(true);
+
+    store.benchmark = "qe";
+    await nextTick();
+
+    expect(store.needsOverwrite).toBe(false);
+  });
+
+  it("does not replace for a jobs file other than the one the 409 belonged to", async () => {
+    writeMock.mockRejectedValueOnce(conflict());
+    writeMock.mockResolvedValueOnce(result);
+    const store = await writableStore();
+    await store.write();
+
+    // Edited, and Replace pressed before the watcher in the store has run.
+    store.groups[0].draft.numnodes = "4";
+    await store.write({ overwrite: true });
+
+    expect(writeMock).toHaveBeenLastCalledWith("blink", store.name, store.yaml, false);
   });
 
   /** A write that stays in flight until the returned function settles it. */
@@ -309,12 +282,12 @@ describe("write result", () => {
     return (o) => finish(o);
   }
 
-  it("discards a success that arrives after the campaign was edited", async () => {
-    const store = writableStore();
+  it("discards a success that arrives after the jobs file was edited", async () => {
+    const store = await writableStore();
     const finish = pendingWrite();
     const done = store.write();
     store.groups[0].draft.numnodes = "4";
-    await settle();
+    await nextTick();
     finish({ ok: true });
 
     expect(await done).toBe(false);
@@ -323,12 +296,12 @@ describe("write result", () => {
     expect(store.busy).toBe(false);
   });
 
-  it("discards a 409 that arrives after the campaign was renamed", async () => {
-    const store = writableStore();
+  it("discards a 409 that arrives after the jobs file was renamed", async () => {
+    const store = await writableStore();
     const finish = pendingWrite();
     const done = store.write();
     store.name = "another name";
-    await settle();
+    await nextTick();
     finish({ ok: false, err: conflict() });
     await done;
 
@@ -336,12 +309,12 @@ describe("write result", () => {
     expect(store.error).toBeNull();
   });
 
-  it("discards an error that arrives after the cluster was switched", async () => {
-    const store = writableStore();
+  it("discards an error that arrives after the folder was changed", async () => {
+    const store = await writableStore();
     const finish = pendingWrite();
     const done = store.write();
-    store.destination = "lumi";
-    await settle();
+    store.benchmark = "qe";
+    await nextTick();
     finish({ ok: false, err: new Error("boom") });
     await done;
 
@@ -349,49 +322,18 @@ describe("write result", () => {
     expect(store.lastWrite).toBeNull();
   });
 
-  it("drops the replace question when the cluster is switched", async () => {
-    writeMock.mockRejectedValueOnce(conflict());
-    const store = writableStore();
-    await store.write();
-    expect(store.needsOverwrite).toBe(true);
-
-    store.destination = "lumi";
-    await settle();
-
-    expect(store.needsOverwrite).toBe(false);
-  });
-
-  it("does not replace for a campaign other than the one the 409 belonged to", async () => {
-    writeMock.mockRejectedValueOnce(conflict());
-    writeMock.mockResolvedValueOnce(result);
-    const store = writableStore();
-    await store.write();
-
-    // Edited, and Replace pressed before the watcher in the store has run.
-    store.groups[0].draft.numnodes = "4";
-    await store.write({ overwrite: true });
-
-    expect(writeMock).toHaveBeenLastCalledWith(
-      "leonardo",
-      store.yaml,
-      store.name,
-      false,
-      undefined,
-    );
-  });
-
   it("still shows any other error as before", async () => {
     writeMock.mockRejectedValueOnce(
-      Object.assign(new ApiError("The campaign file has no `jobs` section."), {
+      Object.assign(new ApiError("The jobs file has no `jobs` section."), {
         code: "input_error",
         status: 422,
       }),
     );
-    const store = writableStore();
+    const store = await writableStore();
 
     expect(await store.write()).toBe(false);
 
-    expect(store.error).toBe("The campaign file has no `jobs` section.");
+    expect(store.error).toBe("The jobs file has no `jobs` section.");
     expect(store.needsOverwrite).toBe(false);
   });
 });

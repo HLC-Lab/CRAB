@@ -253,20 +253,21 @@ export type ExperimentRunStatusList = components["schemas"]["ExperimentRunStatus
 
 // -- SbatchMan campaign generator --------------------------------
 
-/** POST /api/sbatchman/write — local + remote paths of the persisted jobs YAML. */
-export type SbatchmanWriteResult = components["schemas"]["WriteResponse"];
-
-/** GET /api/sbatchman/staging-path — where Write files will put the campaign YAML. */
-export type SbatchmanStagingPath = components["schemas"]["StagingPathResponse"];
-
-/** GET /api/sbatchman/target: whether the cluster is an umbrella install, with the config
- * names and benchmark folders it offers. */
-export type SbatchmanTarget = components["schemas"]["TargetResponse"];
-
 /** /api/sbatchman/campaigns — saved campaign drafts. `spec` is opaque
  * here (the backend never validates it); `stores/sbatchman.ts` casts it to its
  * own typed `CampaignSpec` shape on load. */
 export type CampaignEntry = components["schemas"]["CampaignEntry"];
+
+// -- The local umbrella clone --------------------------------------
+
+/** GET /api/umbrella: the clone the dashboard works on (ok: false with a reason when there is none). */
+export type UmbrellaInfo = components["schemas"]["UmbrellaInfo"];
+
+/** GET /api/umbrella/jobs-files: one `benchmarks/<folder>/<file>.yaml` of the clone. */
+export type JobsFileEntry = components["schemas"]["JobsFileEntry"];
+
+/** POST /api/umbrella/jobs-files: where the jobs file was written. */
+export type JobsFileWritten = components["schemas"]["JobsFileWritten"];
 
 // -- Wrappers page -------------------------------------------------
 

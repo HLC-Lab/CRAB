@@ -10,8 +10,9 @@ import { CONFIG_SCHEMA_VERSION } from "@/lib/config";
 
 vi.mock("@/api/client", () => ({
   api: {
+    umbrella: { info: vi.fn(), write: vi.fn() },
+    local: { benchmarks: vi.fn().mockRejectedValue(new Error("no catalog in this spec")) },
     sbatchman: {
-      write: vi.fn(),
       campaigns: {
         list: vi.fn(),
         get: vi.fn(),
@@ -44,7 +45,8 @@ const createMock = vi.mocked(api.sbatchman.campaigns.create);
 const updateMock = vi.mocked(api.sbatchman.campaigns.update);
 const duplicateMock = vi.mocked(api.sbatchman.campaigns.duplicate);
 const removeMock = vi.mocked(api.sbatchman.campaigns.remove);
-const writeMock = vi.mocked(api.sbatchman.write);
+const writeMock = vi.mocked(api.umbrella.write);
+const infoMock = vi.mocked(api.umbrella.info);
 
 function group(tag: string): GroupState {
   const draft = emptyDraft();
@@ -345,7 +347,6 @@ describe("sbatchman store: write is gated on validation", () => {
 
   it("a fresh campaign reports issues and write() refuses without calling the API", async () => {
     const store = useSbatchmanStore();
-    store.destination = "cluster-a";
 
     expect(store.issues.length).toBeGreaterThan(0);
     const ok = await store.write();
@@ -356,9 +357,19 @@ describe("sbatchman store: write is gated on validation", () => {
   });
 
   it("a valid campaign writes", async () => {
-    writeMock.mockResolvedValueOnce({ path: "/remote/x.yaml" } as never);
+    writeMock.mockResolvedValueOnce({ path: "/umbrella/x.yaml" } as never);
+    infoMock.mockResolvedValue({
+      ok: true,
+      reason: "",
+      root: "/umbrella",
+      template: "configs/clusters.yaml",
+      configs_ref: "../../.local/configs.yaml",
+      benchmarks: ["blink"],
+      clusters: [],
+      configs_names: [],
+    });
     const store = useSbatchmanStore();
-    store.destination = "cluster-a";
+    await store.loadUmbrella();
     makeValid(store);
 
     expect(store.issues).toEqual([]);

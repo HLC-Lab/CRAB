@@ -18,6 +18,8 @@ import type {
   FetchStatus,
   Health,
   JobDetail,
+  JobsFileEntry,
+  JobsFileWritten,
   JobListItem,
   JobLogs,
   LibraryEntry,
@@ -31,12 +33,10 @@ import type {
   ResultsData,
   ResultsIndex,
   SavedEntry,
-  SbatchmanStagingPath,
-  SbatchmanTarget,
-  SbatchmanWriteResult,
   StepResult,
   SubmissionAccepted,
   SubmissionStatus,
+  UmbrellaInfo,
   UseCaseReport,
   WrapperSource,
   WrapperSummary,
@@ -257,31 +257,6 @@ export const api = {
   },
 
   sbatchman: {
-    // `benchmark` is the folder under an umbrella install's `benchmarks/`. Leave it undefined
-    // for none: the server refuses an empty name.
-    write: (
-      profileName: string,
-      yaml: string,
-      name: string,
-      overwrite = false,
-      benchmark?: string,
-    ) =>
-      request<SbatchmanWriteResult>("/api/sbatchman/write", {
-        method: "POST",
-        body: JSON.stringify({ profile_name: profileName, yaml, name, overwrite, benchmark }),
-      }),
-
-    stagingPath: (profileName: string, name: string, benchmark?: string) =>
-      request<SbatchmanStagingPath>(
-        `/api/sbatchman/staging-path?profile_name=${encodeURIComponent(profileName)}&name=${encodeURIComponent(name)}` +
-          (benchmark === undefined ? "" : `&benchmark=${encodeURIComponent(benchmark)}`),
-      ),
-
-    target: (profileName: string) =>
-      request<SbatchmanTarget>(
-        `/api/sbatchman/target?profile_name=${encodeURIComponent(profileName)}`,
-      ),
-
     campaigns: {
       list: () => request<CampaignEntry[]>("/api/sbatchman/campaigns"),
       get: (id: string) =>
@@ -305,5 +280,16 @@ export const api = {
           method: "DELETE",
         }),
     },
+  },
+
+  // The umbrella clone on this machine: where jobs files are read and written.
+  umbrella: {
+    info: () => request<UmbrellaInfo>("/api/umbrella"),
+    jobsFiles: () => request<JobsFileEntry[]>("/api/umbrella/jobs-files"),
+    write: (folder: string, name: string, yaml: string, overwrite = false) =>
+      request<JobsFileWritten>("/api/umbrella/jobs-files", {
+        method: "POST",
+        body: JSON.stringify({ folder, name, yaml, overwrite }),
+      }),
   },
 };

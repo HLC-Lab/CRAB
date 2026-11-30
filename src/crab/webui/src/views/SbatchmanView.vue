@@ -2,13 +2,12 @@
 // SbatchMan campaign authoring: a rail with the Jobs file settings entry and the
 // job groups, the selected group as three numbered cards (1 Group, 2 Variables,
 // 3 Experiment: the CRAB experiment template via the now-decoupled
-// ExperimentPane/AllocationEditor), a live YAML preview, and writing it to a
-// connected cluster. Launching
-// is SbatchMan's job (ADR-026): this view never triggers `sbatchman launch`.
-import { computed, nextTick, onMounted, ref, watch, watchEffect } from "vue";
+// ExperimentPane/AllocationEditor), a live YAML preview, and writing it to
+// the local umbrella clone (ADR-048). Launching is SbatchMan's job (ADR-026): this view never
+// triggers `sbatchman launch`.
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { VARIABLES_COPY, campaignFileName, variableRows } from "@/lib/sbatchman";
 import { useSbatchmanStore } from "@/stores/sbatchman";
-import { useRemotesStore } from "@/stores/remotes";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import CampaignLibraryBar from "@/components/sbatchman/CampaignLibraryBar.vue";
 import CampaignBar from "@/components/sbatchman/CampaignBar.vue";
@@ -21,7 +20,6 @@ import WriteTarget from "@/components/sbatchman/WriteTarget.vue";
 import ExperimentPane from "@/components/author/ExperimentPane.vue";
 
 const store = useSbatchmanStore();
-const remotes = useRemotesStore();
 
 type View = { kind: "campaign" | "group" };
 const view = ref<View>({ kind: "campaign" });
@@ -39,13 +37,6 @@ const varRows = computed(() =>
   variableRows(store.campaign, store.campaign.groups[store.selected] ?? store.campaign.groups[0]),
 );
 
-// One cluster choice for the whole page: the write target is also where the
-// wrapper picker reads its catalog from.
-const connectedClusters = computed(() =>
-  remotes.items.filter((r) => r.connected).map((r) => r.name),
-);
-watchEffect(() => store.syncDestination(connectedClusters.value));
-
 const showPreview = ref(true);
 
 // While the bar shows the result of a write (or asks to replace a file) it is several lines
@@ -62,7 +53,7 @@ watch(hasNotice, async (on) => {
 
 onMounted(() => {
   store.loadLibrary();
-  remotes.refresh();
+  void store.loadUmbrella();
   if (store.groups.length) view.value = { kind: "group" };
 });
 
@@ -88,22 +79,20 @@ function confirmRemoveGroup(): void {
     <div ref="actionbar" class="actionbar" :class="{ loose: hasNotice }">
       <CampaignLibraryBar @new="afterNew" @opened="afterOpened" />
       <WriteTarget
-        :connected-clusters="connectedClusters"
-        :destination="store.destination"
-        :staging-path="store.stagingPath"
+        :umbrella-ok="store.isUmbrella"
+        :no-umbrella-reason="store.umbrella?.reason ?? ''"
+        :target-path="store.targetPath"
         :busy="store.busy"
         :problem-count="store.issues.length"
         :issues="store.issues"
         :can-write="store.canWrite"
-        :is-umbrella="store.target?.kind === 'umbrella'"
         :benchmark="store.benchmark"
         :default-benchmark="store.effectiveBenchmark"
-        :benchmarks="store.target?.benchmarks ?? []"
+        :benchmarks="store.umbrella?.benchmarks ?? []"
         :benchmark-problem="store.benchmarkProblem"
         :last-write="store.lastWrite"
         :next-step="store.nextStepNotice ?? ''"
         :needs-overwrite="store.needsOverwrite"
-        @update:destination="store.destination = $event"
         @update:benchmark="store.benchmark = $event"
         @write="store.write"
         @replace="store.write({ overwrite: true })"
@@ -161,7 +150,7 @@ function confirmRemoveGroup(): void {
               :exp-index="0"
               :global-allocation="group.draft.allocation"
               :global-numnodes="group.draft.numnodes"
-              :source-cluster="store.destination"
+              source-cluster=""
               hide-remove
               hide-cluster-select
             />

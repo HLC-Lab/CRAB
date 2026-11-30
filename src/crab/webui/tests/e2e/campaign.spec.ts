@@ -1,6 +1,7 @@
 // Campaign editor flow on the sbatchman branch, against a real
-// `crab web` on throwaway data dirs (playwright.config.ts). No cluster needed:
-// validation, the YAML preview, save, and the delete warning are all local.
+// `crab web` on throwaway data dirs and a throwaway umbrella clone (playwright.config.ts). No
+// cluster needed: validation, the YAML preview, save, the write into the umbrella and the delete
+// warning are all local.
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import yaml from "js-yaml";
@@ -10,7 +11,7 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   await expect(page).toHaveURL(/\/sbatchman/);
 
   const preview = page.locator("aside.yamlpane");
-  const writeBar = page.getByRole("region", { name: "Write to cluster" });
+  const writeBar = page.getByRole("region", { name: "Write to umbrella" });
   const write = writeBar.getByRole("button", { name: "Write files" });
 
   // A fresh campaign is not writable, and says why: the count sits next to the
@@ -35,8 +36,8 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   await expect(page.getByText("Sample tags:")).toBeVisible();
   await page.getByRole("button", { name: "+ Add app" }).click();
   await page.getByTitle("Choose or change the wrapper").click();
-  await page.getByPlaceholder(/Search wrappers/).fill("blink/a2a_b.py");
-  await page.getByRole("button", { name: /\+ Add "blink\/a2a_b.py"/ }).click();
+  await page.getByPlaceholder(/Search wrappers/).fill("fixture/path_app.py");
+  await page.getByRole("button", { name: /\+ Add "fixture\/path_app.py"/ }).click();
 
   await expect(writeBar.getByRole("button", { name: /problems?/ })).toHaveCount(0);
   // The header names the file the campaign gets on the cluster: the backend's slug of the
@@ -59,8 +60,32 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   };
   expect(doc.jobs[0]).toMatchObject({ tag: "e2e_{nodes}", config: "cpu" });
 
-  // Save: the notice shows at the top of the page, not only inside the preview.
+  // Write: the file lands in the umbrella's benchmarks folder (the first one by default) and the
+  // notice names the next steps: sync, then launch on the cluster. Nothing is launched.
   await page.getByPlaceholder("Campaign name").fill("e2e campaign");
+  await page.locator(".var-row").last().getByTitle("Remove variable").click();
+  await expect(write).toBeEnabled();
+  await write.click();
+  const saved = writeBar.locator(".written-path");
+  await expect(saved).toHaveText("benchmarks/blink/e2e-campaign.yaml");
+  await expect(writeBar.getByText("Not launched yet.")).toBeVisible();
+  await expect(writeBar.getByText("sbatchman sync")).toBeVisible();
+  await expect(
+    writeBar.getByText("cd benchmarks/blink && sbatchman launch -f e2e-campaign.yaml --dry-run"),
+  ).toBeVisible();
+  const onDisk = yaml.load(readFileSync((await saved.getAttribute("title"))!, "utf8")) as {
+    jobs: Array<{ tag: string; config: string }>;
+  };
+  expect(onDisk.jobs[0]).toMatchObject({ tag: "e2e_{nodes}", config: "cpu" });
+
+  // Writing the same name again asks before replacing the file.
+  await page.getByLabel("SbatchMan config").fill("cpu2");
+  await write.click();
+  await expect(writeBar.getByText("This file already exists in the umbrella.")).toBeVisible();
+  await writeBar.getByRole("button", { name: "Replace" }).click();
+  await expect(saved).toHaveText("benchmarks/blink/e2e-campaign.yaml");
+
+  // Save: the notice shows at the top of the page, not only inside the preview.
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.locator("p.banner.info")).toContainText('Saved "e2e campaign"');
 
@@ -165,27 +190,8 @@ test("shared variables are edited in Jobs file settings and read only in the gro
 });
 
 // ---- Umbrella-ready files ------------------------------------------------------------------
-// A local cluster stands in for the target: the write itself is the plain path (a local
-// transport is never an umbrella), so the file is read back from disk. The umbrella half of the
-// page (folder field, config suggestions, derived configs: value) runs against a stubbed
-// /target answer; the real umbrella write is covered by tests/test_web_sbatchman.py.
-const LOCAL = "e2e-local";
-
-async function token(page: Page): Promise<string> {
-  return (await page.locator('meta[name="crab-token"]').getAttribute("content")) ?? "";
-}
-
-/** A connected local cluster, removed again by the returned function (other specs expect none). */
-async function connectLocal(page: Page): Promise<() => Promise<void>> {
-  await page.goto("/");
-  const headers = { "x-crab-token": await token(page) };
-  await page.request.post("/api/remotes", { headers, data: { name: LOCAL, transport: "local" } });
-  const connected = await page.request.post(`/api/remotes/${LOCAL}/connect`, { headers });
-  expect(connected.ok()).toBe(true);
-  return async () => {
-    await page.request.delete(`/api/remotes/${LOCAL}`, { headers });
-  };
-}
+// The page works on the throwaway umbrella clone of playwright.config.ts (two benchmark folders
+// and a configs template with one cluster block); the files it writes are read back from disk.
 
 /** A QE-like group: a config, one app, and the wrapper attributes that need $CRAB_ROOT. */
 async function fillQeGroup(page: Page): Promise<void> {
@@ -209,87 +215,62 @@ async function fillQeGroup(page: Page): Promise<void> {
 test("a QE-like campaign is written with the configs key and an unquoted heredoc", async ({
   page,
 }) => {
-  const disconnect = await connectLocal(page);
-  try {
-    await page.goto("/sbatchman");
-    await fillQeGroup(page);
-    await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();
-    await page.getByLabel("Configs file").fill("../../.local/configs.x.yaml");
+  await page.goto("/sbatchman");
+  await fillQeGroup(page);
+  await page.getByPlaceholder("Campaign name").fill("qe alone");
+  await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();
+  await page.getByLabel("Configs file").fill("../../.local/configs.x.yaml");
 
-    const preview = page.locator("aside.yamlpane pre");
-    await expect(preview).toContainText("configs: ../../.local/configs.x.yaml");
-    await expect(preview).toContainText("<<JSON");
-    await expect(preview).not.toContainText("<<'JSON'");
-    await expect(preview).toContainText(
-      '"input_file": "$CRAB_ROOT/examples/sbatchman/qe/si-scf.in"',
-    );
-    // A plain install has no benchmark folder to ask for.
-    await expect(page.getByLabel("Benchmark folder")).toHaveCount(0);
+  const preview = page.locator("aside.yamlpane pre");
+  await expect(preview).toContainText("configs: ../../.local/configs.x.yaml");
+  await expect(preview).toContainText("<<JSON");
+  await expect(preview).not.toContainText("<<'JSON'");
+  await expect(preview).toContainText('"input_file": "$CRAB_ROOT/examples/sbatchman/qe/si-scf.in"');
 
-    const writeBar = page.getByRole("region", { name: "Write to cluster" });
-    await writeBar.getByRole("button", { name: "Write files" }).click();
-    const written = await writeBar.locator(".written-path").first().innerText();
-    const doc = yaml.load(readFileSync(written, "utf8")) as {
-      configs: string;
-      jobs: Array<{ config: string; preprocess: string }>;
-    };
-    expect(Object.keys(doc)[0]).toBe("configs");
-    expect(doc.configs).toBe("../../.local/configs.x.yaml");
-    expect(doc.jobs[0].config).toBe("crab_qe_2");
-    expect(doc.jobs[0].preprocess).toContain('config.json" <<JSON\n');
-  } finally {
-    await disconnect();
-  }
+  const writeBar = page.getByRole("region", { name: "Write to umbrella" });
+  await writeBar.getByLabel("Benchmark folder").fill("qe");
+  await writeBar.getByRole("button", { name: "Write files" }).click();
+  const saved = writeBar.locator(".written-path");
+  await expect(saved).toHaveText("benchmarks/qe/qe-alone.yaml");
+  const doc = yaml.load(readFileSync((await saved.getAttribute("title"))!, "utf8")) as {
+    configs: string;
+    jobs: Array<{ config: string; preprocess: string }>;
+  };
+  expect(Object.keys(doc)[0]).toBe("configs");
+  expect(doc.configs).toBe("../../.local/configs.x.yaml");
+  expect(doc.jobs[0].config).toBe("crab_qe_2");
+  expect(doc.jobs[0].preprocess).toContain('config.json" <<JSON\n');
 });
 
-test("on an umbrella cluster the page suggests configs and folders and derives configs:", async ({
+test("the page suggests the umbrella's folders and configs and derives configs:", async ({
   page,
 }) => {
-  const disconnect = await connectLocal(page);
-  try {
-    await page.route("**/api/sbatchman/target?*", (route) =>
-      route.fulfill({
-        json: {
-          kind: "umbrella",
-          root: "/srv/umbrella",
-          configs_file: "/srv/umbrella/.local/configs.x.yaml",
-          configs_names: ["crab_run_{nodes}", "crab_qe_{nodes}"],
-          benchmarks: ["blink", "qe"],
-        },
-      }),
-    );
-    const firstPreview = page.waitForRequest(/staging-path.*benchmark=blink/);
-    await page.goto("/sbatchman");
-    await firstPreview;
+  await page.goto("/sbatchman");
 
-    // The folder defaults to the first existing one and offers the others.
-    const folder = page.getByLabel("Benchmark folder");
-    await expect(folder).toHaveAttribute("placeholder", "blink");
-    await expect(page.locator("#benchmark-folders option")).toHaveCount(2);
-    await expect(page.locator("#sbatchman-config-names option")).toHaveCount(2);
-    const typed = page.waitForRequest(/staging-path.*benchmark=fresh/);
-    await folder.fill("fresh");
-    await typed;
+  // The folder defaults to the first existing one and offers the others.
+  const folder = page.getByLabel("Benchmark folder");
+  await expect(folder).toHaveAttribute("placeholder", "blink");
+  await expect(page.locator("#benchmark-folders option")).toHaveCount(2);
+  await expect(page.locator("#sbatchman-config-names option")).toHaveCount(2);
 
-    // configs: is derived from the umbrella's own file, and the field says so.
-    await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();
-    await expect(page.getByLabel("Configs file")).toHaveAttribute(
-      "placeholder",
-      "../../.local/configs.x.yaml",
-    );
-    await expect(page.locator("aside.yamlpane pre")).toContainText(
-      "configs: ../../.local/configs.x.yaml",
-    );
+  // Where the file will land follows the folder and the name.
+  const writeBar = page.getByRole("region", { name: "Write to umbrella" });
+  await expect(writeBar.locator(".staging")).toContainText("/benchmarks/blink/campaign.yaml");
+  await folder.fill("fresh");
+  await expect(writeBar.locator(".staging")).toContainText("/benchmarks/fresh/campaign.yaml");
 
-    // A folder name that is not one safe name blocks Write files and says why.
-    await folder.fill("a/b");
-    await expect(page.getByRole("alert").filter({ hasText: "benchmark folder" })).toBeVisible();
-    await expect(
-      page
-        .getByRole("region", { name: "Write to cluster" })
-        .getByRole("button", { name: "Write files" }),
-    ).toBeDisabled();
-  } finally {
-    await disconnect();
-  }
+  // configs: is derived from the umbrella's filled configs file, and the field says so.
+  await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();
+  await expect(page.getByLabel("Configs file")).toHaveAttribute(
+    "placeholder",
+    "../../.local/configs.yaml",
+  );
+  await expect(page.locator("aside.yamlpane pre")).toContainText(
+    "configs: ../../.local/configs.yaml",
+  );
+
+  // A folder name that is not one safe name blocks Write files and says why.
+  await folder.fill("a/b");
+  await expect(page.getByRole("alert").filter({ hasText: "benchmark folder" })).toBeVisible();
+  await expect(writeBar.getByRole("button", { name: "Write files" })).toBeDisabled();
 });

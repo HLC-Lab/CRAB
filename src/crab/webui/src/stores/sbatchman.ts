@@ -7,7 +7,7 @@ import { defineStore } from "pinia";
 import { computed, reactive, ref, watch } from "vue";
 import { api, ApiError } from "@/api/client";
 import { useCatalogStore } from "@/stores/catalog";
-import type { CampaignEntry, SbatchmanTarget, SbatchmanWriteResult } from "@/api/types";
+import type { CampaignEntry, JobsFileWritten, UmbrellaInfo } from "@/api/types";
 import {
   type Draft,
   emptyAllocation,
@@ -19,6 +19,7 @@ import {
   toConfig,
 } from "@/lib/config";
 import {
+  campaignFileName,
   campaignJobCount,
   composeCampaignYaml,
   groupJobCount,
@@ -36,11 +37,20 @@ function msg(e: unknown): string {
 /** Format of a saved campaign spec. A spec saved before the field existed is version 1. */
 export const CAMPAIGN_SPEC_VERSION = 1;
 
-/** How long the path preview waits for typing to pause before asking the backend. */
-export const STAGING_DEBOUNCE_MS = 300;
-
 /** The backend's rule for a benchmark folder (`remoteops/umbrella.py`): one safe name. */
 const BENCHMARK_FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/;
+
+/** What the editor shows before the server answers, and when it cannot reach the umbrella. */
+const NO_UMBRELLA: UmbrellaInfo = {
+  ok: false,
+  reason: "Start crab web from the umbrella folder (run `source env.sh` first).",
+  root: "",
+  template: "",
+  configs_ref: "",
+  benchmarks: [],
+  clusters: [],
+  configs_names: [],
+};
 
 /** A saved campaign in a format newer than this dashboard understands. */
 export class CampaignVersionError extends Error {}
@@ -129,12 +139,11 @@ function normalizeSpec(raw: unknown): CampaignSpec {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-/** What one write sent: the cluster, the campaign name and the composed YAML. */
+/** What one write sent: the jobs file name, the folder and the composed YAML. */
 interface WriteSnapshot {
-  destination: string;
   name: string;
   yaml: string;
-  benchmark: string | undefined;
+  benchmark: string;
 }
 
 export const useSbatchmanStore = defineStore("sbatchman", () => {
@@ -149,56 +158,63 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
   const keepRunFiles = ref(true);
   const saveAppOutput = ref(true);
 
-  // Destination + write state: which connected profile to push the
-  // campaign to, and the outcome of the last write round-trip. Launching is
-  // SbatchMan's job now (ADR-026): the store has no launch state.
-  const destination = ref("");
+  // Write state: the outcome of the last write into the local umbrella clone. Launching is
+  // SbatchMan's job (ADR-026): the store has no launch state.
   const busy = ref(false);
   const error = ref<string | null>(null);
-  const lastWrite = ref<SbatchmanWriteResult | null>(null);
-  // The benchmark folder that write went into (empty on a plain install): the folder field can
-  // change afterwards, the next-step command must still name where the file is.
-  const lastWriteBenchmark = ref("");
-  // The write a 409 answered ("the cluster already has this file"). The view asks whether
-  // to replace it; write({ overwrite: true }) re-sends only while the cluster, name and
-  // YAML are still the ones that write had.
+  const lastWrite = ref<JobsFileWritten | null>(null);
+  // The write a 409 answered ("the clone already has this file"). The view asks whether to
+  // replace it; write({ overwrite: true }) re-sends only while the name, folder and YAML are
+  // still the ones that write had.
   const overwriteFor = ref<WriteSnapshot | null>(null);
-  // Where Write files will put the YAML on `destination`, computed by the
-  // backend (it owns the slug and staging-dir rules). Empty until known.
-  const stagingPath = ref("");
 
-  // What the chosen cluster looks like (an umbrella install or a plain one), once known. A
-  // failed lookup leaves it null, which behaves as a plain install: authoring is never blocked.
-  const target = ref<SbatchmanTarget | null>(null);
-  // The benchmark folder as typed. Empty in an umbrella means the first existing folder.
+  // The umbrella clone this server runs in (ADR-048), once known. Null until the first answer;
+  // a failed lookup reads as "no umbrella" with the error as its reason.
+  const umbrella = ref<UmbrellaInfo | null>(null);
+  // The benchmark folder as typed. Empty means the first existing folder.
   const benchmark = ref("");
-  const isUmbrella = computed(() => target.value?.kind === "umbrella");
+  const isUmbrella = computed(() => umbrella.value?.ok === true);
   const effectiveBenchmark = computed(() => {
-    const t = target.value;
-    if (!t || t.kind !== "umbrella") return "";
-    return benchmark.value.trim() || t.benchmarks[0] || "";
+    const u = umbrella.value;
+    if (!u || !u.ok) return "";
+    return benchmark.value.trim() || u.benchmarks[0] || "";
   });
-  // What goes to the backend: the folder in an umbrella, otherwise nothing (never "").
-  const sentBenchmark = computed<string | undefined>(
-    () => (isUmbrella.value && effectiveBenchmark.value) || undefined,
-  );
   const benchmarkProblem = computed<string | null>(() => {
     if (!isUmbrella.value) return null;
     const folder = effectiveBenchmark.value;
-    if (!folder) return "Name the benchmark folder this campaign goes into.";
+    if (!folder) return "Name the benchmark folder this jobs file goes into.";
     if (!BENCHMARK_FOLDER.test(folder))
       return "The benchmark folder must be one name of letters, digits, dots, dashes and underscores, at most 60 characters, starting with a letter or digit.";
     return null;
   });
-  const configNames = computed(() => (isUmbrella.value ? (target.value?.configs_names ?? []) : []));
-  // The `configs:` value: what the user typed, else the umbrella's own configs file as the
-  // benchmark folder sees it (`benchmarks/<b>/` is two levels below the install directory).
+  const configNames = computed(() =>
+    isUmbrella.value ? (umbrella.value?.configs_names ?? []) : [],
+  );
+  // The `configs:` value: what the user typed, else the umbrella's own filled configs file as
+  // the benchmark folder sees it (`benchmarks/<b>/` is two levels below the umbrella root).
   const configsRef = computed(() => {
     const typed = configsFile.value.trim();
     if (typed) return typed;
-    const file = target.value?.kind === "umbrella" ? target.value.configs_file : "";
-    return file ? `../../.local/${file.split("/").pop()}` : "";
+    return isUmbrella.value ? (umbrella.value?.configs_ref ?? "") : "";
   });
+  // Where Save will put the file, on this machine. Empty until the folder is valid.
+  const targetPath = computed(() => {
+    const u = umbrella.value;
+    if (!u || !u.ok || benchmarkProblem.value) return "";
+    return `${u.root}/benchmarks/${effectiveBenchmark.value}/${campaignFileName(name.value)}`;
+  });
+
+  // Newest lookup wins.
+  let umbrellaRequest = 0;
+  async function loadUmbrella(): Promise<void> {
+    const mine = ++umbrellaRequest;
+    try {
+      const found = await api.umbrella.info();
+      if (mine === umbrellaRequest) umbrella.value = found;
+    } catch (e) {
+      if (mine === umbrellaRequest) umbrella.value = { ...NO_UMBRELLA, reason: msg(e) };
+    }
+  }
 
   // Campaign library: save/load, mirroring stores/author.ts.
   const library = ref<CampaignEntry[]>([]);
@@ -264,139 +280,63 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     })),
   }));
 
-  // The write target's wrapper catalog, once loaded: the same set the Author view checks
-  // against. Without a chosen cluster or a loaded list there is nothing to check.
+  // The wrapper catalog the jobs file is checked against, once loaded: the laptop's own
+  // wrappers, which are what `sbatchman sync` ships. Without a loaded list there is nothing
+  // to check.
   const catalog = useCatalogStore();
   const wrapperCatalog = computed(() => {
-    const cluster = destination.value;
-    const list = cluster ? catalog.benchmarks[cluster]?.wrappers : undefined;
+    const list = catalog.localBenchmarks?.wrappers;
     if (!list) return undefined;
-    return { cluster, wrappers: new Set(list.map((w) => w.relpath)) };
+    return { cluster: "this laptop", wrappers: new Set(list.map((w) => w.relpath)) };
   });
-  // Load it only when there is a wrapper path to check. The catalog store caches it, so this
-  // is one request per cluster.
+  // Load it only when there is a wrapper path to check. The catalog store caches it.
   const anyWrapperPath = computed(() =>
     groups.some((g) => g.draft.experiments.some((e) => e.apps.some((a) => a.path.trim()))),
   );
   watch(
-    [anyWrapperPath, destination],
+    anyWrapperPath,
     () => {
-      const cluster = destination.value;
-      if (anyWrapperPath.value && cluster && !catalog.busy[cluster])
-        catalog.loadBenchmarks(cluster);
+      if (anyWrapperPath.value && !catalog.localBusy) void catalog.loadLocalBenchmarks();
     },
     { immediate: true },
   );
 
   const yaml = computed(() => composeCampaignYaml(campaign.value));
   const currentWrite = (): WriteSnapshot => ({
-    destination: destination.value,
     name: name.value,
     yaml: yaml.value,
-    benchmark: sentBenchmark.value,
+    benchmark: effectiveBenchmark.value,
   });
   const isCurrentWrite = (w: WriteSnapshot | null): boolean =>
     w !== null &&
-    w.destination === destination.value &&
     w.name === name.value &&
     w.yaml === yaml.value &&
-    w.benchmark === sentBenchmark.value;
+    w.benchmark === effectiveBenchmark.value;
   const needsOverwrite = computed(() => isCurrentWrite(overwriteFor.value));
   const totalJobs = computed(() => campaignJobCount(campaign.value));
   // Problems that would break `sbatchman launch` or the CRAB worker; write() refuses
   // while any exist.
   const issues = computed(() => validateCampaign(campaign.value, wrapperCatalog.value));
 
-  // Why Write files is unavailable, if it is. Problems come first: the user can
-  // act on them even with a cluster connected.
+  // Why Write files is unavailable, if it is. Problems come first: the user can act on them
+  // even without an umbrella.
   type WriteBlock =
     | { kind: "issues"; count: number }
-    | { kind: "no-cluster" }
+    | { kind: "no-umbrella"; message: string }
     | { kind: "benchmark"; message: string };
   const writeBlock = computed<WriteBlock | null>(() => {
     if (issues.value.length) return { kind: "issues", count: issues.value.length };
-    if (!destination.value) return { kind: "no-cluster" };
+    if (!isUmbrella.value) {
+      return { kind: "no-umbrella", message: umbrella.value?.reason || NO_UMBRELLA.reason };
+    }
     if (benchmarkProblem.value) return { kind: "benchmark", message: benchmarkProblem.value };
     return null;
   });
   const canWrite = computed(() => writeBlock.value === null && !busy.value);
 
-  /** Keep the shared cluster choice on a connected cluster (the first one by default). */
-  function syncDestination(connected: string[]): void {
-    if (!connected.includes(destination.value)) destination.value = connected[0] ?? "";
-  }
-
-  // The cluster's target, newest lookup wins. A failed lookup reads as a plain install.
-  let targetRequest = 0;
-  async function refreshTarget(): Promise<void> {
-    const cluster = destination.value;
-    const mine = ++targetRequest;
-    if (!cluster) {
-      target.value = null;
-      return;
-    }
-    try {
-      const found = await api.sbatchman.target(cluster);
-      if (mine === targetRequest) target.value = found;
-    } catch {
-      if (mine === targetRequest) target.value = null;
-    }
-  }
-  watch(destination, () => {
-    target.value = null;
-    void refreshTarget();
-  });
-
-  // The path preview: names change per keystroke, so it waits for typing to pause
-  // (STAGING_DEBOUNCE_MS), runs one request at a time, and takes only an answer that still
-  // describes the current cluster, name and folder. It is a convenience: a failed lookup shows
-  // no path, and Write files reports its own errors.
-  let stagingTimer: ReturnType<typeof setTimeout> | undefined;
-  let stagingBusy = false;
-  let stagingAgain = false;
-  async function refreshStagingPath(): Promise<void> {
-    if (stagingBusy) {
-      stagingAgain = true;
-      return;
-    }
-    stagingBusy = true;
-    try {
-      do {
-        stagingAgain = false;
-        const cluster = destination.value;
-        const campaignName = name.value;
-        const folder = sentBenchmark.value;
-        if (!cluster || benchmarkProblem.value) {
-          stagingPath.value = "";
-          continue;
-        }
-        const current = () =>
-          cluster === destination.value &&
-          campaignName === name.value &&
-          folder === sentBenchmark.value;
-        try {
-          const res = await api.sbatchman.stagingPath(cluster, campaignName, folder);
-          if (current()) stagingPath.value = res.path;
-        } catch {
-          if (current()) stagingPath.value = "";
-        }
-      } while (stagingAgain);
-    } finally {
-      stagingBusy = false;
-    }
-  }
-  watch([destination, name, sentBenchmark, benchmarkProblem], () => {
-    clearTimeout(stagingTimer);
-    if (!destination.value || benchmarkProblem.value) {
-      stagingPath.value = "";
-      return;
-    }
-    stagingTimer = setTimeout(() => void refreshStagingPath(), STAGING_DEBOUNCE_MS);
-  });
-
-  // "Written to ..." and the replace question describe the YAML as it was when written:
-  // once the campaign or its name changes they would be stale.
-  watch([yaml, name, destination, sentBenchmark], () => {
+  // "Saved to ..." and the replace question describe the YAML as it was when written: once the
+  // jobs file, its name or its folder changes they would be stale.
+  watch([yaml, name, effectiveBenchmark], () => {
     lastWrite.value = null;
     overwriteFor.value = null;
   });
@@ -538,32 +478,29 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     // Replace only what the 409 was about; anything else is a plain write again.
     const overwrite = options.overwrite === true && needsOverwrite.value;
     overwriteFor.value = null;
-    if (!destination.value) {
-      error.value = "Choose a connected cluster to write to first.";
-      return false;
-    }
     if (issues.value.length) {
       const n = issues.value.length;
       error.value = `Fix the ${n} issue${n === 1 ? "" : "s"} listed in the preview before writing.`;
       return false;
     }
+    if (!isUmbrella.value) {
+      error.value = umbrella.value?.reason || NO_UMBRELLA.reason;
+      return false;
+    }
+    if (benchmarkProblem.value) {
+      error.value = benchmarkProblem.value;
+      return false;
+    }
     busy.value = true;
-    // The campaign can change while the request is in flight: an answer for a different
-    // cluster, name or YAML is dropped, not shown as if it described the current one.
+    // The jobs file can change while the request is in flight: an answer for a different name,
+    // folder or YAML is dropped, not shown as if it described the current one.
     const sent = currentWrite();
     try {
-      const written = await api.sbatchman.write(
-        sent.destination,
-        sent.yaml,
-        sent.name,
-        overwrite,
-        sent.benchmark,
-      );
+      const written = await api.umbrella.write(sent.benchmark, sent.name, sent.yaml, overwrite);
       if (!isCurrentWrite(sent)) return false;
       lastWrite.value = written;
-      lastWriteBenchmark.value = sent.benchmark ?? "";
-      // A folder this write made is now one of the cluster's folders.
-      if (written.new_folder) void refreshTarget();
+      // A folder this write made is now one of the clone's folders.
+      if (written.new_folder) void loadUmbrella();
       return true;
     } catch (e) {
       if (!isCurrentWrite(sent)) return false;
@@ -578,23 +515,23 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     }
   }
 
-  // What to do after a write, shown under the "Written" line. The dashboard never launches jobs
-  // and never runs `sbatchman init` (ADR-026), so it says so and names the next commands. Commands
-  // sit between backticks (the view renders them as code) and carry the install directory, so
-  // they paste as they are. In an umbrella the order is: install.sh (a folder this write made has
-  // no SbatchMan project yet), then the dry run SbatchMan offers, then the real launch.
+  // What to do after a write, shown under the "Saved" line, one step per line. The dashboard
+  // never launches jobs, syncs or runs `sbatchman init` (ADR-026), so it says so and names the
+  // next commands. Commands sit between backticks (the view renders them as code). A folder this
+  // write made has no SbatchMan project on the cluster yet: `./install.sh` there makes it one.
   const nextStepNotice = computed<string | null>(() => {
     const written = lastWrite.value;
     if (!written) return null;
-    const lead = "Not launched.";
-    if (!isUmbrella.value) return `${lead} Launch it with SbatchMan on the cluster.`;
-    const file = written.remote_path.slice(written.remote_path.lastIndexOf("/") + 1);
-    const root = target.value?.root ?? "";
-    const dryRun = `\`cd ${root}/benchmarks/${lastWriteBenchmark.value} && sbatchman launch -f ${file} --dry-run\``;
+    const steps = ["1) On this laptop, in the umbrella folder: `sbatchman sync`."];
     if (written.new_folder) {
-      return `${lead} New folder: run \`cd ${root} && ./install.sh\` first, then ${dryRun}.`;
+      steps.push(
+        "2) New folder: on the cluster, in the umbrella folder, run `./install.sh` once so SbatchMan knows it.",
+      );
     }
-    return `${lead} Check with ${dryRun}, then drop \`--dry-run\`.`;
+    steps.push(
+      `${steps.length + 1}) On the cluster, in the umbrella folder: \`cd benchmarks/${written.folder} && sbatchman launch -f ${written.file} --dry-run\`, then run it again without \`--dry-run\`.`,
+    );
+    return ["Not launched yet.", ...steps].join("\n");
   });
 
   return {
@@ -607,20 +544,20 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     benchmark,
     effectiveBenchmark,
     benchmarkProblem,
-    target,
+    umbrella,
+    isUmbrella,
+    targetPath,
+    loadUmbrella,
     nextStepNotice,
     variables,
     groups,
     selected,
-    destination,
     busy,
     error,
     lastWrite,
     needsOverwrite,
-    stagingPath,
     writeBlock,
     canWrite,
-    syncDestination,
     addGroup,
     removeGroup,
     replaceForGroup,
