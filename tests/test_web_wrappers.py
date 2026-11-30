@@ -661,7 +661,7 @@ def test_an_older_crab_without_source_or_test_json_is_outdated(source_client) ->
     resp = _source(client, "leonardo")
     assert resp.status_code == 409
     assert resp.json()["code"] == "crab_outdated"
-    assert "crab wrappers show" in resp.json()["message"]
+    assert "'crab wrappers show --source'" in resp.json()["message"]
 
     fake.failures["wrappers test"] = CmdResult(
         2, "", "crab wrappers test: error: unrecognized arguments: --json\n"
@@ -669,7 +669,7 @@ def test_an_older_crab_without_source_or_test_json_is_outdated(source_client) ->
     resp = _test(client, "leonardo")
     assert resp.status_code == 409
     assert resp.json()["code"] == "crab_outdated"
-    assert "crab wrappers test" in resp.json()["message"]
+    assert "'crab wrappers test --json'" in resp.json()["message"]
 
 
 def test_an_older_crab_that_ignores_source_is_outdated_too(
