@@ -202,11 +202,10 @@ const nextStepParts = computed(() =>
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border);
   border-radius: var(--r2);
   background: var(--bg1);
   padding: 0.45rem 0.45rem 0.45rem 0.9rem;
-  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 .main {
   display: flex;
@@ -348,6 +347,10 @@ select:focus {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+.btn.primary:disabled {
+  box-shadow: none;
 }
 .btn:disabled {
   opacity: 0.5;

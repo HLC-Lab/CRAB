@@ -85,3 +85,19 @@ test.describe("no horizontal scrollbar at 1280 px", () => {
     ).toBeLessThanOrEqual(2);
   });
 });
+
+test.describe("SbatchMan preview column", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("the YAML preview sits beside the cards at 1440x900", async ({ page }) => {
+    await open(page, "/sbatchman");
+    const pane = await page.locator(".layout .pane").boundingBox();
+    const preview = await page.locator("aside.yamlpane").boundingBox();
+    expect(pane && preview).toBeTruthy();
+    expect(preview!.x, "preview starts right of the cards").toBeGreaterThanOrEqual(
+      pane!.x + pane!.width,
+    );
+    expect(preview!.y, "preview is in view without scrolling").toBeLessThan(900);
+    expect(await horizontalOverflows(page)).toEqual([]);
+  });
+});

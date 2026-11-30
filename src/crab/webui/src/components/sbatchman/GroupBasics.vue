@@ -32,6 +32,8 @@ const configNameModel = computed({
   set: (v: string) => emit("update:configName", v),
 });
 const d = computed(() => props.draft);
+// The sample tags only say something when the tag has a {var} to fill in.
+const showSamples = computed(() => props.samples.length > 0 && /\{[^}]+\}/.test(props.tag));
 </script>
 
 <template>
@@ -57,7 +59,7 @@ const d = computed(() => props.draft);
     <label>Processes per node <input v-model="d.ppn" /> </label>
   </div>
 
-  <p v-if="samples.length" class="samples">
+  <p v-if="showSamples" class="samples">
     Sample tags: <span v-for="(s, i) in samples" :key="i" class="chip">{{ s }}</span>
   </p>
 </template>
@@ -90,7 +92,7 @@ input:focus {
 }
 small {
   color: var(--text3);
-  font-size: var(--t-xs);
+  font-size: var(--t-sm);
 }
 
 .samples {

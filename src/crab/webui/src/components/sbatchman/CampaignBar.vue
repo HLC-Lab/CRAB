@@ -97,6 +97,6 @@ input:focus {
   display: block;
   max-width: 38rem;
   color: var(--text3);
-  font-size: var(--t-xs);
+  font-size: var(--t-sm);
 }
 </style>

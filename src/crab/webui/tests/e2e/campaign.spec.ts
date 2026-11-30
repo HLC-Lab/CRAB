@@ -23,6 +23,7 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   await page.keyboard.press("Escape");
 
   // Fill the group: tag, SbatchMan config, nodes, one app with a wrapper path.
+  await expect(page.getByText("Sample tags:")).toHaveCount(0); // no {var} in the tag yet
   await page.getByPlaceholder("e.g. run_{nodes}").fill("e2e_{nodes}");
   await page.getByLabel("SbatchMan config").fill("cpu");
   await page.getByPlaceholder("e.g. {nodes}", { exact: true }).fill("{nodes}");
@@ -31,6 +32,7 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   await varRow.getByPlaceholder("name").fill("nodes");
   await varRow.getByPlaceholder("values, comma separated").fill("2, 4");
   await varRow.getByPlaceholder("values, comma separated").blur();
+  await expect(page.getByText("Sample tags:")).toBeVisible();
   await page.getByRole("button", { name: "+ Add app" }).click();
   await page.getByTitle("Choose or change the wrapper").click();
   await page.getByPlaceholder(/Search wrappers/).fill("blink/a2a_b.py");
