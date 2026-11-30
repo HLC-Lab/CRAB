@@ -6,7 +6,7 @@
 import { defineStore } from "pinia";
 import { computed, reactive, ref, watch } from "vue";
 import { api, ApiError } from "@/api/client";
-import { useCatalogStore } from "@/stores/catalog";
+import { useWrappersStore } from "@/stores/wrappers";
 import type { JobsFileWritten, UmbrellaInfo } from "@/api/types";
 import { type Draft, emptyDraft, emptyExperiment, toConfig } from "@/lib/config";
 import {
@@ -219,20 +219,25 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
   // The wrapper catalog the jobs file is checked against, once loaded: the laptop's own
   // wrappers, which are what `sbatchman sync` ships. Without a loaded list there is nothing
   // to check.
-  const catalog = useCatalogStore();
+  const wrapperStore = useWrappersStore();
   const wrapperCatalog = computed(() => {
-    const list = catalog.localBenchmarks?.wrappers;
+    const list = wrapperStore.lists["local"]?.wrappers;
     if (!list) return undefined;
     return { cluster: "this laptop", wrappers: new Set(list.map((w) => w.relpath)) };
   });
-  // Load it only when there is a wrapper path to check. The catalog store caches it.
+  // Load it only when there is a wrapper path to check. The wrappers store keeps it.
   const anyWrapperPath = computed(() =>
     groups.some((g) => g.draft.experiments.some((e) => e.apps.some((a) => a.path.trim()))),
   );
   watch(
     anyWrapperPath,
     () => {
-      if (anyWrapperPath.value && !catalog.localBusy) void catalog.loadLocalBenchmarks();
+      if (
+        anyWrapperPath.value &&
+        !wrapperStore.lists["local"] &&
+        !wrapperStore.listLoading["local"]
+      )
+        void wrapperStore.loadList("local");
     },
     { immediate: true },
   );

@@ -12,6 +12,8 @@ import {
   filterSections,
   firstWrapper,
   librarySections,
+  pickerGroups,
+  pickerSuite,
   sampleLine,
   startsOpen,
   testApp,
@@ -406,5 +408,37 @@ describe("wrapper tests and samples", () => {
     expect(sampleLine({ name: "x", args: "", kind: "invalid" }).expects).toBe(
       "nothing usable: it needs exactly one of expected.json and expected_error.txt",
     );
+  });
+});
+
+describe("wrapper picker groups", () => {
+  const list = [
+    entry("blink/v7/a2a.py", "path", { benchmark_id: "a2a" }),
+    entry("blink/alltoall/alltoall_b.py", "missing", { benchmark_id: "alltoall" }),
+    entry("qe/pw.py", "receipt", { benchmark_id: "pw" }),
+    entry("top.py", "missing", { benchmark_id: null }),
+  ];
+
+  it("the suite is the first path segment, and a file at the top is 'other'", () => {
+    expect(pickerSuite("blink/v7/a2a.py")).toBe("blink");
+    expect(pickerSuite("qe/pw.py")).toBe("qe");
+    expect(pickerSuite("top.py")).toBe("other");
+  });
+
+  it("groups by suite, suites and files in path order", () => {
+    expect(pickerGroups(list, "").map(([g, items]) => [g, items.map((w) => w.relpath)])).toEqual([
+      ["blink", ["blink/alltoall/alltoall_b.py", "blink/v7/a2a.py"]],
+      ["other", ["top.py"]],
+      ["qe", ["qe/pw.py"]],
+    ]);
+  });
+
+  it("the search matches the path, the benchmark id and the suite, ignoring case", () => {
+    const names = (q: string) =>
+      pickerGroups(list, q).flatMap(([, items]) => items.map((w) => w.relpath));
+    expect(names("A2A")).toEqual(["blink/v7/a2a.py"]);
+    expect(names("alltoall")).toEqual(["blink/alltoall/alltoall_b.py"]);
+    expect(names("qe")).toEqual(["qe/pw.py"]);
+    expect(names("nothing")).toEqual([]);
   });
 });

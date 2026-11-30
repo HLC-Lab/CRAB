@@ -43,13 +43,18 @@ def test_dead_routers_are_not_mounted_and_live_ones_are(tmp_path: Path, monkeypa
     # The sbatchman line only authors campaigns (ADR-026, ADR-045): the Jobs and Results
     # routers stay in the tree for merges from `develop` but are not registered here.
     paths = mounted_api_paths()
-    for dead in ("/api/jobs", "/api/experiments", "/api/results", "/api/sbatchman"):
+    for dead in (
+        "/api/jobs",
+        "/api/experiments",
+        "/api/results",
+        "/api/sbatchman",
+        "/api/local",
+    ):
         assert not [p for p in paths if p.startswith(dead)], dead
     # The Remotes routes are unhooked (ADR-048); only the progress poll of the Wrappers page stays.
     assert [p for p in paths if p.startswith("/api/remotes")] == ["/api/remotes/{name}/progress"]
     for live in (
         "/api/wrappers",
-        "/api/local",
         "/api/umbrella",
         "/api/health",
     ):
@@ -84,10 +89,10 @@ _DEAD_PREFIXES = (
     "/api/results",
     "/api/remotes",
     "/api/sbatchman",
+    "/api/local",
 )
 _LIVE_PREFIXES = (
     "/api/wrappers",
-    "/api/local",
     "/api/umbrella",
     "/api/health",
 )

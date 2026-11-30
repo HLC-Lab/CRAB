@@ -147,8 +147,8 @@ def create_app(
         from crab.web.api.experiments import router as experiments_router
 
         app.include_router(experiments_router)
-    app.include_router(local_router)
-    if include_unmounted_routers:
+        # The host catalog: the picker reads the Wrappers page's list now (ADR-048).
+        app.include_router(local_router)
         from crab.web.api.jobs import router as jobs_router
         from crab.web.api.jobs_report import router as jobs_report_router
         from crab.web.api.jobs_submit import router as jobs_submit_router

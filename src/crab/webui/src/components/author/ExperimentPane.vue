@@ -9,8 +9,7 @@
 // `sourceCluster` is shared with the caller (Basics reads it, this pane is where
 // it gets picked).
 import { computed, ref, watch } from "vue";
-import { useCatalogStore } from "@/stores/catalog";
-import type { Wrapper } from "@/api/types";
+import { useWrappersStore } from "@/stores/wrappers";
 import {
   type AllocationDraft,
   type ExperimentDraft,
@@ -23,6 +22,7 @@ import {
 import { equalShares, sliceColor, sliceName } from "@/lib/slices";
 import { advancedOpenOnLoad } from "@/lib/experimentAdvanced";
 import { wrapperSummaryLink } from "@/lib/wrapperTree";
+import { LOCAL_TARGET } from "@/lib/wrappers";
 import AllocationEditor from "@/components/AllocationEditor.vue";
 import OptionsFields from "@/components/OptionsFields.vue";
 import FlowChain from "@/components/FlowChain.vue";
@@ -48,7 +48,7 @@ const emit = defineEmits<{
   "remove-experiment": [number];
 }>();
 
-const catalog = useCatalogStore();
+const wrappersStore = useWrappersStore();
 
 const sel = computed(() => props.experiment);
 
@@ -151,72 +151,43 @@ function otherIndices(self: number): number[] {
   return (sel.value?.apps ?? []).map((_, j) => j).filter((j) => j !== self);
 }
 
-// -- Wrapper picker (searchable overlay over the cluster catalog) ----------
+// -- Wrapper picker (searchable overlay over this laptop's wrappers) ----------
 const showWrapper = ref(false);
 const wrapperFor = ref<number | null>(null);
 
-type WrapperOrigin = "host" | "remote" | "both";
-type TaggedWrapper = Wrapper & { origin: WrapperOrigin };
-
-// The host catalog always loads (no connection needed); the remote catalog
-// needs a connected cluster. The store caches a loaded catalog, the busy flags
-// stop a second request while one is in flight.
-function ensureCatalogs() {
-  if (!catalog.localBusy) catalog.loadLocalBenchmarks();
-  const cluster = props.sourceCluster;
-  if (cluster && !catalog.busy[cluster]) catalog.loadBenchmarks(cluster);
+// One catalog: the laptop's wrapper list, the same one the Wrappers page shows (ADR-048). The
+// store keeps a loaded list and the loading flag stops a second request while one is in flight.
+function ensureCatalog() {
+  if (!wrappersStore.listLoading[LOCAL_TARGET] && !wrappersStore.lists[LOCAL_TARGET])
+    void wrappersStore.loadList(LOCAL_TARGET);
 }
 function openWrapperPicker(appIndex: number) {
   wrapperFor.value = appIndex;
   showWrapper.value = true;
-  // Without a connected cluster the picker still opens so the user can force
-  // a free path via "+ Add" or pick a host-only wrapper.
-  ensureCatalogs();
+  // A failed load still opens the picker, so a free path can be typed with "+ Add".
+  ensureCatalog();
 }
-// "About this wrapper" needs the catalogs too, so a reopened experiment with a
-// wrapper path loads them without waiting for the picker.
+// "About this wrapper" needs the list too, so a reopened experiment with a wrapper path loads it
+// without waiting for the picker.
 const hasWrapperPath = computed(() => !!sel.value?.apps.some((a) => a.path.trim()));
 watch(
-  [hasWrapperPath, () => props.sourceCluster],
+  hasWrapperPath,
   () => {
-    if (hasWrapperPath.value) ensureCatalogs();
+    if (hasWrapperPath.value) ensureCatalog();
   },
   { immediate: true },
 );
-const localWrappers = computed(() => catalog.localBenchmarks?.wrappers ?? []);
-const remoteWrappers = computed(() => catalog.benchmarks[props.sourceCluster]?.wrappers ?? []);
-const wrapperCatalogBusy = computed(
-  () => catalog.localBusy || (!!props.sourceCluster && !!catalog.busy[props.sourceCluster]),
-);
-// Merged by relpath: present on the host, the remote, or both. Matching by
-// relpath assumes both sides are the same crab repo checkout (possibly a
-// different branch/commit), a reasonable identity key for a wrapper file.
-const wrappers = computed<TaggedWrapper[]>(() => {
-  const byPath = new Map<string, TaggedWrapper>();
-  for (const w of localWrappers.value) byPath.set(w.relpath, { ...w, origin: "host" });
-  for (const w of remoteWrappers.value) {
-    const onHost = byPath.has(w.relpath);
-    byPath.set(w.relpath, { ...w, origin: onHost ? "both" : "remote" });
-  }
-  return [...byPath.values()];
-});
-function originOf(relpath: string): WrapperOrigin | null {
-  return wrappers.value.find((w) => w.relpath === relpath)?.origin ?? null;
-}
-/** Non-blocking heads-up when a chosen wrapper isn't on the currently targeted remote. */
-function wrapperWarning(relpath: string): string {
-  if (!relpath.trim() || !props.sourceCluster) return "";
-  if (originOf(relpath) === "host") {
-    return `Not found on ${props.sourceCluster}, running there may fail unless this wrapper is synced.`;
-  }
-  return "";
-}
+const wrappers = computed(() => wrappersStore.lists[LOCAL_TARGET]?.wrappers ?? []);
+const wrapperCatalogBusy = computed(() => !!wrappersStore.listLoading[LOCAL_TARGET]);
+/** Non-blocking heads-up beside an app row's wrapper: none yet (a path the list lacks is the jobs
+ * file check's problem, not a badge). */
+const wrapperWarning = (): string => "";
 function wrapperLink(relpath: string): string | null {
   return wrapperSummaryLink(
     relpath,
-    props.sourceCluster,
-    remoteWrappers.value.map((w) => w.relpath),
-    localWrappers.value.map((w) => w.relpath),
+    "",
+    [],
+    wrappers.value.map((w) => w.relpath),
   );
 }
 function chooseWrapper(relpath: string) {
@@ -333,8 +304,9 @@ function chooseWrapper(relpath: string) {
   <WrapperPickerModal
     v-if="showWrapper"
     :wrappers="wrappers"
-    :source-cluster="sourceCluster"
     :busy="wrapperCatalogBusy"
+    :error="wrappersStore.listError[LOCAL_TARGET]?.message ?? ''"
+    @retry="wrappersStore.loadList(LOCAL_TARGET)"
     @choose="chooseWrapper"
     @close="showWrapper = false"
   />

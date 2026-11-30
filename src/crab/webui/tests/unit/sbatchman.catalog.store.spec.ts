@@ -10,25 +10,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/api/client", () => ({
   api: {
     umbrella: { info: vi.fn(), write: vi.fn() },
-    local: { benchmarks: vi.fn() },
+    wrappers: { list: vi.fn() },
   },
   ApiError: class ApiError extends Error {},
 }));
 
 import { api } from "@/api/client";
-import type { BenchmarksResult } from "@/api/types";
+import type { WrappersResult } from "@/api/types";
 import { emptyApp } from "@/lib/config";
 import { useSbatchmanStore } from "@/stores/sbatchman";
 
-const localMock = vi.mocked(api.local.benchmarks);
+const localMock = vi.mocked(api.wrappers.list);
 const infoMock = vi.mocked(api.umbrella.info);
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i++) await nextTick();
 }
 
-function catalogOf(...relpaths: string[]): BenchmarksResult {
-  return { wrappers: relpaths.map((relpath) => ({ relpath })) } as unknown as BenchmarksResult;
+function catalogOf(...relpaths: string[]): WrappersResult {
+  return {
+    schema: 1,
+    search_path: [],
+    wrappers: relpaths.map((relpath) => ({ relpath })),
+  } as unknown as WrappersResult;
 }
 
 function makeWritable(store: ReturnType<typeof useSbatchmanStore>, path: string): void {
@@ -92,6 +96,19 @@ describe("wrapper check in the jobs file preview", () => {
     await settle();
 
     expect(localMock).not.toHaveBeenCalled();
+  });
+
+  it("asks for the laptop's list through the wrappers store, once", async () => {
+    localMock.mockResolvedValue(catalogOf("blink/alltoall/alltoall_b.py"));
+    const store = useSbatchmanStore();
+    await store.loadUmbrella();
+    makeWritable(store, "blink/alltoall/alltoall_b.py");
+    await settle();
+    makeWritable(store, "blink/alltoall/alltoall_b.py");
+    await settle();
+
+    expect(localMock).toHaveBeenCalledTimes(1);
+    expect(localMock).toHaveBeenCalledWith("local");
   });
 
   it("checks nothing when the catalog cannot be loaded", async () => {

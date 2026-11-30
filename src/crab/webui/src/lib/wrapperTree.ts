@@ -207,3 +207,28 @@ const EXPECTS: Record<WrapperSample["kind"], string> = {
 export function sampleLine(sample: WrapperSample): { name: string; args: string; expects: string } {
   return { name: sample.name, args: sample.args, expects: EXPECTS[sample.kind] };
 }
+
+// -- The experiment editor's wrapper picker ------------------------------------------------
+
+/** The suite a picker row sits under: the first part of its path ("other" for a file at the top). */
+export function pickerSuite(relpath: string): string {
+  const slash = relpath.indexOf("/");
+  return slash > 0 ? relpath.slice(0, slash) : "other";
+}
+
+/** The picker's rows grouped by suite, suites and rows in path order. The search matches the
+ * path, the benchmark id and the suite, ignoring case. */
+export function pickerGroups(wrappers: WrapperEntry[], query: string): [string, WrapperEntry[]][] {
+  const q = query.trim().toLowerCase();
+  const by = new Map<string, WrapperEntry[]>();
+  for (const w of wrappers) {
+    const suite = pickerSuite(w.relpath);
+    if (q && ![w.relpath, w.benchmark_id, suite].some((s) => s?.toLowerCase().includes(q)))
+      continue;
+    const rows = by.get(suite);
+    if (rows) rows.push(w);
+    else by.set(suite, [w]);
+  }
+  for (const rows of by.values()) rows.sort((a, b) => a.relpath.localeCompare(b.relpath));
+  return [...by.entries()].sort(([a], [b]) => a.localeCompare(b));
+}

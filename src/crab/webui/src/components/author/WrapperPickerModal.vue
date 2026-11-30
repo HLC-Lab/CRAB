@@ -1,39 +1,23 @@
 <script setup lang="ts">
-// Searchable overlay over the merged host+remote wrapper catalog. The merged
-// list itself is computed by ExperimentPane (it's also needed there for each
-// app row's "not on this cluster" warning badge), so this component only
-// filters/groups/renders what it's given.
+// Searchable overlay over this laptop's wrapper list (the one the Wrappers page shows, ADR-048).
+// The list is loaded by ExperimentPane (it also needs it for each app row's "About this wrapper"
+// link), so this component only filters, groups and renders what it is given.
 import { computed, ref } from "vue";
 import ModalDialog from "@/components/ModalDialog.vue";
-import { useCatalogStore } from "@/stores/catalog";
-import type { Wrapper } from "@/api/types";
-
-type WrapperOrigin = "host" | "remote" | "both";
-type TaggedWrapper = Wrapper & { origin: WrapperOrigin };
-
-// Where a wrapper file exists: "host" is this laptop, "remote" the connected cluster.
-const ORIGIN_LABEL: Record<WrapperOrigin, string> = {
-  host: "laptop only",
-  remote: "cluster only",
-  both: "laptop + cluster",
-};
-const ORIGIN_HINT: Record<WrapperOrigin, string> = {
-  host: "This wrapper file is on this laptop and not on the connected cluster",
-  remote: "This wrapper file is on the connected cluster and not on this laptop",
-  both: "This wrapper file is on this laptop and on the connected cluster",
-};
+import type { WrapperEntry } from "@/api/types";
+import { pickerGroups } from "@/lib/wrapperTree";
 
 const props = defineProps<{
-  wrappers: TaggedWrapper[];
-  sourceCluster: string;
+  wrappers: WrapperEntry[];
   busy: boolean;
+  /** The list's load error ("" when there is none). */
+  error: string;
 }>();
 const emit = defineEmits<{
   choose: [string];
   close: [];
+  retry: [];
 }>();
-
-const catalog = useCatalogStore();
 
 const wrapperQuery = ref("");
 const collapsedSuites = ref<Set<string>>(new Set());
@@ -49,25 +33,14 @@ function isSuiteOpen(group: string): boolean {
   return wrapperQuery.value.trim() !== "" || !collapsedSuites.value.has(group);
 }
 
-const filteredWrappers = computed(() => {
-  const q = wrapperQuery.value.trim().toLowerCase();
-  const list = props.wrappers;
-  if (!q) return list;
-  return list.filter((w) =>
-    [w.relpath, w.bench_name, w.benchmark_id, w.group].some((s) => s?.toLowerCase().includes(q)),
-  );
-});
-// Group by suite (top folder); within a suite, sort by the rest of the path so
-// benchmark/version order is preserved.
-const wrapperGroups = computed(() => {
-  const by: Record<string, typeof filteredWrappers.value> = {};
-  for (const w of filteredWrappers.value) (by[w.group || "other"] ??= []).push(w);
-  for (const items of Object.values(by)) items.sort((a, b) => a.relpath.localeCompare(b.relpath));
-  return Object.entries(by).sort(([a], [b]) => a.localeCompare(b));
-});
+const wrapperGroups = computed(() => pickerGroups(props.wrappers, wrapperQuery.value));
 // The path within its suite, e.g. "blink/v7/a2a.py" → "v7/a2a.py".
 function subPath(relpath: string, group: string): string {
   return group && relpath.startsWith(group + "/") ? relpath.slice(group.length + 1) : relpath;
+}
+// The file name, shown as the row's title.
+function fileName(relpath: string): string {
+  return relpath.slice(relpath.lastIndexOf("/") + 1);
 }
 // Offer "+ Add" when the typed query isn't already an exact wrapper path.
 const trimmedQuery = computed(() => wrapperQuery.value.trim());
@@ -90,19 +63,15 @@ const canAddFree = computed(
         placeholder="Search wrappers by name, path, or group…"
         autofocus
       />
-      <span class="wm-src">{{ sourceCluster }}</span>
+      <span class="wm-src">This laptop</span>
     </header>
 
     <p v-if="busy" class="wm-state">Loading wrappers…</p>
 
     <div v-else class="wrapper-list">
-      <p v-if="catalog.localError" class="wm-hint err">Host wrappers: {{ catalog.localError }}</p>
-      <p v-if="sourceCluster && catalog.error[sourceCluster]" class="wm-hint err">
-        {{ sourceCluster }}: {{ catalog.error[sourceCluster] }}
-        <button class="btn" @click="catalog.loadBenchmarks(sourceCluster, true)">Retry</button>
-      </p>
-      <p v-if="!sourceCluster && !catalog.localError" class="wm-hint">
-        No cluster connected, showing wrappers on this host only.
+      <p v-if="error" class="wm-hint err">
+        {{ error }}
+        <button class="btn" @click="emit('retry')">Retry</button>
       </p>
       <template v-for="[group, items] in wrapperGroups" :key="group">
         <button type="button" class="wg-head" @click="toggleSuite(group)">
@@ -126,15 +95,12 @@ const canAddFree = computed(
           @click="emit('choose', w.relpath)"
         >
           <span class="wrap-main">
-            <span class="wrap-name">{{ w.bench_name || w.file }}</span>
+            <span class="wrap-name">{{ fileName(w.relpath) }}</span>
             <span class="wrap-path">{{ subPath(w.relpath, group) }}</span>
           </span>
           <span class="wrap-tags">
-            <span class="tag origin" :class="w.origin" :title="ORIGIN_HINT[w.origin]">{{
-              ORIGIN_LABEL[w.origin]
-            }}</span>
-            <span v-if="w.metadata.length" class="tag"
-              >{{ w.metadata.length }} metric{{ w.metadata.length === 1 ? "" : "s" }}</span
+            <span v-if="w.metrics.length" class="tag"
+              >{{ w.metrics.length }} metric{{ w.metrics.length === 1 ? "" : "s" }}</span
             >
             <span
               v-if="!w.loadable"
@@ -150,12 +116,10 @@ const canAddFree = computed(
       </p>
     </div>
 
-    <!-- Force a path that isn't in the catalog (e.g. not on the remote yet) -->
+    <!-- Force a path that isn't in the list (a wrapper this laptop does not have yet) -->
     <button v-if="canAddFree" class="wm-add" @click="emit('choose', trimmedQuery)">
       + Add "{{ trimmedQuery }}"
-      <span class="wm-add-hint"
-        >use this path even if it's not on {{ sourceCluster || "the cluster" }} yet</span
-      >
+      <span class="wm-add-hint">use this path even if it's not in this laptop's wrappers</span>
     </button>
   </ModalDialog>
 </template>
@@ -234,18 +198,6 @@ select:focus {
 .tag.warn {
   color: var(--warn);
   border-color: var(--warn);
-}
-.tag.origin.host {
-  color: var(--text2);
-  border-color: var(--border2);
-}
-.tag.origin.remote {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.tag.origin.both {
-  color: var(--ok);
-  border-color: var(--ok);
 }
 
 .chev {

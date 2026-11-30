@@ -68,6 +68,7 @@ collect_ignore = [
     "test_web_contract_skew.py",
     "test_web_experiments_warnings.py",
     "test_web_jobs.py",
+    "test_web_local_catalog.py",
     "test_web_remotes.py",
     "test_web_results.py",
 ]
