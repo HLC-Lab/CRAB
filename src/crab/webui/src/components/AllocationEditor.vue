@@ -185,7 +185,7 @@ const caption = computed(() => {
       : a.value.mode === "random"
         ? `node assignment shuffled (${a.value.seed.trim() ? `seed ${seedN.value}` : "seed drawn at run time"})`
         : `each ${solo.value ? "app" : "group"} gets a contiguous block`;
-  return `${desc}. Illustration of placement, exact assignment happens at runtime.`;
+  return `${desc}.`;
 });
 
 // -- Slice mutations --------------------------------------------------------
@@ -308,11 +308,7 @@ function startDrag(e: PointerEvent, i: number): void {
 
 <template>
   <div class="alloc">
-    <p class="lede">
-      By default the machine runs one workload. Divide the nodes when you want two apps to share the
-      machine and contend, then choose how they are placed. Apps attach to a slice in the experiment
-      editor.
-    </p>
+    <p class="lede">Split the nodes to make two apps share the machine.</p>
 
     <div class="headrow">
       <span class="sect">Divide the nodes</span>
@@ -327,7 +323,6 @@ function startDrag(e: PointerEvent, i: number): void {
       <div class="barmini" />
       <div class="txt">
         <h3>All nodes run one workload</h3>
-        <p>No division. Add a slice to have two apps share the machine.</p>
       </div>
     </div>
 
@@ -706,11 +701,6 @@ function startDrag(e: PointerEvent, i: number): void {
   font-size: var(--t-md);
   font-weight: 600;
   font-family: var(--sans);
-}
-.solo .txt p {
-  margin: 0;
-  color: var(--text2);
-  font-size: var(--t-sm);
 }
 
 .layout {

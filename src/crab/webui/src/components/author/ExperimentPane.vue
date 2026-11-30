@@ -1,14 +1,14 @@
 <script setup lang="ts">
 // EXPERIMENT: name/description, placement (global allocation or a per-
-// experiment override), run-setting overrides, the app flow diagram, and the
-// apps editor. Takes the experiment being edited plus the global allocation/
-// numnodes it may inherit from as props (owned by the caller — the Author
-// page's draft there, a SbatchMan campaign group's own draft elsewhere) so
-// this component has no dependency on any particular store; `expIndex` is
-// only carried through for the `remove-experiment` emit, `sourceCluster` is
-// shared with the caller (Basics reads it, this pane is where it gets picked).
+// experiment override) and run-setting overrides (both under "Advanced"), the
+// app flow diagram, and the apps editor. Takes the experiment being edited plus
+// the global allocation/numnodes it may inherit from as props (owned by the
+// caller: the Author page's draft there, a SbatchMan campaign group's own draft
+// elsewhere) so this component has no dependency on any particular store;
+// `expIndex` is only carried through for the `remove-experiment` emit,
+// `sourceCluster` is shared with the caller (Basics reads it, this pane is where
+// it gets picked).
 import { computed, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
 import { useRemotesStore } from "@/stores/remotes";
 import { useCatalogStore } from "@/stores/catalog";
 import type { Wrapper } from "@/api/types";
@@ -22,6 +22,7 @@ import {
   hasLocalOverrides,
 } from "@/lib/config";
 import { equalShares, sliceColor, sliceName } from "@/lib/slices";
+import { advancedOpenOnLoad } from "@/lib/experimentAdvanced";
 import { wrapperSummaryLink } from "@/lib/wrapperTree";
 import AllocationEditor from "@/components/AllocationEditor.vue";
 import OptionsFields from "@/components/OptionsFields.vue";
@@ -61,7 +62,20 @@ const sourceClusterModel = computed({
   set: (name: string) => emit("update:sourceCluster", name),
 });
 
-const showOverrides = ref(false);
+// "Advanced" (placement + run-setting overrides) is closed unless the experiment
+// already carries something there; picking another experiment re-evaluates it.
+const advancedOpen = ref(false);
+watch(
+  [() => props.expIndex, () => props.experiment],
+  () => {
+    const e = sel.value;
+    advancedOpen.value = e ? advancedOpenOnLoad(e) : false;
+  },
+  { immediate: true },
+);
+function onAdvancedToggle(ev: Event): void {
+  advancedOpen.value = (ev.target as HTMLDetailsElement).open;
+}
 
 // Node groups an app may target = the EFFECTIVE allocation for the selected
 // experiment (its local override when set, otherwise the global allocation).
@@ -113,8 +127,8 @@ const miniLabel = computed(() =>
     : "No node groups: the job's nodes are not split",
 );
 
-// "active" for the run-settings card only — placement override has its own
-// inherited/override badge on the placement summary card above.
+// "active" for the run-settings block only; the placement override has its own
+// inherited/override badge on the placement summary card.
 const overridesActive = computed(() => {
   const e = sel.value;
   if (!e) return false;
@@ -231,62 +245,64 @@ function chooseWrapper(relpath: string) {
     <label>Description <input v-model="sel.description" placeholder="optional note" /></label>
   </div>
 
-  <!-- Placement: the node allocation this experiment's apps attach to,
-       inherited from the global allocation unless overridden here. -->
-  <div v-if="sel" class="place-section">
-    <div class="seclabel">Placement</div>
-    <div class="place">
-      <span class="mini" role="img" :aria-label="miniLabel" :title="miniLabel">
-        <i
-          v-for="(m, mi) in miniSlices"
-          :key="mi"
-          :style="{ background: m.color, width: m.width + '%' }"
-        />
-      </span>
-      <span v-if="groupNames.length" class="txt">
-        Uses {{ sel.overrideAlloc ? "its own" : "the global" }} allocation:
-        <b>{{ groupNames.join(" / ") }}</b
-        >, laid out <b>{{ effectiveAlloc.mode }}</b>
-      </span>
-      <span v-else class="txt"
-        >No node groups: the job's nodes are not split into named groups for the apps.</span
-      >
-      <span class="inh" :class="{ over: sel.overrideAlloc }">{{
-        sel.overrideAlloc ? "override" : "inherited"
-      }}</span>
-      <span class="spacer" />
-      <button class="btn" @click="toggleOverride">
-        {{ sel.overrideAlloc ? "Use global allocation" : "Override for this experiment" }}
-      </button>
-    </div>
-    <AllocationEditor v-if="sel.overrideAlloc" :alloc="sel.allocation" :numnodes="globalNumnodes" />
-  </div>
-
-  <!-- Per-experiment run-setting overrides (local_options) — expandable card -->
-  <div v-if="sel" class="ov-card" :class="{ open: showOverrides }">
-    <button class="ov-head" @click="showOverrides = !showOverrides">
-      <svg class="chev" :class="{ open: showOverrides }" viewBox="0 0 24 24" aria-hidden="true">
+  <!-- Advanced: placement (the node allocation this experiment's apps attach to,
+       inherited from the global allocation unless overridden here) and the
+       per-experiment run-setting overrides (local_options). Closed by default,
+       open on load when the experiment already has something in it. -->
+  <details v-if="sel" class="adv" :open="advancedOpen" @toggle="onAdvancedToggle">
+    <summary class="adv-head">
+      <svg class="chev" :class="{ open: advancedOpen }" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M9 6l6 6-6 6" />
       </svg>
-      <span class="ov-title">Override run settings</span>
-      <span v-if="overridesActive" class="ov-badge">active</span>
-      <span class="ov-hint">{{
-        showOverrides ? "" : "change settings for this experiment only"
-      }}</span>
-    </button>
-    <div v-show="showOverrides" class="ov-body">
-      <p class="hint">
-        Leave a field on <em>inherit</em> or blank to use the global run settings. Set one only to
-        change it for this experiment.
-      </p>
-      <label class="ov-ppn"
-        >Processes per node
-        <input v-model="sel.ppn" placeholder="inherit (global)" inputmode="numeric" />
-        <small>Empty: the global value. An app's own value wins over this one.</small>
-      </label>
-      <OptionsFields :options="sel.options" unset-label="inherit" />
+      <span class="adv-title">Advanced</span>
+    </summary>
+    <div class="adv-body">
+      <div class="place-section">
+        <div class="seclabel">Placement</div>
+        <div class="place">
+          <span class="mini" role="img" :aria-label="miniLabel" :title="miniLabel">
+            <i
+              v-for="(m, mi) in miniSlices"
+              :key="mi"
+              :style="{ background: m.color, width: m.width + '%' }"
+            />
+          </span>
+          <span v-if="groupNames.length" class="txt">
+            Uses {{ sel.overrideAlloc ? "its own" : "the global" }} allocation:
+            <b>{{ groupNames.join(" / ") }}</b
+            >, laid out <b>{{ effectiveAlloc.mode }}</b>
+          </span>
+          <span v-else class="txt">One workload, no node split.</span>
+          <span class="inh" :class="{ over: sel.overrideAlloc }">{{
+            sel.overrideAlloc ? "override" : "inherited"
+          }}</span>
+          <span class="spacer" />
+          <button class="btn" @click="toggleOverride">
+            {{ sel.overrideAlloc ? "Reset placement" : "Customize placement" }}
+          </button>
+        </div>
+        <AllocationEditor
+          v-if="sel.overrideAlloc"
+          :alloc="sel.allocation"
+          :numnodes="globalNumnodes"
+        />
+      </div>
+
+      <div class="ov-block">
+        <div class="seclabel">
+          Override run settings
+          <span v-if="overridesActive" class="ov-badge">active</span>
+        </div>
+        <div class="ov-body">
+          <label class="ov-ppn"
+            >Processes per node
+            <input v-model="sel.ppn" placeholder="inherit (global)" inputmode="numeric" />
+          </label>
+          <OptionsFields :options="sel.options" unset-label="inherit" />
+        </div>
+      </div>
     </div>
-  </div>
+  </details>
 
   <!-- App flow: a dependency tree. Roots run together; an arrow points
        from an app to each app that starts after it. Colour = allocation group. -->
@@ -296,23 +312,15 @@ function chooseWrapper(relpath: string) {
     </div>
   </div>
 
-  <!-- Where the wrapper picker sources its catalog -->
-  <div v-if="sel" class="wrapper-source">
-    <template v-if="connectedClusters.length > 1 && !hideClusterSelect">
-      <label
-        >Wrappers from
-        <select v-model="sourceClusterModel">
-          <option v-for="c in connectedClusters" :key="c" :value="c">{{ c }}</option>
-        </select>
-      </label>
-    </template>
-    <span v-else-if="sourceCluster" class="src-note"
-      >Wrappers from <b>{{ sourceCluster }}</b></span
-    >
-    <span v-else class="src-note muted"
-      >Wrappers from This laptop. Connect a cluster in
-      <RouterLink to="/remotes">Remotes</RouterLink> to see its wrappers too.</span
-    >
+  <!-- Which cluster's wrappers the app picker lists (only a choice with several
+       connected, and only when the caller does not own the cluster choice) -->
+  <div v-if="sel && connectedClusters.length > 1 && !hideClusterSelect" class="wrapper-source">
+    <label
+      >Wrappers from
+      <select v-model="sourceClusterModel">
+        <option v-for="c in connectedClusters" :key="c" :value="c">{{ c }}</option>
+      </select>
+    </label>
   </div>
 
   <!-- Apps -->
@@ -424,31 +432,13 @@ select:focus {
   width: max-content;
 }
 
-/* Wrapper source line */
-.wrapper-source {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
+/* Wrapper source select */
 .wrapper-source label {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   color: var(--text2);
   font-size: var(--t-sm);
-}
-.src-note {
-  color: var(--text2);
-  font-size: var(--t-sm);
-}
-.src-note.muted {
-  color: var(--text3);
-}
-.src-note a {
-  color: var(--accent);
-}
-.src-note b {
-  color: var(--text);
 }
 
 /* Apps — clearly separated cards */
@@ -523,29 +513,30 @@ select:focus {
   flex: 1;
 }
 
-/* Per-experiment run-setting overrides — expandable card */
-.ov-card {
+/* Advanced: placement + run-setting overrides in one disclosure */
+.adv {
   border: 1px solid var(--border);
   border-radius: var(--r2);
   background: var(--bg2);
 }
-.ov-card.open {
+.adv[open] {
   border-color: var(--accent);
 }
-.ov-head {
-  width: 100%;
+.adv-head {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  background: transparent;
-  border: none;
   cursor: pointer;
   padding: 0.7rem 0.9rem;
   color: var(--text);
   font-family: var(--sans);
   font-size: var(--t-md);
+  list-style: none;
 }
-.ov-head:hover {
+.adv-head::-webkit-details-marker {
+  display: none;
+}
+.adv-head:hover {
   background: var(--bg1);
   border-radius: var(--r2);
 }
@@ -564,8 +555,19 @@ select:focus {
   transform: rotate(90deg);
   color: var(--accent);
 }
-.ov-title {
+.adv-title {
   font-weight: 600;
+}
+.adv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding: 0 0.9rem 0.9rem;
+}
+.ov-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
 }
 .ov-badge {
   font-size: var(--t-xs);
@@ -575,21 +577,12 @@ select:focus {
   border: 1px solid var(--accent);
   border-radius: 999px;
   padding: 0 0.4rem;
-}
-.ov-hint {
-  color: var(--text3);
-  font-size: var(--t-sm);
-  margin-left: auto;
+  margin-left: 0.4rem;
 }
 .ov-body {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
-  padding: 0 0.9rem 0.9rem;
-}
-.ov-body .hint {
-  color: var(--text3);
-  font-size: var(--t-sm);
 }
 .ov-ppn {
   display: flex;
@@ -598,13 +591,5 @@ select:focus {
   max-width: 12rem;
   color: var(--text2);
   font-size: var(--t-sm);
-}
-.ov-ppn small {
-  color: var(--text3);
-  font-size: var(--t-xs);
-}
-.ov-body .hint em {
-  color: var(--text2);
-  font-style: normal;
 }
 </style>

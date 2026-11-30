@@ -111,13 +111,11 @@ const flagsText = computed({
             <option v-if="!isGlobal" value="false">no, only flagged metrics</option>
           </select>
         </label>
-        <label
+        <label title="Confidence-interval significance level."
           >Alpha <input v-model="o.alpha" placeholder="0.05" />
-          <small>Confidence-interval significance level.</small>
         </label>
-        <label
+        <label title="CI width must fall below beta times the mean."
           >Beta <input v-model="o.beta" placeholder="0.05" />
-          <small>CI width must fall below beta times the mean.</small>
         </label>
       </div>
     </section>
@@ -142,10 +140,7 @@ const flagsText = computed({
               <input v-model="saveAppOutput" type="checkbox" />
               Save app output
             </label>
-            <small>
-              Each run's files stay on disk until you delete them. Some applications write hundreds
-              of megabytes per run: check the size of one run before launching a large job.
-            </small>
+            <small>Check one run's size before a large job.</small>
           </div>
         </template>
         <template v-else>
@@ -197,9 +192,7 @@ const flagsText = computed({
             :placeholder="flagsKept ? '(kept as loaded)' : 'none'"
             aria-label="Launcher flags"
           />
-          <small
-            >Replaces the {{ flagsOwner }} flags for this launcher; leave empty for none.</small
-          >
+          <small>Replaces the {{ flagsOwner }} flags for this launcher.</small>
         </div>
       </div>
     </section>
