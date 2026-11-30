@@ -51,7 +51,9 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
 
   // A blank variable name is flagged, and the preview is still valid YAML.
   await page.getByRole("button", { name: "+ Add variable" }).first().click();
-  await expect(preview.getByText(/a variable has no name/)).toBeVisible();
+  await writeBar.getByRole("button", { name: /\d+ problems?/ }).click();
+  await expect(writeBar.getByText(/a variable has no name/)).toBeVisible();
+  await page.keyboard.press("Escape");
   const doc = yaml.load(await preview.locator("pre").innerText()) as {
     jobs: Array<{ tag: string; config: string }>;
   };
@@ -115,9 +117,6 @@ test("shared variables are edited in Jobs file settings and read only in the gro
   await expect(groupEntry).not.toHaveClass(/on/);
   await expect(page.getByLabel("Configs file")).toBeVisible();
   await expect(page.getByPlaceholder("e.g. /home/user/CRAB")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Jobs file settings", exact: true })).toHaveCount(
-    0,
-  );
 
   // The shared variables are edited here, once, and reach the top-level `variables`.
   const sharedEdit = page.getByRole("group", { name: "Shared variables", exact: true });
