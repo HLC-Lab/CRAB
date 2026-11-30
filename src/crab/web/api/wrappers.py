@@ -142,6 +142,11 @@ async def _run(
             command = (
                 "crab receipts set" if subcommand == "receipts" else f"crab wrappers {subcommand}"
             )
+            # A newer option on an older crab: name the option, not only the subcommand.
+            _, _, tail = detail.partition("unrecognized arguments:")
+            options = [word for word in tail.split() if word.startswith("-")]
+            if options:
+                command = f"{command} {' '.join(options)}"
             raise CrabOutdatedError(
                 f"{where} crab has no '{command}'. Update it there (crab update), then retry.",
                 detail=detail,

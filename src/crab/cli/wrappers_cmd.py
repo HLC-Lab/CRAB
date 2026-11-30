@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sys
+from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 from typing import Any
 
@@ -221,7 +222,9 @@ def handle_wrappers_test(args: argparse.Namespace) -> None:
 
     _ensure_wrappers(args)
     try:
-        results = run_samples(args.apps or None, args.strict)
+        # Wrapper code may print: in JSON mode stdout must stay clean JSON, so use stderr.
+        with redirect_stdout(sys.stderr) if args.json else nullcontext():
+            results = run_samples(args.apps or None, args.strict)
     except LookupError as exc:
         _fail(str(exc))
     failed = [r for r in results if not r.ok]

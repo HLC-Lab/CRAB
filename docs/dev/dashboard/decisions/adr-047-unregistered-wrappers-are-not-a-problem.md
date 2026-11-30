@@ -18,16 +18,19 @@ has no file access at all: everything it knows comes from the `crab` on that clu
 
 ## Decision
 
-**A wrapper is registered when its binary status is `config`, `receipt` or `path`.** Anything else
-reads "not registered on this machine". That is a normal state and is never counted or coloured as a
-problem. Red is only for a wrapper that cannot be loaded. This holds for every target, the laptop and
-each cluster.
+**A wrapper is registered when its binary status is `config`, `receipt` or `path`.** A loadable
+wrapper whose binary status is `missing` reads "not registered on this machine". That is a normal state
+and is never counted or coloured as a problem. Two other states are not "not registered": a failed
+binary lookup (status `error`, shown as "could not look up the binary here", informational) and a
+wrapper that cannot be loaded. Red is only for a wrapper that cannot be loaded. This holds for every
+target, the laptop and each cluster.
 
 - The Wrappers page does not open on a target because of the state of its wrappers, and the tab badge
   counts wrappers that cannot be loaded.
-- The library shows **registered wrappers only** by default. A suite with no registered wrapper starts
-  collapsed with a count; the selected wrapper always stays listed. The checkbox is remembered per viewer
-  in the browser.
+- The library shows **registered wrappers only** by default. The filter hides only the wrappers that
+  read "not registered" (status `missing`); a wrapper whose lookup failed and a wrapper that cannot be
+  loaded always stay listed. A suite with no registered wrapper starts collapsed with a count; the
+  selected wrapper always stays listed. The checkbox is remembered per viewer in the browser.
 - The detail panel of a wrapper shows its **source** (read-only), its **samples**, its **keys** and a
   **Test** button, on every target.
 - The panel gets all of it from the target's own `crab`, never from a file read by the backend:

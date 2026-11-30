@@ -219,7 +219,7 @@ function errorText(e: WrappersError): string {
         <div v-else-if="tested" class="result" role="status">
           <p :class="tested.tone">{{ tested.text }}</p>
           <ul v-if="tested.failures.length" class="cases">
-            <li v-for="f in tested.failures" :key="f.label">
+            <li v-for="(f, i) in tested.failures" :key="i">
               <code>{{ f.label }}</code> <span class="bad">{{ f.status }}</span>
               <span v-if="f.detail" class="quiet">{{ f.detail }}</span>
             </li>

@@ -316,6 +316,16 @@ def test_test_json_lists_rows_and_exits_zero_with_a_failed_count(root, monkeypat
     assert rows["app/bad"]["wrapper"] == "app/w.py"
 
 
+def test_test_json_stays_clean_when_a_wrapper_prints(root, monkeypatch, capsys) -> None:
+    _chatty(root, "app/chatty.py")
+    _sample(root / "wrappers" / "app", "good", "chatty.py", "1.5", [])
+
+    code, out, err = _crab(monkeypatch, capsys, "wrappers", "test", "--json")
+    assert code == 0
+    assert json.loads(out)["schema"] == CONTRACT_SCHEMA
+    assert "HELLO FROM IMPORT" in err
+
+
 def test_test_json_names_the_wrapper_of_a_strict_row_and_of_an_unreadable_case(
     root, monkeypatch, capsys
 ) -> None:
