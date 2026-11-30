@@ -8,6 +8,8 @@ The dashboard does not launch, monitor or plot a SbatchMan campaign. The [roadma
 
 The install, the project setup, the campaigns, the launch and the results walkthrough are in [crab-sbatchman](https://github.com/HLC-Lab/crab-sbatchman), the partner umbrella repo. It pins CRAB and the wrappers to tested commits.
 
+CRAB alone runs on Python 3.10 or newer, but SbatchMan needs Python 3.11 or newer. On Python 3.10, `sbatchman` stops with `ModuleNotFoundError: No module named 'tomllib'`. Create the virtual environment with a Python 3.11 or newer, then check it with `python3 --version`.
+
 Inside the umbrella, `crab update` does not apply. Update the umbrella with `git pull` and `git submodule update --init`. `crab update` stops with:
 
 ```text

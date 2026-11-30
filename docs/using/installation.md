@@ -3,6 +3,9 @@
 ## Prerequisites
 
 - Python 3.10 or newer (the installer hard-fails on an older Python). On a cluster, run `module load python`.
+- To use SbatchMan (this `sbatchman` line), Python 3.11 or newer: SbatchMan reads TOML with the standard
+  library module `tomllib`, which Python 3.10 lacks. After `module load python`, check the version with
+  `python3 --version`.
 - Git.
 - A Slurm cluster to run experiments. `crab run` submits the job with `sbatch`.
 - Network access to PyPI and github.com: `make` downloads Python packages and clones the wrappers,
