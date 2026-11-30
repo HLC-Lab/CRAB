@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Read-only preview of the composed SbatchMan jobs YAML (mirrors JsonPanel's
-// layout) and the list of problems that block writing. Writing itself lives in
-// the page's top bar (WriteTarget). Hide/Show is in the pane header; the pane
+// layout). The problems that block writing are listed by the page's top bar (WriteTarget), which
+// is also where writing lives. Hide/Show is in the pane header; the pane
 // stays as a one-line strip when hidden, so it can be shown again. Presentational
 // only: the campaign store owns the data.
 import { ref } from "vue";
@@ -11,8 +11,6 @@ const props = defineProps<{
   /** The name the file gets on the cluster (campaignFileName of the campaign name). */
   fileName: string;
   totalJobs: number;
-  /** validateCampaign output; Write files stays disabled while it is non-empty. */
-  issues: string[];
   open: boolean;
 }>();
 const emit = defineEmits<{
@@ -46,14 +44,6 @@ async function copyYaml() {
     </header>
 
     <template v-if="open">
-      <div v-if="issues.length" class="issues">
-        <p class="issues-title">
-          {{ issues.length }} problem{{ issues.length === 1 ? "" : "s" }} to fix before writing
-        </p>
-        <ul>
-          <li v-for="msg in issues" :key="msg">{{ msg }}</li>
-        </ul>
-      </div>
       <pre>{{ yaml }}</pre>
     </template>
   </aside>
@@ -114,21 +104,5 @@ async function copyYaml() {
   white-space: pre-wrap;
   color: var(--text2);
   margin: 0;
-}
-
-.issues {
-  padding: 0.6rem 0.75rem;
-  border-bottom: 1px solid var(--border);
-  font-size: var(--t-sm);
-  color: var(--warn);
-}
-.issues-title {
-  margin: 0 0 0.25rem;
-  font-weight: 600;
-}
-.issues ul {
-  margin: 0;
-  padding-left: 1.1rem;
-  color: var(--text2);
 }
 </style>

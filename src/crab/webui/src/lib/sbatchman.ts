@@ -543,8 +543,7 @@ export function validateCampaign(campaign: SbatchmanCampaign, catalog?: WrapperC
 /** The "SbatchMan config" field's placeholder and hint: what name goes there and where it
  * comes from. The names in the cluster's configs file are offered as suggestions. */
 export const CONFIG_PLACEHOLDER = "crab_run";
-export const CONFIG_HINT =
-  "A SbatchMan config is a named set of Slurm settings (partition, account, time) in the umbrella's configs file on the cluster, .local/configs.<cluster>.yaml, written by ./install.sh. Type one of its names, for example crab_run_{nodes}. The names found there are suggested.";
+export const CONFIG_HINT = "Name of a config in the configs file; names found there are suggested.";
 
 /** Every word of the shared and group variable editors. A rename is an edit here only. */
 export const VARIABLES_COPY = {

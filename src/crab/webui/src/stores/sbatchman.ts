@@ -586,15 +586,15 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
   const nextStepNotice = computed<string | null>(() => {
     const written = lastWrite.value;
     if (!written) return null;
-    const lead = "Not launched yet.";
+    const lead = "Not launched.";
     if (!isUmbrella.value) return `${lead} Launch it with SbatchMan on the cluster.`;
     const file = written.remote_path.slice(written.remote_path.lastIndexOf("/") + 1);
     const root = target.value?.root ?? "";
     const dryRun = `\`cd ${root}/benchmarks/${lastWriteBenchmark.value} && sbatchman launch -f ${file} --dry-run\``;
     if (written.new_folder) {
-      return `${lead} New folder: run \`cd ${root} && ./install.sh\` to create its SbatchMan project and check the file. Then check what SbatchMan would submit with ${dryRun}. Drop \`--dry-run\` to launch.`;
+      return `${lead} New folder: run \`cd ${root} && ./install.sh\` first, then ${dryRun}.`;
     }
-    return `${lead} To check what SbatchMan would submit, run ${dryRun}. Drop \`--dry-run\` to launch.`;
+    return `${lead} Check with ${dryRun}, then drop \`--dry-run\`.`;
   });
 
   return {

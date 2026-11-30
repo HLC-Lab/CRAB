@@ -14,10 +14,13 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   const write = writeBar.getByRole("button", { name: "Write files" });
 
   // A fresh campaign is not writable, and says why: the count sits next to the
-  // button, the list is in the preview.
-  await expect(preview.getByText(/to fix before writing/)).toBeVisible();
+  // button and opens the list; the preview does not repeat it.
   await expect(write).toBeDisabled();
   await expect(writeBar.getByRole("button", { name: /\d+ problems?/ })).toBeVisible();
+  await expect(preview.getByText(/to fix before writing/)).toHaveCount(0);
+  await writeBar.getByRole("button", { name: /\d+ problems?/ }).click();
+  await expect(writeBar.getByText(/to fix before writing/)).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // Fill the group: tag, SbatchMan config, nodes, one app with a wrapper path.
   await page.getByPlaceholder("e.g. run_{nodes}").fill("e2e_{nodes}");
@@ -33,7 +36,6 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   await page.getByPlaceholder(/Search wrappers/).fill("blink/a2a_b.py");
   await page.getByRole("button", { name: /\+ Add "blink\/a2a_b.py"/ }).click();
 
-  await expect(preview.getByText(/to fix before writing/)).toHaveCount(0);
   await expect(writeBar.getByRole("button", { name: /problems?/ })).toHaveCount(0);
   // The header names the file the campaign gets on the cluster: the backend's slug of the
   // campaign name (lower-case, runs of non-alphanumerics become "-"), plus ".yaml".
@@ -69,13 +71,13 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   await expect(page.getByPlaceholder("Campaign name")).toHaveValue("campaign");
 });
 
-test("shared variables are edited in Campaign settings and read only in the group", async ({
+test("shared variables are edited in Jobs file settings and read only in the group", async ({
   page,
 }) => {
   await page.goto("/sbatchman");
   const preview = page.locator("aside.yamlpane");
   const rail = page.locator("aside.rail");
-  const campaignEntry = rail.locator("li", { hasText: "Campaign settings" });
+  const campaignEntry = rail.locator("li", { hasText: "Jobs file settings" });
   const groupEntry = rail.locator("li", { hasText: "untitled group" });
 
   // Three numbered cards for the selected group, in order.
@@ -105,15 +107,15 @@ test("shared variables are edited in Campaign settings and read only in the grou
   expect(doc.variables).toBeUndefined();
   expect(doc.jobs[0]!.variables).toEqual({ size: [1, 2] });
 
-  // Campaign settings: selected from the rail, highlighted, and the cards give way to it.
+  // Jobs file settings: selected from the rail, highlighted, and the cards give way to it.
   await campaignEntry.getByRole("button").click();
   await expect(campaignEntry).toHaveClass(/on/);
   await expect(groupEntry).not.toHaveClass(/on/);
-  await expect(
-    page.getByText(/Jobs take their environment from the SbatchMan config/),
-  ).toBeVisible();
+  await expect(page.getByLabel("Configs file")).toBeVisible();
   await expect(page.getByPlaceholder("e.g. /home/user/CRAB")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Campaign settings", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Jobs file settings", exact: true })).toHaveCount(
+    0,
+  );
 
   // The shared variables are edited here, once, and reach the top-level `variables`.
   const sharedEdit = page.getByRole("group", { name: "Shared variables", exact: true });
@@ -210,7 +212,7 @@ test("a QE-like campaign is written with the configs key and an unquoted heredoc
   try {
     await page.goto("/sbatchman");
     await fillQeGroup(page);
-    await page.locator("aside.rail li", { hasText: "Campaign settings" }).click();
+    await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();
     await page.getByLabel("Configs file").fill("../../.local/configs.x.yaml");
 
     const preview = page.locator("aside.yamlpane pre");
@@ -269,7 +271,7 @@ test("on an umbrella cluster the page suggests configs and folders and derives c
     await typed;
 
     // configs: is derived from the umbrella's own file, and the field says so.
-    await page.locator("aside.rail li", { hasText: "Campaign settings" }).click();
+    await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();
     await expect(page.getByLabel("Configs file")).toHaveAttribute(
       "placeholder",
       "../../.local/configs.x.yaml",

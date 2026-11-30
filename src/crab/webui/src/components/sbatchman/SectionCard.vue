@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// One numbered card of the SbatchMan page: a header (step number, title, one-line
+// One numbered card of the SbatchMan page: a header (step number, title, optional one-line
 // subtitle) over a body. The number is left out for cards that are not a step.
 defineProps<{
   title: string;
-  subtitle: string;
+  subtitle?: string;
   n?: number;
 }>();
 </script>
@@ -13,7 +13,7 @@ defineProps<{
     <header class="head">
       <span v-if="n !== undefined" class="n">{{ n }}</span>
       <h2>{{ title }}</h2>
-      <p>{{ subtitle }}</p>
+      <p v-if="subtitle">{{ subtitle }}</p>
     </header>
     <div class="body">
       <slot />

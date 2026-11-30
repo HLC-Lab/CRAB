@@ -881,10 +881,7 @@ describe("validateCampaign with a wrapper catalog", () => {
 describe("config field copy", () => {
   it("tells the user which name to put and where it comes from", () => {
     expect(CONFIG_PLACEHOLDER).toBe("crab_run");
-    expect(CONFIG_HINT).toContain("crab_run_{nodes}");
     expect(CONFIG_HINT).toContain("configs file");
-    expect(CONFIG_HINT).toContain(".local/configs.");
-    expect(CONFIG_HINT).toContain("./install.sh");
     expect(CONFIG_HINT).toContain("suggested");
     expect(CONFIG_HINT).not.toContain("docs/using");
     expect(CONFIG_HINT).not.toContain("sbatchman-preset");

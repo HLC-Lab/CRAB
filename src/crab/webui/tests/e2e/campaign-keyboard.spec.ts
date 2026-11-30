@@ -32,7 +32,7 @@ test("the group rail is operated with the keyboard", async ({ page }) => {
   await expect(alpha).not.toHaveAttribute("aria-current", "true");
 
   // Keyboard only: from the first rail button, Tab past "Add group" to alpha, Enter.
-  await rail.getByRole("button", { name: /^Campaign settings/ }).focus();
+  await rail.getByRole("button", { name: /^Jobs file settings/ }).focus();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Add group" })).toBeFocused();
   await page.keyboard.press("Tab");

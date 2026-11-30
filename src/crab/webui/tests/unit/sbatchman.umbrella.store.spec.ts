@@ -218,7 +218,7 @@ describe("benchmark folder", () => {
 
     expect(writeMock).toHaveBeenCalledWith("leonardo", store.yaml, store.name, false, "fresh");
     expect(store.nextStepNotice).toContain(
-      "New folder: run `cd /home/u/umbrella && ./install.sh` to create its SbatchMan project and check the file.",
+      "New folder: run `cd /home/u/umbrella && ./install.sh` first, then `cd /home/u/umbrella/benchmarks/fresh && sbatchman launch -f",
     );
   });
 

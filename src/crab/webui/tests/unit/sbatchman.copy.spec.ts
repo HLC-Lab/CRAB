@@ -65,17 +65,16 @@ describe("SbatchMan editor copy", () => {
 
   it("the hint says where the config names come from", () => {
     expect(CONFIG_HINT).not.toContain("docs/using");
-    expect(CONFIG_HINT).toContain(".local/configs.");
-    expect(CONFIG_HINT).toContain("SbatchMan config");
+    expect(CONFIG_HINT).toContain("configs file");
   });
 
-  it("the campaign note and the group label say config", () => {
+  it("the group label and the settings card say config", () => {
     expect(template(join(componentDir, "GroupBasics.vue"))).toContain("SbatchMan config");
-    expect(template(join(componentDir, "CampaignBar.vue"))).toContain("SbatchMan config");
+    expect(template(join(componentDir, "CampaignBar.vue"))).toContain("Configs file");
   });
 
-  it("CampaignPreview counts problems, not things", () => {
-    const text = template(join(componentDir, "CampaignPreview.vue"));
+  it("WriteTarget counts problems, not things", () => {
+    const text = template(join(componentDir, "WriteTarget.vue"));
     expect(text).toContain("problem");
     expect(text).not.toMatch(/things? to fix|thing\{\{/);
   });

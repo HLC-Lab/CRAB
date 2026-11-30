@@ -13,7 +13,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import type { SbatchmanWriteResult } from "@/api/types";
 
-// What the folder is, for the field's tooltip (the visible line under it is the short form).
+// What the folder is, for the field's tooltip.
 const BENCHMARK_HINT =
   "A folder under benchmarks/ in the umbrella on the cluster. The jobs file is written there. Pick one or type a new name. Leave it empty to use the first folder in the list (alphabetical order); the grey text in the empty field is that default, not a value you typed.";
 
@@ -83,11 +83,6 @@ const stagingDir = computed(() =>
 );
 const stagingFile = computed(() => props.stagingPath.slice(props.stagingPath.lastIndexOf("/") + 1));
 
-// The file name of the last write, for the "Written ..." line (the full path follows it).
-const writtenFile = computed(() => {
-  const path = props.lastWrite?.remote_path ?? "";
-  return path.slice(path.lastIndexOf("/") + 1);
-});
 // The next-step text marks commands with backticks: odd parts are code.
 const nextStepParts = computed(() =>
   props.nextStep.split("`").map((text, i) => ({ text, code: i % 2 === 1 })),
@@ -126,17 +121,12 @@ const nextStepParts = computed(() =>
           :value="benchmark"
           :placeholder="defaultBenchmark || 'a folder name'"
           :title="BENCHMARK_HINT"
-          aria-describedby="benchmark-folder-hint"
           :aria-invalid="benchmarkProblem ? 'true' : undefined"
           @input="emit('update:benchmark', ($event.target as HTMLInputElement).value)"
         />
         <datalist id="benchmark-folders">
           <option v-for="b in benchmarks" :key="b" :value="b" />
         </datalist>
-        <small id="benchmark-folder-hint" class="hint" :title="BENCHMARK_HINT"
-          >Where the jobs file goes, under benchmarks/. Left empty, it uses the first folder in the
-          list (alphabetical): the grey text in the field is that default, not a value.</small
-        >
       </div>
 
       <div class="go">
@@ -180,26 +170,24 @@ const nextStepParts = computed(() =>
     <p v-if="benchmarkProblem" class="out problem" role="alert">{{ benchmarkProblem }}</p>
 
     <div v-if="needsOverwrite" class="out replace" role="alert">
-      <span>A file with this name already exists on the cluster. Replace it?</span>
-      <button type="button" class="btn" :disabled="busy" @click="emit('replace')">
-        Replace file
-      </button>
+      <span>This file already exists on the cluster.</span>
+      <button type="button" class="btn" :disabled="busy" @click="emit('replace')">Replace</button>
     </div>
 
     <div v-if="lastWrite" class="out written" role="status">
       <p class="line">
-        <b class="ok">Written {{ writtenFile }}</b> to the cluster:
-        <span class="written-path" :title="lastWrite.remote_path">{{ lastWrite.remote_path }}</span>
+        <b class="ok">Written</b> to
+        <span
+          class="written-path"
+          :title="`${lastWrite.remote_path}\nA copy is kept on this laptop: ${lastWrite.local_path}`"
+          >{{ lastWrite.remote_path }}</span
+        >
       </p>
       <p v-if="nextStep" class="line">
         <template v-for="(part, i) in nextStepParts" :key="i"
           ><code v-if="part.code">{{ part.text }}</code
           ><template v-else>{{ part.text }}</template></template
         >
-      </p>
-      <p class="line copy" :title="lastWrite.local_path">
-        A copy is kept on this laptop:
-        <span class="written-path">{{ lastWrite.local_path }}</span>
       </p>
     </div>
   </section>
@@ -273,11 +261,6 @@ select:focus {
 .folder input:focus {
   outline: none;
   border-color: var(--accent);
-}
-.folder .hint {
-  max-width: 18rem;
-  font-size: var(--t-xs);
-  color: var(--text3);
 }
 .folder input[aria-invalid="true"] {
   border-color: var(--warn);
@@ -412,11 +395,5 @@ select:focus {
   border-radius: var(--r);
   padding: 0.05rem 0.3rem;
   overflow-wrap: anywhere;
-}
-.written .copy {
-  color: var(--text3);
-}
-.written .copy .written-path {
-  color: var(--text3);
 }
 </style>

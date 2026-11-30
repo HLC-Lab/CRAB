@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// Campaign-level settings. The dashboard writes no environment (ADR-045): jobs
-// take theirs from the SbatchMan config, so this card says where to find it and
-// holds the `configs:` key that tells SbatchMan which configs file to read.
+// Jobs file settings. The dashboard writes no environment (ADR-045): jobs take theirs from the
+// SbatchMan config, so this card holds the `configs:` key that tells SbatchMan which configs file
+// to read.
 // The shared sweep variables are edited here, once; each group's Variables card shows them read-only.
 import { computed } from "vue";
 import { VARIABLES_COPY } from "@/lib/sbatchman";
@@ -19,22 +19,16 @@ const derived = computed(() => (store.configsFile.trim() ? "" : store.configsRef
       Configs file
       <input
         v-model="store.configsFile"
-        :placeholder="derived || '../../.local/configs.leonardo.yaml'"
+        :placeholder="derived || '../../.local/configs.<cluster>.yaml'"
       />
-      <small v-if="derived">
-        Written as the configs: key, relative to this file. Left empty, it uses this cluster's own
-        configs file: {{ derived }}.
-      </small>
-      <small v-else>
-        Written as the configs: key, relative to this file. Leave it empty to write no key.
-      </small>
+      <small v-if="derived">Empty = {{ derived }} (this cluster's file).</small>
+      <small v-else>Empty = no configs: key.</small>
     </label>
     <div class="shared-vars" role="group" :aria-label="VARIABLES_COPY.sharedTitle">
       <span class="label">{{ VARIABLES_COPY.sharedTitle }}</span>
       <VariablesEditor :variables="store.variables" />
     </div>
     <div class="run-files">
-      <span class="label">Run files</span>
       <label class="check">
         <input v-model="store.keepRunFiles" type="checkbox" />
         Keep run files
@@ -43,15 +37,8 @@ const derived = computed(() => (store.configsFile.trim() ? "" : store.configsRef
         <input v-model="store.saveAppOutput" type="checkbox" />
         Save app output
       </label>
-      <small>
-        Each run's files stay on disk until you delete them. Some applications write hundreds of
-        megabytes per run: check the size of one run before launching a large job.
-      </small>
+      <small>Check one run's size before a large job.</small>
     </div>
-    <small class="note">
-      Jobs take their environment from the SbatchMan config. Define it in your SbatchMan configs
-      file (see the integration guide).
-    </small>
   </div>
 </template>
 
@@ -105,7 +92,6 @@ input:focus {
   outline: none;
   border-color: var(--accent);
 }
-.note,
 .configs small,
 .run-files small {
   display: block;

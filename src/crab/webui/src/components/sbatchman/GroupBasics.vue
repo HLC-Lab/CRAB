@@ -38,7 +38,7 @@ const d = computed(() => props.draft);
   <div class="grid">
     <label
       >Tag <input v-model="tagModel" placeholder="e.g. run_{nodes}" />
-      <small>Identifies this group's jobs to SbatchMan. Can use {var} placeholders.</small>
+      <small>Names the jobs. {var} allowed.</small>
     </label>
     <label
       >SbatchMan config
@@ -53,14 +53,8 @@ const d = computed(() => props.draft);
       </datalist>
       <small>{{ CONFIG_HINT }}</small>
     </label>
-    <label
-      >Nodes <input v-model="d.numnodes" placeholder="e.g. {nodes}" />
-      <small>Total nodes to allocate. Can use a {var} placeholder.</small>
-    </label>
-    <label
-      >Processes per node <input v-model="d.ppn" />
-      <small>Tasks launched per node (ppn).</small>
-    </label>
+    <label>Nodes <input v-model="d.numnodes" placeholder="e.g. {nodes}" /> </label>
+    <label>Processes per node <input v-model="d.ppn" /> </label>
   </div>
 
   <p v-if="samples.length" class="samples">

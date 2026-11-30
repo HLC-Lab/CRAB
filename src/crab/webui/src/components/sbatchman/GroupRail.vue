@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// Left rail: the Campaign settings entry, then a navigator over campaign groups
+// Left rail: the Jobs file settings entry, then a navigator over campaign groups
 // (mirroring AuthorRail's experiments zone). Selection is owned by the caller
 // (SbatchmanView): `selected` is -1 while the campaign entry is the active one.
 import { rowKey } from "@/lib/rowKey";
+import { VARIABLES_COPY } from "@/lib/sbatchman";
 
 defineProps<{
   groups: Array<{ tag: string }>;
@@ -21,14 +22,10 @@ const emit = defineEmits<{
 <template>
   <aside class="rail">
     <div class="zone">
-      <div class="zlabel">
-        <span>Campaign</span>
-      </div>
       <ul>
         <li :class="{ on: campaignActive }">
           <button type="button" class="camp" @click="emit('select-campaign')">
-            <span>Campaign settings</span>
-            <small>Configs file and environment</small>
+            <span>{{ VARIABLES_COPY.settingsName }}</span>
           </button>
         </li>
       </ul>
@@ -172,11 +169,6 @@ const emit = defineEmits<{
   gap: 0.5rem;
   min-width: 0;
   padding: 0.4rem 2.4rem 0.4rem 0.55rem;
-}
-.camp small {
-  color: var(--text3);
-  font-size: var(--t-sm);
-  line-height: 1.3;
 }
 .g-name {
   flex: 1;

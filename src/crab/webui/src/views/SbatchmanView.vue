@@ -1,12 +1,12 @@
 <script setup lang="ts">
-// SbatchMan campaign authoring: a rail with the campaign settings entry and the
+// SbatchMan campaign authoring: a rail with the Jobs file settings entry and the
 // job groups, the selected group as three numbered cards (1 Group, 2 Variables,
 // 3 Experiment: the CRAB experiment template via the now-decoupled
 // ExperimentPane/AllocationEditor), a live YAML preview, and writing it to a
 // connected cluster. Launching
 // is SbatchMan's job (ADR-026): this view never triggers `sbatchman launch`.
 import { computed, nextTick, onMounted, ref, watch, watchEffect } from "vue";
-import { campaignFileName, variableRows } from "@/lib/sbatchman";
+import { VARIABLES_COPY, campaignFileName, variableRows } from "@/lib/sbatchman";
 import { useSbatchmanStore } from "@/stores/sbatchman";
 import { useRemotesStore } from "@/stores/remotes";
 import ConfirmModal from "@/components/ConfirmModal.vue";
@@ -127,20 +127,12 @@ function confirmRemoveGroup(): void {
       />
 
       <section class="pane">
-        <SectionCard
-          v-if="view.kind === 'campaign'"
-          title="Campaign settings"
-          subtitle="Where the job environment comes from"
-        >
+        <SectionCard v-if="view.kind === 'campaign'" :title="VARIABLES_COPY.settingsName">
           <CampaignBar />
         </SectionCard>
 
         <template v-else-if="group">
-          <SectionCard
-            :n="1"
-            title="Group"
-            subtitle="How SbatchMan names and submits this group's jobs"
-          >
+          <SectionCard :n="1" title="Group">
             <GroupBasics
               :tag="group.tag"
               :config-name="group.configName"
@@ -163,12 +155,7 @@ function confirmRemoveGroup(): void {
               @replace="store.replaceForGroup"
             />
           </SectionCard>
-          <SectionCard
-            v-if="experiment"
-            :n="3"
-            title="Experiment"
-            subtitle="What runs inside each job"
-          >
+          <SectionCard v-if="experiment" :n="3" title="Experiment">
             <ExperimentPane
               :experiment="experiment"
               :exp-index="0"
@@ -187,7 +174,6 @@ function confirmRemoveGroup(): void {
         :yaml="store.yaml"
         :file-name="campaignFileName(store.name)"
         :total-jobs="store.totalJobs"
-        :issues="store.issues"
       />
     </div>
 
