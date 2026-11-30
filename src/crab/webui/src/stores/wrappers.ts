@@ -24,7 +24,29 @@ function toError(e: unknown): WrappersError {
   return { code: "unexpected", message: "Unexpected error" };
 }
 
+const REGISTERED_ONLY_KEY = "crab.wrappers.registeredOnly";
+
+// The Library's "Registered only" box is on until the viewer turns it off. Storage can be missing
+// or refuse access (private window, blocked site data): the box then just works for this visit.
+function readRegisteredOnly(): boolean {
+  try {
+    return localStorage.getItem(REGISTERED_ONLY_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
 export const useWrappersStore = defineStore("wrappers", () => {
+  const registeredOnly = ref(readRegisteredOnly());
+  function setRegisteredOnly(on: boolean) {
+    registeredOnly.value = on;
+    try {
+      localStorage.setItem(REGISTERED_ONLY_KEY, on ? "on" : "off");
+    } catch {
+      // Not remembered; nothing else depends on it.
+    }
+  }
+
   // The list and pull calls are slow (they load every wrapper, or fetch from GitHub): they show
   // the backend's stage for their target while they run.
   const progress = useProgressStore();
@@ -129,6 +151,8 @@ export const useWrappersStore = defineStore("wrappers", () => {
   }
 
   return {
+    registeredOnly,
+    setRegisteredOnly,
     importing,
     importError,
     lists,

@@ -119,6 +119,14 @@ onUnmounted(() => clearInterval(ticker));
         </button>
       </div>
       <div v-if="ready && tab === 'library'" class="right">
+        <label class="registered" title="Hide wrappers with no registered binary on this target">
+          <input
+            type="checkbox"
+            :checked="store.registeredOnly"
+            @change="store.setRegisteredOnly(($event.target as HTMLInputElement).checked)"
+          />
+          Registered only
+        </label>
         <label class="showing"
           >Showing
           <select
@@ -208,6 +216,13 @@ h1 {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+}
+.registered {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text2);
+  cursor: pointer;
 }
 .showing {
   display: flex;

@@ -2,7 +2,7 @@
  * Wrappers store, per target, with the API client mocked (the I/O boundary).
  */
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/api/client", () => ({
   api: {
@@ -41,6 +41,54 @@ function apiError(code: string, message: string, detail?: string): Error {
   e.detail = detail;
   return e;
 }
+
+function fakeStorage(initial: Record<string, string> = {}, broken = false) {
+  const data = { ...initial };
+  return {
+    data,
+    getItem: (k: string) => {
+      if (broken) throw new Error("denied");
+      return k in data ? data[k] : null;
+    },
+    setItem: (k: string, v: string) => {
+      if (broken) throw new Error("denied");
+      data[k] = v;
+    },
+  };
+}
+
+describe("registered only", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("is on by default, also where there is no storage at all", () => {
+    expect(useWrappersStore().registeredOnly).toBe(true);
+  });
+
+  it("remembers the choice for the next visit", () => {
+    const storage = fakeStorage();
+    vi.stubGlobal("localStorage", storage);
+    useWrappersStore().setRegisteredOnly(false);
+    expect(Object.values(storage.data)).toEqual(["off"]);
+    setActivePinia(createPinia());
+    expect(useWrappersStore().registeredOnly).toBe(false);
+    useWrappersStore().setRegisteredOnly(true);
+    setActivePinia(createPinia());
+    expect(useWrappersStore().registeredOnly).toBe(true);
+  });
+
+  it("still works when the browser refuses storage", () => {
+    vi.stubGlobal("localStorage", fakeStorage({}, true));
+    const store = useWrappersStore();
+    expect(store.registeredOnly).toBe(true);
+    store.setRegisteredOnly(false);
+    expect(store.registeredOnly).toBe(false);
+  });
+});
 
 describe("wrappers store, per target", () => {
   beforeEach(() => {

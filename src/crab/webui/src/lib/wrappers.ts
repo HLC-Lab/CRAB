@@ -66,7 +66,7 @@ export function wrapperTargets(
 
 // -- Library tree ------------------------------------------------------------------------
 
-/** A folder of the Library tree. `count` and `problems` cover everything below it. */
+/** A folder of the Library tree. `count`, `problems` and `registered` cover everything below it. */
 export interface WrapperFolder {
   name: string;
   /** Folder path without a trailing slash, e.g. "blink/alltoall" ("" for the root). */
@@ -76,6 +76,8 @@ export interface WrapperFolder {
   wrappers: WrapperEntry[];
   count: number;
   problems: number;
+  /** How many wrappers below have a registered binary. */
+  registered: number;
 }
 
 /** Fills `count` and `problems` bottom-up and sorts the subfolders by name. */
@@ -83,16 +85,18 @@ function tally(node: WrapperFolder): WrapperFolder {
   node.folders.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   node.count = node.wrappers.length;
   node.problems = node.wrappers.filter(hasProblem).length;
+  node.registered = node.wrappers.filter(isRegistered).length;
   for (const f of node.folders) {
     tally(f);
     node.count += f.count;
     node.problems += f.problems;
+    node.registered += f.registered;
   }
   return node;
 }
 
 function emptyFolder(name: string, path: string): WrapperFolder {
-  return { name, path, folders: [], wrappers: [], count: 0, problems: 0 };
+  return { name, path, folders: [], wrappers: [], count: 0, problems: 0, registered: 0 };
 }
 
 /** The catalog as nested folders (suite, group, ...). Top-level files sit in the root's
@@ -122,6 +126,19 @@ function keep(node: WrapperFolder, match: (w: WrapperEntry) => boolean): Wrapper
   for (const f of node.folders) {
     const kept = keep(f, match);
     if (kept.count > 0) out.folders.push(kept);
+  }
+  return tally(out);
+}
+
+/** Registered only, for one section's tree: inside a suite (top-level folder) that has a registered
+ * wrapper, the wrappers with no registered binary are hidden (the selected one, `keepRelpath`, stays
+ * listed). A suite with none is kept whole, so it can still be found and opened. */
+export function filterTreeRegistered(tree: WrapperFolder, keepRelpath: string): WrapperFolder {
+  const show = (w: WrapperEntry) => !isUnregistered(w) || w.relpath === keepRelpath;
+  const out = emptyFolder(tree.name, tree.path);
+  out.wrappers = tree.wrappers.filter(show);
+  for (const f of tree.folders) {
+    out.folders.push(f.registered === 0 ? f : keep(f, show));
   }
   return tally(out);
 }

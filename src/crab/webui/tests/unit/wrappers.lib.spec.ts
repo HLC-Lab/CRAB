@@ -65,6 +65,8 @@ describe("buildTree", () => {
     const tree = buildTree(wrappers);
     expect(tree.count).toBe(5);
     expect(tree.problems).toBe(1);
+    // Registered: the receipt, the PATH and the config ones; not the missing or the unloadable.
+    expect(tree.registered).toBe(3);
     expect(tree.wrappers.map((w) => w.relpath)).toEqual(["top.py"]);
     expect(tree.folders.map((f) => f.name)).toEqual(["blink", "g500"]);
 
@@ -80,6 +82,7 @@ describe("buildTree", () => {
     expect(alltoall.count).toBe(2);
     // A wrapper with no registered binary is not a problem; only one that cannot load is.
     expect(alltoall.problems).toBe(0);
+    expect(alltoall.registered).toBe(1);
     // Direct files keep the catalog order.
     expect(alltoall.wrappers.map((w) => w.relpath)).toEqual([
       "blink/alltoall/b.py",

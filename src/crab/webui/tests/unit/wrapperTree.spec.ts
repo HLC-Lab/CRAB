@@ -8,9 +8,11 @@ import type { WrapperSummary } from "@/api/types";
 import {
   binaryLine,
   descriptionNote,
+  filterRegistered,
   filterSections,
   firstWrapper,
   librarySections,
+  startsOpen,
   summaryPath,
   summaryTitle,
   visibleFiles,
@@ -266,5 +268,83 @@ describe("visibleFiles", () => {
     const short = buildTree(files.slice(0, 3)).folders[0];
     expect(visibleFiles(short, false)).toEqual({ files: short.wrappers, more: 0 });
     expect(visibleFiles(folder, false, 8).more).toBe(2);
+  });
+});
+
+describe("registered only", () => {
+  const tree = buildTree([
+    entry("blink/a.py", "receipt"),
+    entry("blink/b.py", "missing"),
+    entry("blink/c.py", "unknown"),
+    entry("blink/d.py", "error"),
+    entry("others/amg.py", "missing"),
+    entry("others/hpl.py", "missing"),
+    entry("top.py", "missing"),
+    entry("top2.py", "path"),
+  ]);
+  const sections = [{ label: null, local: false, tree }];
+
+  it("hides the wrappers with no registered binary inside a suite that has one", () => {
+    const [out] = filterRegistered(sections, "");
+    const blink = out.tree.folders.find((f) => f.name === "blink")!;
+    // Kept: registered, cannot load (red) and lookup failed (unknown). Hidden: missing.
+    expect(blink.wrappers.map((w) => w.relpath)).toEqual([
+      "blink/a.py",
+      "blink/c.py",
+      "blink/d.py",
+    ]);
+    expect(blink.count).toBe(3);
+    expect(out.tree.wrappers.map((w) => w.relpath)).toEqual(["top2.py"]);
+  });
+
+  it("keeps a suite with no registered wrapper whole, so it can still be found", () => {
+    const [out] = filterRegistered(sections, "");
+    const others = out.tree.folders.find((f) => f.name === "others")!;
+    expect(others.wrappers.map((w) => w.relpath)).toEqual(["others/amg.py", "others/hpl.py"]);
+    expect(others.count).toBe(2);
+    expect(others.registered).toBe(0);
+  });
+
+  it("keeps the selected wrapper listed even when it is not registered", () => {
+    const [out] = filterRegistered(sections, "blink/b.py");
+    const blink = out.tree.folders.find((f) => f.name === "blink")!;
+    expect(blink.wrappers.map((w) => w.relpath)).toContain("blink/b.py");
+    const [top] = filterRegistered(sections, "top.py");
+    expect(top.tree.wrappers.map((w) => w.relpath)).toEqual(["top.py", "top2.py"]);
+  });
+
+  it("does not change the tree it is given, and leaves local sections alone in shape", () => {
+    filterRegistered(sections, "");
+    expect(tree.count).toBe(8);
+    const mine = [{ label: "local", local: true, tree: buildTree([entry("m/x.py", "missing")]) }];
+    const [out] = filterRegistered(mine, "");
+    expect(out.label).toBe("local");
+    expect(out.tree.count).toBe(1);
+  });
+
+  it("starts a suite open unless the filter is on and nothing in it is registered", () => {
+    const blink = tree.folders.find((f) => f.name === "blink")!;
+    const others = tree.folders.find((f) => f.name === "others")!;
+    expect(startsOpen(blink, 0, true)).toBe(true);
+    expect(startsOpen(others, 0, true)).toBe(false);
+    expect(startsOpen(others, 0, false)).toBe(true);
+    // Below the suites a folder starts closed, as before.
+    expect(startsOpen(blink, 1, true)).toBe(false);
+  });
+
+  it("names a registered wrapper first when asked, else the first listed", () => {
+    const [out] = filterRegistered(sections, "");
+    expect(firstWrapper([out])).toBe("blink/a.py");
+    const none = [{ label: null, local: false, tree: buildTree([entry("x/y.py", "missing")]) }];
+    expect(firstWrapper(none, true)).toBe("x/y.py");
+    const second = [
+      {
+        label: null,
+        local: false,
+        tree: buildTree([entry("a/m.py", "missing"), entry("b/r.py", "receipt")]),
+      },
+    ];
+    expect(firstWrapper(second)).toBe("a/m.py");
+    expect(firstWrapper(second, true)).toBe("b/r.py");
   });
 });

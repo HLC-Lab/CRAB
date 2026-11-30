@@ -6,6 +6,8 @@ import {
   binaryLabel,
   buildTree,
   filterTree,
+  filterTreeRegistered,
+  isRegistered,
   LOCAL_TARGET,
   missingReason,
   type WrapperFolder,
@@ -37,6 +39,18 @@ export function filterSections(sections: LibrarySection[], query: string): Libra
   return sections
     .map((s) => ({ ...s, tree: filterTree(s.tree, query) }))
     .filter((s) => s.tree.count > 0);
+}
+
+/** Registered only: every section's tree without the wrappers that have no registered binary,
+ * except the selected one and the suites where none is registered (see `filterTreeRegistered`). */
+export function filterRegistered(sections: LibrarySection[], current: string): LibrarySection[] {
+  return sections.map((s) => ({ ...s, tree: filterTreeRegistered(s.tree, current) }));
+}
+
+/** Whether a folder starts open: a suite does, unless the filter is on and nothing in it is
+ * registered (it then starts collapsed, showing only its count). Deeper folders start closed. */
+export function startsOpen(folder: WrapperFolder, depth: number, registeredOnly: boolean): boolean {
+  return depth === 0 && !(registeredOnly && folder.registered === 0);
 }
 
 /** The first `limit` files of a folder, and how many more there are while it is not expanded. */
@@ -102,20 +116,24 @@ export function binaryLine(summary: WrapperSummary, targetLabel: string): Binary
   return { tone: "ok", text: path ? `${found} → ${path}` : found };
 }
 
-/** The first wrapper in the order the tree lists them: subfolders first, then the files. */
-export function firstWrapper(sections: LibrarySection[]): string {
-  const walk = (folder: WrapperFolder): string | undefined => {
+/** The first wrapper in the order the tree lists them: subfolders first, then the files. With
+ * `registeredFirst` the first one with a registered binary, and only when there is none, the first. */
+export function firstWrapper(sections: LibrarySection[], registeredFirst = false): string {
+  const walk = (folder: WrapperFolder, match: (w: WrapperEntry) => boolean): string | undefined => {
     for (const f of folder.folders) {
-      const found = walk(f);
+      const found = walk(f, match);
       if (found) return found;
     }
-    return folder.wrappers[0]?.relpath;
+    return folder.wrappers.find(match)?.relpath;
   };
-  for (const s of sections) {
-    const found = walk(s.tree);
-    if (found) return found;
-  }
-  return "";
+  const first = (match: (w: WrapperEntry) => boolean): string => {
+    for (const s of sections) {
+      const found = walk(s.tree, match);
+      if (found) return found;
+    }
+    return "";
+  };
+  return (registeredFirst && first(isRegistered)) || first(() => true);
 }
 
 /** The Wrappers page's Library link for a wrapper picked in the experiment editor: the source

@@ -3,7 +3,7 @@
 // skips the heading, for a section's root. Open and "+ N more" state belongs to the parent.
 import { computed } from "vue";
 import type { WrapperEntry } from "@/api/types";
-import { visibleFiles } from "@/lib/wrapperTree";
+import { startsOpen, visibleFiles } from "@/lib/wrapperTree";
 import type { WrapperFolder } from "@/lib/wrappers";
 
 const props = defineProps<{
@@ -15,6 +15,8 @@ const props = defineProps<{
   current: string;
   /** A filter is typed: every folder is open and every file is listed. */
   filtering: boolean;
+  /** Registered only is on: a suite with no registered wrapper starts collapsed. */
+  registeredOnly: boolean;
   open: Record<string, boolean>;
   more: Record<string, boolean>;
   bare?: boolean;
@@ -30,7 +32,7 @@ const holdsCurrent = computed(() => props.current.startsWith(`${props.folder.pat
 const isOpen = computed(() => {
   if (props.bare || props.filtering) return true;
   if (key.value in props.open) return props.open[key.value];
-  return props.depth === 0 || holdsCurrent.value;
+  return startsOpen(props.folder, props.depth, props.registeredOnly) || holdsCurrent.value;
 });
 const childDepth = computed(() => (props.bare ? props.depth : props.depth + 1));
 
@@ -73,6 +75,7 @@ function mark(w: WrapperEntry): { text: string; bad: boolean } | null {
         :prefix="prefix"
         :current="current"
         :filtering="filtering"
+        :registered-only="registeredOnly"
         :open="open"
         :more="more"
         @select="emit('select', $event)"
