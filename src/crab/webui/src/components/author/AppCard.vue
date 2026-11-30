@@ -68,21 +68,6 @@ const reuseLabel = computed(() =>
           <path d="M9 6l6 6-6 6" />
         </svg>
       </button>
-      <span
-        v-if="unregistered"
-        class="wrap-warn"
-        title="No program is registered for this wrapper on this laptop. The jobs file can still be saved."
-        >Not registered on this machine</span
-      >
-      <button
-        v-if="unregistered && entry && canImport(entry)"
-        type="button"
-        class="wrap-register"
-        :aria-expanded="registering"
-        @click="registering = !registering"
-      >
-        Register binary
-      </button>
       <RouterLink
         v-if="wrapperLink(app.path)"
         :to="wrapperLink(app.path) ?? ''"
@@ -125,6 +110,22 @@ const reuseLabel = computed(() =>
         </button>
       </ConfirmButton>
     </div>
+    <p v-if="unregistered" class="wrap-note">
+      <span
+        class="wrap-warn"
+        title="No program is registered for this wrapper on this laptop. The jobs file can still be saved."
+        >Not registered on this machine</span
+      >
+      <button
+        v-if="unregistered && entry && canImport(entry)"
+        type="button"
+        class="wrap-register"
+        :aria-expanded="registering"
+        @click="registering = !registering"
+      >
+        Register binary
+      </button>
+    </p>
     <ImportBinaryForm
       v-if="registering && unregistered && entry"
       target="local"
@@ -303,6 +304,13 @@ select:focus {
   stroke-linejoin: round;
   color: var(--text3);
   flex-shrink: 0;
+}
+.wrap-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
 }
 .wrap-warn {
   color: var(--warn);

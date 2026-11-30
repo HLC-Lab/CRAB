@@ -63,7 +63,7 @@ test("a wrapper the jobs file uses stays listed and its app row says it is not r
   await picker.getByRole("button", { name: /receipt_app\.py/ }).click();
 
   // The app row warns about the wrapper it uses, and only about that one.
-  const row = page.locator(".app-row");
+  const row = page.locator(".app");
   await expect(row.getByText("Not registered on this machine")).toBeVisible();
   await expect(row.getByRole("button", { name: "Register binary" })).toBeVisible();
 
