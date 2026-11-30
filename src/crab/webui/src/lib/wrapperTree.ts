@@ -1,7 +1,14 @@
 // Pure helpers for the Wrappers Library tab: the tree's sections, the summary's wording.
 // No fetch/DOM, so the unit suite imports them directly.
 
-import type { WrapperEntry, WrapperSummary, WrappersResult } from "@/api/types";
+import type {
+  WrapperEntry,
+  WrapperSample,
+  WrapperSummary,
+  WrappersResult,
+  WrapperTestResult,
+  WrapperTestRow,
+} from "@/api/types";
 import {
   binaryLabel,
   buildTree,
@@ -152,4 +159,51 @@ export function wrapperSummaryLink(
   else return null;
   const query = new URLSearchParams({ tab: "library", target, wrapper: relpath });
   return `/wrappers?${query.toString()}`;
+}
+
+// -- Samples and the Test button ---------------------------------------------------------
+
+/** The app folder `crab wrappers test` runs for a wrapper: the first part of its path. A file
+ * in the wrappers folder itself has none, so it cannot be tested from here. */
+export function testApp(relpath: string): string | null {
+  const parts = relpath.split("/");
+  return parts.length > 1 ? parts[0] : null;
+}
+
+export interface TestView {
+  tone: "ok" | "bad" | "muted";
+  text: string;
+  /** The failing rows, the wrapper's own cases first. */
+  failures: WrapperTestRow[];
+}
+
+const PASSING = new Set(["PASS", "UNVERIFIED"]);
+
+/** What a test run says: "N ok", or "N ok, M failed" with the failing rows. A test runs every case
+ * of the wrapper's app, so the cases that name this wrapper come first. */
+export function testView(result: WrapperTestResult, relpath: string): TestView {
+  if (!result.results.length) {
+    return {
+      tone: "muted",
+      text: `No sample cases for ${testApp(relpath) ?? "this wrapper"}.`,
+      failures: [],
+    };
+  }
+  const failing = result.results.filter((r) => !PASSING.has(r.status));
+  const own = failing.filter((r) => r.wrapper === relpath);
+  const failures = [...own, ...failing.filter((r) => r.wrapper !== relpath)];
+  const ok = result.results.length - failing.length;
+  if (!failing.length) return { tone: "ok", text: `${ok} ok`, failures };
+  return { tone: "bad", text: `${ok} ok, ${failing.length} failed`, failures };
+}
+
+const EXPECTS: Record<WrapperSample["kind"], string> = {
+  rows: "parsed rows",
+  error: "a parse error",
+  invalid: "nothing usable: it needs exactly one of expected.json and expected_error.txt",
+};
+
+/** One sample case as shown: its name, its arguments and what it expects. */
+export function sampleLine(sample: WrapperSample): { name: string; args: string; expects: string } {
+  return { name: sample.name, args: sample.args, expects: EXPECTS[sample.kind] };
 }

@@ -12,6 +12,8 @@ vi.mock("@/api/client", () => ({
       status: vi.fn(),
       pull: vi.fn(),
       importBinary: vi.fn(),
+      source: vi.fn(),
+      test: vi.fn(),
     },
   },
   ApiError: class ApiError extends Error {
@@ -21,7 +23,13 @@ vi.mock("@/api/client", () => ({
 }));
 
 import { ApiError, api } from "@/api/client";
-import type { PullResult, WrapperEntry, WrapperSummary, WrappersResult } from "@/api/types";
+import type {
+  PullResult,
+  WrapperEntry,
+  WrapperSummary,
+  WrappersResult,
+  WrapperTestResult,
+} from "@/api/types";
 import { useProgressStore } from "@/stores/progress";
 import { useWrappersStore } from "@/stores/wrappers";
 
@@ -163,6 +171,62 @@ describe("wrappers store, per target", () => {
     await store.loadShow("leo", "a/1.py");
     expect(store.summaryError["leo:a/1.py"]?.code).toBe("not_found");
     expect(store.summaries["leo:a/1.py"]).toEqual(summary);
+  });
+
+  it("loads a wrapper's source under its own key and keeps it when a reload fails", async () => {
+    const source = { relpath: "a/1.py", code: { text: "x = 1\n", truncated: false } };
+    const store = useWrappersStore();
+    let seenLoading = false;
+    vi.mocked(api.wrappers.source).mockImplementationOnce(async () => {
+      seenLoading = store.sourceLoading["leo:a/1.py"] === true;
+      return source;
+    });
+    await store.loadSource("leo", "a/1.py");
+    expect(seenLoading).toBe(true);
+    expect(api.wrappers.source).toHaveBeenCalledWith("leo", "a/1.py");
+    expect(store.sources["leo:a/1.py"]).toEqual(source);
+    expect(store.sourceLoading["leo:a/1.py"]).toBe(false);
+
+    vi.mocked(api.wrappers.source).mockRejectedValueOnce(
+      apiError("crab_outdated", "Update crab on leo."),
+    );
+    await store.loadSource("leo", "a/1.py");
+    expect(store.sourceError["leo:a/1.py"]?.code).toBe("crab_outdated");
+    expect(store.sources["leo:a/1.py"]).toEqual(source);
+    // A reload that works clears the error.
+    vi.mocked(api.wrappers.source).mockResolvedValueOnce(source);
+    await store.loadSource("leo", "a/1.py");
+    expect(store.sourceError["leo:a/1.py"]).toBeUndefined();
+  });
+
+  it("runs the tests of the wrapper's app and keeps the result per target and app", async () => {
+    const result: WrapperTestResult = {
+      schema: 2,
+      failed: 0,
+      results: [{ status: "PASS", label: "blink/one", detail: "", wrapper: "blink/a.py" }],
+    };
+    const store = useWrappersStore();
+    let seenTesting = false;
+    vi.mocked(api.wrappers.test).mockImplementationOnce(async () => {
+      seenTesting = store.testing["leo:blink"] === true;
+      return result;
+    });
+    await store.runTest("leo", "blink/alltoall/a.py");
+    expect(seenTesting).toBe(true);
+    expect(api.wrappers.test).toHaveBeenCalledWith("leo", "blink");
+    expect(store.tests["leo:blink"]).toEqual(result);
+    expect(store.testing["leo:blink"]).toBe(false);
+
+    vi.mocked(api.wrappers.test).mockRejectedValueOnce(apiError("timeout", "Took too long."));
+    await store.runTest("leo", "blink/b.py");
+    expect(store.testError["leo:blink"]?.code).toBe("timeout");
+    expect(store.tests["leo:blink"]).toEqual(result);
+  });
+
+  it("does not run a test for a top-level wrapper, which has no app folder", async () => {
+    const store = useWrappersStore();
+    await store.runTest("local", "top.py");
+    expect(api.wrappers.test).not.toHaveBeenCalled();
   });
 
   it("pulls, then reloads the status and the list", async () => {
