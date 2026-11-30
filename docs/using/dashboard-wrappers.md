@@ -66,8 +66,9 @@ count in red, each wrapper is listed with the first line of its error, and **Ope
 shows all of it. The error comes from the wrapper itself, so the fix is in your editor.
 
 **Not registered.** A wrapper is registered when its binary is set in the config, has a receipt or
-is found on `PATH`. For the others a grey line says `N wrappers are not registered on <target>.
-That is normal.` (on This laptop: `on this machine`), and **Show them** lists them with the reason.
+is found on `PATH`. For those whose binary was looked up and not found, a grey line says
+`N wrappers are not registered on <target>. That is normal.` (on This laptop: `on this machine`),
+and **Show them** lists them with the reason.
 To run one, register its binary. What to do depends on the wrapper:
 
 - When the wrapper names a receipt id, **Import binary** opens a form: the binary's path on that
@@ -96,8 +97,9 @@ wrappers in `local/wrappers`, the untracked folder searched before everything el
 wrapper that cannot be loaded is marked `cannot load`.
 
 **Registered only** (top right, on by default) keeps the tree short. Inside a suite that has a
-registered wrapper, the wrappers with no registered binary are hidden; the selected wrapper always
-stays listed. A suite where none is registered stays in the tree, collapsed, with its wrapper
+registered wrapper, the wrappers that are `not registered` (their binary was looked up and not
+found) are hidden; the selected wrapper always stays listed. A wrapper whose binary lookup failed
+(`could not look up the binary here`) and a wrapper that cannot be loaded are never hidden. A suite where none is registered stays in the tree, collapsed, with its wrapper
 count. Turn the box off to list everything. The choice is remembered in this browser. The Library
 opens on a registered wrapper when there is one.
 
