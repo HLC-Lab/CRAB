@@ -69,7 +69,7 @@ test("author, save, reopen, override", async ({ page }) => {
 
   // --- Placement override forks from the global allocation -------------------
   await expect(page.locator(".place .inh")).toHaveText("inherited");
-  await page.getByRole("button", { name: "Override for this experiment" }).click();
+  await page.getByRole("button", { name: "Customize" }).click();
   await expect(page.locator(".place .inh")).toHaveText("override");
   // The inline editor opens pre-filled with the global slices, not blank.
   const ovSlices = page.locator(".place-section .alloc .slice input.nm");
@@ -89,9 +89,7 @@ test("run settings: keep run files and save app output checkboxes", async ({ pag
   const save = page.getByLabel("Save app output");
   await expect(keep).toBeChecked();
   await expect(save).toBeChecked();
-  await expect(
-    page.getByText("Each run's files stay on disk until you delete them."),
-  ).toBeVisible();
+  await expect(page.getByText("Check one run's size before a large job.")).toBeVisible();
   await expect(json).not.toContainText("save_app_output");
   await expect(json).not.toContainText("retain_files");
 

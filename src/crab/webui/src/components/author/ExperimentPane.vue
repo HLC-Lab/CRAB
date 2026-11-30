@@ -237,15 +237,13 @@ function chooseWrapper(relpath: string) {
         <b>{{ groupNames.join(" / ") }}</b
         >, laid out <b>{{ effectiveAlloc.mode }}</b>
       </span>
-      <span v-else class="txt"
-        >No node groups: the job's nodes are not split into named groups for the apps.</span
-      >
+      <span v-else class="txt">One workload, no node split.</span>
       <span class="inh" :class="{ over: sel.overrideAlloc }">{{
         sel.overrideAlloc ? "override" : "inherited"
       }}</span>
       <span class="spacer" />
       <button class="btn" @click="toggleOverride">
-        {{ sel.overrideAlloc ? "Use global allocation" : "Override for this experiment" }}
+        {{ sel.overrideAlloc ? "Reset" : "Customize" }}
       </button>
     </div>
     <AllocationEditor v-if="sel.overrideAlloc" :alloc="sel.allocation" :numnodes="d.numnodes" />
@@ -259,19 +257,11 @@ function chooseWrapper(relpath: string) {
       </svg>
       <span class="ov-title">Override run settings</span>
       <span v-if="overridesActive" class="ov-badge">active</span>
-      <span class="ov-hint">{{
-        showOverrides ? "" : "change settings for this experiment only"
-      }}</span>
     </button>
     <div v-show="showOverrides" class="ov-body">
-      <p class="hint">
-        Leave a field on <em>inherit</em> or blank to use the global run settings. Set one only to
-        change it for this experiment.
-      </p>
       <label class="ov-ppn"
         >Processes per node
         <input v-model="sel.ppn" placeholder="inherit (global)" inputmode="numeric" />
-        <small>Empty: the global value. An app's own value wins over this one.</small>
       </label>
       <OptionsFields :options="sel.options" unset-label="inherit" />
     </div>
