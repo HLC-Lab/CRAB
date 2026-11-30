@@ -20,7 +20,7 @@ test("browse This laptop's wrappers offline", async ({ page }) => {
   const laptop = page.getByRole("row", { name: /This laptop/ });
   await expect(laptop).toBeVisible();
   await expect(laptop).toContainText("not a git clone");
-  await expect(page.getByRole("link", { name: "Connect a cluster" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connect a cluster" })).toHaveCount(0);
   // A wrapper without a registered binary is normal: a quiet line, no count, nothing red.
   await expect(page.getByText(/not registered on this machine\. That is normal\./)).toBeVisible();
   await expect(page.getByText("needs attention")).toHaveCount(0);

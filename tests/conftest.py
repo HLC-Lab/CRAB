@@ -32,8 +32,9 @@ change the launch lines the launcher tests expect. The ``real_preset_dirs`` fixt
 real folder functions back for the tests that exercise them; such a test then writes its folders and
 sets the variables itself.
 
-This line only authors campaigns (ADR-026, ADR-045): ``create_app`` does not mount the Experiments,
-Jobs and Results routers (their modules stay for merges from ``develop``). ``collect_ignore`` lists
+This line only authors campaigns on the local umbrella clone (ADR-026, ADR-045, ADR-048):
+``create_app`` does not mount the Experiments, Jobs and Results routers, nor the Remotes and
+bootstrap routers (their modules stay for merges from ``develop``). ``collect_ignore`` lists
 the test files whose subject is only those routers; ``requires_route(prefix)`` skips a single test in a
 mixed file when no ``/api`` path starts with ``prefix`` (read from the OpenAPI paths), so the same
 files keep working after a merge from ``develop``, where the routers are mounted.
@@ -60,10 +61,14 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
 # Test files whose subject is only routers `create_app` no longer mounts on this line
-# (experiments, jobs, jobs_submit, jobs_report, results). Kept in the tree, not collected.
+# (experiments, jobs, jobs_submit, jobs_report, results, remotes, bootstrap). Kept in the tree,
+# not collected; other test files may still import their helpers.
 collect_ignore = [
+    "test_web_bootstrap.py",
+    "test_web_contract_skew.py",
     "test_web_experiments_warnings.py",
     "test_web_jobs.py",
+    "test_web_remotes.py",
     "test_web_results.py",
 ]
 
@@ -101,6 +106,12 @@ def requires_route(prefix: str) -> pytest.MarkDecorator:
     return pytest.mark.skipif(
         not route_is_mounted(prefix), reason=f"{prefix} is not mounted on this line"
     )
+
+
+# A test that connects to a cluster through the Remotes routes: skipped on the SbatchMan line, which
+# does not mount them (ADR-048). The progress route is mounted there, so the prefix names a route
+# only the Remotes router has.
+requires_remotes = requires_route("/api/remotes/{name}/connect")
 
 
 _PRESET_FOLDER_CANDIDATES = (

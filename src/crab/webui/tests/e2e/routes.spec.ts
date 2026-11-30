@@ -4,7 +4,7 @@
  */
 import { expect, test } from "@playwright/test";
 
-for (const path of ["/jobs", "/author", "/results", "/nonsense"]) {
+for (const path of ["/jobs", "/author", "/results", "/remotes", "/nonsense"]) {
   test(`${path} redirects to /sbatchman`, async ({ page }) => {
     await page.goto(path);
     await expect(page).toHaveURL(/\/sbatchman$/);
@@ -12,8 +12,8 @@ for (const path of ["/jobs", "/author", "/results", "/nonsense"]) {
 }
 
 test("the tab title carries the page name", async ({ page }) => {
-  await page.goto("/remotes");
-  await expect(page).toHaveTitle(/Remotes - CRAB/);
+  await page.goto("/sbatchman");
+  await expect(page).toHaveTitle(/SbatchMan - CRAB/);
   await page.goto("/wrappers");
   await expect(page).toHaveTitle(/Wrappers - CRAB/);
 });

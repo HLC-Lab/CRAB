@@ -4,7 +4,8 @@ import { isSbatchmanMode } from "@/lib/mode";
 // Lazy-loaded views — one per top-level area of the dashboard.
 // Author/Jobs/Results are unhooked here (ADR-026): SbatchMan owns
 // run/monitor/results now, and this branch always runs in SbatchMan mode.
-// Their view/store/component files are left in the tree, unregistered
+// Remotes is unhooked too (ADR-048): the dashboard works on the local umbrella clone, not over
+// SSH. Their view/store/component files are left in the tree, unregistered
 // (deferred deletion, see docs/dev/dashboard/deferred.md).
 export const routes = [
   { path: "/", redirect: "/sbatchman" },
@@ -14,15 +15,9 @@ export const routes = [
     component: () => import("@/views/SbatchmanView.vue"),
     meta: { title: "SbatchMan" },
     // Reachable only in SbatchMan mode (the served page carries the meta tag,
-    // see lib/mode.ts); otherwise the deep link falls back to /remotes (the nav
+    // see lib/mode.ts); otherwise the deep link falls back to /wrappers (the nav
     // item is hidden too).
-    beforeEnter: () => (isSbatchmanMode() ? true : { path: "/remotes" }),
-  },
-  {
-    path: "/remotes",
-    name: "remotes",
-    component: () => import("@/views/RemotesView.vue"),
-    meta: { title: "Remotes" },
+    beforeEnter: () => (isSbatchmanMode() ? true : { path: "/wrappers" }),
   },
   {
     path: "/wrappers",

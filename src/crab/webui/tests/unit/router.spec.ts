@@ -13,13 +13,13 @@ describe("routes", () => {
     expect("redirect" in last && last.redirect).toBe("/sbatchman");
   });
 
+  it("has no Remotes route: the dashboard works on the local umbrella (ADR-048)", () => {
+    expect(routes.some((r) => r.path === "/remotes")).toBe(false);
+  });
+
   it("gives every named route a title", () => {
     const named = routes.filter((r) => "name" in r && r.name);
-    expect(named.map((r) => ("name" in r ? r.name : ""))).toEqual([
-      "sbatchman",
-      "remotes",
-      "wrappers",
-    ]);
+    expect(named.map((r) => ("name" in r ? r.name : ""))).toEqual(["sbatchman", "wrappers"]);
     for (const r of named) {
       expect(typeof (r.meta as { title?: unknown } | undefined)?.title).toBe("string");
     }
@@ -29,7 +29,6 @@ describe("routes", () => {
 describe("titleFor", () => {
   it("builds 'Page - CRAB' from meta.title", () => {
     expect(titleFor({ meta: { title: "SbatchMan" } })).toBe("SbatchMan - CRAB");
-    expect(titleFor({ meta: { title: "Remotes" } })).toBe("Remotes - CRAB");
     expect(titleFor({ meta: { title: "Wrappers" } })).toBe("Wrappers - CRAB");
   });
 

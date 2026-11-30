@@ -9,7 +9,6 @@
 // `sourceCluster` is shared with the caller (Basics reads it, this pane is where
 // it gets picked).
 import { computed, ref, watch } from "vue";
-import { useRemotesStore } from "@/stores/remotes";
 import { useCatalogStore } from "@/stores/catalog";
 import type { Wrapper } from "@/api/types";
 import {
@@ -49,18 +48,9 @@ const emit = defineEmits<{
   "remove-experiment": [number];
 }>();
 
-const remotes = useRemotesStore();
 const catalog = useCatalogStore();
 
 const sel = computed(() => props.experiment);
-
-const connectedClusters = computed(() =>
-  remotes.items.filter((r) => r.connected).map((r) => r.name),
-);
-const sourceClusterModel = computed({
-  get: () => props.sourceCluster,
-  set: (name: string) => emit("update:sourceCluster", name),
-});
 
 // "Advanced" (placement + run-setting overrides) is closed unless the experiment
 // already carries something there; picking another experiment re-evaluates it.
@@ -312,17 +302,6 @@ function chooseWrapper(relpath: string) {
     </div>
   </div>
 
-  <!-- Which cluster's wrappers the app picker lists (only a choice with several
-       connected, and only when the caller does not own the cluster choice) -->
-  <div v-if="sel && connectedClusters.length > 1 && !hideClusterSelect" class="wrapper-source">
-    <label
-      >Wrappers from
-      <select v-model="sourceClusterModel">
-        <option v-for="c in connectedClusters" :key="c" :value="c">{{ c }}</option>
-      </select>
-    </label>
-  </div>
-
   <!-- Apps -->
   <div v-if="sel" class="apps">
     <AppCard
@@ -430,15 +409,6 @@ select:focus {
   gap: 0.6rem;
   align-items: flex-start;
   width: max-content;
-}
-
-/* Wrapper source select */
-.wrapper-source label {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--text2);
-  font-size: var(--t-sm);
 }
 
 /* Apps — clearly separated cards */

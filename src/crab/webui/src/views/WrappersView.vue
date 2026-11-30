@@ -9,12 +9,10 @@ import NewWrapperPopover from "@/components/wrappers/NewWrapperPopover.vue";
 import WrappersLibrary from "@/components/wrappers/WrappersLibrary.vue";
 import WrappersStatus from "@/components/wrappers/WrappersStatus.vue";
 import { attentionCount, LOCAL_TARGET, wrapperTargets } from "@/lib/wrappers";
-import { useRemotesStore } from "@/stores/remotes";
 import { useWrappersStore } from "@/stores/wrappers";
 
 const route = useRoute();
 const router = useRouter();
-const remotes = useRemotesStore();
 const store = useWrappersStore();
 
 const tab = computed(() => (route.query.tab === "library" ? "library" : "status"));
@@ -26,7 +24,8 @@ function openTab(name: "status" | "library") {
 }
 
 const ready = ref(false);
-const targets = computed(() => wrapperTargets(remotes.items));
+// This line works on this laptop only (ADR-048): no cluster targets.
+const targets = computed(() => wrapperTargets([]));
 const connectedTargets = computed(() => targets.value.filter((t) => t.connected));
 
 // Status opens on this laptop; nothing moves the selection but the owner.
@@ -80,14 +79,8 @@ async function checkAll() {
   now.value = Date.now();
 }
 
-async function connect(name: string) {
-  await remotes.connect(name);
-  if (remotes.items.find((r) => r.name === name)?.connected) await loadTarget(name);
-}
-
 onMounted(async () => {
   ticker = setInterval(() => (now.value = Date.now()), 30_000);
-  await remotes.refresh();
   ready.value = true;
   await Promise.all(connectedTargets.value.map((t) => loadTarget(t.id)));
   checkedAt.value = Date.now();
@@ -150,7 +143,6 @@ onUnmounted(() => clearInterval(ticker));
           :now="now"
           @select="pick"
           @check="checkAll"
-          @connect="connect"
         />
         <WrappersAttention
           v-if="selectedTarget"

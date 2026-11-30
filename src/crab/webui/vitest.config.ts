@@ -28,6 +28,10 @@ export default defineConfig({
       "tests/unit/resultsPlot.spec.ts",
       "tests/unit/results.store.spec.ts",
       "tests/unit/resultsTable.spec.ts",
+      // The Remotes code stays in the tree, unmounted (ADR-048).
+      "tests/unit/remoteCrab.spec.ts",
+      "tests/unit/remoteName.spec.ts",
+      "tests/unit/remotes.store.spec.ts",
     ],
   },
 });

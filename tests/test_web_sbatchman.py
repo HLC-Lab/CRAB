@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip("fastapi", reason="web extra not installed")
 
-from conftest import auth_client  # noqa: E402
+from conftest import auth_client, requires_remotes  # noqa: E402
 from crab.web.connections.manager import ConnectionManager  # noqa: E402
 from crab.web.connections.transport import CmdResult, Transport  # noqa: E402
 from crab.web.errors import RemoteCommandError  # noqa: E402
@@ -149,6 +149,7 @@ async def test_stage_text_raises_on_mkdir_failure():
 # --------------------------------------------------------------------------- #
 # /api/sbatchman routes
 # --------------------------------------------------------------------------- #
+@requires_remotes
 def test_write_persists_locally_and_remotely(tmp_path: Path):
     transport = FakeTransport()
     with _client(tmp_path, transport) as client:
@@ -181,6 +182,7 @@ def _local_campaign_files(tmp_path: Path) -> list[Path]:
     return sorted(folder.glob("*.yaml")) if folder.exists() else []
 
 
+@requires_remotes
 def test_write_caps_a_very_long_name(tmp_path: Path):
     transport = FakeTransport()
     with _client(tmp_path, transport) as client:
@@ -230,6 +232,7 @@ def test_write_refuses_a_body_that_is_not_a_campaign_file(
         assert not any(c.startswith(("chmod", "mv", "test")) for c in transport.calls)
 
 
+@requires_remotes
 def test_write_of_an_existing_cluster_file_asks_before_replacing_it(tmp_path: Path):
     transport = FakeTransport()
     with _client(tmp_path, transport) as client:
@@ -253,6 +256,7 @@ def test_write_of_an_existing_cluster_file_asks_before_replacing_it(tmp_path: Pa
         assert [p.read_text() for p in before] == [_YAML]
 
 
+@requires_remotes
 def test_write_with_overwrite_replaces_the_cluster_file(tmp_path: Path):
     transport = FakeTransport()
     with _client(tmp_path, transport) as client:
@@ -268,6 +272,7 @@ def test_write_with_overwrite_replaces_the_cluster_file(tmp_path: Path):
         assert Path(resp.json()["local_path"]).read_text() == other_yaml
 
 
+@requires_remotes
 def test_write_says_so_when_only_the_local_copy_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -304,6 +309,7 @@ def test_write_without_connection_fails(tmp_path: Path):
         assert resp.json()["code"] == "connection_error"
 
 
+@requires_remotes
 def test_staging_path_for_an_ssh_profile_keeps_the_tilde(tmp_path: Path):
     body = {**_leonardo_profile_body(), "remote_crab": "~"}
     with _client(tmp_path, FakeTransport()) as client:
@@ -317,6 +323,7 @@ def test_staging_path_for_an_ssh_profile_keeps_the_tilde(tmp_path: Path):
         assert resp.json() == {"path": "~/CRAB/.web_staging/pilot-a2a.yaml"}
 
 
+@requires_remotes
 def test_staging_path_for_a_local_profile_is_under_the_data_dir(tmp_path: Path):
     with _client(tmp_path, FakeTransport()) as client:
         client.post("/api/remotes", json={"name": "here", "transport": "local"})
@@ -328,6 +335,7 @@ def test_staging_path_for_a_local_profile_is_under_the_data_dir(tmp_path: Path):
         assert resp.json() == {"path": str(tmp_path / "data" / "web_staging" / "pilot-a2a.yaml")}
 
 
+@requires_remotes
 def test_staging_path_blank_name_falls_back_to_campaign(tmp_path: Path):
     with _client(tmp_path, FakeTransport()) as client:
         client.post("/api/remotes", json=_leonardo_profile_body())
@@ -349,6 +357,7 @@ def test_staging_path_unknown_profile_is_not_found(tmp_path: Path):
         assert resp.json()["code"] == "not_found"
 
 
+@requires_remotes
 def test_staging_path_matches_where_write_puts_the_file(tmp_path: Path):
     transport = FakeTransport()
     with _client(tmp_path, transport) as client:
@@ -527,6 +536,7 @@ _PLAIN = {
 }
 
 
+@requires_remotes
 def test_target_of_an_umbrella_lists_configs_and_benchmark_folders(tmp_path: Path):
     transport = ProbeTransport(_ok(**_MESSY))
 
@@ -544,22 +554,26 @@ def test_target_of_an_umbrella_lists_configs_and_benchmark_folders(tmp_path: Pat
     assert len(transport.calls) == 1
 
 
+@requires_remotes
 def test_target_of_a_plain_install_is_plain(tmp_path: Path):
     for rc in (2, 3, 4):
         assert _target(tmp_path, ProbeTransport(CmdResult(rc, "", ""))) == _PLAIN
 
 
+@requires_remotes
 def test_target_with_a_failing_command_is_plain(tmp_path: Path):
     from crab.web.errors import RemoteConnectionError
 
     assert _target(tmp_path, ProbeTransport(RemoteConnectionError("dropped"))) == _PLAIN
 
 
+@requires_remotes
 def test_target_with_output_that_is_not_the_probes_is_plain(tmp_path: Path):
     assert _target(tmp_path, ProbeTransport(CmdResult(0, "hello\n", ""))) == _PLAIN
     assert _target(tmp_path, ProbeTransport(_ok(root="relative"))) == _PLAIN
 
 
+@requires_remotes
 def test_target_with_an_unreadable_configs_file_is_an_umbrella_without_names(tmp_path: Path):
     body = _target(tmp_path, ProbeTransport(_ok(benchmarks=("blink",), content="")))
 
@@ -568,6 +582,7 @@ def test_target_with_an_unreadable_configs_file_is_an_umbrella_without_names(tmp
     assert body["benchmarks"] == ["blink"]
 
 
+@requires_remotes
 def test_target_with_a_configs_file_that_is_not_yaml_has_no_names(tmp_path: Path):
     body = _target(tmp_path, ProbeTransport(_ok(benchmarks=(), content="leonardo: [unclosed\n")))
 
@@ -575,6 +590,7 @@ def test_target_with_a_configs_file_that_is_not_yaml_has_no_names(tmp_path: Path
     assert body["configs_names"] == []
 
 
+@requires_remotes
 def test_target_of_a_cluster_that_is_not_connected_is_plain_and_runs_nothing(tmp_path: Path):
     transport = ProbeTransport(_ok(**_MESSY))
 
@@ -582,6 +598,7 @@ def test_target_of_a_cluster_that_is_not_connected_is_plain_and_runs_nothing(tmp
     assert transport.calls == []
 
 
+@requires_remotes
 def test_target_of_a_local_profile_is_plain(tmp_path: Path):
     transport = ProbeTransport(_ok(**_MESSY))
     with _client(tmp_path, transport) as client:
@@ -710,6 +727,7 @@ async def test_the_probe_offers_every_block_when_the_cluster_is_unknown(tmp_path
     assert no_env.configs_names == no_block.configs_names == no_name.configs_names == expected
 
 
+@requires_remotes
 def test_the_target_narrows_the_names_to_the_cluster_the_probe_reports(tmp_path: Path):
     def answer(command: str) -> CmdResult:
         out = _probe_output(command, configs=".local/configs.yaml")
@@ -723,6 +741,7 @@ def test_the_target_narrows_the_names_to_the_cluster_the_probe_reports(tmp_path:
     assert body["configs_names"] == ["gpu_box"]
 
 
+@requires_remotes
 def test_a_configs_file_cannot_redirect_the_probe_with_marker_lines(tmp_path: Path):
     hostile = _CONFIGS + "@@root\n/etc\n@@configs\n.local/x.yaml\n@@benchmarks\nevil\n"
 
@@ -816,6 +835,7 @@ class UmbrellaTransport(FakeTransport):
         return [c for c in self.calls if c.startswith("bash -c")]
 
 
+@requires_remotes
 def test_write_into_an_umbrella_puts_the_file_in_the_benchmark_folder(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -833,6 +853,7 @@ def test_write_into_an_umbrella_puts_the_file_in_the_benchmark_folder(tmp_path: 
         assert Path(body["local_path"]).read_text() == _YAML
 
 
+@requires_remotes
 def test_write_into_a_new_benchmark_folder_creates_it_and_says_so(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -847,6 +868,7 @@ def test_write_into_a_new_benchmark_folder_creates_it_and_says_so(tmp_path: Path
         assert transport.made_dirs == [f"{_ROOT}/benchmarks/new-bench"]
 
 
+@requires_remotes
 def test_write_into_a_benchmark_folder_still_asks_before_replacing(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -873,6 +895,7 @@ def test_write_into_a_benchmark_folder_still_asks_before_replacing(tmp_path: Pat
         assert list(transport.written_files.values()) == [other_yaml]
 
 
+@requires_remotes
 def test_the_same_file_name_in_two_benchmark_folders_is_not_a_conflict(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -891,6 +914,7 @@ def test_the_same_file_name_in_two_benchmark_folders_is_not_a_conflict(tmp_path:
 @pytest.mark.parametrize(
     "folder", ["..", ".", "a/b", "../x", "/etc", "", " ", ".hidden", "-x", "a b", "x" * 61, "a\nb"]
 )
+@requires_remotes
 def test_write_refuses_a_benchmark_folder_that_is_not_one_safe_name(tmp_path: Path, folder: str):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -906,6 +930,7 @@ def test_write_refuses_a_benchmark_folder_that_is_not_one_safe_name(tmp_path: Pa
         assert _local_campaign_files(tmp_path) == []
 
 
+@requires_remotes
 def test_write_accepts_the_longest_folder_name_and_dots_dashes_underscores(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -916,6 +941,7 @@ def test_write_accepts_the_longest_folder_name_and_dots_dashes_underscores(tmp_p
             assert resp.status_code == 200, folder
 
 
+@requires_remotes
 def test_a_plain_install_ignores_the_benchmark_folder(tmp_path: Path):
     transport = UmbrellaTransport(probe=CmdResult(3, "", ""))
     with _client(tmp_path, transport) as client:
@@ -931,6 +957,7 @@ def test_a_plain_install_ignores_the_benchmark_folder(tmp_path: Path):
         assert Path(body["local_path"]).read_text() == _YAML
 
 
+@requires_remotes
 def test_a_write_without_a_benchmark_never_probes_and_stays_in_staging(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -966,6 +993,7 @@ def _staging_path(client, **params) -> object:
     )
 
 
+@requires_remotes
 def test_staging_path_with_a_benchmark_shows_the_folder_in_an_umbrella(tmp_path: Path):
     with _client(tmp_path, UmbrellaTransport()) as client:
         _connect(client)
@@ -976,6 +1004,7 @@ def test_staging_path_with_a_benchmark_shows_the_folder_in_an_umbrella(tmp_path:
         assert resp.json() == {"path": f"{_ROOT}/benchmarks/blink/my-c.yaml"}
 
 
+@requires_remotes
 def test_staging_path_with_a_benchmark_matches_where_write_puts_the_file(tmp_path: Path):
     with _client(tmp_path, UmbrellaTransport()) as client:
         _connect(client)
@@ -988,6 +1017,7 @@ def test_staging_path_with_a_benchmark_matches_where_write_puts_the_file(tmp_pat
         assert shown == written
 
 
+@requires_remotes
 def test_staging_path_without_a_benchmark_or_on_a_plain_install_is_the_staging_dir(tmp_path: Path):
     with _client(tmp_path, UmbrellaTransport(probe=CmdResult(3, "", ""))) as client:
         _connect(client)
@@ -998,6 +1028,7 @@ def test_staging_path_without_a_benchmark_or_on_a_plain_install_is_the_staging_d
         assert plain == bare == "~/base/CRAB/.web_staging/my-c.yaml"
 
 
+@requires_remotes
 def test_staging_path_refuses_a_bad_benchmark_folder(tmp_path: Path):
     with _client(tmp_path, UmbrellaTransport()) as client:
         _connect(client)
@@ -1008,6 +1039,7 @@ def test_staging_path_refuses_a_bad_benchmark_folder(tmp_path: Path):
             assert resp.json()["code"] == "input_error"
 
 
+@requires_remotes
 def test_staging_path_with_a_benchmark_on_an_unconnected_cluster_is_the_staging_dir(
     tmp_path: Path,
 ):
@@ -1048,6 +1080,7 @@ def test_write_into_a_benchmark_folder_fails_loudly_when_the_probe_cannot_reach_
 
 
 @pytest.mark.parametrize("rc", [1, 126, 127, 255])
+@requires_remotes
 def test_write_into_a_benchmark_folder_fails_loudly_on_an_unexpected_probe_exit(
     tmp_path: Path, rc: int
 ):
@@ -1060,6 +1093,7 @@ def test_write_into_a_benchmark_folder_fails_loudly_on_an_unexpected_probe_exit(
 
 
 @pytest.mark.parametrize("output", ["", "hello\n"])
+@requires_remotes
 def test_write_into_a_benchmark_folder_fails_loudly_on_output_that_is_not_the_probes(
     tmp_path: Path, output: str
 ):
@@ -1070,6 +1104,7 @@ def test_write_into_a_benchmark_folder_fails_loudly_on_output_that_is_not_the_pr
 
 
 @pytest.mark.parametrize("rc", [2, 3, 4])
+@requires_remotes
 def test_the_exit_codes_that_mean_plain_install_still_fall_back_to_staging(tmp_path: Path, rc: int):
     transport = UmbrellaTransport(probe=CmdResult(rc, "", ""))
     with _client(tmp_path, transport) as client:
@@ -1081,6 +1116,7 @@ def test_the_exit_codes_that_mean_plain_install_still_fall_back_to_staging(tmp_p
         assert resp.json()["remote_path"].endswith("/.web_staging/my-campaign.yaml")
 
 
+@requires_remotes
 def test_the_path_preview_stays_quiet_when_the_probe_fails(tmp_path: Path):
     from crab.web.errors import RemoteConnectionError
 
@@ -1096,6 +1132,7 @@ def test_the_path_preview_stays_quiet_when_the_probe_fails(tmp_path: Path):
 # --------------------------------------------------------------------------- #
 # The path preview reuses a recent probe
 # --------------------------------------------------------------------------- #
+@requires_remotes
 def test_two_path_previews_within_the_ttl_probe_once(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -1109,6 +1146,7 @@ def test_two_path_previews_within_the_ttl_probe_once(tmp_path: Path):
         assert len(transport.probes()) == 1
 
 
+@requires_remotes
 def test_the_preview_probe_does_not_read_the_configs_file(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -1120,6 +1158,7 @@ def test_the_preview_probe_does_not_read_the_configs_file(tmp_path: Path):
         assert "head -c" not in transport.probes()[0]
 
 
+@requires_remotes
 def test_the_target_probe_still_reads_the_configs_file(tmp_path: Path):
     transport = ProbeTransport(_ok())
 
@@ -1129,6 +1168,7 @@ def test_the_target_probe_still_reads_the_configs_file(tmp_path: Path):
     assert ":content" in transport.calls[0]
 
 
+@requires_remotes
 def test_a_path_preview_after_the_ttl_probes_again(tmp_path: Path, monkeypatch):
     import crab.web.api.sbatchman as api
 
@@ -1147,6 +1187,7 @@ def test_a_path_preview_after_the_ttl_probes_again(tmp_path: Path, monkeypatch):
         assert len(transport.probes()) == 2
 
 
+@requires_remotes
 def test_a_plain_answer_is_reused_too(tmp_path: Path):
     transport = UmbrellaTransport(probe=CmdResult(3, "", ""))
     with _client(tmp_path, transport) as client:
@@ -1158,6 +1199,7 @@ def test_a_plain_answer_is_reused_too(tmp_path: Path):
         assert len(transport.probes()) == 1
 
 
+@requires_remotes
 def test_a_failed_probe_is_not_reused(tmp_path: Path):
     from crab.web.errors import RemoteConnectionError
 
@@ -1181,6 +1223,7 @@ def test_a_failed_probe_is_not_reused(tmp_path: Path):
         assert len(transport.probes()) == 2
 
 
+@requires_remotes
 def test_a_write_clears_the_cache_and_never_uses_it(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:
@@ -1195,6 +1238,7 @@ def test_a_write_clears_the_cache_and_never_uses_it(tmp_path: Path):
         assert ":content" not in transport.probes()[1]
 
 
+@requires_remotes
 def test_the_cache_is_per_cluster_install_dir(tmp_path: Path):
     transport = UmbrellaTransport()
     with _client(tmp_path, transport) as client:

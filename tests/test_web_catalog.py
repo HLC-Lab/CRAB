@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from conftest import auth_client  # noqa: E402
+from conftest import auth_client, requires_remotes  # noqa: E402
 from crab.cli.contract import CONTRACT_SCHEMA
 from crab.web.connections.manager import ConnectionManager
 from crab.web.connections.transport import CmdResult, Transport
@@ -86,6 +86,7 @@ def _client(tmp_path: Path) -> TestClient:
     return auth_client(app)
 
 
+@requires_remotes
 def test_benchmarks_and_nodes_require_connection_then_return_payloads(tmp_path: Path):
     with _client(tmp_path) as client:
         client.post("/api/remotes", json=_leonardo().model_dump())

@@ -39,6 +39,10 @@ writeFileSync(
 
 export default defineConfig({
   testDir: "tests/e2e",
+  // The Remotes page and everything that drives a cluster through it are unhooked on this line
+  // (ADR-048); the specs stay in the tree. partner_path.spec.ts is rewritten for the local
+  // umbrella in plan 154 S17.
+  testIgnore: ["**/remotes*.spec.ts", "**/progress.spec.ts", "**/partner_path.spec.ts"],
   timeout: 30_000,
   retries: 0,
   // One server and one profile store serve every spec, and some specs add remotes: run

@@ -45,8 +45,9 @@ def test_dead_routers_are_not_mounted_and_live_ones_are(tmp_path: Path, monkeypa
     paths = mounted_api_paths()
     for dead in ("/api/jobs", "/api/experiments", "/api/results"):
         assert not [p for p in paths if p.startswith(dead)], dead
+    # The Remotes routes are unhooked (ADR-048); only the progress poll of the Wrappers page stays.
+    assert [p for p in paths if p.startswith("/api/remotes")] == ["/api/remotes/{name}/progress"]
     for live in (
-        "/api/remotes",
         "/api/wrappers",
         "/api/sbatchman",
         "/api/local",
@@ -78,9 +79,8 @@ def test_dead_routers_are_not_mounted_and_live_ones_are(tmp_path: Path, monkeypa
     assert calls == []
 
 
-_DEAD_PREFIXES = ("/api/jobs", "/api/experiments", "/api/results")
+_DEAD_PREFIXES = ("/api/jobs", "/api/experiments", "/api/results", "/api/remotes")
 _LIVE_PREFIXES = (
-    "/api/remotes",
     "/api/wrappers",
     "/api/sbatchman",
     "/api/local",
@@ -97,7 +97,8 @@ def _openapi_paths(tmp_path: Path, **kwargs: bool) -> tuple[str, ...]:
 def test_default_app_has_no_unmounted_router_paths(tmp_path: Path):
     paths = _openapi_paths(tmp_path)
     for dead in _DEAD_PREFIXES:
-        assert not [p for p in paths if p.startswith(dead)], dead
+        left = [p for p in paths if p.startswith(dead) and p != "/api/remotes/{name}/progress"]
+        assert not left, dead
 
 
 def test_include_unmounted_routers_adds_the_dead_paths_for_type_generation(tmp_path: Path):

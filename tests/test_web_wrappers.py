@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("fastapi", reason="web extra not installed")
 
-from conftest import auth_client  # noqa: E402
+from conftest import auth_client, requires_remotes, route_is_mounted  # noqa: E402
 from crab.cli.contract import CONTRACT_SCHEMA  # noqa: E402
 from crab.web.connections.manager import ConnectionManager  # noqa: E402
 from crab.web.connections.transport import CmdResult, Transport  # noqa: E402
@@ -169,6 +169,7 @@ _EXPECTED = {
 
 
 @pytest.mark.parametrize("route", list(_EXPECTED))
+@requires_remotes
 def test_remote_target_runs_the_clusters_own_command(client_and_fake, route) -> None:
     client, fake = client_and_fake
     resp = _send(client, "leonardo", route)
@@ -193,6 +194,7 @@ def test_local_target_runs_on_the_laptop_without_any_cluster(
     assert _crab_words(command, local=True) == words
 
 
+@requires_remotes
 def test_show_relpath_with_a_space_is_one_argument(client_and_fake) -> None:
     client, fake = client_and_fake
     resp = client.get("/api/wrappers/leonardo/show", params={"relpath": "my app/run one.py"})
@@ -200,6 +202,7 @@ def test_show_relpath_with_a_space_is_one_argument(client_and_fake) -> None:
     assert _crab_words(fake.calls[-1], local=False)[3] == "my app/run one.py"
 
 
+@requires_remotes
 def test_local_target_never_touches_the_connection_manager(
     tmp_path: Path, laptop: Fake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -213,6 +216,7 @@ def test_local_target_never_touches_the_connection_manager(
         assert client.get("/api/wrappers/local/list").status_code == 200
 
 
+@requires_remotes
 def test_remote_target_not_connected_is_a_connection_error(tmp_path: Path) -> None:
     app = create_app(Settings(config_dir=tmp_path / "cfg", data_dir=tmp_path / "data"))
     with auth_client(app) as client:
@@ -231,6 +235,7 @@ def test_unknown_profile_is_not_found(client_and_fake) -> None:
     assert len(fake.calls) == before
 
 
+@requires_remotes
 def test_show_unknown_wrapper_is_not_found(client_and_fake) -> None:
     client, fake = client_and_fake
     fake.failures["wrappers show"] = CmdResult(2, "", "crab: wrapper not found: x/y.py\n")
@@ -265,6 +270,7 @@ _OLD = (
 
 
 @pytest.mark.parametrize("cmd", ["show", "status", "pull"])
+@requires_remotes
 def test_outdated_cluster_crab_is_a_crab_outdated_error(client_and_fake, cmd) -> None:
     client, fake = client_and_fake
     fake.failures[f"wrappers {cmd}"] = CmdResult(2, "", _OLD.format(cmd=cmd))
@@ -287,6 +293,7 @@ def test_outdated_laptop_crab_says_this_laptop(laptop: Fake, tmp_path: Path) -> 
     assert resp.json()["message"].startswith("This laptop's crab has no 'crab wrappers status'.")
 
 
+@requires_remotes
 def test_list_on_a_crab_without_that_subcommand_is_outdated(client_and_fake) -> None:
     client, fake = client_and_fake
     fake.failures["wrappers list"] = CmdResult(
@@ -297,6 +304,7 @@ def test_list_on_a_crab_without_that_subcommand_is_outdated(client_and_fake) -> 
     assert resp.json()["code"] == "crab_outdated"
 
 
+@requires_remotes
 def test_receipts_on_a_crab_with_an_unknown_argument_is_outdated(client_and_fake) -> None:
     client, fake = client_and_fake
     fake.failures["receipts set"] = CmdResult(
@@ -308,6 +316,7 @@ def test_receipts_on_a_crab_with_an_unknown_argument_is_outdated(client_and_fake
     assert "crab receipts set" in resp.json()["message"]
 
 
+@requires_remotes
 def test_receipts_on_a_crab_without_the_command_is_outdated(client_and_fake) -> None:
     client, fake = client_and_fake
     fake.failures["receipts set"] = CmdResult(
@@ -318,6 +327,7 @@ def test_receipts_on_a_crab_without_the_command_is_outdated(client_and_fake) -> 
     assert resp.json()["code"] == "crab_outdated"
 
 
+@requires_remotes
 def test_receipts_on_a_crab_without_receipts_set_is_outdated(client_and_fake) -> None:
     client, fake = client_and_fake
     fake.failures["receipts set"] = CmdResult(
@@ -330,6 +340,7 @@ def test_receipts_on_a_crab_without_receipts_set_is_outdated(client_and_fake) ->
 
 
 @pytest.mark.parametrize("route", ["list", "receipts"])
+@requires_remotes
 def test_other_failures_of_list_and_receipts_stay_remote_command_errors(
     client_and_fake, route
 ) -> None:
@@ -341,6 +352,7 @@ def test_other_failures_of_list_and_receipts_stay_remote_command_errors(
     assert resp.json()["code"] == "remote_command_error"
 
 
+@requires_remotes
 def test_a_result_with_another_schema_is_crab_outdated(client_and_fake) -> None:
     client, fake = client_and_fake
     fake.failures["wrappers status"] = CmdResult(
@@ -352,6 +364,7 @@ def test_a_result_with_another_schema_is_crab_outdated(client_and_fake) -> None:
     assert "older than the dashboard" in resp.json()["message"]
 
 
+@requires_remotes
 def test_pull_refused_for_local_edits_is_a_conflict(client_and_fake) -> None:
     client, fake = client_and_fake
     stderr = (
@@ -368,6 +381,7 @@ def test_pull_refused_for_local_edits_is_a_conflict(client_and_fake) -> None:
 _NOISE = "Loading module gcc/12\nWelcome to the cluster\n(venv) activated\n"
 
 
+@requires_remotes
 def test_show_not_found_survives_login_shell_noise(client_and_fake) -> None:
     client, fake = client_and_fake
     fake.failures["wrappers show"] = CmdResult(2, "", _NOISE + "crab: wrapper not found: x/y.py\n")
@@ -378,6 +392,7 @@ def test_show_not_found_survives_login_shell_noise(client_and_fake) -> None:
     assert "Welcome" in resp.json()["detail"]
 
 
+@requires_remotes
 def test_pull_conflict_survives_login_shell_noise(client_and_fake) -> None:
     client, fake = client_and_fake
     line = (
@@ -401,6 +416,7 @@ def test_show_flag_like_or_control_char_relpath_is_refused(client_and_fake, relp
     assert len(fake.calls) == before
 
 
+@requires_remotes
 def test_crab_without_wrappers_command_is_outdated(client_and_fake) -> None:
     client, fake = client_and_fake
     fake.failures["wrappers status"] = CmdResult(
@@ -415,6 +431,7 @@ def test_crab_without_wrappers_command_is_outdated(client_and_fake) -> None:
     )
 
 
+@requires_remotes
 def test_other_pull_failures_stay_remote_command_errors(client_and_fake) -> None:
     client, fake = client_and_fake
     stderr = "crab: wrappers pull stopped: fatal: unable to access the remote\n"
@@ -425,6 +442,7 @@ def test_other_pull_failures_stay_remote_command_errors(client_and_fake) -> None
     assert "unable to access the remote" in resp.json()["detail"]
 
 
+@requires_remotes
 def test_each_route_has_its_own_timeout(client_and_fake) -> None:
     client, fake = client_and_fake
     seen = {}
@@ -469,6 +487,7 @@ def test_receipt_import_refuses_a_relative_binary_before_any_command(client_and_
         ("~/x", "$HOME/x"),
     ],
 )
+@requires_remotes
 def test_receipt_import_passes_other_binaries_through_unchanged(
     client_and_fake, binary, sent
 ) -> None:
@@ -489,6 +508,7 @@ def _recording(client):
     return client.app.state.progress
 
 
+@requires_remotes
 def test_wrappers_list_reports_its_stage_for_the_cluster(client_and_fake) -> None:
     client, _ = client_and_fake
     board = _recording(client)
@@ -516,6 +536,7 @@ def test_wrappers_pull_reports_its_stage_for_the_laptop_under_local(
     assert board.begun[0].timeout_s == 180
 
 
+@requires_remotes
 def test_a_refused_pull_ends_its_stage_not_ok_and_leaves_nothing_open(client_and_fake) -> None:
     client, fake = client_and_fake
     board = _recording(client)
@@ -527,6 +548,7 @@ def test_a_refused_pull_ends_its_stage_not_ok_and_leaves_nothing_open(client_and
     assert board.snapshot("leonardo") == []
 
 
+@requires_remotes
 def test_other_wrappers_routes_report_no_stage(client_and_fake) -> None:
     client, _ = client_and_fake
     board = _recording(client)
@@ -592,6 +614,7 @@ def _test(client, target: str, app: str = "blink"):
     return client.post(f"/api/wrappers/{target}/test", json={"app": app})
 
 
+@requires_remotes
 def test_source_runs_show_with_source_on_the_cluster(source_client) -> None:
     client, fake = source_client
     resp = _source(client, "leonardo")
@@ -607,6 +630,7 @@ def test_source_runs_show_with_source_on_the_cluster(source_client) -> None:
     ]
 
 
+@requires_remotes
 def test_test_runs_the_apps_samples_with_json_and_a_long_timeout(source_client) -> None:
     client, fake = source_client
     resp = _test(client, "leonardo")
@@ -634,6 +658,7 @@ def test_source_and_test_on_this_laptop_need_no_cluster(
     assert shlex.split(fake.calls[-1])[:3] == [sys.executable, "-m", "crab"]
 
 
+@requires_remotes
 def test_source_and_test_on_a_cluster_that_is_not_connected_are_connection_errors(
     tmp_path: Path,
 ) -> None:
@@ -653,6 +678,7 @@ def test_source_and_test_on_an_unknown_profile_are_not_found(source_client) -> N
     assert len(fake.calls) == before
 
 
+@requires_remotes
 def test_an_older_crab_without_source_or_test_json_is_outdated(source_client) -> None:
     client, fake = source_client
     fake.failures["--source"] = CmdResult(
@@ -695,6 +721,7 @@ def test_source_with_a_bad_relpath_is_refused_before_any_command(source_client, 
     assert len(fake.calls) == before
 
 
+@requires_remotes
 def test_source_of_an_unknown_wrapper_is_not_found(source_client) -> None:
     client, fake = source_client
     fake.failures["--source"] = CmdResult(2, "", "crab: wrapper not found: x/y.py\n")
@@ -703,6 +730,7 @@ def test_source_of_an_unknown_wrapper_is_not_found(source_client) -> None:
     assert resp.json()["message"] == "wrapper not found: x/y.py"
 
 
+@requires_remotes
 def test_source_of_a_wrapper_that_resolves_out_of_its_folder_is_an_input_error(
     source_client,
 ) -> None:
@@ -730,12 +758,14 @@ def test_test_with_a_bad_app_name_is_refused_before_any_command(source_client, a
 
 
 @pytest.mark.parametrize("app", ["blink", "my_app-2.0", "A1"])
+@requires_remotes
 def test_test_accepts_an_app_folder_name(source_client, app) -> None:
     client, fake = source_client
     assert _test(client, "leonardo", app).status_code == 200
     assert _crab_words(fake.calls[-1], local=False)[3] == app
 
 
+@requires_remotes
 def test_test_of_an_unknown_app_is_not_found(source_client) -> None:
     client, fake = source_client
     fake.failures["wrappers test"] = CmdResult(
@@ -745,3 +775,25 @@ def test_test_of_an_unknown_app_is_not_found(source_client) -> None:
     assert resp.status_code == 404
     assert resp.json()["code"] == "not_found"
     assert resp.json()["message"] == "no app folder named nope on the search path"
+
+
+# develop connects clusters and mounts /api/remotes; the SbatchMan line works on this laptop only
+# (ADR-048), so a cluster name is not a target there.
+@pytest.mark.skipif(route_is_mounted("/api/remotes"), reason="this line mounts cluster targets")
+@pytest.mark.parametrize("route", ["list", "status", "show", "source", "test"])
+def test_a_cluster_name_is_not_a_wrapper_target_on_this_line(
+    tmp_path: Path, laptop: Fake, route: str
+):
+    app = create_app(Settings(config_dir=tmp_path / "cfg", data_dir=tmp_path / "data"))
+    with auth_client(app) as client:
+        base = "/api/wrappers/leonardo"
+        if route == "source":
+            resp = client.get(f"{base}/source", params={"relpath": "blink/alltoall/a2a.py"})
+        elif route == "test":
+            resp = client.post(f"{base}/test", json={"app": "blink"})
+        else:
+            resp = _send(client, "leonardo", route)
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "not_found"
+    assert "leonardo" in resp.json()["message"]
+    assert laptop.calls == []

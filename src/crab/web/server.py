@@ -127,13 +127,20 @@ def create_app(
     # generation (`npm run gen:api`), never in the running app.
     from crab.web.api.bootstrap import router as bootstrap_router
     from crab.web.api.local import router as local_router
+    from crab.web.api.progress import router as progress_router
     from crab.web.api.remotes import router as remotes_router
     from crab.web.api.sbatchman import router as sbatchman_router
     from crab.web.api.umbrella import router as umbrella_router
     from crab.web.api.wrappers import router as wrappers_router
 
-    app.include_router(remotes_router)
-    app.include_router(bootstrap_router)
+    if include_unmounted_routers:
+        # The SbatchMan line works on the local umbrella clone, never over SSH (ADR-048): the
+        # Remotes, Connect, Install CRAB and bootstrap routes stay in the tree, unmounted.
+        app.include_router(remotes_router)
+        app.include_router(bootstrap_router)
+    else:
+        # The Wrappers page still polls the progress of its own calls here.
+        app.include_router(progress_router)
     app.include_router(wrappers_router)
     app.include_router(umbrella_router)
     if include_unmounted_routers:

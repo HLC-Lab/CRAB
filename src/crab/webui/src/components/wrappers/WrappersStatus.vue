@@ -8,7 +8,6 @@ import ModifiedFiles from "@/components/wrappers/ModifiedFiles.vue";
 import ProgressLine from "@/components/ProgressLine.vue";
 import { attentionCount, drift, driftLines, relativeTime, shortSha } from "@/lib/wrappers";
 import { useProgressStore } from "@/stores/progress";
-import { useRemotesStore } from "@/stores/remotes";
 import { useWrappersStore } from "@/stores/wrappers";
 
 const props = defineProps<{
@@ -19,18 +18,12 @@ const props = defineProps<{
   /** The current time in ms; the view ticks it so "5 min ago" stays right. */
   now: number;
 }>();
-const emit = defineEmits<{ select: [id: string]; check: []; connect: [name: string] }>();
+const emit = defineEmits<{ select: [id: string]; check: [] }>();
 
-const remotes = useRemotesStore();
 const store = useWrappersStore();
 const progress = useProgressStore();
 
 const checking = computed(() => props.targets.some((t) => store.statusLoading[t.id]));
-const laptopOnly = computed(() => props.targets.length === 1);
-
-function authOf(name: string): string | undefined {
-  return remotes.items.find((r) => r.name === name)?.auth;
-}
 
 function errorText(t: WrapperTarget, e: WrappersError): string {
   if (e.code === "crab_outdated") return `Update crab on ${t.label} (crab update) to see this.`;
@@ -65,12 +58,7 @@ function pullErrorText(t: WrapperTarget, e: WrappersError): string {
 }
 
 function hasNote(t: WrapperTarget): boolean {
-  return !!(
-    store.pulling[t.id] ||
-    store.lastPull[t.id] ||
-    store.pullError[t.id] ||
-    (!t.connected && remotes.connectError[t.id])
-  );
+  return !!(store.pulling[t.id] || store.lastPull[t.id] || store.pullError[t.id]);
 }
 
 function select(t: WrapperTarget) {
@@ -104,28 +92,7 @@ function select(t: WrapperTarget) {
               <span class="sub">{{ subline(t) }}</span>
             </td>
 
-            <template v-if="!t.connected">
-              <td colspan="3" class="muted">Connect it to see its wrappers.</td>
-              <td class="act">
-                <router-link
-                  v-if="authOf(t.id) === 'password'"
-                  class="btn"
-                  to="/remotes"
-                  @click.stop
-                  >Connect in Remotes</router-link
-                >
-                <button
-                  v-else
-                  class="btn"
-                  :disabled="remotes.busy[t.id]"
-                  @click.stop="emit('connect', t.id)"
-                >
-                  {{ remotes.busy[t.id] ? "Connecting…" : "Connect" }}
-                </button>
-              </td>
-            </template>
-
-            <template v-else-if="!store.statuses[t.id]">
+            <template v-if="!store.statuses[t.id]">
               <td colspan="3" :class="store.statusError[t.id] ? 'error' : 'muted'">
                 <span v-if="store.statusError[t.id]" role="alert">{{
                   errorText(t, store.statusError[t.id]!)
@@ -195,9 +162,6 @@ function select(t: WrapperTarget) {
               <span v-else-if="store.lastPull[t.id]" class="muted">{{
                 pullNote(store.lastPull[t.id])
               }}</span>
-              <span v-else-if="remotes.connectError[t.id]" class="error" role="alert">{{
-                remotes.connectError[t.id]
-              }}</span>
             </td>
           </tr>
         </template>
@@ -211,10 +175,6 @@ function select(t: WrapperTarget) {
         <button class="link" :disabled="checking" @click="emit('check')">
           {{ checking ? "Checking…" : "Check again" }}
         </button>
-      </template>
-      <template v-if="laptopOnly">
-        · <router-link class="link" to="/remotes">Connect a cluster</router-link> to see its
-        wrappers here.
       </template>
     </p>
   </div>

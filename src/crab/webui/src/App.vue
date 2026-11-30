@@ -7,7 +7,6 @@ import StatusBar from "@/components/StatusBar.vue";
 const app = useAppStore();
 
 const nav = computed(() => [
-  { to: "/remotes", label: "Remotes" },
   { to: "/wrappers", label: "Wrappers" },
   // The SbatchMan mode is always on on this branch (ADR-026): the backend
   // injects the meta tag and Author/Jobs/Results are unhooked here.

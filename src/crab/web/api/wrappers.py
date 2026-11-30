@@ -1,9 +1,9 @@
 """The Wrappers section's routes.
 
 ``/api/wrappers/{target}/list|show|source|test|status|pull|receipts``, each running the target's own CLI with
-``--json`` (the engine decides). ``target`` is ``local`` (this laptop, always present, no
-connection needed) or the name of a connected cluster profile. The name ``local`` is reserved for
-the laptop (``check_profile_name`` refuses it for cluster profiles). Runs
+``--json`` (the engine decides). On this line ``target`` is ``local``: this laptop, always present, no
+connection needed (ADR-048). Any other name is refused: a cluster is not a target here, and the
+Remotes routes that would have connected one are unmounted. Runs
 ``crab wrappers list|show|test|status|pull`` and ``crab receipts set``.
 """
 
@@ -17,7 +17,6 @@ from pydantic import BaseModel, Field
 
 from crab.cli.progress import stage
 from crab.web.api.local import _LOCAL_PROFILE
-from crab.web.api.remotes import _live_transport, _store
 from crab.web.connections.transport import LocalTransport, Transport
 from crab.web.errors import (
     ConflictError,
@@ -90,15 +89,16 @@ def _local_transport() -> Transport:
 
 
 def _target(target: str, request: Request) -> tuple[Transport, Profile]:
-    """`local` is this laptop (no profile store, no connection); anything else is a cluster.
+    """`local` is this laptop (no profile store, no connection). It is the only target here.
 
-    Raises NotFoundError for an unknown profile and RemoteConnectionError when the cluster is
-    not connected.
+    Raises NotFoundError for any other name.
     """
-    if target == _LOCAL_TARGET:
-        return _local_transport(), _LOCAL_PROFILE
-    profile = _store(request).get(target)
-    return _live_transport(target, request), profile
+    if target != _LOCAL_TARGET:
+        raise NotFoundError(
+            f"There is no wrapper target named {target!r}. This dashboard works on this "
+            "laptop only."
+        )
+    return _local_transport(), _LOCAL_PROFILE
 
 
 def _crab_line(detail: str, prefix: str) -> str | None:

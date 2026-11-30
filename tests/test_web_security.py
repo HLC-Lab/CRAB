@@ -18,9 +18,10 @@ import pytest
 pytest.importorskip("fastapi", reason="web extra not installed")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from conftest import requires_route, route_is_mounted  # noqa: E402
+from conftest import requires_remotes, requires_route, route_is_mounted  # noqa: E402
 from crab.web.server import create_app  # noqa: E402
 from crab.web.settings import Settings  # noqa: E402
+from test_web_umbrella import make_umbrella  # noqa: E402
 
 
 def _settings(tmp_path: Path, static: Path | None = None) -> Settings:
@@ -54,6 +55,7 @@ def test_api_rejects_wrong_token(tmp_path: Path):
         assert resp.status_code == 401
 
 
+@requires_remotes
 def test_api_accepts_the_session_token(tmp_path: Path):
     app, client = _app_and_client(tmp_path)
     with client:
@@ -173,6 +175,7 @@ def _token_client(tmp_path: Path, manager=None) -> tuple:
 
 
 @pytest.mark.parametrize("bad", ["a/b", "..", ".", "../x", "x/..", "has space"])
+@requires_remotes
 def test_new_profile_with_a_path_like_name_is_rejected(tmp_path: Path, bad: str):
     _, client = _token_client(tmp_path)
     with client:
@@ -181,6 +184,7 @@ def test_new_profile_with_a_path_like_name_is_rejected(tmp_path: Path, bad: str)
         assert client.get("/api/remotes").json() == []
 
 
+@requires_remotes
 def test_renaming_a_profile_to_a_path_like_name_is_rejected(tmp_path: Path):
     _, client = _token_client(tmp_path)
     with client:
@@ -190,6 +194,7 @@ def test_renaming_a_profile_to_a_path_like_name_is_rejected(tmp_path: Path):
         assert [p["name"] for p in client.get("/api/remotes").json()] == ["leonardo"]
 
 
+@requires_remotes
 def test_valid_profile_names_are_accepted(tmp_path: Path):
     _, client = _token_client(tmp_path)
     with client:
@@ -197,6 +202,7 @@ def test_valid_profile_names_are_accepted(tmp_path: Path):
             assert client.post("/api/remotes", json={**_PROFILE, "name": name}).status_code == 201
 
 
+@requires_remotes
 def test_a_saved_profile_with_an_old_style_name_still_loads_and_edits(tmp_path: Path):
     settings = _settings(tmp_path)
     settings.config_dir.mkdir(parents=True)
@@ -320,6 +326,7 @@ def test_results_cache_rejects_a_symlink_that_leaves_the_root(tmp_path: Path):
         ResultsCache(settings).path_for("leonardo", "sys", "job")
 
 
+@requires_remotes
 def test_local_is_reserved_for_this_laptop(tmp_path: Path):
     _, client = _token_client(tmp_path)
     with client:
@@ -413,6 +420,7 @@ def test_lookalike_and_malformed_hosts_are_refused_even_with_the_token(tmp_path:
         "",
     ],
 )
+@requires_remotes
 def test_foreign_or_null_origin_is_refused_on_mutating_requests(
     tmp_path: Path, method: str, origin: str
 ):
@@ -435,6 +443,7 @@ def test_foreign_or_null_origin_is_refused_on_mutating_requests(
 @pytest.mark.parametrize(
     "origin", [f"http://127.0.0.1:{_PORT}", f"http://localhost:{_PORT}", f"http://[::1]:{_PORT}"]
 )
+@requires_remotes
 def test_same_origin_forms_are_accepted_on_mutating_requests(tmp_path: Path, origin: str):
     app, client = _port_client(tmp_path)
     headers = {"X-Crab-Token": app.state.api_token, "Origin": origin}
@@ -448,6 +457,7 @@ def test_same_origin_forms_are_accepted_on_mutating_requests(tmp_path: Path, ori
 
 @pytest.mark.parametrize("method", ["post", "put", "delete"])
 @pytest.mark.parametrize("origin", ["http://localhost:9999", "http://127.0.0.1"])
+@requires_remotes
 def test_a_loopback_origin_on_another_port_is_refused(tmp_path: Path, method: str, origin: str):
     # The Origin port must equal the port of the request's own Host header.
     app, client = _port_client(tmp_path)
@@ -465,6 +475,61 @@ def test_a_loopback_origin_on_another_port_is_refused(tmp_path: Path, method: st
         assert listed.json() == []
 
 
+# The origin check is the app-wide guard, not a property of one router. The Remotes routes it was
+# first tested on are not mounted on the SbatchMan line, so the same refusals are pinned on the
+# umbrella write, the mutating route this line keeps.
+_UMBRELLA_BODY = {"folder": "blink", "name": "origin", "yaml": "jobs: []\n"}
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "null",
+        "http://evil.com",
+        "https://evil.com:8765",
+        "http://localhost.evil.com",
+        "http://127.0.0.1.evil.com",
+        "http://localhost@evil.com",
+        "http://[::1].evil.com",
+        "http://localhost:8765.evil.com",
+        "",
+        "http://localhost:9999",
+        "http://127.0.0.1",
+    ],
+)
+@requires_route("/api/umbrella")
+def test_foreign_or_null_origin_is_refused_on_the_umbrella_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str
+):
+    root = make_umbrella(tmp_path / "umb")
+    monkeypatch.setenv("CRAB_UMBRELLA_ROOT", str(root))
+    app, client = _port_client(tmp_path)
+    headers = {"X-Crab-Token": app.state.api_token, "Origin": origin}
+    with client:
+        resp = client.post("/api/umbrella/jobs-files", headers=headers, json=_UMBRELLA_BODY)
+        assert resp.status_code == 403
+        assert resp.json()["code"] == "forbidden_origin"
+    # The refused POST wrote nothing.
+    assert list((root / "benchmarks" / "blink").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "origin", [f"http://127.0.0.1:{_PORT}", f"http://localhost:{_PORT}", f"http://[::1]:{_PORT}"]
+)
+@requires_route("/api/umbrella")
+def test_same_origin_forms_are_accepted_on_the_umbrella_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str
+):
+    root = make_umbrella(tmp_path / "umb")
+    monkeypatch.setenv("CRAB_UMBRELLA_ROOT", str(root))
+    app, client = _port_client(tmp_path)
+    headers = {"X-Crab-Token": app.state.api_token, "Origin": origin}
+    with client:
+        resp = client.post("/api/umbrella/jobs-files", headers=headers, json=_UMBRELLA_BODY)
+        assert resp.status_code == 200, resp.text
+    assert (root / "benchmarks" / "blink" / "origin.yaml").is_file()
+
+
 def test_the_origin_port_is_compared_to_the_host_port(tmp_path: Path):
     app, client = _port_client(tmp_path)
     token = {"X-Crab-Token": app.state.api_token}
@@ -478,6 +543,7 @@ def test_the_origin_port_is_compared_to_the_host_port(tmp_path: Path):
         assert portless.status_code == 200
 
 
+@requires_remotes
 def test_a_request_without_origin_is_judged_on_host_and_token_alone(tmp_path: Path):
     # Non-browser callers (curl, the TestClient) send no Origin: the guard lets them
     # through when Host and token are right, and the token still decides.
@@ -500,6 +566,8 @@ _ALL_ROUTER_ROUTES = [
     ("remotes", "GET", "/api/remotes"),
     ("bootstrap", "POST", "/api/remotes/leonardo/bootstrap/plan"),
     ("wrappers", "GET", "/api/wrappers/local/list"),
+    ("umbrella", "GET", "/api/umbrella"),
+    ("umbrella_write", "POST", "/api/umbrella/jobs-files"),
     ("experiments", "GET", "/api/experiments"),
     ("local", "GET", "/api/local/benchmarks"),
     ("jobs_submit", "POST", "/api/jobs/submit"),
@@ -667,6 +735,7 @@ def test_experiments_routes_refuse_a_dot_dot_id_and_leave_the_files(tmp_path: Pa
     assert list(settings.experiments_dir.iterdir()) == []
 
 
+@requires_remotes
 def test_remote_profile_routes_refuse_a_dot_dot_name_and_write_nothing(tmp_path: Path):
     _, client = _token_client(tmp_path)
     with client:
