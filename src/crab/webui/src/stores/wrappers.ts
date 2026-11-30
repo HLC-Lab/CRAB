@@ -6,10 +6,13 @@ import type {
   CloneStatus,
   PullResult,
   ReceiptImport,
+  WrapperSource,
   WrapperSummary,
   WrappersError,
   WrappersResult,
+  WrapperTestResult,
 } from "@/api/types";
+import { testApp } from "@/lib/wrapperTree";
 
 // The Wrappers section's data, per target: "local" (this laptop) or a connected cluster's name.
 
@@ -24,7 +27,29 @@ function toError(e: unknown): WrappersError {
   return { code: "unexpected", message: "Unexpected error" };
 }
 
+const REGISTERED_ONLY_KEY = "crab.wrappers.registeredOnly";
+
+// The Library's "Registered only" box is on until the viewer turns it off. Storage can be missing
+// or refuse access (private window, blocked site data): the box then just works for this visit.
+function readRegisteredOnly(): boolean {
+  try {
+    return localStorage.getItem(REGISTERED_ONLY_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
 export const useWrappersStore = defineStore("wrappers", () => {
+  const registeredOnly = ref(readRegisteredOnly());
+  function setRegisteredOnly(on: boolean) {
+    registeredOnly.value = on;
+    try {
+      localStorage.setItem(REGISTERED_ONLY_KEY, on ? "on" : "off");
+    } catch {
+      // Not remembered; nothing else depends on it.
+    }
+  }
+
   // The list and pull calls are slow (they load every wrapper, or fetch from GitHub): they show
   // the backend's stage for their target while they run.
   const progress = useProgressStore();
@@ -43,6 +68,14 @@ export const useWrappersStore = defineStore("wrappers", () => {
   const summaries = ref<Record<string, WrapperSummary>>({});
   const summaryLoading = ref<Record<string, boolean>>({});
   const summaryError = ref<Record<string, WrappersError | undefined>>({});
+  // Keyed "<target>:<relpath>": the wrapper's source text.
+  const sources = ref<Record<string, WrapperSource>>({});
+  const sourceLoading = ref<Record<string, boolean>>({});
+  const sourceError = ref<Record<string, WrappersError | undefined>>({});
+  // Keyed "<target>:<app>": a test runs every sample case of one app folder.
+  const tests = ref<Record<string, WrapperTestResult>>({});
+  const testing = ref<Record<string, boolean>>({});
+  const testError = ref<Record<string, WrappersError | undefined>>({});
   const pulling = ref<Record<string, boolean>>({});
   const lastPull = ref<Record<string, PullResult>>({});
   const pullError = ref<Record<string, WrappersError | undefined>>({});
@@ -83,6 +116,37 @@ export const useWrappersStore = defineStore("wrappers", () => {
       summaryError.value[key] = toError(e);
     } finally {
       summaryLoading.value[key] = false;
+    }
+  }
+
+  async function loadSource(target: string, relpath: string) {
+    const key = `${target}:${relpath}`;
+    sourceLoading.value[key] = true;
+    delete sourceError.value[key];
+    try {
+      sources.value[key] = await api.wrappers.source(target, relpath);
+    } catch (e) {
+      sourceError.value[key] = toError(e);
+    } finally {
+      sourceLoading.value[key] = false;
+    }
+  }
+
+  /** Runs the sample cases of the wrapper's app folder on the target (slow: it parses each one). */
+  async function runTest(target: string, relpath: string) {
+    const app = testApp(relpath);
+    if (!app) return;
+    const key = `${target}:${app}`;
+    testing.value[key] = true;
+    delete testError.value[key];
+    progress.watch(target);
+    try {
+      tests.value[key] = await api.wrappers.test(target, app);
+    } catch (e) {
+      testError.value[key] = toError(e);
+    } finally {
+      progress.stop(target);
+      testing.value[key] = false;
     }
   }
 
@@ -129,6 +193,8 @@ export const useWrappersStore = defineStore("wrappers", () => {
   }
 
   return {
+    registeredOnly,
+    setRegisteredOnly,
     importing,
     importError,
     lists,
@@ -140,12 +206,20 @@ export const useWrappersStore = defineStore("wrappers", () => {
     summaries,
     summaryLoading,
     summaryError,
+    sources,
+    sourceLoading,
+    sourceError,
+    tests,
+    testing,
+    testError,
     pulling,
     lastPull,
     pullError,
     loadList,
     loadStatus,
     loadShow,
+    loadSource,
+    runTest,
     pull,
     importBinaryOn,
   };

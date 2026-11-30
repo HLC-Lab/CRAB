@@ -14,6 +14,7 @@ import pytest
 
 import crab.core.wrapper_paths as wp
 import crab.setup.memory as mem
+from crab.cli.contract import CONTRACT_SCHEMA
 
 GOOD = """from crab.wrappers.base import base
 
@@ -293,6 +294,67 @@ def test_a_wrapper_reads_the_cases_extra_files_from_run_dir(root, monkeypatch, c
     (sub / "result.txt").write_text("4.0\n")
     code, out, _ = _crab(monkeypatch, capsys, "wrappers", "test")
     assert code == 0 and "PASS  app/good" in out
+
+
+def test_test_json_lists_rows_and_exits_zero_with_a_failed_count(root, monkeypatch, capsys) -> None:
+    _wrapper(root, "app/w.py")
+    _sample(root / "wrappers" / "app", "good", "w.py", "1.5", [{"t": 1.5}])
+    _sample(root / "wrappers" / "app", "bad", "w.py", "1.5", [{"t": 9.0}])
+    code, out, _ = _crab(monkeypatch, capsys, "wrappers", "test", "--json")
+    assert code == 0
+    data = json.loads(out)
+    assert data["schema"] == CONTRACT_SCHEMA
+    assert data["failed"] == 1
+    rows = {r["label"]: r for r in data["results"]}
+    assert rows["app/good"] == {
+        "status": "PASS",
+        "label": "app/good",
+        "detail": "",
+        "wrapper": "app/w.py",
+    }
+    assert rows["app/bad"]["status"] == "FAIL" and "9.0" in rows["app/bad"]["detail"]
+    assert rows["app/bad"]["wrapper"] == "app/w.py"
+
+
+def test_test_json_stays_clean_when_a_wrapper_prints(root, monkeypatch, capsys) -> None:
+    _chatty(root, "app/chatty.py")
+    _sample(root / "wrappers" / "app", "good", "chatty.py", "1.5", [])
+
+    code, out, err = _crab(monkeypatch, capsys, "wrappers", "test", "--json")
+    assert code == 0
+    assert json.loads(out)["schema"] == CONTRACT_SCHEMA
+    assert "HELLO FROM IMPORT" in err
+
+
+def test_test_json_names_the_wrapper_of_a_strict_row_and_of_an_unreadable_case(
+    root, monkeypatch, capsys
+) -> None:
+    _wrapper(root, "app/w.py")
+    _wrapper(root, "app/old.py")
+    _sample(root / "wrappers" / "app", "good", "w.py", "1.0", [{"t": 1.0}])
+    code, out, _ = _crab(monkeypatch, capsys, "wrappers", "test", "--strict", "--json")
+    assert code == 0
+    rows = {r["label"]: r for r in json.loads(out)["results"]}
+    assert rows["app/old.py"]["status"] == "NO SAMPLE"
+    assert rows["app/old.py"]["wrapper"] == "app/old.py"
+
+    (root / "wrappers" / "app" / "samples" / "good" / "case.json").write_text("{")
+    code, out, _ = _crab(monkeypatch, capsys, "wrappers", "test", "--json")
+    data = json.loads(out)
+    assert code == 0 and data["failed"] == 1
+    assert data["results"][0]["status"] == "ERROR" and data["results"][0]["wrapper"] == ""
+
+
+def test_test_json_with_an_unknown_app_still_fails_with_exit_two(root, monkeypatch, capsys) -> None:
+    code, _, err = _crab(monkeypatch, capsys, "wrappers", "test", "nope", "--json")
+    assert code == 2 and "no app folder named nope" in err
+
+
+def test_test_without_json_keeps_its_exit_one_and_text(root, monkeypatch, capsys) -> None:
+    _wrapper(root, "app/w.py")
+    _sample(root / "wrappers" / "app", "bad", "w.py", "1.5", [{"t": 9.0}])
+    code, out, _ = _crab(monkeypatch, capsys, "wrappers", "test")
+    assert code == 1 and out.splitlines()[-1] == "0 ok, 1 failed"
 
 
 # ---- new -----------------------------------------------------------------------------------

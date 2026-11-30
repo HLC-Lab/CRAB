@@ -532,3 +532,216 @@ def test_other_wrappers_routes_report_no_stage(client_and_fake) -> None:
     board = _recording(client)
     assert client.get("/api/wrappers/leonardo/status").status_code == 200
     assert board.events == []
+
+
+# --- source and test: the same engine commands, for any target ---
+
+_SOURCE = {
+    "schema": CONTRACT_SCHEMA,
+    "relpath": "blink/alltoall/a2a.py",
+    "loadable": True,
+    "code": {"text": "x = 1\n", "truncated": False},
+}
+_TEST = {
+    "schema": CONTRACT_SCHEMA,
+    "failed": 1,
+    "results": [
+        {"status": "PASS", "label": "blink/one", "detail": "", "wrapper": "blink/alltoall/a2a.py"},
+        {"status": "FAIL", "label": "blink/two", "detail": "t: 1 != 2", "wrapper": "blink/b.py"},
+    ],
+}
+
+
+class SourceFake(Fake):
+    """The Fake plus the two answers the new routes need (the base one answers `show` without code)."""
+
+    async def run(self, command: str, timeout: float | None = 30.0) -> CmdResult:
+        if "--source" in command and not any(n in command for n in self.failures):
+            self.calls.append(command)
+            self.timeouts.append(timeout)
+            return CmdResult(0, json.dumps(_SOURCE), "")
+        if "wrappers test" in command and not any(n in command for n in self.failures):
+            self.calls.append(command)
+            self.timeouts.append(timeout)
+            return CmdResult(0, json.dumps(_TEST), "")
+        return await super().run(command, timeout)
+
+
+@pytest.fixture
+def source_client(tmp_path: Path):
+    fake = SourceFake()
+
+    async def connector(profile, password):
+        return fake
+
+    app = create_app(
+        Settings(config_dir=tmp_path / "cfg", data_dir=tmp_path / "data"),
+        manager=ConnectionManager(connector=connector),
+    )
+    with auth_client(app) as client:
+        client.post("/api/remotes", json=_leonardo().model_dump())
+        client.post("/api/remotes/leonardo/connect")
+        yield client, fake
+
+
+def _source(client, target: str, relpath: str = "blink/alltoall/a2a.py"):
+    return client.get(f"/api/wrappers/{target}/source", params={"relpath": relpath})
+
+
+def _test(client, target: str, app: str = "blink"):
+    return client.post(f"/api/wrappers/{target}/test", json={"app": app})
+
+
+def test_source_runs_show_with_source_on_the_cluster(source_client) -> None:
+    client, fake = source_client
+    resp = _source(client, "leonardo")
+    assert resp.status_code == 200
+    assert resp.json() == {"relpath": "blink/alltoall/a2a.py", "code": _SOURCE["code"]}
+    assert _crab_words(fake.calls[-1], local=False) == [
+        "crab",
+        "wrappers",
+        "show",
+        "blink/alltoall/a2a.py",
+        "--json",
+        "--source",
+    ]
+
+
+def test_test_runs_the_apps_samples_with_json_and_a_long_timeout(source_client) -> None:
+    client, fake = source_client
+    resp = _test(client, "leonardo")
+    assert resp.status_code == 200
+    assert resp.json() == _TEST
+    assert _crab_words(fake.calls[-1], local=False) == [
+        "crab",
+        "wrappers",
+        "test",
+        "blink",
+        "--json",
+    ]
+    assert fake.timeouts[-1] == 180.0
+
+
+def test_source_and_test_on_this_laptop_need_no_cluster(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = SourceFake()
+    monkeypatch.setattr("crab.web.api.wrappers._local_transport", lambda: fake)
+    app = create_app(Settings(config_dir=tmp_path / "cfg", data_dir=tmp_path / "data"))
+    with auth_client(app) as client:
+        assert _source(client, "local").json()["code"] == _SOURCE["code"]
+        assert _test(client, "local").json()["failed"] == 1
+    assert shlex.split(fake.calls[-1])[:3] == [sys.executable, "-m", "crab"]
+
+
+def test_source_and_test_on_a_cluster_that_is_not_connected_are_connection_errors(
+    tmp_path: Path,
+) -> None:
+    app = create_app(Settings(config_dir=tmp_path / "cfg", data_dir=tmp_path / "data"))
+    with auth_client(app) as client:
+        client.post("/api/remotes", json=_leonardo().model_dump())
+        for resp in (_source(client, "leonardo"), _test(client, "leonardo")):
+            assert resp.status_code == 502
+            assert resp.json()["code"] == "connection_error"
+
+
+def test_source_and_test_on_an_unknown_profile_are_not_found(source_client) -> None:
+    client, fake = source_client
+    before = len(fake.calls)
+    for resp in (_source(client, "nowhere"), _test(client, "nowhere")):
+        assert resp.status_code == 404
+    assert len(fake.calls) == before
+
+
+def test_an_older_crab_without_source_or_test_json_is_outdated(source_client) -> None:
+    client, fake = source_client
+    fake.failures["--source"] = CmdResult(
+        2, "", "crab wrappers show: error: unrecognized arguments: --source\n"
+    )
+    resp = _source(client, "leonardo")
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "crab_outdated"
+    assert "'crab wrappers show --source'" in resp.json()["message"]
+
+    fake.failures["wrappers test"] = CmdResult(
+        2, "", "crab wrappers test: error: unrecognized arguments: --json\n"
+    )
+    resp = _test(client, "leonardo")
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "crab_outdated"
+    assert "'crab wrappers test --json'" in resp.json()["message"]
+
+
+def test_an_older_crab_that_ignores_source_is_outdated_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A show answer without `code` cannot be shown as a source.
+    fake = Fake()
+    monkeypatch.setattr("crab.web.api.wrappers._local_transport", lambda: fake)
+    app = create_app(Settings(config_dir=tmp_path / "cfg", data_dir=tmp_path / "data"))
+    with auth_client(app) as client:
+        resp = _source(client, "local")
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "crab_outdated"
+
+
+@pytest.mark.parametrize("relpath", ["/etc/passwd", "../x.py", "a/../b.py", "-x", "", "a" * 513])
+def test_source_with_a_bad_relpath_is_refused_before_any_command(source_client, relpath) -> None:
+    client, fake = source_client
+    before = len(fake.calls)
+    resp = _source(client, "leonardo", relpath)
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "input_error"
+    assert len(fake.calls) == before
+
+
+def test_source_of_an_unknown_wrapper_is_not_found(source_client) -> None:
+    client, fake = source_client
+    fake.failures["--source"] = CmdResult(2, "", "crab: wrapper not found: x/y.py\n")
+    resp = _source(client, "leonardo", "x/y.py")
+    assert resp.status_code == 404
+    assert resp.json()["message"] == "wrapper not found: x/y.py"
+
+
+def test_source_of_a_wrapper_that_resolves_out_of_its_folder_is_an_input_error(
+    source_client,
+) -> None:
+    client, fake = source_client
+    fake.failures["--source"] = CmdResult(
+        2,
+        "",
+        "crab: show takes a path relative to the wrappers folders, got a/l.py "
+        "(a/l.py resolves outside the wrappers folder)\n",
+    )
+    resp = _source(client, "leonardo", "a/l.py")
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "input_error"
+
+
+@pytest.mark.parametrize(
+    "app", ["", "-x", "--strict", "../a", "a/b", "a b", "a;rm", ".hidden", "x" * 65, "a\nb"]
+)
+def test_test_with_a_bad_app_name_is_refused_before_any_command(source_client, app) -> None:
+    client, fake = source_client
+    before = len(fake.calls)
+    resp = _test(client, "leonardo", app)
+    assert resp.status_code == 422
+    assert len(fake.calls) == before
+
+
+@pytest.mark.parametrize("app", ["blink", "my_app-2.0", "A1"])
+def test_test_accepts_an_app_folder_name(source_client, app) -> None:
+    client, fake = source_client
+    assert _test(client, "leonardo", app).status_code == 200
+    assert _crab_words(fake.calls[-1], local=False)[3] == app
+
+
+def test_test_of_an_unknown_app_is_not_found(source_client) -> None:
+    client, fake = source_client
+    fake.failures["wrappers test"] = CmdResult(
+        2, "", "crab: no app folder named nope on the search path\n"
+    )
+    resp = _test(client, "leonardo", "nope")
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "not_found"
+    assert resp.json()["message"] == "no app folder named nope on the search path"

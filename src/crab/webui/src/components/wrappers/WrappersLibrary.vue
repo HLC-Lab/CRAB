@@ -4,7 +4,7 @@
 import { computed, watch } from "vue";
 import type { WrapperTarget, WrappersError } from "@/api/types";
 import ProgressLine from "@/components/ProgressLine.vue";
-import { firstWrapper, librarySections } from "@/lib/wrapperTree";
+import { filterRegistered, firstWrapper, librarySections } from "@/lib/wrapperTree";
 import { useWrappersStore } from "@/stores/wrappers";
 import WrapperSummary from "./WrapperSummary.vue";
 import WrapperTree from "./WrapperTree.vue";
@@ -29,7 +29,15 @@ watch(
 );
 
 const sections = computed(() => (list.value ? librarySections(list.value) : []));
-const current = computed(() => props.wrapper || firstWrapper(sections.value));
+// With Registered only on, the page opens on a wrapper that is registered, not on the first one.
+const current = computed(
+  () =>
+    props.wrapper ||
+    firstWrapper(
+      store.registeredOnly ? filterRegistered(sections.value, "") : sections.value,
+      store.registeredOnly,
+    ),
+);
 const entry = computed(() => list.value?.wrappers.find((w) => w.relpath === current.value));
 const local = computed(() => !!entry.value && entry.value.folder === list.value?.search_path[0]);
 
@@ -55,6 +63,7 @@ function errorText(e: WrappersError): string {
       :key="target.id"
       :sections="sections"
       :current="current"
+      :registered-only="store.registeredOnly"
       @select="emit('select', $event)"
     />
     <WrapperSummary

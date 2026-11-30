@@ -12,7 +12,7 @@ const LABELS: Record<string, string> = {
   config: "set in config",
   receipt: "receipt",
   path: "found on PATH",
-  missing: "missing",
+  missing: "not registered on this machine",
   error: "lookup failed",
 };
 
@@ -28,9 +28,20 @@ export function canImport(w: BinaryInfo): boolean {
   return w.loadable && !!w.benchmark_id && w.binary.status === "missing";
 }
 
-/** A wrapper needs attention: it cannot load, or no binary was found for it. */
+/** A wrapper is registered when its binary is set in the config, has a receipt or is on PATH. */
+export function isRegistered(w: BinaryInfo): boolean {
+  return FOUND.has(w.binary.status);
+}
+
+/** A loadable wrapper whose binary was looked up and not found. Normal: a machine only runs
+ * the apps it has built. A failed lookup is neither registered nor unregistered. */
+export function isUnregistered(w: BinaryInfo): boolean {
+  return w.loadable && w.binary.status === "missing";
+}
+
+/** The only problem a wrapper can have: it cannot be loaded. */
 export function hasProblem(w: WrapperEntry): boolean {
-  return !w.loadable || !FOUND.has(w.binary.status);
+  return !w.loadable;
 }
 
 // -- Targets ---------------------------------------------------------------------------
@@ -55,7 +66,7 @@ export function wrapperTargets(
 
 // -- Library tree ------------------------------------------------------------------------
 
-/** A folder of the Library tree. `count` and `problems` cover everything below it. */
+/** A folder of the Library tree. `count`, `problems` and `registered` cover everything below it. */
 export interface WrapperFolder {
   name: string;
   /** Folder path without a trailing slash, e.g. "blink/alltoall" ("" for the root). */
@@ -65,6 +76,8 @@ export interface WrapperFolder {
   wrappers: WrapperEntry[];
   count: number;
   problems: number;
+  /** How many wrappers below have a registered binary. */
+  registered: number;
 }
 
 /** Fills `count` and `problems` bottom-up and sorts the subfolders by name. */
@@ -72,16 +85,18 @@ function tally(node: WrapperFolder): WrapperFolder {
   node.folders.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   node.count = node.wrappers.length;
   node.problems = node.wrappers.filter(hasProblem).length;
+  node.registered = node.wrappers.filter(isRegistered).length;
   for (const f of node.folders) {
     tally(f);
     node.count += f.count;
     node.problems += f.problems;
+    node.registered += f.registered;
   }
   return node;
 }
 
 function emptyFolder(name: string, path: string): WrapperFolder {
-  return { name, path, folders: [], wrappers: [], count: 0, problems: 0 };
+  return { name, path, folders: [], wrappers: [], count: 0, problems: 0, registered: 0 };
 }
 
 /** The catalog as nested folders (suite, group, ...). Top-level files sit in the root's
@@ -115,6 +130,19 @@ function keep(node: WrapperFolder, match: (w: WrapperEntry) => boolean): Wrapper
   return tally(out);
 }
 
+/** Registered only, for one section's tree: inside a suite (top-level folder) that has a registered
+ * wrapper, the wrappers with no registered binary are hidden (the selected one, `keepRelpath`, stays
+ * listed). A suite with none is kept whole, so it can still be found and opened. */
+export function filterTreeRegistered(tree: WrapperFolder, keepRelpath: string): WrapperFolder {
+  const show = (w: WrapperEntry) => !isUnregistered(w) || w.relpath === keepRelpath;
+  const out = emptyFolder(tree.name, tree.path);
+  out.wrappers = tree.wrappers.filter(show);
+  for (const f of tree.folders) {
+    out.folders.push(f.registered === 0 ? f : keep(f, show));
+  }
+  return tally(out);
+}
+
 /** Only the wrappers whose relpath contains `query` (case-insensitive), with their ancestor
  * folders and recomputed counts. An empty query returns the tree itself. */
 export function filterTree(tree: WrapperFolder, query: string): WrapperFolder {
@@ -123,9 +151,9 @@ export function filterTree(tree: WrapperFolder, query: string): WrapperFolder {
   return keep(tree, (w) => w.relpath.toLowerCase().includes(q));
 }
 
-/** The wrappers that need attention, split by what to do: look at the wrapper itself (broken:
- * cannot load) or import a binary (missing). `lookupFailed` (the binary lookup itself errored,
- * e.g. CRAB_SYSTEM unset) is informational: it is not counted as a problem. Catalog order. */
+/** The wrappers worth a look, split by kind: `broken` (cannot load, the only problem), `missing`
+ * (not registered on this machine: normal, listed so a binary can be imported) and `lookupFailed`
+ * (the binary lookup itself errored, e.g. CRAB_SYSTEM unset: informational). Catalog order. */
 export function needsAttention(wrappers: WrapperEntry[]): {
   broken: WrapperEntry[];
   missing: WrapperEntry[];
@@ -136,16 +164,22 @@ export function needsAttention(wrappers: WrapperEntry[]): {
   const lookupFailed: WrapperEntry[] = [];
   for (const w of wrappers) {
     if (!w.loadable) broken.push(w);
-    else if (w.binary.status === "missing") missing.push(w);
+    else if (isUnregistered(w)) missing.push(w);
     else if (w.binary.status === "error") lookupFailed.push(w);
   }
   return { broken, missing, lookupFailed };
 }
 
-/** How many wrappers need attention: those that cannot load plus those with no binary. */
+/** How many wrappers need attention: only those that cannot load. */
 export function attentionCount(wrappers: WrapperEntry[]): number {
-  const { broken, missing } = needsAttention(wrappers);
-  return broken.length + missing.length;
+  return wrappers.filter(hasProblem).length;
+}
+
+/** The unregistered wrappers among `usedRelpaths` (the wrappers a jobs file uses): the only
+ * ones whose missing binary matters to whoever wants to run it. Catalog order. */
+export function usedUnregistered(wrappers: WrapperEntry[], usedRelpaths: string[]): WrapperEntry[] {
+  const used = new Set(usedRelpaths);
+  return wrappers.filter((w) => isUnregistered(w) && used.has(w.relpath));
 }
 
 /** Why a wrapper's binary is missing, in plain words: the app's program was not found, and

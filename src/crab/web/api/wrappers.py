@@ -1,10 +1,10 @@
 """The Wrappers section's routes.
 
-``/api/wrappers/{target}/list|show|status|pull|receipts``, each running the target's own CLI with
+``/api/wrappers/{target}/list|show|source|test|status|pull|receipts``, each running the target's own CLI with
 ``--json`` (the engine decides). ``target`` is ``local`` (this laptop, always present, no
 connection needed) or the name of a connected cluster profile. The name ``local`` is reserved for
 the laptop (``check_profile_name`` refuses it for cluster profiles). Runs
-``crab wrappers list|show|status|pull`` and ``crab receipts set``.
+``crab wrappers list|show|test|status|pull`` and ``crab receipts set``.
 """
 
 from __future__ import annotations
@@ -35,6 +35,11 @@ router = APIRouter(tags=["wrappers"])
 
 _LOCAL_TARGET = "local"
 _MAX_RELPATH = 512
+
+
+class WrapperTest(BaseModel):
+    # An app folder name, never an option: `crab wrappers test` takes it as a positional argument.
+    app: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$", max_length=64)
 
 
 class ReceiptImport(BaseModel):
@@ -137,12 +142,24 @@ async def _run(
             command = (
                 "crab receipts set" if subcommand == "receipts" else f"crab wrappers {subcommand}"
             )
+            # A newer option on an older crab: name the option, not only the subcommand.
+            _, _, tail = detail.partition("unrecognized arguments:")
+            options = [word for word in tail.split() if word.startswith("-")]
+            if options:
+                command = f"{command} {' '.join(options)}"
             raise CrabOutdatedError(
                 f"{where} crab has no '{command}'. Update it there (crab update), then retry.",
                 detail=detail,
             ) from exc
         if subcommand == "show":
             line = _crab_line(detail, "crab: wrapper not found")
+            if line:
+                raise NotFoundError(line, detail=detail) from exc
+            line = _crab_line(detail, "crab: show takes a path")
+            if line:
+                raise InputError(line, detail=detail) from exc
+        if subcommand == "test":
+            line = _crab_line(detail, "crab: no app folder named")
             if line:
                 raise NotFoundError(line, detail=detail) from exc
         if subcommand == "pull":
@@ -196,6 +213,56 @@ async def wrappers_show(target: str, request: Request, relpath: str = Query()) -
         timeout=60.0,
         subcommand="show",
     )
+
+
+@router.get("/api/wrappers/{target}/source")
+async def wrappers_source(target: str, request: Request, relpath: str = Query()) -> dict:
+    """The wrapper's source text: `crab wrappers show <relpath> --json --source` on the target.
+
+    The engine reads the file and guards the path (inside the wrappers folders, 256 KiB cap), so a
+    cluster target works the same way. An older crab that does not know `--source` is outdated.
+    """
+    checked = _check_relpath(relpath)
+    data = await _run(
+        target,
+        request,
+        ["wrappers", "show", checked, "--json", "--source"],
+        timeout=60.0,
+        subcommand="show",
+    )
+    code = data.get("code")
+    if not isinstance(code, dict):
+        where = "This laptop's" if target == _LOCAL_TARGET else "This cluster's"
+        raise CrabOutdatedError(
+            f"{where} crab does not return a wrapper's source. Update it there (crab update), "
+            "then retry."
+        )
+    return {"relpath": data.get("relpath", checked), "code": code}
+
+
+@router.post("/api/wrappers/{target}/test")
+async def wrappers_test(target: str, body: WrapperTest, request: Request) -> dict:
+    """`crab wrappers test <app> --json` on the target: the sample cases of one app folder.
+
+    Running the cases runs the wrappers' own code there (as listing them does). A failing case is
+    data in the answer (`failed`), not an HTTP error.
+    """
+    with (
+        watching(request, target),
+        stage(
+            "wrappers-test",
+            "Testing the wrapper",
+            "`crab wrappers test --json` to parse each sample output",
+            180.0,
+        ),
+    ):
+        return await _run(
+            target,
+            request,
+            ["wrappers", "test", body.app, "--json"],
+            timeout=180.0,
+            subcommand="test",
+        )
 
 
 @router.get("/api/wrappers/{target}/status")

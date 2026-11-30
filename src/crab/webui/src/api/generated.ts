@@ -255,6 +255,52 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/wrappers/{target}/source": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Wrappers Source
+     * @description The wrapper's source text: `crab wrappers show <relpath> --json --source` on the target.
+     *
+     *     The engine reads the file and guards the path (inside the wrappers folders, 256 KiB cap), so a
+     *     cluster target works the same way. An older crab that does not know `--source` is outdated.
+     */
+    get: operations["wrappers_source_api_wrappers__target__source_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/wrappers/{target}/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Wrappers Test
+     * @description `crab wrappers test <app> --json` on the target: the sample cases of one app folder.
+     *
+     *     Running the cases runs the wrappers' own code there (as listing them does). A failing case is
+     *     data in the answer (`failed`), not an HTTP error.
+     */
+    post: operations["wrappers_test_api_wrappers__target__test_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/wrappers/{target}/status": {
     parameters: {
       query?: never;
@@ -1302,6 +1348,11 @@ export interface components {
       /** Context */
       ctx?: Record<string, never>;
     };
+    /** WrapperTest */
+    WrapperTest: {
+      /** App */
+      app: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -1755,6 +1806,78 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  wrappers_source_api_wrappers__target__source_get: {
+    parameters: {
+      query: {
+        relpath: string;
+      };
+      header?: never;
+      path: {
+        target: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  wrappers_test_api_wrappers__target__test_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        target: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WrapperTest"];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {
