@@ -329,6 +329,14 @@ export interface WrapperSummaryMetric {
   conv: boolean;
 }
 
+/** One sample case that names the wrapper (`crab wrappers show --json`, `samples`). */
+export interface WrapperSample {
+  name: string;
+  args: string;
+  /** What the case expects: parsed rows, a parse error, or (invalid) neither or both. */
+  kind: "rows" | "error" | "invalid";
+}
+
 /** GET /api/wrappers/{target}/show (`crab wrappers show --json`). */
 export interface WrapperSummary {
   relpath: string;
@@ -344,6 +352,30 @@ export interface WrapperSummary {
   metrics: WrapperSummaryMetric[];
   binary: { status: BinaryStatus; path: string | null; detail?: string };
   source: { commit: string | null; url: string | null };
+  /** Absent when the target's crab is older than the dashboard. */
+  samples?: WrapperSample[];
+  local?: boolean;
+}
+
+/** GET /api/wrappers/{target}/source (`crab wrappers show --json --source`). */
+export interface WrapperSource {
+  relpath: string;
+  code: { text: string; truncated: boolean };
+}
+
+/** One sample case's result (`crab wrappers test --json`); `wrapper` is "" for an unreadable case. */
+export interface WrapperTestRow {
+  status: string;
+  label: string;
+  detail: string;
+  wrapper: string;
+}
+
+/** POST /api/wrappers/{target}/test (`crab wrappers test <app> --json`). */
+export interface WrapperTestResult {
+  schema: number;
+  failed: number;
+  results: WrapperTestRow[];
 }
 
 /** GET /api/wrappers/{target}/status (`crab wrappers status --json`). */

@@ -1,10 +1,20 @@
 <script setup lang="ts">
 // The Library's right column: what the selected wrapper is, what it measures and how it runs on
-// the shown target. The summary comes from `crab wrappers show`; Import binary reuses the form
-// of the Status tab.
+// the shown target, its keys, its sample cases with a Test button, and its source (read-only).
+// Everything comes from the target's own crab (`wrappers show`, `show --source`, `test`); Import
+// binary reuses the form of the Status tab.
 import { computed, ref, watch } from "vue";
 import type { WrapperEntry, WrapperTarget, WrappersError } from "@/api/types";
-import { binaryLine, descriptionNote, summaryPath, summaryTitle } from "@/lib/wrapperTree";
+import ProgressLine from "@/components/ProgressLine.vue";
+import {
+  binaryLine,
+  descriptionNote,
+  sampleLine,
+  summaryPath,
+  summaryTitle,
+  testApp,
+  testView,
+} from "@/lib/wrapperTree";
 import { canImport, shortSha } from "@/lib/wrappers";
 import { useWrappersStore } from "@/stores/wrappers";
 import ImportBinaryForm from "./ImportBinaryForm.vue";
@@ -25,14 +35,36 @@ const loading = computed(() => !!store.summaryLoading[key.value]);
 const error = computed(() => store.summaryError[key.value]);
 
 const showImport = ref(false);
+const showSource = ref(false);
 watch(
   key,
   () => {
     showImport.value = false;
+    showSource.value = false;
     void store.loadShow(props.target.id, props.relpath);
   },
   { immediate: true },
 );
+
+const source = computed(() => store.sources[key.value]);
+const sourceLoading = computed(() => !!store.sourceLoading[key.value]);
+const sourceError = computed(() => store.sourceError[key.value]);
+function toggleSource() {
+  showSource.value = !showSource.value;
+  if (showSource.value && !source.value && !sourceLoading.value) {
+    void store.loadSource(props.target.id, props.relpath);
+  }
+}
+
+const app = computed(() => testApp(props.relpath));
+const testKey = computed(() => `${props.target.id}:${app.value}`);
+const testRunning = computed(() => !!store.testing[testKey.value]);
+const testFailed = computed(() => store.testError[testKey.value]);
+const tested = computed(() => {
+  const result = store.tests[testKey.value];
+  return result ? testView(result, props.relpath) : null;
+});
+const samples = computed(() => (summary.value?.samples ?? []).map(sampleLine));
 
 // "This laptop" reads oddly mid-sentence.
 const where = computed(() => (props.target.local ? "this laptop" : props.target.label));
@@ -44,6 +76,14 @@ function metricNote(m: { role: string | null; conv: boolean }): string {
   return [m.conv ? "convergence target" : "", m.role === "check" ? "check" : ""]
     .filter(Boolean)
     .join(", ");
+}
+
+/** The text of a source or test error: an older crab on the target is told to update. */
+function partError(e: WrappersError): string {
+  if (e.code === "crab_outdated") {
+    return `Update crab on ${props.target.label} (crab update) to see this.`;
+  }
+  return e.detail ? `${e.message}\n${e.detail}` : e.message;
 }
 
 function errorText(e: WrappersError): string {
@@ -137,6 +177,75 @@ function errorText(e: WrappersError): string {
           @done="showImport = false"
           @cancel="showImport = false"
         />
+      </section>
+
+      <section v-if="summary.keys.length">
+        <h3>Keys</h3>
+        <p class="quiet">Each result row also carries these.</p>
+        <p class="keys">
+          <code v-for="k in summary.keys" :key="k">{{ k }}</code>
+        </p>
+      </section>
+
+      <section class="samples">
+        <div class="head">
+          <h3>Samples</h3>
+          <button
+            v-if="app"
+            type="button"
+            class="btn"
+            :disabled="testRunning"
+            :title="`Run the sample cases of ${app} on ${where}`"
+            @click="store.runTest(target.id, relpath)"
+          >
+            {{ testRunning ? "Testing…" : "Test" }}
+          </button>
+        </div>
+        <ul v-if="samples.length" class="cases">
+          <li v-for="s in samples" :key="s.name">
+            <code>{{ s.name }}</code>
+            <span v-if="s.args" class="quiet">
+              args <code>{{ s.args }}</code></span
+            >
+            <span class="quiet">expects {{ s.expects }}</span>
+          </li>
+        </ul>
+        <p v-else-if="!summary.samples" class="quiet">
+          Update crab on {{ target.label }} (crab update) to list the samples.
+        </p>
+        <p v-else class="quiet">No sample case names this wrapper.</p>
+        <ProgressLine v-if="testRunning" :cluster="target.id" />
+        <p v-if="testFailed" class="error" role="alert">{{ partError(testFailed) }}</p>
+        <div v-else-if="tested" class="result" role="status">
+          <p :class="tested.tone">{{ tested.text }}</p>
+          <ul v-if="tested.failures.length" class="cases">
+            <li v-for="f in tested.failures" :key="f.label">
+              <code>{{ f.label }}</code> <span class="bad">{{ f.status }}</span>
+              <span v-if="f.detail" class="quiet">{{ f.detail }}</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="source">
+        <div class="head">
+          <h3>Source</h3>
+          <button type="button" class="btn" :aria-expanded="showSource" @click="toggleSource">
+            {{ showSource ? "Hide source" : "Show source" }}
+          </button>
+        </div>
+        <template v-if="showSource">
+          <p v-if="sourceError && !source" class="error" role="alert">
+            {{ partError(sourceError) }}
+          </p>
+          <p v-else-if="!source" class="quiet">Loading the source…</p>
+          <template v-else>
+            <pre class="code" aria-label="Source"><code>{{ source.code.text }}</code></pre>
+            <p v-if="source.code.truncated" class="quiet">
+              Only the first 256 KiB are shown; the file is longer.
+            </p>
+          </template>
+        </template>
       </section>
     </template>
   </article>
@@ -238,6 +347,53 @@ section {
 }
 .act {
   margin-top: 0.5rem;
+}
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+.head h3 {
+  margin-bottom: 0;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  margin-top: 0.25rem;
+}
+.cases {
+  list-style: none;
+  display: grid;
+  gap: 0.25rem;
+}
+.cases li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+.result {
+  margin-top: 0.75rem;
+}
+.bad {
+  color: var(--danger);
+}
+.code {
+  max-height: 32rem;
+  overflow: auto;
+  padding: 0.75rem 1rem;
+  background: var(--bg1);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  white-space: pre;
+  overflow-wrap: normal;
+  color: var(--text);
+  font-size: 0.9em;
+}
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .btn {
   border: 1px solid var(--border);

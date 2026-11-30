@@ -2,8 +2,9 @@
 
 The **Wrappers** page of the web dashboard (`crab web`, see [Installation](installation.md)) shows
 which [wrappers](../glossary.md#wrapper) CRAB can see on this laptop and on each cluster you
-connect, whether their copy is current, and what each one measures. It does not edit wrappers: you
-write them in your editor (see [Writing a new wrapper](#writing-a-new-wrapper)).
+connect, whether their copy is current, what each one measures, and whether its sample cases still
+pass. It does not edit wrappers: you write them in your editor (see
+[Writing a new wrapper](#writing-a-new-wrapper)).
 
 Every check runs the `crab` that is installed on the machine in question, so the dashboard shows
 what a run there would see. The [equivalent commands](#the-same-from-the-command-line) are at the end.
@@ -28,7 +29,7 @@ The **Status** tab has one row per target:
 | Target | The name, and under it the wrappers folder (with `over ssh` for a cluster). A cluster that is not connected says `not connected`, with a **Connect** button (a cluster that logs in with a password says **Connect in Remotes** instead). |
 | crab-wrappers | The short commit id and the subject line of the clone's latest commit. |
 | GitHub | How the clone compares with [HLC-Lab/crab-wrappers](https://github.com/HLC-Lab/crab-wrappers) on GitHub. |
-| Wrappers | How many wrappers the target has, and `N need attention` when some do. |
+| Wrappers | How many wrappers the target has, and `N cannot load` in red when some do. |
 
 The GitHub column says one of these:
 
@@ -50,18 +51,24 @@ The dashboard checks GitHub when you open the page (the line under the table say
 **Check again** repeats the check. If a cluster's `crab` is too old for a command, the row says
 `Update crab on <cluster> (crab update) to see this.`
 
-### Needs attention
+### What needs attention
 
 Click a connected row to select it (the arrow marks the selected one). Under the table the page
-lists what is wrong with that target's wrappers, or says `Nothing needs attention on <target>`.
-The page starts on the first target that has a problem, else on This laptop.
+says what is wrong with that target's wrappers, or `Every wrapper loads on <target>`. The page
+always starts on This laptop and never moves to another target by itself.
 
-**Cannot load.** The wrapper's Python file raises an error when CRAB imports it. The first line of
-the error is shown, and **Open in Library** shows all of it. The error comes from the wrapper
-itself, so the fix is in your editor.
+A machine only runs the applications it has built, so most wrappers on most machines have no
+registered binary. That is normal and is not counted as a problem. The only problem is a wrapper
+that cannot be loaded.
 
-**Binary missing.** The wrapper loads but CRAB found no binary for it: no receipt, no entry in the
-config and nothing on `PATH` under the executable's name. What to do depends on the wrapper:
+**Cannot load.** The wrapper's Python file raises an error when CRAB imports it. The tab shows the
+count in red, each wrapper is listed with the first line of its error, and **Open in Library**
+shows all of it. The error comes from the wrapper itself, so the fix is in your editor.
+
+**Not registered.** A wrapper is registered when its binary is set in the config, has a receipt or
+is found on `PATH`. For the others a grey line says `N wrappers are not registered on <target>.
+That is normal.` (on This laptop: `on this machine`), and **Show them** lists them with the reason.
+To run one, register its binary. What to do depends on the wrapper:
 
 - When the wrapper names a receipt id, **Import binary** opens a form: the binary's path on that
   target, the launcher (`cluster default`, `srun` or `mpirun`) and optional commands to run first.
@@ -70,10 +77,10 @@ config and nothing on `PATH` under the executable's name. What to do depends on 
 - A wrapper without a receipt id cannot take an imported binary. Set the app's `binary` in the
   experiment config instead (see [Finding the binary](../extending/wrappers.md#finding-the-binary)).
 
-**Lookup failed.** A grey line, not counted as a problem: `N wrappers could not look up their
-binary`, with the reason in parentheses and **Show them** for the list. The lookup itself raised
-an error, which is normal on a laptop when a wrapper needs something only a cluster has (for
-example `CRAB_SYSTEM`). A receipt would not fix it, so there is no **Import binary** for these.
+**Lookup failed.** A second grey line: `N wrappers could not look up their binary`, with the
+reason in parentheses and **Show them** for the list. The lookup itself raised an error, which is
+normal on a laptop when a wrapper needs something only a cluster has (for example `CRAB_SYSTEM`).
+A receipt would not fix it, so there is no **Import binary** for these.
 
 ## Library
 
@@ -82,11 +89,17 @@ among the connected ones. Switching target keeps the selected wrapper when the n
 too, so you can compare the same wrapper on two machines.
 
 On the left, a tree of the wrappers by folder, with a **Filter wrappers** box (it matches any part
-of the path). Folders show their wrapper count when closed, and a folder with more than six files
-shows `+ N more`. A section headed `local` comes first when the target has wrappers in
-`local/wrappers`, the untracked folder searched before everything else (see
+of the path, across all wrappers). Folders show their wrapper count when closed, and a folder with
+more than six files shows `+ N more`. A section headed `local` comes first when the target has
+wrappers in `local/wrappers`, the untracked folder searched before everything else (see
 [Where CRAB looks for wrappers](../extending/wrappers.md#where-crab-looks-for-wrappers)). A
-wrapper that needs attention is marked `cannot load` or `no binary`.
+wrapper that cannot be loaded is marked `cannot load`.
+
+**Registered only** (top right, on by default) keeps the tree short. Inside a suite that has a
+registered wrapper, the wrappers with no registered binary are hidden; the selected wrapper always
+stays listed. A suite where none is registered stays in the tree, collapsed, with its wrapper
+count. Turn the box off to list everything. The choice is remembered in this browser. The Library
+opens on a registered wrapper when there is one.
 
 On the right, the summary of the selected wrapper. It is named after its file, without `.py`, and
 shows:
@@ -105,9 +118,21 @@ shows:
   [Correctness checks](../extending/wrappers.md#correctness-checks)). A wrapper with none says
   `This wrapper declares no metrics.`
 - How it runs: the wrapper's executable (or `not declared`) and where its binary comes from on
-  the shown target: `found, set in config`, `found, receipt`, `found on PATH`, `missing on <target>`
-  with the reason, or `could not look up the binary here` with the reason. **Import binary**
-  appears here too, under the same conditions as in Status.
+  the shown target: `found, set in config`, `found, receipt`, `found on PATH`,
+  `not registered on <target>` with the reason, or `could not look up the binary here` with the
+  reason. **Import binary** appears here too, under the same conditions as in Status.
+- Keys: the sweep dimensions each result row of the wrapper carries (for example `size`), when it
+  declares any.
+- Samples: the sample cases that name this wrapper, each with its arguments and what it expects
+  (parsed rows or a parse error). **Test** runs the sample cases of the wrapper's app folder on the
+  shown target and says `N ok`, or `N ok, M failed` with the failing cases, this wrapper's own
+  cases first. A wrapper directly in the wrappers folder has no app folder and no Test button.
+  Test runs the wrappers' own code on that machine, as listing them does.
+- Source: **Show source** loads the wrapper's file read-only, up to 256 KiB (a note says when the
+  file is longer). A file that is a symlink out of its wrappers folder is refused.
+
+Samples, Test and Source come from the `crab` on the shown target, so on a cluster they need a
+`crab` that has them; an older one answers `Update crab on <cluster> (crab update) to see this.`
 
 A wrapper that was deleted from the target while the page was open reports that it is no longer
 there. A target with no wrappers says so, and the Status tab can clone or pull them.
@@ -142,5 +167,7 @@ when that cluster has the wrapper, and on This laptop otherwise.
 | Pull, Clone | [`crab wrappers pull`](../reference/cli.md#crab-wrappers) |
 | Library tree | [`crab wrappers list`](../reference/cli.md#crab-wrappers) |
 | Library summary | [`crab wrappers show`](../reference/cli.md#crab-wrappers) |
+| Show source | [`crab wrappers show --source`](../reference/cli.md#crab-wrappers) |
+| Test | [`crab wrappers test <app> --json`](../reference/cli.md#crab-wrappers) |
 | Save receipt | [`crab receipts set`](../reference/cli.md#crab-receipts-set) |
 | New wrapper | [`crab wrappers new`](../reference/cli.md#crab-wrappers) |

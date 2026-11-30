@@ -66,7 +66,7 @@ an `errors.py` class — the process must never crash on a remote or user error.
 | `GET /api/remotes/{name}/benchmarks` · `/nodes` | Cluster catalog (wrapper picker, node reference) |
 | `POST /api/remotes/{name}/bootstrap/plan` · `/install` · `/verify` | Guided CRAB install on a bare cluster |
 | `GET /api/local/benchmarks` | Same catalog introspection for the CRAB checkout on this machine |
-| `GET /api/wrappers/{target}/list` · `/show?relpath=` · `/status`, `POST /api/wrappers/{target}/pull` · `/receipts` | Wrappers section: `local` = this laptop, else a connected cluster; each runs the target's `crab wrappers ...` / `crab receipts set` with `--json` |
+| `GET /api/wrappers/{target}/list` · `/show?relpath=` · `/source?relpath=` · `/status`, `POST /api/wrappers/{target}/pull` · `/receipts` · `/test` | Wrappers section: `local` = this laptop, else a connected cluster; each runs the target's `crab wrappers ...` / `crab receipts set` with `--json` (`/source` is `show --json --source`, `/test` is `test <app> --json`; an older crab answers `crab_outdated`) |
 | `GET/POST /api/experiments`, `GET/PUT/DELETE /api/experiments/{id}`, `POST .../duplicate` | Local experiment library |
 | `POST /api/jobs/submit` · `GET /api/jobs/submissions/{id}` | Submit an authored config to a cluster; poll the submission |
 | `GET /api/jobs` · `POST /api/jobs/{id}/cancel` | Job list and cancel |
@@ -110,16 +110,22 @@ removing one requires a schema bump.
 
 ### The Wrappers section
 
-The Wrappers page uses the same seam: `crab wrappers list|show|status|pull --json` and
+The Wrappers page uses the same seam: `crab wrappers list|show|test|status|pull --json` and
 `crab receipts set --json` are the only calls, and the engine decides everything they report (the
 clone's state against GitHub, which wrappers load, where each binary comes from, a wrapper's
-description and metrics). The backend's `/api/wrappers/{target}/...` routes run them on the
-target and return the JSON unchanged. `local` is a built-in target backed by `LocalTransport`: it
+description, metrics, sample cases, source text and test results). The page never reads a wrapper
+file itself, so a cluster target works like the laptop. A wrapper counts as registered when its
+binary status is `config`, `receipt` or `path` (`lib/wrappers.ts`); one that is not is normal, and
+only a wrapper that cannot be loaded is a problem ([ADR-047](decisions/adr-047-unregistered-wrappers-are-not-a-problem.md)).
+The backend's `/api/wrappers/{target}/...` routes run them on the
+target and return the JSON unchanged (`/source` keeps only `relpath` and `code`). `local` is a built-in target backed by `LocalTransport`: it
 is always present, needs no connection and runs the laptop's own `crab`, so one code path serves
 the laptop and every connected cluster (a cluster profile named `local` is refused). Three engine
 refusals get their own error codes: `crab_outdated` when the target's `crab` has no such
-subcommand, `not_found` when `show` names a wrapper the target does not have, and `conflict`
-when `pull` stops because tracked files have local edits.
+subcommand or option (`show --source`, `test --json`), `not_found` when `show` names a wrapper (or
+`test` an app folder) the target does not have, and `conflict` when `pull` stops because tracked
+files have local edits. `/source` and `/test` validate their arguments before any command runs:
+the relative path as for `show`, and the app name as a folder name that cannot be an option.
 
 ## Frontend map — `src/crab/webui/`
 
@@ -130,7 +136,7 @@ is Remotes · Author · Wrappers · Jobs · Results (`App.vue`); `/` redirects t
 |---|---|
 | `/remotes` | Cluster profiles and connections |
 | `/author` | Experiment authoring and library |
-| `/wrappers` | Wrappers of This laptop and each connected cluster: Status (clone against GitHub, needs attention) and Library (tree, summary) |
+| `/wrappers` | Wrappers of This laptop and each connected cluster: Status (clone against GitHub, wrappers that cannot load) and Library (tree with a Registered-only filter; summary with source, samples, keys and a Test button) |
 | `/jobs` · `/jobs/:recordId` · `/jobs/report/:configName` | Job list, one submission, use-case report |
 | `/results` · `/results/compare` · `/results/:cluster/:system/:jobBasename` | Fetched results, comparison, one job's results |
 

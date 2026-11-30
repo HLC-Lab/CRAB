@@ -173,11 +173,15 @@ def handle_wrappers_show(args: argparse.Namespace) -> None:
     from crab.cli.wrappers_show import BadWrapperPath, show_wrapper
 
     try:
-        data = show_wrapper(args.relpath)
+        data = show_wrapper(args.relpath, source=args.source)
     except LookupError as exc:
         _fail(str(exc))
-    except BadWrapperPath:
-        _fail(f"show takes a path relative to the wrappers folders, got {args.relpath}")
+    except BadWrapperPath as exc:
+        reason = str(exc) if str(exc) != args.relpath else ""
+        _fail(
+            f"show takes a path relative to the wrappers folders, got {args.relpath}"
+            + (f" ({reason})" if reason else "")
+        )
 
     def human(data: dict[str, Any]) -> None:
         print(data["relpath"])
@@ -199,11 +203,20 @@ def handle_wrappers_show(args: argparse.Namespace) -> None:
         print(f"  executable: {data['executable'] or '-'}, binary {where}")
         source = data["source"]
         print(f"  source: {source['url'] or 'no GitHub URL'}")
+        print(f"  local: {'yes' if data['local'] else 'no'}")
+        if data["samples"]:
+            print("  samples: " + ", ".join(s["name"] for s in data["samples"]))
+        if "code" in data:
+            print()
+            print(data["code"]["text"], end="")
+            if data["code"]["truncated"]:
+                print("\n[truncated]")
 
     contract.emit(data, args.json, human)
 
 
 def handle_wrappers_test(args: argparse.Namespace) -> None:
+    from crab.cli.contract import CONTRACT_SCHEMA
     from crab.cli.wrappers_catalog import run_samples
 
     _ensure_wrappers(args)
@@ -211,9 +224,22 @@ def handle_wrappers_test(args: argparse.Namespace) -> None:
         results = run_samples(args.apps or None, args.strict)
     except LookupError as exc:
         _fail(str(exc))
+    failed = [r for r in results if not r.ok]
+    if args.json:
+        # The dashboard reads the failed count; a failing case is data here, not an error.
+        print(
+            json.dumps(
+                {
+                    "schema": CONTRACT_SCHEMA,
+                    "results": [r.as_dict() for r in results],
+                    "failed": len(failed),
+                },
+                indent=2,
+            )
+        )
+        return
     for r in results:
         print(f"{r.status}  {r.label}" + (f": {r.detail}" if r.detail else ""))
-    failed = [r for r in results if not r.ok]
     print(f"{len(results) - len(failed)} ok, {len(failed)} failed")
     if failed:
         sys.exit(1)
@@ -354,6 +380,11 @@ def register(subparsers: Any) -> None:
         "relpath", help="Wrapper path relative to the wrappers folders, e.g. blink/alltoall/a.py."
     )
     parser_show.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+    parser_show.add_argument(
+        "--source",
+        action="store_true",
+        help="Include the wrapper's source text (at most 256 KiB).",
+    )
     parser_show.set_defaults(func=handle_wrappers_show)
     parser_status = wrappers_sub.add_parser(
         "status",
@@ -372,6 +403,11 @@ def register(subparsers: Any) -> None:
         "--strict",
         action="store_true",
         help="Fail on wrappers with no sample unless listed in unverified.txt.",
+    )
+    parser_test.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON; exit 0 even when cases fail (see `failed`).",
     )
     parser_test.set_defaults(func=handle_wrappers_test)
     parser_new = wrappers_sub.add_parser(

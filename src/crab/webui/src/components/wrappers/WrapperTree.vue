@@ -2,10 +2,15 @@
 // The Library's left column: a filter box and the target's wrappers as folders (the untracked
 // local ones first). Which folders are open is kept here and starts from the selected wrapper.
 import { computed, reactive, ref } from "vue";
-import { filterSections, type LibrarySection } from "@/lib/wrapperTree";
+import { filterRegistered, filterSections, type LibrarySection } from "@/lib/wrapperTree";
 import WrapperTreeFolder from "./WrapperTreeFolder.vue";
 
-const props = defineProps<{ sections: LibrarySection[]; current: string }>();
+const props = defineProps<{
+  sections: LibrarySection[];
+  current: string;
+  /** Hide the wrappers with no registered binary (a typed filter searches all of them). */
+  registeredOnly: boolean;
+}>();
 const emit = defineEmits<{ select: [relpath: string] }>();
 
 const query = ref("");
@@ -13,7 +18,13 @@ const open = reactive<Record<string, boolean>>({});
 const more = reactive<Record<string, boolean>>({});
 
 const filtering = computed(() => query.value.trim() !== "");
-const shown = computed(() => filterSections(props.sections, query.value));
+const shown = computed(() =>
+  filtering.value
+    ? filterSections(props.sections, query.value)
+    : props.registeredOnly
+      ? filterRegistered(props.sections, props.current)
+      : props.sections,
+);
 </script>
 
 <template>
@@ -34,6 +45,7 @@ const shown = computed(() => filterSections(props.sections, query.value));
         :prefix="s.local ? 'L' : 'S'"
         :current="current"
         :filtering="filtering"
+        :registered-only="registeredOnly && !filtering"
         :open="open"
         :more="more"
         @select="emit('select', $event)"

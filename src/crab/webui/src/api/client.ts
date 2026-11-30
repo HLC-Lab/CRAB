@@ -38,7 +38,9 @@ import type {
   SubmissionAccepted,
   SubmissionStatus,
   UseCaseReport,
+  WrapperSource,
   WrapperSummary,
+  WrapperTestResult,
   WrappersResult,
 } from "./types";
 
@@ -216,6 +218,15 @@ export const api = {
       request<WrapperSummary>(
         `/api/wrappers/${encodeURIComponent(target)}/show?${new URLSearchParams({ relpath })}`,
       ),
+    source: (target: string, relpath: string) =>
+      request<WrapperSource>(
+        `/api/wrappers/${encodeURIComponent(target)}/source?${new URLSearchParams({ relpath })}`,
+      ),
+    test: (target: string, app: string) =>
+      request<WrapperTestResult>(`/api/wrappers/${encodeURIComponent(target)}/test`, {
+        method: "POST",
+        body: JSON.stringify({ app }),
+      }),
     status: (target: string) =>
       request<CloneStatus>(`/api/wrappers/${encodeURIComponent(target)}/status`),
     pull: (target: string) =>
