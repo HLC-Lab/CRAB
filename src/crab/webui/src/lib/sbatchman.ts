@@ -110,6 +110,48 @@ function usedVars(campaign: SbatchmanCampaign, group: SbatchmanGroup): Sbatchman
   return effectiveVars(campaign, group).filter((v) => used.has(v.name));
 }
 
+/** A shared variable as one group sees it: `replaced` when the group's own list holds the same name. */
+export interface SharedVarRow {
+  name: string;
+  values: Array<string | number>;
+  state: "used" | "unused" | "replaced";
+}
+
+/** A group's own variable; `replaces` is true when a shared variable has the same name. */
+export interface OwnVarRow {
+  name: string;
+  values: Array<string | number>;
+  state: "used" | "unused";
+  replaces: boolean;
+}
+
+/** What the Variables card shows for one group. `own` keeps the group list's order and length. */
+export function variableRows(
+  campaign: SbatchmanCampaign,
+  group: SbatchmanGroup,
+): { shared: SharedVarRow[]; own: OwnVarRow[] } {
+  const used = usedNames(group);
+  const ownNames = new Set(group.variables.map(varName));
+  const sharedNames = new Set(campaign.variables.map(varName));
+  const shared: SharedVarRow[] = [];
+  for (const v of campaign.variables) {
+    const name = varName(v);
+    if (!IDENTIFIER_RE.test(name)) continue;
+    const state = ownNames.has(name) ? "replaced" : used.has(name) ? "used" : "unused";
+    shared.push({ name, values: [...v.values], state });
+  }
+  const own = group.variables.map((v): OwnVarRow => {
+    const name = varName(v);
+    return {
+      name,
+      values: [...v.values],
+      state: used.has(name) ? "used" : "unused",
+      replaces: IDENTIFIER_RE.test(name) && sharedNames.has(name),
+    };
+  });
+  return { shared, own };
+}
+
 /** Number of jobs a group expands to = product of its used variables' value counts. */
 export function groupJobCount(campaign: SbatchmanCampaign, group: SbatchmanGroup): number {
   const vars = usedVars(campaign, group);

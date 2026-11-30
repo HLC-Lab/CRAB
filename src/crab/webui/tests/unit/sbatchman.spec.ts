@@ -21,6 +21,7 @@ import {
   type SbatchmanCampaign,
   type SbatchmanGroup,
   validateCampaign,
+  variableRows,
 } from "@/lib/sbatchman";
 
 function campaign(): SbatchmanCampaign {
@@ -473,6 +474,95 @@ describe("variable names", () => {
     const c = campaign();
     c.variables.push({ name, values: [1] });
     expect(validateCampaign(c)).toEqual([]);
+  });
+});
+
+describe("variableRows", () => {
+  // `campaign()` gives shared scale + ef (both used by the group's tag) and own nodes (used).
+  it("marks a shared variable the group references as used", () => {
+    const c = campaign();
+    const { shared } = variableRows(c, c.groups[0]);
+    expect(shared).toEqual([
+      { name: "scale", values: [20, 24], state: "used" },
+      { name: "ef", values: [8, 16], state: "used" },
+    ]);
+  });
+
+  it("marks a shared variable nothing in the group references as unused", () => {
+    const c = campaign();
+    c.variables.push({ name: "iters", values: [1, 2] });
+    const { shared } = variableRows(c, c.groups[0]);
+    expect(shared.find((r) => r.name === "iters")?.state).toBe("unused");
+  });
+
+  it("marks a shared variable the group's own list shadows as replaced, even if unused", () => {
+    const c = campaign();
+    c.variables.push({ name: "nodes", values: [1] }, { name: "iters", values: [1] });
+    c.groups[0].variables.push({ name: "iters", values: [3] });
+    const { shared } = variableRows(c, c.groups[0]);
+    expect(shared.find((r) => r.name === "nodes")?.state).toBe("replaced");
+    expect(shared.find((r) => r.name === "iters")?.state).toBe("replaced");
+  });
+
+  it("marks an own variable the group references as used, and one it does not as unused", () => {
+    const c = campaign();
+    c.groups[0].variables.push({ name: "extra", values: [1] });
+    const { own } = variableRows(c, c.groups[0]);
+    expect(own).toEqual([
+      { name: "nodes", values: [8, 16, 32], state: "used", replaces: false },
+      { name: "extra", values: [1], state: "unused", replaces: false },
+    ]);
+  });
+
+  it("flags an own variable that has the same name as a shared one", () => {
+    const c = campaign();
+    c.groups[0].variables.push({ name: "scale", values: [1] });
+    const { own } = variableRows(c, c.groups[0]);
+    expect(own.map((r) => [r.name, r.replaces])).toEqual([
+      ["nodes", false],
+      ["scale", true],
+    ]);
+  });
+
+  it("returns empty lists for empty lists", () => {
+    const c = campaign();
+    c.variables = [];
+    c.groups[0].variables = [];
+    expect(variableRows(c, c.groups[0])).toEqual({ shared: [], own: [] });
+  });
+
+  it("compares trimmed names, as varName does", () => {
+    const c = campaign();
+    c.variables = [{ name: " scale ", values: [20] }];
+    c.groups[0].variables = [
+      { name: "scale", values: [1] },
+      { name: "nodes ", values: [2] },
+    ];
+    const { shared, own } = variableRows(c, c.groups[0]);
+    expect(shared).toEqual([{ name: "scale", values: [20], state: "replaced" }]);
+    expect(own).toEqual([
+      { name: "scale", values: [1], state: "used", replaces: true },
+      { name: "nodes", values: [2], state: "used", replaces: false },
+    ]);
+  });
+
+  it("never lists a shared row without a usable name, and counts such an own row as unused", () => {
+    const c = campaign();
+    c.variables = [
+      { name: "", values: [1] },
+      { name: "a-b", values: [1] },
+    ];
+    c.groups[0].variables = [{ name: "a-b", values: [1] }];
+    const { shared, own } = variableRows(c, c.groups[0]);
+    expect(shared).toEqual([]);
+    expect(own).toEqual([{ name: "a-b", values: [1], state: "unused", replaces: false }]);
+  });
+
+  it("copies the values: editing a row never reaches the campaign", () => {
+    const c = campaign();
+    const { shared } = variableRows(c, c.groups[0]);
+    shared[0].values.push(99);
+    expect(c.variables[0].values).toEqual([20, 24]);
   });
 });
 
