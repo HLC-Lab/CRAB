@@ -204,6 +204,7 @@ def handle_wrappers_show(args: argparse.Namespace) -> None:
 
 
 def handle_wrappers_test(args: argparse.Namespace) -> None:
+    from crab.cli.contract import CONTRACT_SCHEMA
     from crab.cli.wrappers_catalog import run_samples
 
     _ensure_wrappers(args)
@@ -211,9 +212,22 @@ def handle_wrappers_test(args: argparse.Namespace) -> None:
         results = run_samples(args.apps or None, args.strict)
     except LookupError as exc:
         _fail(str(exc))
+    failed = [r for r in results if not r.ok]
+    if args.json:
+        # The dashboard reads the failed count; a failing case is data here, not an error.
+        print(
+            json.dumps(
+                {
+                    "schema": CONTRACT_SCHEMA,
+                    "results": [r.as_dict() for r in results],
+                    "failed": len(failed),
+                },
+                indent=2,
+            )
+        )
+        return
     for r in results:
         print(f"{r.status}  {r.label}" + (f": {r.detail}" if r.detail else ""))
-    failed = [r for r in results if not r.ok]
     print(f"{len(results) - len(failed)} ok, {len(failed)} failed")
     if failed:
         sys.exit(1)
@@ -372,6 +386,11 @@ def register(subparsers: Any) -> None:
         "--strict",
         action="store_true",
         help="Fail on wrappers with no sample unless listed in unverified.txt.",
+    )
+    parser_test.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON; exit 0 even when cases fail (see `failed`).",
     )
     parser_test.set_defaults(func=handle_wrappers_test)
     parser_new = wrappers_sub.add_parser(
