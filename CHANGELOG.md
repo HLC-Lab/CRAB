@@ -15,9 +15,60 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-11-30
+
 ### Added
 
-- **Every run saves each app's stdout and stderr.** They go to `<experiment>/logs/run_<n>/app_<i>.out` and `.err`, for successful and failed runs, whatever `retain_files` says. Set `save_app_output: false` to turn it off.
+- **Every run saves each app's stdout and stderr.** They go to `<experiment>/logs/run_<n>/app_<i>.out`
+  and `.err`, for successful and failed runs, whatever `retain_files` says. Set `save_app_output: false`
+  to turn it off. `check_config` refuses a value that is not `true` or `false`.
+- **The config editor has Keep run files and Save app output checkboxes.** They set `retain_files` and
+  `save_app_output` for the experiment, next to the other run settings.
+- **`crab --version` prints the installed version.**
+
+### Changed
+
+- **The Author view puts Placement and the run-setting overrides under one Advanced section.** It stays
+  closed unless the experiment already sets something there. The Wrappers from choice shows only when
+  more than one cluster is connected.
+- **Plainer labels and hints in the Author and Wrappers views.** The args field says what it is for, the
+  processes-per-node fields say which value they inherit, the placement bar says what its colours mean,
+  and the wrapper origin reads "laptop only", "cluster only" or "laptop + cluster". The binary form says
+  "Save binary path" instead of "Save receipt".
+- **The README and the docs home send partners to the crab-sbatchman umbrella.** The wrapper guide
+  points to the wrapper skill of crab-wrappers, a file a language model can follow to write a wrapper
+  from a real output.
+
+### Fixed
+
+- **Installing CRAB no longer prints a setuptools warning about the static assets folders.**
+
+### SbatchMan line
+
+These changes are only in `v1.5.2+sbatchman`. Everything above applies to both lines, except the
+Author view changes: this line has no Author view.
+
+- **Variables can be shared by every group.** The campaign settings hold the shared variables once,
+  and each group shows them read-only next to its own. A group variable of the same name replaces the
+  shared values whole.
+- **The jobs file has Keep run files and Save app output checkboxes.** They are saved with the campaign
+  and write `retain_files: false` or `save_app_output: false` into the `global_options` of every group.
+- **After Write files the page says the file is written, not launched.** It shows the full path on the
+  cluster, the next command to run, and where the copy on this laptop is.
+- **The write bar stays compact, and problems open under Write files.** The SbatchMan view carries less
+  text and fits narrow windows better, and the job count in the group list no longer overlaps a long
+  group name.
+- **Clearer hints for the install folder, the `crab` command, the SbatchMan config and the benchmark
+  folder.** An empty benchmark folder is explained, and the cluster name is said to be only a label.
+- **The dashboard finds the umbrella's `.local/configs.yaml` again.** The umbrella now names its filled
+  configs file that way. With the old name the dashboard no longer recognized the umbrella, so it wrote
+  the jobs file elsewhere. It writes it into `benchmarks/<folder>/` again, and the config picker offers
+  the configs of the cluster that `env.sh` names.
+- **A variable name is trimmed, and a name that cannot expand is refused.** Only letters, digits and
+  underscores work in `{name}`; before, such a name was written and never expanded.
+- **`pip install crab-hpc[dev]` takes the SbatchMan commit the umbrella pins.** Before, it took version
+  2.0.4.
+- **Documentation:** the SbatchMan line needs Python 3.11 or newer, because SbatchMan does.
 
 ## [1.5.1] - 2026-11-21
 
