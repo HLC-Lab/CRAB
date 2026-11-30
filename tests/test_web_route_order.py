@@ -45,7 +45,14 @@ def test_dead_routers_are_not_mounted_and_live_ones_are(tmp_path: Path, monkeypa
     paths = mounted_api_paths()
     for dead in ("/api/jobs", "/api/experiments", "/api/results"):
         assert not [p for p in paths if p.startswith(dead)], dead
-    for live in ("/api/remotes", "/api/wrappers", "/api/sbatchman", "/api/local", "/api/health"):
+    for live in (
+        "/api/remotes",
+        "/api/wrappers",
+        "/api/sbatchman",
+        "/api/local",
+        "/api/umbrella",
+        "/api/health",
+    ):
         assert [p for p in paths if p.startswith(live)], live
 
     from crab.web.api import jobs_submit
@@ -72,7 +79,14 @@ def test_dead_routers_are_not_mounted_and_live_ones_are(tmp_path: Path, monkeypa
 
 
 _DEAD_PREFIXES = ("/api/jobs", "/api/experiments", "/api/results")
-_LIVE_PREFIXES = ("/api/remotes", "/api/wrappers", "/api/sbatchman", "/api/local", "/api/health")
+_LIVE_PREFIXES = (
+    "/api/remotes",
+    "/api/wrappers",
+    "/api/sbatchman",
+    "/api/local",
+    "/api/umbrella",
+    "/api/health",
+)
 
 
 def _openapi_paths(tmp_path: Path, **kwargs: bool) -> tuple[str, ...]:

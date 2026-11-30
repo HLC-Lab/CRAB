@@ -129,11 +129,13 @@ def create_app(
     from crab.web.api.local import router as local_router
     from crab.web.api.remotes import router as remotes_router
     from crab.web.api.sbatchman import router as sbatchman_router
+    from crab.web.api.umbrella import router as umbrella_router
     from crab.web.api.wrappers import router as wrappers_router
 
     app.include_router(remotes_router)
     app.include_router(bootstrap_router)
     app.include_router(wrappers_router)
+    app.include_router(umbrella_router)
     if include_unmounted_routers:
         from crab.web.api.experiments import router as experiments_router
 

@@ -1,0 +1,160 @@
+"""``/api/umbrella`` — the local umbrella clone: what it holds, and its jobs files.
+
+The SbatchMan line works on the laptop's clone, never on a cluster (ADR-048). Composing the
+jobs file is the frontend's job (``lib/sbatchman.ts``); this module treats it as opaque text
+after a shape check. Syncing to a cluster and launching are SbatchMan's own job (ADR-026): the
+dashboard only writes the file.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import yaml  # type: ignore[import-untyped]
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from crab.web import umbrella_local as local
+from crab.web.errors import InputError
+
+router = APIRouter(prefix="/api/umbrella", tags=["umbrella"])
+
+
+def _check_jobs_yaml(text: str) -> None:
+    """Refuse text that is not a SbatchMan jobs file before anything is written.
+    Only the shape is checked (a mapping with a `jobs` key); SbatchMan validates the rest."""
+    try:
+        doc: Any = yaml.safe_load(text)
+    except RecursionError as e:
+        raise InputError("The jobs file is not valid YAML: it is nested too deeply.") from e
+    except (yaml.YAMLError, ValueError) as e:
+        # YAMLError is the parser's own; ValueError comes from a value the loader cannot
+        # build, such as the date 2001-13-45.
+        text_lines = str(e).strip().splitlines()
+        problem = getattr(e, "problem", None) or (text_lines[0] if text_lines else "")
+        mark = getattr(e, "problem_mark", None)
+        where = f" (line {mark.line + 1})" if mark is not None else ""
+        reason = f": {problem}{where}" if problem else ""
+        raise InputError(f"The jobs file is not valid YAML{reason}.") from e
+    if not isinstance(doc, dict) or "jobs" not in doc:
+        raise InputError("The jobs file has no `jobs` section.")
+
+
+class ClusterConfigs(BaseModel):
+    """One cluster block of the configs template and the config names it defines."""
+
+    name: str
+    configs: list[str]
+
+
+class UmbrellaInfo(BaseModel):
+    """What the editor needs to know about the clone. Without an umbrella only ``ok`` and
+    ``reason`` carry anything."""
+
+    ok: bool
+    reason: str = ""
+    root: str = ""
+    # The configs template, relative to the root (`configs/clusters.yaml`).
+    template: str = ""
+    # The value a new jobs file gives its `configs:` key.
+    configs_ref: str = ""
+    benchmarks: list[str] = []
+    clusters: list[ClusterConfigs] = []
+    # Every cluster's config names, in file order, without repeats.
+    configs_names: list[str] = []
+
+
+@router.get("", response_model=UmbrellaInfo)
+async def info() -> UmbrellaInfo:
+    """The umbrella clone this server runs in, its benchmark folders and config names. A
+    folder that is not an umbrella answers ``ok: false`` with the reason, never an error."""
+    found = await asyncio.to_thread(local.find_umbrella)
+    if not found.ok or found.root is None or found.template is None:
+        return UmbrellaInfo(ok=False, reason=found.reason)
+    text = await asyncio.to_thread(local.read_template, found)
+    clusters = local.clusters_of(text)
+    names: list[str] = []
+    for cluster in clusters:
+        names.extend(n for n in cluster.configs if n not in names)
+    return UmbrellaInfo(
+        ok=True,
+        root=str(found.root),
+        template=str(found.template.relative_to(found.root)),
+        configs_ref=found.configs_ref,
+        benchmarks=await asyncio.to_thread(local.benchmark_folders, found.root),
+        clusters=[ClusterConfigs(name=c.name, configs=c.configs) for c in clusters],
+        configs_names=names,
+    )
+
+
+class JobsFileEntry(BaseModel):
+    folder: str
+    file: str
+    size: int
+
+
+@router.get("/jobs-files", response_model=list[JobsFileEntry])
+async def list_jobs_files() -> list[JobsFileEntry]:
+    """The clone's `benchmarks/<folder>/*.yaml` files."""
+    found = local.require_umbrella()
+    assert found.root is not None
+    files = await asyncio.to_thread(local.list_jobs_files, found.root)
+    return [JobsFileEntry(folder=f.folder, file=f.file, size=f.size) for f in files]
+
+
+class JobsFileText(BaseModel):
+    folder: str
+    file: str
+    text: str
+
+
+@router.get("/jobs-files/{folder}/{file}", response_model=JobsFileText)
+async def read_jobs_file(folder: str, file: str) -> JobsFileText:
+    """One jobs file's text, as it is on disk."""
+    found = local.require_umbrella()
+    assert found.root is not None
+    text = await asyncio.to_thread(local.read_jobs_file, found.root, folder, file)
+    return JobsFileText(folder=folder, file=file, text=text)
+
+
+class WriteRequest(BaseModel):
+    folder: str
+    name: str = "jobs"
+    yaml: str
+    # Replace a file of the same name that is already in the folder.
+    overwrite: bool = False
+
+
+class WriteResponse(BaseModel):
+    # Absolute path on this machine, and the same path relative to the umbrella root.
+    path: str
+    relative_path: str
+    folder: str
+    file: str
+    # The benchmark folder did not exist and this write created it.
+    new_folder: bool = False
+
+
+@router.post("/jobs-files", response_model=WriteResponse)
+async def write_jobs_file(body: WriteRequest) -> WriteResponse:
+    """Write the jobs file into `benchmarks/<folder>/`. An existing file answers 409 unless
+    ``overwrite`` is set."""
+    _check_jobs_yaml(body.yaml)
+    found = local.require_umbrella()
+    assert found.root is not None
+    written = await asyncio.to_thread(
+        local.write_jobs_file,
+        found.root,
+        body.folder,
+        body.name,
+        body.yaml,
+        overwrite=body.overwrite,
+    )
+    return WriteResponse(
+        path=str(written.path),
+        relative_path=str(written.path.relative_to(found.root)),
+        folder=written.folder,
+        file=written.file,
+        new_folder=written.new_folder,
+    )

@@ -361,6 +361,72 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/umbrella": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Info
+     * @description The umbrella clone this server runs in, its benchmark folders and config names. A
+     *     folder that is not an umbrella answers ``ok: false`` with the reason, never an error.
+     */
+    get: operations["info_api_umbrella_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/umbrella/jobs-files": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Jobs Files
+     * @description The clone's `benchmarks/<folder>/*.yaml` files.
+     */
+    get: operations["list_jobs_files_api_umbrella_jobs_files_get"];
+    put?: never;
+    /**
+     * Write Jobs File
+     * @description Write the jobs file into `benchmarks/<folder>/`. An existing file answers 409 unless
+     *     ``overwrite`` is set.
+     */
+    post: operations["write_jobs_file_api_umbrella_jobs_files_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/umbrella/jobs-files/{folder}/{file}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read Jobs File
+     * @description One jobs file's text, as it is on disk.
+     */
+    get: operations["read_jobs_file_api_umbrella_jobs_files__folder___file__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/experiments": {
     parameters: {
       query?: never;
@@ -914,6 +980,16 @@ export interface components {
       /** Detail */
       detail?: string | null;
     };
+    /**
+     * ClusterConfigs
+     * @description One cluster block of the configs template and the config names it defines.
+     */
+    ClusterConfigs: {
+      /** Name */
+      name: string;
+      /** Configs */
+      configs: string[];
+    };
     /** ConfigBody */
     ConfigBody: {
       /**
@@ -1094,6 +1170,24 @@ export interface components {
       rerun_of?: string | null;
       /** Rerun Experiments */
       rerun_experiments?: string[] | null;
+    };
+    /** JobsFileEntry */
+    JobsFileEntry: {
+      /** Folder */
+      folder: string;
+      /** File */
+      file: string;
+      /** Size */
+      size: number;
+    };
+    /** JobsFileText */
+    JobsFileText: {
+      /** Folder */
+      folder: string;
+      /** File */
+      file: string;
+      /** Text */
+      text: string;
     };
     /** LibraryEntry */
     LibraryEntry: {
@@ -1488,6 +1582,50 @@ export interface components {
       /** Benchmarks */
       benchmarks: string[];
     };
+    /**
+     * UmbrellaInfo
+     * @description What the editor needs to know about the clone. Without an umbrella only ``ok`` and
+     *     ``reason`` carry anything.
+     */
+    UmbrellaInfo: {
+      /** Ok */
+      ok: boolean;
+      /**
+       * Reason
+       * @default
+       */
+      reason: string;
+      /**
+       * Root
+       * @default
+       */
+      root: string;
+      /**
+       * Template
+       * @default
+       */
+      template: string;
+      /**
+       * Configs Ref
+       * @default
+       */
+      configs_ref: string;
+      /**
+       * Benchmarks
+       * @default []
+       */
+      benchmarks: string[];
+      /**
+       * Clusters
+       * @default []
+       */
+      clusters: components["schemas"]["ClusterConfigs"][];
+      /**
+       * Configs Names
+       * @default []
+       */
+      configs_names: string[];
+    };
     /** UseCaseReport */
     UseCaseReport: {
       /** Config Name */
@@ -1518,7 +1656,7 @@ export interface components {
       app: string;
     };
     /** WriteRequest */
-    WriteRequest: {
+    crab__web__api__sbatchman__WriteRequest: {
       /** Profile Name */
       profile_name: string;
       /** Yaml */
@@ -1537,11 +1675,44 @@ export interface components {
       benchmark?: string | null;
     };
     /** WriteResponse */
-    WriteResponse: {
+    crab__web__api__sbatchman__WriteResponse: {
       /** Local Path */
       local_path: string;
       /** Remote Path */
       remote_path: string;
+      /**
+       * New Folder
+       * @default false
+       */
+      new_folder: boolean;
+    };
+    /** WriteRequest */
+    crab__web__api__umbrella__WriteRequest: {
+      /** Folder */
+      folder: string;
+      /**
+       * Name
+       * @default jobs
+       */
+      name: string;
+      /** Yaml */
+      yaml: string;
+      /**
+       * Overwrite
+       * @default false
+       */
+      overwrite: boolean;
+    };
+    /** WriteResponse */
+    crab__web__api__umbrella__WriteResponse: {
+      /** Path */
+      path: string;
+      /** Relative Path */
+      relative_path: string;
+      /** Folder */
+      folder: string;
+      /** File */
+      file: string;
       /**
        * New Folder
        * @default false
@@ -2186,6 +2357,111 @@ export interface operations {
           "application/json": {
             [key: string]: unknown;
           };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  info_api_umbrella_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UmbrellaInfo"];
+        };
+      };
+    };
+  };
+  list_jobs_files_api_umbrella_jobs_files_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobsFileEntry"][];
+        };
+      };
+    };
+  };
+  write_jobs_file_api_umbrella_jobs_files_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["crab__web__api__umbrella__WriteRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["crab__web__api__umbrella__WriteResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  read_jobs_file_api_umbrella_jobs_files__folder___file__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        folder: string;
+        file: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobsFileText"];
         };
       };
       /** @description Validation Error */
@@ -2876,7 +3152,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["WriteRequest"];
+        "application/json": components["schemas"]["crab__web__api__sbatchman__WriteRequest"];
       };
     };
     responses: {
@@ -2886,7 +3162,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["WriteResponse"];
+          "application/json": components["schemas"]["crab__web__api__sbatchman__WriteResponse"];
         };
       };
       /** @description Validation Error */
