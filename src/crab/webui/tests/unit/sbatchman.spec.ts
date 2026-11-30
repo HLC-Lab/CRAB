@@ -16,6 +16,7 @@ import {
   groupJobCount,
   needsShellExpansion,
   sampleTags,
+  usedWrapperPaths,
   CONFIG_HINT,
   CONFIG_PLACEHOLDER,
   type SbatchmanCampaign,
@@ -1004,5 +1005,25 @@ describe("validateCampaign: unquoted heredoc limits", () => {
 
   it("does not mistake a quote in an unquoted group for a backslash", () => {
     expect(validateCampaign(withArgs('--name "x" $CRAB_ROOT'))).toEqual([]);
+  });
+});
+
+describe("usedWrapperPaths", () => {
+  const group = (...paths: string[][]) => ({
+    draft: { experiments: paths.map((apps) => ({ apps: apps.map((path) => ({ path })) })) },
+  });
+
+  it("lists each wrapper path the groups use once, in first-use order, trimmed", () => {
+    expect(
+      usedWrapperPaths([
+        group(["blink/a.py", " qe/pw.py "], ["blink/a.py"]),
+        group(["qe/pw.py", "blink/b.py"]),
+      ]),
+    ).toEqual(["blink/a.py", "qe/pw.py", "blink/b.py"]);
+  });
+
+  it("skips an app with no path yet", () => {
+    expect(usedWrapperPaths([group(["", "  ", "blink/a.py"])])).toEqual(["blink/a.py"]);
+    expect(usedWrapperPaths([])).toEqual([]);
   });
 });

@@ -1,23 +1,32 @@
 <script setup lang="ts">
 // Searchable overlay over this laptop's wrapper list (the one the Wrappers page shows, ADR-048).
 // The list is loaded by ExperimentPane (it also needs it for each app row's "About this wrapper"
-// link), so this component only filters, groups and renders what it is given.
+// link), so this component only filters, groups and renders what it is given. "Registered only"
+// is the Library's switch (same store flag); a wrapper the jobs file uses stays listed. A row with
+// no registered binary can take one right here (the Library's import form, a receipt).
 import { computed, ref } from "vue";
 import ModalDialog from "@/components/ModalDialog.vue";
+import ImportBinaryForm from "@/components/wrappers/ImportBinaryForm.vue";
 import type { WrapperEntry } from "@/api/types";
-import { pickerGroups } from "@/lib/wrapperTree";
+import { pickerView } from "@/lib/wrapperTree";
+import { canImport, isRegistered, isUnregistered, LOCAL_TARGET } from "@/lib/wrappers";
+import { useWrappersStore } from "@/stores/wrappers";
 
 const props = defineProps<{
   wrappers: WrapperEntry[];
   busy: boolean;
   /** The list's load error ("" when there is none). */
   error: string;
+  /** Relpaths the jobs file uses: they stay listed whatever "Registered only" says. */
+  keep: string[];
 }>();
 const emit = defineEmits<{
   choose: [string];
   close: [];
   retry: [];
 }>();
+
+const store = useWrappersStore();
 
 const wrapperQuery = ref("");
 const collapsedSuites = ref<Set<string>>(new Set());
@@ -33,7 +42,14 @@ function isSuiteOpen(group: string): boolean {
   return wrapperQuery.value.trim() !== "" || !collapsedSuites.value.has(group);
 }
 
-const wrapperGroups = computed(() => pickerGroups(props.wrappers, wrapperQuery.value));
+const view = computed(() =>
+  pickerView(props.wrappers, {
+    query: wrapperQuery.value,
+    registeredOnly: store.registeredOnly,
+    keep: props.keep,
+  }),
+);
+const wrapperGroups = computed(() => view.value.groups);
 // The path within its suite, e.g. "blink/v7/a2a.py" → "v7/a2a.py".
 function subPath(relpath: string, group: string): string {
   return group && relpath.startsWith(group + "/") ? relpath.slice(group.length + 1) : relpath;
@@ -47,6 +63,12 @@ const trimmedQuery = computed(() => wrapperQuery.value.trim());
 const canAddFree = computed(
   () => !!trimmedQuery.value && !props.wrappers.some((w) => w.relpath === trimmedQuery.value),
 );
+
+// One Register binary form open at a time.
+const registering = ref("");
+function toggleRegister(relpath: string): void {
+  registering.value = registering.value === relpath ? "" : relpath;
+}
 </script>
 
 <template>
@@ -63,15 +85,28 @@ const canAddFree = computed(
         placeholder="Search wrappers by name, path, or group…"
         autofocus
       />
+      <label class="wm-reg" title="Hide wrappers with no registered binary on this laptop">
+        <input
+          type="checkbox"
+          :checked="store.registeredOnly"
+          @change="store.setRegisteredOnly(($event.target as HTMLInputElement).checked)"
+        />
+        Registered only
+      </label>
       <span class="wm-src">This laptop</span>
     </header>
 
-    <p v-if="busy" class="wm-state">Loading wrappers…</p>
+    <p v-if="busy && !wrappers.length" class="wm-state">Loading wrappers…</p>
 
     <div v-else class="wrapper-list">
       <p v-if="error" class="wm-hint err">
         {{ error }}
         <button class="btn" @click="emit('retry')">Retry</button>
+      </p>
+      <p v-if="view.hidden" class="wm-hint">
+        {{ view.hidden }} {{ view.hidden === 1 ? "wrapper" : "wrappers" }} not registered on this
+        machine {{ view.hidden === 1 ? "is" : "are" }} hidden.
+        <button class="wm-link" @click="store.setRegisteredOnly(false)">Show all</button>
       </p>
       <template v-for="[group, items] in wrapperGroups" :key="group">
         <button type="button" class="wg-head" @click="toggleSuite(group)">
@@ -85,33 +120,59 @@ const canAddFree = computed(
           </svg>
           <span class="wg-title">{{ group }}</span>
         </button>
-        <button
-          v-for="w in items"
-          v-show="isSuiteOpen(group)"
-          :key="w.relpath"
-          class="wrap-row"
-          :class="{ unloadable: !w.loadable }"
-          :title="w.error || w.relpath"
-          @click="emit('choose', w.relpath)"
-        >
-          <span class="wrap-main">
-            <span class="wrap-name">{{ fileName(w.relpath) }}</span>
-            <span class="wrap-path">{{ subPath(w.relpath, group) }}</span>
-          </span>
-          <span class="wrap-tags">
-            <span v-if="w.metrics.length" class="tag"
-              >{{ w.metrics.length }} metric{{ w.metrics.length === 1 ? "" : "s" }}</span
-            >
-            <span
-              v-if="!w.loadable"
-              class="tag warn"
-              title="Introspection failed. The path still works."
-              >unloadable</span
-            >
-          </span>
-        </button>
+        <div v-for="w in items" v-show="isSuiteOpen(group)" :key="w.relpath" class="wrap-item">
+          <button
+            class="wrap-row"
+            :class="{ unloadable: !w.loadable }"
+            :title="w.error || w.relpath"
+            @click="emit('choose', w.relpath)"
+          >
+            <span class="wrap-main">
+              <span class="wrap-name">{{ fileName(w.relpath) }}</span>
+              <span class="wrap-path">{{ subPath(w.relpath, group) }}</span>
+            </span>
+            <span class="wrap-tags">
+              <span v-if="isRegistered(w)" class="tag ok" title="A program is registered for it"
+                >registered</span
+              >
+              <span
+                v-else-if="isUnregistered(w)"
+                class="tag"
+                title="No program is registered for it on this laptop. It can still be chosen."
+                >not registered</span
+              >
+              <span v-if="w.metrics.length" class="tag"
+                >{{ w.metrics.length }} metric{{ w.metrics.length === 1 ? "" : "s" }}</span
+              >
+              <span
+                v-if="!w.loadable"
+                class="tag warn"
+                title="Introspection failed. The path still works."
+                >unloadable</span
+              >
+            </span>
+          </button>
+          <button
+            v-if="isUnregistered(w) && canImport(w)"
+            type="button"
+            class="wm-link"
+            :aria-expanded="registering === w.relpath"
+            @click="toggleRegister(w.relpath)"
+          >
+            Register binary
+          </button>
+          <ImportBinaryForm
+            v-if="registering === w.relpath && isUnregistered(w)"
+            class="wm-form"
+            :target="LOCAL_TARGET"
+            target-label="This laptop"
+            :wrapper="w"
+            @done="registering = ''"
+            @cancel="registering = ''"
+          />
+        </div>
       </template>
-      <p v-if="!wrapperGroups.length && !canAddFree" class="empty">
+      <p v-if="!wrapperGroups.length && !canAddFree && !view.hidden" class="empty">
         Type a wrapper path to add it.
       </p>
     </div>
@@ -198,6 +259,33 @@ select:focus {
 .tag.warn {
   color: var(--warn);
   border-color: var(--warn);
+}
+.tag.ok {
+  color: var(--ok);
+  border-color: currentColor;
+}
+.wm-reg {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--t-sm);
+  color: var(--text2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wm-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font-family: var(--sans);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.wm-form {
+  flex-basis: 100%;
 }
 
 .chev {
@@ -296,12 +384,19 @@ select:focus {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.wrap-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
 .wrap-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   text-align: left;
   background: transparent;
   border: 1px solid transparent;

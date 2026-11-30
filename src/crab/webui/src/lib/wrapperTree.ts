@@ -15,6 +15,7 @@ import {
   filterTree,
   filterTreeRegistered,
   isRegistered,
+  isUnregistered,
   LOCAL_TARGET,
   missingReason,
   type WrapperFolder,
@@ -216,19 +217,51 @@ export function pickerSuite(relpath: string): string {
   return slash > 0 ? relpath.slice(0, slash) : "other";
 }
 
-/** The picker's rows grouped by suite, suites and rows in path order. The search matches the
- * path, the benchmark id and the suite, ignoring case. */
-export function pickerGroups(wrappers: WrapperEntry[], query: string): [string, WrapperEntry[]][] {
-  const q = query.trim().toLowerCase();
+export interface PickerOptions {
+  query: string;
+  /** Hide the wrappers with no registered binary, as the Library's "Registered only" does. */
+  registeredOnly: boolean;
+  /** Relpaths that stay listed whatever the filter says (the wrappers the jobs file uses). */
+  keep: string[];
+}
+
+/** The picker's rows grouped by suite (suites and rows in path order), and how many matching
+ * wrappers "Registered only" hid. The search matches the path, the benchmark id and the suite,
+ * ignoring case. Like the Library, the filter hides the unregistered wrappers of a suite that has
+ * a registered one, and keeps a suite with none whole so it can still be found. */
+export function pickerView(
+  wrappers: WrapperEntry[],
+  opts: PickerOptions,
+): { groups: [string, WrapperEntry[]][]; hidden: number } {
+  const q = opts.query.trim().toLowerCase();
+  const keep = new Set(opts.keep);
+  const suitesWithRegistered = new Set(
+    wrappers.filter(isRegistered).map((w) => pickerSuite(w.relpath)),
+  );
   const by = new Map<string, WrapperEntry[]>();
+  let hidden = 0;
   for (const w of wrappers) {
     const suite = pickerSuite(w.relpath);
     if (q && ![w.relpath, w.benchmark_id, suite].some((s) => s?.toLowerCase().includes(q)))
       continue;
+    if (
+      opts.registeredOnly &&
+      isUnregistered(w) &&
+      suitesWithRegistered.has(suite) &&
+      !keep.has(w.relpath)
+    ) {
+      hidden += 1;
+      continue;
+    }
     const rows = by.get(suite);
     if (rows) rows.push(w);
     else by.set(suite, [w]);
   }
   for (const rows of by.values()) rows.sort((a, b) => a.relpath.localeCompare(b.relpath));
-  return [...by.entries()].sort(([a], [b]) => a.localeCompare(b));
+  return { groups: [...by.entries()].sort(([a], [b]) => a.localeCompare(b)), hidden };
+}
+
+/** The picker's rows without the filter: grouped by suite, matching the search. */
+export function pickerGroups(wrappers: WrapperEntry[], query: string): [string, WrapperEntry[]][] {
+  return pickerView(wrappers, { query, registeredOnly: false, keep: [] }).groups;
 }

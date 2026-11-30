@@ -5,11 +5,14 @@
 // `app` is the reactive AppDraft owned by the store's experiment array;
 // mutating its fields here writes straight back (same pattern as
 // AllocationEditor's `props.alloc` mutation).
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import type { WrapperEntry } from "@/api/types";
 import type { AppDraft } from "@/lib/config";
 import { RouterLink } from "vue-router";
 import ConfirmButton from "@/components/ConfirmButton.vue";
 import WrapperSettings from "@/components/author/WrapperSettings.vue";
+import ImportBinaryForm from "@/components/wrappers/ImportBinaryForm.vue";
+import { canImport, isUnregistered } from "@/lib/wrappers";
 
 const props = defineProps<{
   app: AppDraft;
@@ -17,7 +20,8 @@ const props = defineProps<{
   otherIndices: number[];
   groupNames: string[];
   colorForGroup: (name: string) => string;
-  wrapperWarning: (relpath: string) => string;
+  /** This laptop's list entry for a wrapper path, null when the list does not hold it. */
+  wrapperEntry: (relpath: string) => WrapperEntry | null;
   /** The Wrappers page link for a wrapper's summary, null when there is none to show. */
   wrapperLink: (relpath: string) => string | null;
 }>();
@@ -29,6 +33,13 @@ const emit = defineEmits<{
 // AllocationEditor's `props.alloc` wrapping) without tripping
 // vue/no-mutating-props.
 const app = computed(() => props.app);
+// The row warns only about the wrapper this app uses, and only when its binary is not registered
+// here: a laptop runs the apps it has built, so this is normal until the jobs file needs one.
+const entry = computed(() =>
+  props.app.path.trim() ? props.wrapperEntry(props.app.path.trim()) : null,
+);
+const unregistered = computed(() => !!entry.value && isUnregistered(entry.value));
+const registering = ref(false);
 function addEnv() {
   app.value.env.push({ key: "", value: "" });
 }
@@ -57,9 +68,21 @@ const reuseLabel = computed(() =>
           <path d="M9 6l6 6-6 6" />
         </svg>
       </button>
-      <span v-if="wrapperWarning(app.path)" class="wrap-warn" :title="wrapperWarning(app.path)"
-        >&#9888;</span
+      <span
+        v-if="unregistered"
+        class="wrap-warn"
+        title="No program is registered for this wrapper on this laptop. The jobs file can still be saved."
+        >Not registered on this machine</span
       >
+      <button
+        v-if="unregistered && entry && canImport(entry)"
+        type="button"
+        class="wrap-register"
+        :aria-expanded="registering"
+        @click="registering = !registering"
+      >
+        Register binary
+      </button>
       <RouterLink
         v-if="wrapperLink(app.path)"
         :to="wrapperLink(app.path) ?? ''"
@@ -102,6 +125,14 @@ const reuseLabel = computed(() =>
         </button>
       </ConfirmButton>
     </div>
+    <ImportBinaryForm
+      v-if="registering && unregistered && entry"
+      target="local"
+      target-label="This laptop"
+      :wrapper="entry"
+      @done="registering = false"
+      @cancel="registering = false"
+    />
     <label class="args"
       >Args, passed to the app's program
       <input v-model="app.args" class="full" placeholder="optional" spellcheck="false" />
@@ -275,8 +306,21 @@ select:focus {
 }
 .wrap-warn {
   color: var(--warn);
-  font-size: 0.9rem;
+  font-family: var(--sans);
+  font-size: var(--t-sm);
+  white-space: nowrap;
   cursor: help;
+}
+.wrap-register {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font-family: var(--sans);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: underline;
 }
 .args {
   display: flex;

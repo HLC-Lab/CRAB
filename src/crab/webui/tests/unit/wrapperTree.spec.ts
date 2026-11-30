@@ -13,6 +13,7 @@ import {
   firstWrapper,
   librarySections,
   pickerGroups,
+  pickerView,
   pickerSuite,
   sampleLine,
   startsOpen,
@@ -440,5 +441,56 @@ describe("wrapper picker groups", () => {
     expect(names("alltoall")).toEqual(["blink/alltoall/alltoall_b.py"]);
     expect(names("qe")).toEqual(["qe/pw.py"]);
     expect(names("nothing")).toEqual([]);
+  });
+});
+
+describe("wrapper picker, registered only", () => {
+  const list = [
+    entry("blink/a.py", "receipt"),
+    entry("blink/b.py", "missing"),
+    entry("blink/c.py", "path"),
+    entry("qe/pw.py", "missing"),
+    entry("qe/cp.py", "missing"),
+    entry("odd/x.py", "error"),
+    entry("odd/y.py", "unknown"),
+  ];
+  const shown = (v: ReturnType<typeof pickerView>) =>
+    v.groups.flatMap(([, items]) => items.map((w) => w.relpath));
+
+  it("shows everything when the filter is off", () => {
+    const v = pickerView(list, { query: "", registeredOnly: false, keep: [] });
+    expect(shown(v)).toHaveLength(7);
+    expect(v.hidden).toBe(0);
+  });
+
+  it("hides the unregistered wrappers of a suite that has registered ones, and counts them", () => {
+    const v = pickerView(list, { query: "", registeredOnly: true, keep: [] });
+    expect(shown(v)).toEqual([
+      "blink/a.py",
+      "blink/c.py",
+      "odd/x.py",
+      "odd/y.py",
+      "qe/cp.py",
+      "qe/pw.py",
+    ]);
+    expect(v.hidden).toBe(1);
+  });
+
+  it("keeps a suite with no registered wrapper whole, so it can still be found", () => {
+    const v = pickerView(list, { query: "qe", registeredOnly: true, keep: [] });
+    expect(shown(v)).toEqual(["qe/cp.py", "qe/pw.py"]);
+    expect(v.hidden).toBe(0);
+  });
+
+  it("keeps a wrapper the jobs file uses listed", () => {
+    const v = pickerView(list, { query: "", registeredOnly: true, keep: ["blink/b.py"] });
+    expect(shown(v)).toContain("blink/b.py");
+    expect(v.hidden).toBe(0);
+  });
+
+  it("counts only hidden wrappers that match the search", () => {
+    const v = pickerView(list, { query: "b.py", registeredOnly: true, keep: [] });
+    expect(shown(v)).toEqual([]);
+    expect(v.hidden).toBe(1);
   });
 });

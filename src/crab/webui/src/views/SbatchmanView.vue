@@ -152,6 +152,7 @@ function confirmRemoveGroup(): void {
               source-cluster=""
               hide-remove
               hide-cluster-select
+              :used-wrappers="store.usedWrappers"
             />
           </SectionCard>
         </template>

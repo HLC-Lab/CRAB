@@ -10,6 +10,7 @@
 // it gets picked).
 import { computed, ref, watch } from "vue";
 import { useWrappersStore } from "@/stores/wrappers";
+import type { WrapperEntry } from "@/api/types";
 import {
   type AllocationDraft,
   type ExperimentDraft,
@@ -42,6 +43,9 @@ const props = defineProps<{
   // The caller owns the cluster choice (the SbatchMan page's write target): show
   // only the "Wrappers from <cluster>" note, never this pane's own select.
   hideClusterSelect?: boolean;
+  // The wrapper paths the whole jobs file uses: the picker keeps them listed under "Registered
+  // only" (the page owns the file, this pane only sees one experiment).
+  usedWrappers?: string[];
 }>();
 const emit = defineEmits<{
   "update:sourceCluster": [string];
@@ -179,9 +183,10 @@ watch(
 );
 const wrappers = computed(() => wrappersStore.lists[LOCAL_TARGET]?.wrappers ?? []);
 const wrapperCatalogBusy = computed(() => !!wrappersStore.listLoading[LOCAL_TARGET]);
-/** Non-blocking heads-up beside an app row's wrapper: none yet (a path the list lacks is the jobs
- * file check's problem, not a badge). */
-const wrapperWarning = (): string => "";
+/** This laptop's list entry for a path (the app row reads its registration from it). */
+function wrapperEntry(relpath: string): WrapperEntry | null {
+  return wrappers.value.find((w) => w.relpath === relpath) ?? null;
+}
 function wrapperLink(relpath: string): string | null {
   return wrapperSummaryLink(
     relpath,
@@ -283,7 +288,7 @@ function chooseWrapper(relpath: string) {
       :other-indices="otherIndices(i)"
       :group-names="groupNames"
       :color-for-group="colorForGroup"
-      :wrapper-warning="wrapperWarning"
+      :wrapper-entry="wrapperEntry"
       :wrapper-link="wrapperLink"
       @remove="removeApp(i)"
       @open-wrapper-picker="openWrapperPicker(i)"
@@ -306,6 +311,7 @@ function chooseWrapper(relpath: string) {
     :wrappers="wrappers"
     :busy="wrapperCatalogBusy"
     :error="wrappersStore.listError[LOCAL_TARGET]?.message ?? ''"
+    :keep="usedWrappers ?? []"
     @retry="wrappersStore.loadList(LOCAL_TARGET)"
     @choose="chooseWrapper"
     @close="showWrapper = false"

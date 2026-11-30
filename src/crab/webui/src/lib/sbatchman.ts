@@ -159,6 +159,21 @@ export function groupJobCount(campaign: SbatchmanCampaign, group: SbatchmanGroup
   return vars.reduce((n, v) => n * v.values.length, 1);
 }
 
+/** The wrapper paths a jobs file uses, each once, in first-use order. An app with no path yet is
+ * skipped. What the paths mean (registered or not) is the Wrappers list's business. */
+export function usedWrapperPaths(
+  groups: { draft: { experiments: { apps: { path: string }[] }[] } }[],
+): string[] {
+  const seen = new Set<string>();
+  for (const g of groups)
+    for (const e of g.draft.experiments)
+      for (const a of e.apps) {
+        const path = a.path.trim();
+        if (path) seen.add(path);
+      }
+  return [...seen];
+}
+
 /** Total jobs the whole campaign expands to. */
 export function campaignJobCount(campaign: SbatchmanCampaign): number {
   return campaign.groups.reduce((n, g) => n + groupJobCount(campaign, g), 0);

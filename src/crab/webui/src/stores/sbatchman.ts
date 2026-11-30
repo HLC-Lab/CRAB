@@ -19,6 +19,7 @@ import {
   sampleTags,
   type SbatchmanCampaign,
   type SbatchmanVar,
+  usedWrapperPaths,
   validateCampaign,
 } from "@/lib/sbatchman";
 
@@ -226,9 +227,9 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     return { cluster: "this laptop", wrappers: new Set(list.map((w) => w.relpath)) };
   });
   // Load it only when there is a wrapper path to check. The wrappers store keeps it.
-  const anyWrapperPath = computed(() =>
-    groups.some((g) => g.draft.experiments.some((e) => e.apps.some((a) => a.path.trim()))),
-  );
+  // The wrapper paths the jobs file uses: the check above, the picker and the Wrappers tab read them.
+  const usedWrappers = computed(() => usedWrapperPaths(groups));
+  const anyWrapperPath = computed(() => usedWrappers.value.length > 0);
   watch(
     anyWrapperPath,
     () => {
@@ -500,6 +501,7 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     yaml,
     totalJobs,
     issues,
+    usedWrappers,
     jobsForGroup,
     tagSamples,
     write,
