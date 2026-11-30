@@ -69,7 +69,7 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   await expect(page.getByPlaceholder("Campaign name")).toHaveValue("campaign");
 });
 
-test("variables card edits both scopes, and Campaign settings lives in the rail", async ({
+test("shared variables are edited in Campaign settings and read only in the group", async ({
   page,
 }) => {
   await page.goto("/sbatchman");
@@ -87,28 +87,23 @@ test("variables card edits both scopes, and Campaign settings lives in the rail"
   await expect(groupEntry).toHaveClass(/on/);
   await expect(campaignEntry).not.toHaveClass(/on/);
 
-  // Both variable scopes sit in the Variables card; each reaches its own place in the YAML.
-  const groupVars = page.getByRole("group", { name: "This group variables" });
-  const campaignVars = page.getByRole("group", { name: "Campaign-wide variables" });
-  await groupVars.getByRole("button", { name: "+ Add variable" }).click();
-  await groupVars.getByPlaceholder("name").fill("size");
-  await groupVars.getByPlaceholder("values, comma separated").fill("1, 2");
-  await groupVars.getByPlaceholder("values, comma separated").blur();
-  await campaignVars.getByRole("button", { name: "+ Add variable" }).click();
-  await campaignVars.getByPlaceholder("name").fill("iters");
-  await campaignVars.getByPlaceholder("values, comma separated").fill("10, 20, 30");
-  await campaignVars.getByPlaceholder("values, comma separated").blur();
-  let doc = yaml.load(await preview.locator("pre").innerText()) as {
+  // The group's own list is edited in its card and reaches jobs[].variables.
+  type Doc = {
     variables?: Record<string, unknown[]>;
     jobs: Array<{ variables?: Record<string, unknown[]> }>;
   };
-  expect(doc.variables).toEqual({ iters: [10, 20, 30] });
-  expect(doc.jobs[0]!.variables).toEqual({ size: [1, 2] });
-
-  // Removing a campaign-wide variable takes it out of the top level.
-  await campaignVars.getByTitle("Remove variable").click();
-  doc = yaml.load(await preview.locator("pre").innerText()) as typeof doc;
+  const readDoc = async () => yaml.load(await preview.locator("pre").innerText()) as Doc;
+  const ownVars = page.getByRole("group", { name: "This group variables", exact: true });
+  const sharedRO = page.getByRole("group", { name: "Shared variables, read only", exact: true });
+  await expect(sharedRO).toHaveCount(0); // nothing shared yet: no read-only block
+  await ownVars.getByRole("button", { name: "+ Add variable" }).click();
+  await ownVars.getByPlaceholder("name").fill("size");
+  await ownVars.getByPlaceholder("values, comma separated").fill("1, 2");
+  await ownVars.getByPlaceholder("values, comma separated").blur();
+  await expect(ownVars.getByText("not used here")).toBeVisible(); // nothing references {size}
+  let doc = await readDoc();
   expect(doc.variables).toBeUndefined();
+  expect(doc.jobs[0]!.variables).toEqual({ size: [1, 2] });
 
   // Campaign settings: selected from the rail, highlighted, and the cards give way to it.
   await campaignEntry.getByRole("button").click();
@@ -118,10 +113,51 @@ test("variables card edits both scopes, and Campaign settings lives in the rail"
     page.getByText(/Jobs take their environment from the SbatchMan config/),
   ).toBeVisible();
   await expect(page.getByPlaceholder("e.g. /home/user/CRAB")).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Campaign-wide variables" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Campaign settings", exact: true })).toHaveCount(0);
+
+  // The shared variables are edited here, once, and reach the top-level `variables`.
+  const sharedEdit = page.getByRole("group", { name: "Shared variables", exact: true });
+  await sharedEdit.getByRole("button", { name: "+ Add variable" }).click();
+  await sharedEdit.getByPlaceholder("name").fill("iters");
+  await sharedEdit.getByPlaceholder("values, comma separated").fill("10, 20, 30");
+  await sharedEdit.getByPlaceholder("values, comma separated").blur();
+  doc = await readDoc();
+  expect(doc.variables).toEqual({ iters: [10, 20, 30] });
+  expect(doc.jobs[0]!.variables).toEqual({ size: [1, 2] });
+
+  // In the group the shared variable is read only and marked not used here.
+  await groupEntry.click();
+  const iters = sharedRO.locator(".shared-row", { hasText: "iters" });
+  await expect(iters).toContainText("10, 20, 30");
+  await expect(iters).toContainText("not used here");
+  await expect(sharedRO.locator("input")).toHaveCount(0);
+
+  // Replace for this group: the shared row is marked replaced, the group list gets a copy, the
+  // top-level list does not change.
+  await iters.getByRole("button", { name: "Replace for this group" }).click();
+  await expect(iters).toContainText("replaced here");
+  await expect(iters.getByRole("button")).toHaveCount(0);
+  const copy = ownVars.locator(".var-row", { has: page.locator('input[value="iters"]') });
+  await expect(copy).toContainText("replaces the shared one");
+  doc = await readDoc();
+  expect(doc.variables).toEqual({ iters: [10, 20, 30] });
+  expect(doc.jobs[0]!.variables).toEqual({ size: [1, 2], iters: [10, 20, 30] });
+
+  // Removing the group's copy brings the shared row back.
+  await copy.getByTitle("Remove variable").click();
+  await expect(iters).toContainText("not used here");
+  await expect(iters.getByRole("button", { name: "Replace for this group" })).toBeVisible();
+  doc = await readDoc();
+  expect(doc.jobs[0]!.variables).toEqual({ size: [1, 2] });
+
+  // Removing the shared variable takes it out of the top level.
+  await campaignEntry.getByRole("button").click();
+  await sharedEdit.getByTitle("Remove variable").click();
+  doc = await readDoc();
+  expect(doc.variables).toBeUndefined();
   await groupEntry.click();
   await expect(groupEntry).toHaveClass(/on/);
+  await expect(sharedRO).toHaveCount(0);
   await expect(cards).toHaveCount(3);
 });
 

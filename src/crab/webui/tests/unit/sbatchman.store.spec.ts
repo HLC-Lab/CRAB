@@ -35,6 +35,7 @@ vi.mock("@/api/client", () => ({
 import { ApiError, api } from "@/api/client";
 import type { CampaignEntry } from "@/api/types";
 import { emptyApp, emptyDraft, emptyExperiment } from "@/lib/config";
+import { variableRows } from "@/lib/sbatchman";
 import { type CampaignSpec, type GroupState, useSbatchmanStore } from "@/stores/sbatchman";
 
 const listMock = vi.mocked(api.sbatchman.campaigns.list);
@@ -568,5 +569,46 @@ describe("sbatchman store: run files options", () => {
     store.newCampaign();
     expect(store.keepRunFiles).toBe(true);
     expect(store.saveAppOutput).toBe(true);
+  });
+});
+
+describe("sbatchman store: replaceForGroup", () => {
+  it("copies the shared row into the selected group and leaves the shared list alone", () => {
+    const store = useSbatchmanStore();
+    store.variables.push({ name: "nodes", values: ["4", "8"] });
+    store.replaceForGroup("nodes");
+    expect(store.groups[0].variables).toEqual([{ name: "nodes", values: ["4", "8"] }]);
+    expect(store.variables).toEqual([{ name: "nodes", values: ["4", "8"] }]);
+    // The copy is its own row: editing it never reaches the shared one.
+    store.groups[0].variables[0].values.push("16");
+    expect(store.variables[0].values).toEqual(["4", "8"]);
+  });
+
+  it("goes to the selected group only", () => {
+    const store = useSbatchmanStore();
+    store.variables.push({ name: "nodes", values: ["4"] });
+    store.addGroup();
+    store.replaceForGroup("nodes");
+    expect(store.groups[0].variables).toEqual([]);
+    expect(store.groups[1].variables).toEqual([{ name: "nodes", values: ["4"] }]);
+  });
+
+  it("does nothing when the group already has the name, or no shared row has it", () => {
+    const store = useSbatchmanStore();
+    store.variables.push({ name: "nodes", values: ["4"] });
+    store.groups[0].variables.push({ name: " nodes ", values: ["2"] });
+    store.replaceForGroup("nodes");
+    store.replaceForGroup("missing");
+    expect(store.groups[0].variables).toEqual([{ name: " nodes ", values: ["2"] }]);
+  });
+
+  it("brings the shared row back when the group's copy is removed", () => {
+    const store = useSbatchmanStore();
+    store.variables.push({ name: "nodes", values: ["4"] });
+    store.groups[0].tag = "run_{nodes}";
+    store.replaceForGroup("nodes");
+    store.groups[0].variables.splice(0, 1);
+    const row = variableRows(store.campaign, store.campaign.groups[0]).shared[0];
+    expect(row.state).toBe("used");
   });
 });

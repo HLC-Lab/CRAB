@@ -110,6 +110,48 @@ function usedVars(campaign: SbatchmanCampaign, group: SbatchmanGroup): Sbatchman
   return effectiveVars(campaign, group).filter((v) => used.has(v.name));
 }
 
+/** A shared variable as one group sees it: `replaced` when the group's own list holds the same name. */
+export interface SharedVarRow {
+  name: string;
+  values: Array<string | number>;
+  state: "used" | "unused" | "replaced";
+}
+
+/** A group's own variable; `replaces` is true when a shared variable has the same name. */
+export interface OwnVarRow {
+  name: string;
+  values: Array<string | number>;
+  state: "used" | "unused";
+  replaces: boolean;
+}
+
+/** What the Variables card shows for one group. `own` keeps the group list's order and length. */
+export function variableRows(
+  campaign: SbatchmanCampaign,
+  group: SbatchmanGroup,
+): { shared: SharedVarRow[]; own: OwnVarRow[] } {
+  const used = usedNames(group);
+  const ownNames = new Set(group.variables.map(varName));
+  const sharedNames = new Set(campaign.variables.map(varName));
+  const shared: SharedVarRow[] = [];
+  for (const v of campaign.variables) {
+    const name = varName(v);
+    if (!IDENTIFIER_RE.test(name)) continue;
+    const state = ownNames.has(name) ? "replaced" : used.has(name) ? "used" : "unused";
+    shared.push({ name, values: [...v.values], state });
+  }
+  const own = group.variables.map((v): OwnVarRow => {
+    const name = varName(v);
+    return {
+      name,
+      values: [...v.values],
+      state: used.has(name) ? "used" : "unused",
+      replaces: IDENTIFIER_RE.test(name) && sharedNames.has(name),
+    };
+  });
+  return { shared, own };
+}
+
 /** Number of jobs a group expands to = product of its used variables' value counts. */
 export function groupJobCount(campaign: SbatchmanCampaign, group: SbatchmanGroup): number {
   const vars = usedVars(campaign, group);
@@ -503,3 +545,19 @@ export function validateCampaign(campaign: SbatchmanCampaign, catalog?: WrapperC
 export const CONFIG_PLACEHOLDER = "crab_run";
 export const CONFIG_HINT =
   "A SbatchMan config is a named set of Slurm settings (partition, account, time) in the umbrella's configs file on the cluster, .local/configs.<cluster>.yaml, written by ./install.sh. Type one of its names, for example crab_run_{nodes}. The names found there are suggested.";
+
+/** Every word of the shared and group variable editors. A rename is an edit here only. */
+export const VARIABLES_COPY = {
+  /** Where the shared variables are edited. */
+  settingsName: "Jobs file settings",
+  sharedTitle: "Shared variables",
+  sharedGroupLabel: "Shared variables, read only",
+  ownTitle: "This group",
+  ownGroupLabel: "This group variables",
+  sharedHint: "Shared variables are edited in Jobs file settings.",
+  replaceButton: "Replace for this group",
+  used: "used",
+  unused: "not used here",
+  replacedHere: "replaced here",
+  replacesShared: "replaces the shared one",
+} as const;

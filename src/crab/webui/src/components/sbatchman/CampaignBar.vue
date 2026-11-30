@@ -2,9 +2,11 @@
 // Campaign-level settings. The dashboard writes no environment (ADR-045): jobs
 // take theirs from the SbatchMan config, so this card says where to find it and
 // holds the `configs:` key that tells SbatchMan which configs file to read.
-// (Campaign-wide sweep variables live in the Variables card, next to the group's own.)
+// The shared sweep variables are edited here, once; each group's Variables card shows them read-only.
 import { computed } from "vue";
+import { VARIABLES_COPY } from "@/lib/sbatchman";
 import { useSbatchmanStore } from "@/stores/sbatchman";
+import VariablesEditor from "@/components/sbatchman/VariablesEditor.vue";
 
 const store = useSbatchmanStore();
 // On an umbrella install an empty field writes the umbrella's own configs file: show it.
@@ -27,6 +29,10 @@ const derived = computed(() => (store.configsFile.trim() ? "" : store.configsRef
         Written as the configs: key, relative to this file. Leave it empty to write no key.
       </small>
     </label>
+    <div class="shared-vars" role="group" :aria-label="VARIABLES_COPY.sharedTitle">
+      <span class="label">{{ VARIABLES_COPY.sharedTitle }}</span>
+      <VariablesEditor :variables="store.variables" />
+    </div>
     <div class="run-files">
       <span class="label">Run files</span>
       <label class="check">
@@ -63,6 +69,7 @@ const derived = computed(() => (store.configsFile.trim() ? "" : store.configsRef
   color: var(--text2);
   font-size: var(--t-md);
 }
+.shared-vars,
 .run-files {
   display: flex;
   flex-direction: column;
@@ -70,6 +77,9 @@ const derived = computed(() => (store.configsFile.trim() ? "" : store.configsRef
   max-width: 38rem;
   color: var(--text2);
   font-size: var(--t-md);
+}
+.shared-vars {
+  max-width: 46rem;
 }
 label.check {
   display: flex;

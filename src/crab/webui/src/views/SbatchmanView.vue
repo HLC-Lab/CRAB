@@ -6,7 +6,7 @@
 // connected cluster. Launching
 // is SbatchMan's job (ADR-026): this view never triggers `sbatchman launch`.
 import { computed, nextTick, onMounted, ref, watch, watchEffect } from "vue";
-import { campaignFileName } from "@/lib/sbatchman";
+import { campaignFileName, variableRows } from "@/lib/sbatchman";
 import { useSbatchmanStore } from "@/stores/sbatchman";
 import { useRemotesStore } from "@/stores/remotes";
 import ConfirmModal from "@/components/ConfirmModal.vue";
@@ -35,6 +35,9 @@ function selectGroup(i: number) {
 
 const group = computed(() => store.groups[store.selected]);
 const experiment = computed(() => group.value?.draft.experiments[0]);
+const varRows = computed(() =>
+  variableRows(store.campaign, store.campaign.groups[store.selected] ?? store.campaign.groups[0]),
+);
 
 // One cluster choice for the whole page: the write target is also where the
 // wrapper picker reads its catalog from.
@@ -155,7 +158,9 @@ function confirmRemoveGroup(): void {
           >
             <VariablesCard
               :group-variables="group.variables"
-              :campaign-variables="store.variables"
+              :shared="varRows.shared"
+              :own="varRows.own"
+              @replace="store.replaceForGroup"
             />
           </SectionCard>
           <SectionCard
@@ -175,13 +180,6 @@ function confirmRemoveGroup(): void {
             />
           </SectionCard>
         </template>
-
-        <p v-else class="empty pad">Add a group to start authoring the campaign.</p>
-
-        <!-- With no group there is no Variables card: keep the campaign-wide ones reachable. -->
-        <SectionCard v-if="!group" title="Variables" subtitle="Shared by every group you add">
-          <VariablesCard :campaign-variables="store.variables" />
-        </SectionCard>
       </section>
 
       <CampaignPreview
@@ -291,12 +289,5 @@ function confirmRemoveGroup(): void {
   display: flex;
   flex-direction: column;
   gap: 1rem;
-}
-.empty {
-  color: var(--text3);
-  font-size: var(--t-md);
-}
-.empty.pad {
-  padding: 2rem;
 }
 </style>

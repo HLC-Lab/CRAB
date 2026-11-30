@@ -10,6 +10,8 @@ import { rowKey } from "@/lib/rowKey";
 
 const props = defineProps<{
   variables: SbatchmanVar[];
+  /** A small label per row, same order as `variables`; empty or missing shows none. */
+  notes?: string[];
 }>();
 const vars = computed(() => props.variables);
 
@@ -52,6 +54,7 @@ function removeVar(i: number) {
         placeholder="values, comma separated"
         @change="setValues(v, ($event.target as HTMLInputElement).value)"
       />
+      <span v-if="notes?.[i]" class="note">{{ notes[i] }}</span>
       <button type="button" class="icon-btn danger" title="Remove variable" @click="removeVar(i)">
         ×
       </button>
@@ -94,6 +97,11 @@ input:focus {
 .values {
   flex: 1;
   min-width: 0;
+}
+.note {
+  color: var(--text3);
+  font-size: var(--t-xs);
+  white-space: nowrap;
 }
 .btn {
   align-self: flex-start;
