@@ -251,13 +251,6 @@ export type ResultsJobEntry = components["schemas"]["ResultsJobEntry"];
 export type ExperimentRunStatus = components["schemas"]["ExperimentRunStatus"];
 export type ExperimentRunStatusList = components["schemas"]["ExperimentRunStatusList"];
 
-// -- SbatchMan campaign generator --------------------------------
-
-/** /api/sbatchman/campaigns — saved campaign drafts. `spec` is opaque
- * here (the backend never validates it); `stores/sbatchman.ts` casts it to its
- * own typed `CampaignSpec` shape on load. */
-export type CampaignEntry = components["schemas"]["CampaignEntry"];
-
 // -- The local umbrella clone --------------------------------------
 
 /** GET /api/umbrella: the clone the dashboard works on (ok: false with a reason when there is none). */
@@ -265,6 +258,7 @@ export type UmbrellaInfo = components["schemas"]["UmbrellaInfo"];
 
 /** GET /api/umbrella/jobs-files: one `benchmarks/<folder>/<file>.yaml` of the clone. */
 export type JobsFileEntry = components["schemas"]["JobsFileEntry"];
+export type JobsFileText = components["schemas"]["JobsFileText"];
 
 /** POST /api/umbrella/jobs-files: where the jobs file was written. */
 export type JobsFileWritten = components["schemas"]["JobsFileWritten"];

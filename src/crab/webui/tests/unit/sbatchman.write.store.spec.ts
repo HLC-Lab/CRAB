@@ -1,5 +1,5 @@
 /**
- * The write block's state on the sbatchman store, now local (ADR-048): why Write files is
+ * The write block's state on the sbatchman store, now local (ADR-048): why Save jobs file is
  * disabled (problems, no umbrella, folder) and the outcome of a write into the umbrella clone.
  * Mocks the API client, the true I/O boundary.
  */
@@ -11,7 +11,6 @@ vi.mock("@/api/client", () => ({
   api: {
     umbrella: { info: vi.fn(), write: vi.fn() },
     local: { benchmarks: vi.fn().mockRejectedValue(new Error("no catalog in this spec")) },
-    sbatchman: { campaigns: {} },
   },
   ApiError: class ApiError extends Error {},
 }));

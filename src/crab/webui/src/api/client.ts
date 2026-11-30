@@ -5,7 +5,6 @@ import type {
   BenchmarksResult,
   BootstrapPlan,
   CacheSize,
-  CampaignEntry,
   CancelResponse,
   CloneStatus,
   ConnectResult,
@@ -19,6 +18,7 @@ import type {
   Health,
   JobDetail,
   JobsFileEntry,
+  JobsFileText,
   JobsFileWritten,
   JobListItem,
   JobLogs,
@@ -256,36 +256,14 @@ export const api = {
     clearCache: () => request<void>("/api/results/cache", { method: "DELETE" }),
   },
 
-  sbatchman: {
-    campaigns: {
-      list: () => request<CampaignEntry[]>("/api/sbatchman/campaigns"),
-      get: (id: string) =>
-        request<CampaignEntry>(`/api/sbatchman/campaigns/${encodeURIComponent(id)}`),
-      create: (name: string, spec: Record<string, unknown>) =>
-        request<CampaignEntry>("/api/sbatchman/campaigns", {
-          method: "POST",
-          body: JSON.stringify({ name, spec }),
-        }),
-      update: (id: string, name: string, spec: Record<string, unknown>) =>
-        request<CampaignEntry>(`/api/sbatchman/campaigns/${encodeURIComponent(id)}`, {
-          method: "PUT",
-          body: JSON.stringify({ name, spec }),
-        }),
-      duplicate: (id: string) =>
-        request<CampaignEntry>(`/api/sbatchman/campaigns/${encodeURIComponent(id)}/duplicate`, {
-          method: "POST",
-        }),
-      remove: (id: string) =>
-        request<void>(`/api/sbatchman/campaigns/${encodeURIComponent(id)}`, {
-          method: "DELETE",
-        }),
-    },
-  },
-
   // The umbrella clone on this machine: where jobs files are read and written.
   umbrella: {
     info: () => request<UmbrellaInfo>("/api/umbrella"),
     jobsFiles: () => request<JobsFileEntry[]>("/api/umbrella/jobs-files"),
+    readJobsFile: (folder: string, file: string) =>
+      request<JobsFileText>(
+        `/api/umbrella/jobs-files/${encodeURIComponent(folder)}/${encodeURIComponent(file)}`,
+      ),
     write: (folder: string, name: string, yaml: string, overwrite = false) =>
       request<JobsFileWritten>("/api/umbrella/jobs-files", {
         method: "POST",

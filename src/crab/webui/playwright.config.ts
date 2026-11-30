@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,16 @@ writeFileSync(
     '      nodes: "{nodes}"',
     "",
   ].join("\n"),
+);
+
+// Jobs files for the Open dialog: a shipped example (the editor reads it), a copy to replace, and
+// a hand-written file the editor refuses with a reason.
+const smoke = readFileSync(join(repoRoot, "examples/sbatchman/smoke.yaml"), "utf8");
+writeFileSync(join(umbrella, "benchmarks", "blink", "smoke.yaml"), smoke);
+writeFileSync(join(umbrella, "benchmarks", "blink", "taken.yaml"), smoke);
+writeFileSync(
+  join(umbrella, "benchmarks", "blink", "hand-written.yaml"),
+  "configs: ../../.local/configs.yaml\njobs:\n  - config: crab_run_1\n    tag: by-hand\n    command: srun hostname\n",
 );
 
 export default defineConfig({

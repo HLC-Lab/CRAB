@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The "Write to umbrella" block in the SbatchMan page's sticky top bar: where the file will
 // land in the umbrella clone on this machine, the benchmark folder it goes into (existing folders
-// are suggested, a new name is allowed) and Write files. When writing is not possible the reason
+// are suggested, a new name is allowed) and the Save jobs file button. When saving is not possible the reason
 // sits next to the button: a problem count that opens the problem list, or the reason there is no
 // umbrella. When the clone already has a file with this name it asks whether to replace it. The
 // problem count opens the list of problems right under the button (a popover that hangs below the
@@ -22,7 +22,7 @@ const props = defineProps<{
   /** Where the file will land on this machine, from the store. Empty until known. */
   targetPath: string;
   busy: boolean;
-  /** Number of validation problems; Write files is disabled while it is above zero. */
+  /** Number of validation problems; Save jobs file is disabled while it is above zero. */
   problemCount: number;
   /** The problems themselves (validateCampaign output), listed when the count is pressed. */
   issues: string[];
@@ -32,7 +32,7 @@ const props = defineProps<{
   defaultBenchmark: string;
   /** Existing benchmark folders, offered as suggestions. */
   benchmarks: string[];
-  /** Why the folder blocks Write files, if it does. */
+  /** Why the folder blocks Save jobs file, if it does. */
   benchmarkProblem: string | null;
   lastWrite: JobsFileWritten | null;
   /** What to do after the write (nothing is launched), one step per line; commands sit between backticks. */
@@ -130,7 +130,7 @@ const nextStepLines = computed(() =>
           {{ problemCount }} problem{{ problemCount === 1 ? "" : "s" }}
         </button>
         <button type="button" class="btn primary" :disabled="!canWrite" @click="emit('write')">
-          {{ busy ? "Writing…" : "Write files" }}
+          {{ busy ? "Saving…" : "Save jobs file" }}
         </button>
       </div>
     </div>

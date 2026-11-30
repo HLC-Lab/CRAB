@@ -9,7 +9,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { VARIABLES_COPY, campaignFileName, variableRows } from "@/lib/sbatchman";
 import { useSbatchmanStore } from "@/stores/sbatchman";
 import ConfirmModal from "@/components/ConfirmModal.vue";
-import CampaignLibraryBar from "@/components/sbatchman/CampaignLibraryBar.vue";
+import JobsFileBar from "@/components/sbatchman/JobsFileBar.vue";
 import CampaignBar from "@/components/sbatchman/CampaignBar.vue";
 import GroupRail from "@/components/sbatchman/GroupRail.vue";
 import GroupBasics from "@/components/sbatchman/GroupBasics.vue";
@@ -52,7 +52,6 @@ watch(hasNotice, async (on) => {
 });
 
 onMounted(() => {
-  store.loadLibrary();
   void store.loadUmbrella();
   if (store.groups.length) view.value = { kind: "group" };
 });
@@ -77,7 +76,7 @@ function confirmRemoveGroup(): void {
 <template>
   <section class="sbatchman">
     <div ref="actionbar" class="actionbar" :class="{ loose: hasNotice }">
-      <CampaignLibraryBar @new="afterNew" @opened="afterOpened" />
+      <JobsFileBar @new="afterNew" @opened="afterOpened" />
       <WriteTarget
         :umbrella-ok="store.isUmbrella"
         :no-umbrella-reason="store.umbrella?.reason ?? ''"

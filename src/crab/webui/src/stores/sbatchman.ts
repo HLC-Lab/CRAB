@@ -1,4 +1,4 @@
-// SbatchMan campaign state. One campaign = shared sweep variables plus a list of
+// SbatchMan jobs file state. One jobs file = shared sweep variables plus a list of
 // job groups. Each group owns its OWN small `Draft` (from lib/config,
 // exactly one experiment inside) so ExperimentPane/AllocationEditor can be
 // mounted independently per group with no shared state between them — no
@@ -7,22 +7,15 @@ import { defineStore } from "pinia";
 import { computed, reactive, ref, watch } from "vue";
 import { api, ApiError } from "@/api/client";
 import { useCatalogStore } from "@/stores/catalog";
-import type { CampaignEntry, JobsFileWritten, UmbrellaInfo } from "@/api/types";
-import {
-  type Draft,
-  emptyAllocation,
-  emptyApp,
-  emptyDraft,
-  emptyExperiment,
-  emptyOptions,
-  emptySbatch,
-  toConfig,
-} from "@/lib/config";
+import type { JobsFileWritten, UmbrellaInfo } from "@/api/types";
+import { type Draft, emptyDraft, emptyExperiment, toConfig } from "@/lib/config";
 import {
   campaignFileName,
   campaignJobCount,
   composeCampaignYaml,
   groupJobCount,
+  parseJobsFile,
+  type ParsedJobsFile,
   sampleTags,
   type SbatchmanCampaign,
   type SbatchmanVar,
@@ -30,12 +23,9 @@ import {
 } from "@/lib/sbatchman";
 
 function msg(e: unknown): string {
-  if (e instanceof ApiError || e instanceof CampaignVersionError) return e.message;
+  if (e instanceof ApiError) return e.message;
   return "Unexpected error";
 }
-
-/** Format of a saved campaign spec. A spec saved before the field existed is version 1. */
-export const CAMPAIGN_SPEC_VERSION = 1;
 
 /** The backend's rule for a benchmark folder (`remoteops/umbrella.py`): one safe name. */
 const BENCHMARK_FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/;
@@ -52,8 +42,25 @@ const NO_UMBRELLA: UmbrellaInfo = {
   configs_names: [],
 };
 
-/** A saved campaign in a format newer than this dashboard understands. */
-export class CampaignVersionError extends Error {}
+/** One jobs file of the clone in the Open dialog; `reason` is why it cannot be opened, if it cannot. */
+export interface JobsFileRow {
+  folder: string;
+  file: string;
+  reason: string | null;
+}
+
+/** A file the editor can open: its text parses, and its name is one the editor writes back, so
+ * saving the open file replaces that same file. */
+function readOpenable(file: string, text: string) {
+  const stem = file.replace(/\.yaml$/, "");
+  if (!file.endsWith(".yaml") || campaignFileName(stem) !== file) {
+    return {
+      ok: false as const,
+      reason: `its name is not one the editor writes (saving would name it ${campaignFileName(stem)}).`,
+    };
+  }
+  return parseJobsFile(text);
+}
 
 export interface GroupState {
   tag: string;
@@ -67,77 +74,6 @@ function emptyGroup(name: string): GroupState {
   draft.experiments.push(emptyExperiment(name));
   return { tag: "", configName: "", variables: [], draft };
 }
-
-/** The saved/loaded shape of a campaign draft: everything needed to
- * reconstruct the editor's state, distinct from `SbatchmanCampaign` (the
- * composed/derived shape used to emit the YAML, where each group's `draft` has
- * already been reduced to a `CrabConfig` via `toConfig`). Persisted as an opaque
- * dict backend-side (`store/campaign_library.py`). */
-export interface CampaignSpec {
-  version: number;
-  /** The `configs:` value; missing in a spec saved before the field existed. */
-  configsFile?: string;
-  /** The benchmark folder the user typed; empty means the default. Missing in an older spec. */
-  benchmark?: string;
-  /** The "Keep run files" checkbox; missing in a spec saved before it existed, which means true. */
-  keepRunFiles?: boolean;
-  /** The "Save app output" checkbox; missing in an older spec, which means true. */
-  saveAppOutput?: boolean;
-  variables: SbatchmanVar[];
-  groups: GroupState[];
-}
-
-// A saved spec is opaque to the backend and may predate fields added later:
-// fill every missing piece from the current empty shapes. Keys this dashboard no
-// longer knows (the old crabRoot, system and env) are dropped silently.
-/* eslint-disable @typescript-eslint/no-explicit-any -- walking untyped saved JSON */
-function normalizeDraft(raw: any): Draft {
-  const d = raw && typeof raw === "object" ? raw : {};
-  const experiments = Array.isArray(d.experiments) ? d.experiments : [];
-  const draft: Draft = {
-    ...emptyDraft(),
-    ...d,
-    allocation: { ...emptyAllocation(), ...d.allocation },
-    options: { ...emptyOptions(), ...d.options },
-    sbatch: { ...emptySbatch(), ...d.sbatch },
-    experiments: experiments.map((e: any) => ({
-      ...emptyExperiment(),
-      ...e,
-      allocation: { ...emptyAllocation(), ...e?.allocation },
-      options: { ...emptyOptions(), ...e?.options },
-      apps: (Array.isArray(e?.apps) ? e.apps : []).map((a: any) => ({ ...emptyApp(), ...a })),
-    })),
-  };
-  if (!draft.experiments.length) draft.experiments.push(emptyExperiment("run"));
-  return draft;
-}
-
-function normalizeSpec(raw: unknown): CampaignSpec {
-  const s = (raw && typeof raw === "object" ? raw : {}) as any;
-  const saved = s.version ?? 1;
-  if (!Number.isInteger(saved) || saved > CAMPAIGN_SPEC_VERSION) {
-    throw new CampaignVersionError(
-      `This jobs file was saved by a newer dashboard (format ${saved}). Run crab update on this laptop to open it.`,
-    );
-  }
-  const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
-  const str = (v: unknown): string => (typeof v === "string" ? v : "");
-  return {
-    version: CAMPAIGN_SPEC_VERSION,
-    configsFile: str(s.configsFile),
-    benchmark: str(s.benchmark),
-    keepRunFiles: s.keepRunFiles !== false,
-    saveAppOutput: s.saveAppOutput !== false,
-    variables: list(s.variables).map((v) => ({ name: str(v?.name), values: list(v?.values) })),
-    groups: list(s.groups).map((g) => ({
-      tag: str(g?.tag),
-      configName: str(g?.configName),
-      variables: list(g?.variables).map((v) => ({ name: str(v?.name), values: list(v?.values) })),
-      draft: normalizeDraft(g?.draft),
-    })),
-  };
-}
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /** What one write sent: the jobs file name, the folder and the composed YAML. */
 interface WriteSnapshot {
@@ -216,34 +152,34 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     }
   }
 
-  // Campaign library: save/load, mirroring stores/author.ts.
-  const library = ref<CampaignEntry[]>([]);
-  const entryId = ref<string | null>(null);
   const notice = ref<string | null>(null);
+  // The file in the umbrella clone this jobs file was opened from or last saved to. Saving to the
+  // same folder and file name replaces it without the replace question.
+  const openedFile = ref<{ folder: string; file: string } | null>(null);
 
-  const spec = computed<CampaignSpec>(() => ({
-    version: CAMPAIGN_SPEC_VERSION,
-    configsFile: configsFile.value,
-    benchmark: benchmark.value,
-    keepRunFiles: keepRunFiles.value,
-    saveAppOutput: saveAppOutput.value,
-    variables: variables.map((v) => ({ ...v })),
-    groups: groups.map((g) => ({
-      tag: g.tag,
-      configName: g.configName,
-      variables: g.variables.map((v) => ({ ...v })),
-      draft: g.draft,
-    })),
-  }));
-  // `name` lives outside `spec` (it's the library entry's own field, not part
-  // of the persisted campaign spec), but a rename with nothing else touched is
-  // still an unsaved change — so the dirty-check snapshot covers both.
-  const savedStateJson = computed(() => JSON.stringify({ name: name.value, spec: spec.value }));
+  // Everything the editor holds, as text: the dirty check compares it with the state of the last
+  // open, save or New. The composed YAML is not used for this: its `configs:` line follows the
+  // umbrella lookup, which answers after the page is up.
+  const savedStateJson = computed(() =>
+    JSON.stringify({
+      name: name.value,
+      configsFile: configsFile.value,
+      benchmark: benchmark.value,
+      keepRunFiles: keepRunFiles.value,
+      saveAppOutput: saveAppOutput.value,
+      variables: variables.map((v) => ({ ...v })),
+      groups: groups.map((g) => ({
+        tag: g.tag,
+        configName: g.configName,
+        variables: g.variables.map((v) => ({ ...v })),
+        draft: g.draft,
+      })),
+    }),
+  );
 
-  // Snapshot of `savedStateJson` as of the last save/open/new-campaign.
-  // `isDirty` only warns New/Browse when something would actually be lost
-  // (mirrors stores/author.ts's `isDirty`). Seeded with the initial state so a
-  // fresh, untouched campaign doesn't read as dirty.
+  // Snapshot of `savedStateJson` as of the last open/save/New. `isDirty` only warns New/Open when
+  // something would actually be lost. Seeded with the initial state so a fresh, untouched jobs
+  // file does not read as dirty.
   const savedSnapshot = ref<string>(savedStateJson.value);
   const isDirty = computed(() => savedStateJson.value !== savedSnapshot.value);
 
@@ -313,12 +249,18 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     w.yaml === yaml.value &&
     w.benchmark === effectiveBenchmark.value;
   const needsOverwrite = computed(() => isCurrentWrite(overwriteFor.value));
+  const targetIsOpenedFile = computed(
+    () =>
+      openedFile.value !== null &&
+      openedFile.value.folder === effectiveBenchmark.value &&
+      openedFile.value.file === campaignFileName(name.value),
+  );
   const totalJobs = computed(() => campaignJobCount(campaign.value));
   // Problems that would break `sbatchman launch` or the CRAB worker; write() refuses
   // while any exist.
   const issues = computed(() => validateCampaign(campaign.value, wrapperCatalog.value));
 
-  // Why Write files is unavailable, if it is. Problems come first: the user can act on them
+  // Why Save jobs file is unavailable, if it is. Problems come first: the user can act on them
   // even without an umbrella.
   type WriteBlock =
     | { kind: "issues"; count: number }
@@ -352,11 +294,10 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     return g ? sampleTags(c, g) : [];
   }
 
-  function _load(s: CampaignSpec) {
-    configsFile.value = s.configsFile ?? "";
-    benchmark.value = s.benchmark ?? "";
-    keepRunFiles.value = s.keepRunFiles !== false;
-    saveAppOutput.value = s.saveAppOutput !== false;
+  function _load(s: ParsedJobsFile) {
+    configsFile.value = s.configsFile;
+    keepRunFiles.value = s.keepRunFiles;
+    saveAppOutput.value = s.saveAppOutput;
     variables.splice(0, variables.length, ...s.variables.map((v) => ({ ...v })));
     groups.splice(
       0,
@@ -370,46 +311,23 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     );
     if (!groups.length) groups.push(emptyGroup("run"));
     selected.value = 0;
-    savedSnapshot.value = savedStateJson.value;
-  }
-
-  async function loadLibrary(): Promise<void> {
-    try {
-      library.value = await api.sbatchman.campaigns.list();
-    } catch (e) {
-      error.value = msg(e);
-    }
   }
 
   function newCampaign(): void {
-    entryId.value = null;
     name.value = "jobs";
+    benchmark.value = "";
+    openedFile.value = null;
     _load({
-      version: CAMPAIGN_SPEC_VERSION,
+      configsFile: "",
+      keepRunFiles: true,
+      saveAppOutput: true,
       variables: [],
       groups: [],
     });
+    savedSnapshot.value = savedStateJson.value;
     lastWrite.value = null;
     error.value = null;
     notice.value = null;
-  }
-
-  async function open(id: string): Promise<void> {
-    error.value = null;
-    notice.value = null;
-    busy.value = true;
-    try {
-      const entry = await api.sbatchman.campaigns.get(id);
-      entryId.value = entry.id;
-      name.value = entry.name;
-      lastWrite.value = null;
-      // `entry.spec` is opaque to the backend; this store owns the shape.
-      _load(normalizeSpec(entry.spec));
-    } catch (e) {
-      error.value = msg(e);
-    } finally {
-      busy.value = false;
-    }
   }
 
   function flashNotice(text: string, ms = 3000): void {
@@ -419,30 +337,57 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     }, ms);
   }
 
-  async function save(): Promise<boolean> {
-    error.value = null;
-    if (!name.value.trim()) {
-      error.value = "Name the jobs file before saving.";
-      return false;
+  // The jobs files of the clone, each with the reason the editor cannot open it (null = it can).
+  // The Open dialog shows an unreadable file disabled, with that reason.
+  const files = ref<JobsFileRow[]>([]);
+  const filesBusy = ref(false);
+  let filesRequest = 0;
+  async function loadFiles(): Promise<void> {
+    const mine = ++filesRequest;
+    filesBusy.value = true;
+    try {
+      const listed = await api.umbrella.jobsFiles();
+      const rows = await Promise.all(
+        listed.map(async (f): Promise<JobsFileRow> => {
+          try {
+            const read = await api.umbrella.readJobsFile(f.folder, f.file);
+            const parsed = readOpenable(f.file, read.text);
+            return { folder: f.folder, file: f.file, reason: parsed.ok ? null : parsed.reason };
+          } catch (e) {
+            return { folder: f.folder, file: f.file, reason: msg(e) };
+          }
+        }),
+      );
+      if (mine === filesRequest) files.value = rows;
+    } catch (e) {
+      if (mine === filesRequest) {
+        files.value = [];
+        error.value = msg(e);
+      }
+    } finally {
+      if (mine === filesRequest) filesBusy.value = false;
     }
+  }
+
+  /** Load one jobs file of the clone into the editor, or say why the editor cannot hold it. */
+  async function openFile(folder: string, file: string): Promise<boolean> {
+    error.value = null;
+    notice.value = null;
     busy.value = true;
     try {
-      const n = name.value.trim();
-      const asDict = spec.value as unknown as Record<string, unknown>;
-      const entry = entryId.value
-        ? await api.sbatchman.campaigns.update(entryId.value, n, asDict)
-        : await api.sbatchman.campaigns.create(n, asDict);
-      entryId.value = entry.id;
-      // The library keeps names unique: a taken name comes back as "<name>-2". The editor
-      // takes the final name so it, the library entry and a later update agree.
-      name.value = entry.name;
-      await loadLibrary();
-      savedSnapshot.value = savedStateJson.value;
-      if (entry.name !== n) {
-        flashNotice(`Saved as "${entry.name}" because the name "${n}" was taken.`, 6000);
-      } else {
-        flashNotice(`Saved "${n}".`);
+      const read = await api.umbrella.readJobsFile(folder, file);
+      const parsed = readOpenable(file, read.text);
+      if (!parsed.ok) {
+        error.value = `Cannot open benchmarks/${folder}/${file}: ${parsed.reason}`;
+        return false;
       }
+      _load(parsed.state);
+      name.value = file.replace(/\.yaml$/, "");
+      benchmark.value = folder;
+      openedFile.value = { folder, file };
+      savedSnapshot.value = savedStateJson.value;
+      lastWrite.value = null;
+      flashNotice(`Opened benchmarks/${folder}/${file}.`);
       return true;
     } catch (e) {
       error.value = msg(e);
@@ -452,31 +397,12 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     }
   }
 
-  async function duplicateCampaign(id: string): Promise<void> {
-    try {
-      const entry = await api.sbatchman.campaigns.duplicate(id);
-      await loadLibrary();
-      await open(entry.id); // clears `notice` as part of opening; flash after
-      flashNotice(`Duplicated as "${entry.name}".`);
-    } catch (e) {
-      error.value = msg(e);
-    }
-  }
-
-  async function removeCampaign(id: string): Promise<void> {
-    try {
-      await api.sbatchman.campaigns.remove(id);
-      if (entryId.value === id) newCampaign();
-      await loadLibrary();
-    } catch (e) {
-      error.value = msg(e);
-    }
-  }
-
   async function write(options: { overwrite?: boolean } = {}): Promise<boolean> {
     error.value = null;
-    // Replace only what the 409 was about; anything else is a plain write again.
-    const overwrite = options.overwrite === true && needsOverwrite.value;
+    // Replace what the 409 was about, or the file this jobs file was opened from or saved to;
+    // anything else is a plain write again.
+    const overwrite =
+      (options.overwrite === true && needsOverwrite.value) || targetIsOpenedFile.value;
     overwriteFor.value = null;
     if (issues.value.length) {
       const n = issues.value.length;
@@ -499,6 +425,10 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
       const written = await api.umbrella.write(sent.benchmark, sent.name, sent.yaml, overwrite);
       if (!isCurrentWrite(sent)) return false;
       lastWrite.value = written;
+      // The saved file is now the open one, and its folder is the one in the field.
+      openedFile.value = { folder: written.folder, file: written.file };
+      benchmark.value = written.folder;
+      savedSnapshot.value = savedStateJson.value;
       // A folder this write made is now one of the clone's folders.
       if (written.new_folder) void loadUmbrella();
       return true;
@@ -568,15 +498,13 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     jobsForGroup,
     tagSamples,
     write,
-    library,
-    entryId,
     notice,
     isDirty,
-    loadLibrary,
+    files,
+    filesBusy,
+    loadFiles,
+    openFile,
+    openedFile,
     newCampaign,
-    open,
-    save,
-    duplicateCampaign,
-    removeCampaign,
   };
 });

@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip("fastapi", reason="web extra not installed")
 
-from conftest import auth_client, requires_remotes  # noqa: E402
+from conftest import auth_client, requires_remotes, requires_route  # noqa: E402
 from crab.web.connections.manager import ConnectionManager  # noqa: E402
 from crab.web.connections.transport import CmdResult, Transport  # noqa: E402
 from crab.web.errors import RemoteCommandError  # noqa: E402
@@ -24,6 +24,10 @@ from crab.web.server import create_app  # noqa: E402
 from crab.web.settings import Settings  # noqa: E402
 from crab.web.store.profiles import Profile  # noqa: E402
 from crab.web.store.sbatchman import save_campaign_yaml  # noqa: E402
+
+# The route this file drives is unhooked on the SbatchMan line (ADR-048); the tests that call it
+# skip there and run again after a merge from develop.
+requires_sbatchman_api = requires_route("/api/sbatchman")
 
 _YAML = 'jobs:\n  - tag: "demo"\n'
 _INFO_JSON = '{"schema":1,"crab_version":"0.1.0","crab_root":"/home/u/CRAB","presets":[{"name":"leonardo","description":"Leonardo @ CINECA"}]}'
@@ -215,6 +219,7 @@ def test_write_caps_a_very_long_name(tmp_path: Path):
         ("[" * 5000, "not valid YAML"),
     ],
 )
+@requires_sbatchman_api
 def test_write_refuses_a_body_that_is_not_a_campaign_file(
     tmp_path: Path, yaml_text: str, message: str
 ):
@@ -295,6 +300,7 @@ def test_write_says_so_when_only_the_local_copy_fails(
         assert list(transport.written_files.values()) == [_YAML]
 
 
+@requires_sbatchman_api
 def test_write_without_connection_fails(tmp_path: Path):
     transport = FakeTransport()
     with _client(tmp_path, transport) as client:
@@ -347,6 +353,7 @@ def test_staging_path_blank_name_falls_back_to_jobs(tmp_path: Path):
         assert resp.json() == {"path": "~/base/CRAB/.web_staging/jobs.yaml"}
 
 
+@requires_sbatchman_api
 def test_staging_path_unknown_profile_is_not_found(tmp_path: Path):
     with _client(tmp_path, FakeTransport()) as client:
         resp = client.get(
@@ -390,6 +397,7 @@ _SPEC = {
 }
 
 
+@requires_sbatchman_api
 def test_campaigns_api_flow(tmp_path: Path):
     with _client(tmp_path, FakeTransport()) as client:
         assert client.get("/api/sbatchman/campaigns").json() == []
@@ -420,6 +428,7 @@ def test_campaigns_api_flow(tmp_path: Path):
         assert client.get(f"/api/sbatchman/campaigns/{cid}").status_code == 404
 
 
+@requires_sbatchman_api
 def test_campaign_with_var_placeholders_saves_without_validation(tmp_path: Path):
     """Unlike /api/experiments, no shape-validation pass — a group's `{var}`
     placeholders would fail typed single-config validation."""
@@ -610,6 +619,7 @@ def test_target_of_a_local_profile_is_plain(tmp_path: Path):
         assert transport.calls == []
 
 
+@requires_sbatchman_api
 def test_target_of_an_unknown_profile_is_not_found(tmp_path: Path):
     with _client(tmp_path, ProbeTransport(CmdResult(0, "", ""))) as client:
         resp = client.get("/api/sbatchman/target", params={"profile_name": "nope"})
@@ -971,6 +981,7 @@ def test_a_write_without_a_benchmark_never_probes_and_stays_in_staging(tmp_path:
         assert transport.probes() == []
 
 
+@requires_sbatchman_api
 def test_a_failed_folder_creation_leaves_no_local_copy(tmp_path: Path):
     class NoFolder(UmbrellaTransport):
         async def run(self, command: str, timeout: float | None = 30.0) -> CmdResult:
@@ -1068,6 +1079,7 @@ def _write_expecting_no_write(tmp_path: Path, probe) -> dict:
         return {"status": resp.status_code, **resp.json()}
 
 
+@requires_sbatchman_api
 def test_write_into_a_benchmark_folder_fails_loudly_when_the_probe_cannot_reach_the_cluster(
     tmp_path: Path,
 ):

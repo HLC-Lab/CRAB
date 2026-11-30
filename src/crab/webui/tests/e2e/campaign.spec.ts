@@ -6,13 +6,13 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import yaml from "js-yaml";
 
-test("validate, fix, save, and warn before deleting the open campaign", async ({ page }) => {
+test("validate, fix, save, replace and open a jobs file", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/sbatchman/);
 
   const preview = page.locator("aside.yamlpane");
   const writeBar = page.getByRole("region", { name: "Write to umbrella" });
-  const write = writeBar.getByRole("button", { name: "Write files" });
+  const write = writeBar.getByRole("button", { name: "Save jobs file" });
 
   // A fresh campaign is not writable, and says why: the count sits next to the
   // button and opens the list; the preview does not repeat it.
@@ -78,25 +78,42 @@ test("validate, fix, save, and warn before deleting the open campaign", async ({
   };
   expect(onDisk.jobs[0]).toMatchObject({ tag: "e2e_{nodes}", config: "cpu" });
 
-  // Writing the same name again asks before replacing the file.
+  // Saving again replaces the file this page just saved, with no question.
+  const pathOf = async () => (await saved.getAttribute("title"))!;
   await page.getByLabel("SbatchMan config").fill("cpu2");
+  await write.click();
+  await expect(writeBar.getByText("This file already exists in the umbrella.")).toHaveCount(0);
+  await expect(saved).toHaveText("benchmarks/blink/e2e-campaign.yaml");
+  const again = yaml.load(readFileSync(await pathOf(), "utf8")) as {
+    jobs: Array<{ config: string }>;
+  };
+  expect(again.jobs[0].config).toBe("cpu2");
+
+  // A name another file already has asks before replacing it.
+  await page.getByPlaceholder("Jobs file name").fill("taken");
   await write.click();
   await expect(writeBar.getByText("This file already exists in the umbrella.")).toBeVisible();
   await writeBar.getByRole("button", { name: "Replace" }).click();
-  await expect(saved).toHaveText("benchmarks/blink/e2e-campaign.yaml");
+  await expect(saved).toHaveText("benchmarks/blink/taken.yaml");
 
-  // Save: the notice shows at the top of the page, not only inside the preview.
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.locator("p.banner.info")).toContainText('Saved "e2e campaign"');
-
-  // Edit, then delete the open campaign from Browse: the confirmation names the
-  // unsaved loss, and confirming resets the editor.
+  // An unsaved edit is guarded before Open; discarding opens the list. A hand-written file is
+  // listed but disabled, with the reason; a file the editor wrote opens into the editor.
   await page.getByLabel("SbatchMan config").fill("gpu");
-  await page.getByRole("button", { name: "Browse…" }).click();
-  await page.getByRole("button", { name: "Discard" }).click(); // opens the overlay only
-  await page.getByTitle("Delete jobs file").click();
-  await expect(page.getByText(/unsaved changes, which will be lost too/)).toBeVisible();
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Open…" }).click();
+  await page.getByRole("button", { name: "Discard" }).click();
+  const dialog = page.getByRole("dialog", { name: "Open a jobs file" });
+  await expect(dialog.getByRole("button", { name: "hand-written.yaml" })).toBeDisabled();
+  await expect(dialog.getByText(/Cannot open: .*has no preprocess script/)).toBeVisible();
+  await dialog.getByRole("button", { name: "smoke.yaml" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByPlaceholder("Jobs file name")).toHaveValue("smoke");
+  await expect(page.getByPlaceholder("e.g. run_{nodes}")).toHaveValue("a2a-smoke-{nodes}");
+  await expect(page.locator("p.banner.info")).toContainText("Opened benchmarks/blink/smoke.yaml");
+
+  // Nothing changed since the open, so New asks nothing; an edit makes it ask.
+  await page.getByLabel("SbatchMan config").fill("changed");
+  await page.getByRole("button", { name: "+ New" }).click();
+  await page.getByRole("button", { name: "Discard" }).click();
   await expect(page.getByPlaceholder("Jobs file name")).toHaveValue("jobs");
 });
 
@@ -229,7 +246,7 @@ test("a QE-like campaign is written with the configs key and an unquoted heredoc
 
   const writeBar = page.getByRole("region", { name: "Write to umbrella" });
   await writeBar.getByLabel("Benchmark folder").fill("qe");
-  await writeBar.getByRole("button", { name: "Write files" }).click();
+  await writeBar.getByRole("button", { name: "Save jobs file" }).click();
   const saved = writeBar.locator(".written-path");
   await expect(saved).toHaveText("benchmarks/qe/qe-alone.yaml");
   const doc = yaml.load(readFileSync((await saved.getAttribute("title"))!, "utf8")) as {
@@ -269,8 +286,8 @@ test("the page suggests the umbrella's folders and configs and derives configs:"
     "configs: ../../.local/configs.yaml",
   );
 
-  // A folder name that is not one safe name blocks Write files and says why.
+  // A folder name that is not one safe name blocks Save jobs file and says why.
   await folder.fill("a/b");
   await expect(page.getByRole("alert").filter({ hasText: "benchmark folder" })).toBeVisible();
-  await expect(writeBar.getByRole("button", { name: "Write files" })).toBeDisabled();
+  await expect(writeBar.getByRole("button", { name: "Save jobs file" })).toBeDisabled();
 });

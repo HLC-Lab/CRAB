@@ -11,7 +11,6 @@ vi.mock("@/api/client", () => ({
   api: {
     umbrella: { info: vi.fn(), write: vi.fn() },
     local: { benchmarks: vi.fn().mockRejectedValue(new Error("no catalog in this spec")) },
-    sbatchman: { campaigns: { create: vi.fn() } },
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -70,7 +69,6 @@ beforeEach(() => {
   setActivePinia(createPinia());
   infoMock.mockReset();
   writeMock.mockReset();
-  vi.mocked(api.sbatchman.campaigns.create).mockReset();
 });
 
 describe("umbrella lookup", () => {
@@ -161,7 +159,7 @@ describe("benchmark folder", () => {
     expect(store.isDirty).toBe(true);
   });
 
-  it("blocks Write files with a reason when an umbrella has no folder yet", async () => {
+  it("blocks Save jobs file with a reason when an umbrella has no folder yet", async () => {
     const store = await umbrellaStore({ ...UMBRELLA, benchmarks: [] });
     makeWritable(store);
     expect(store.writeBlock).toEqual({
@@ -174,7 +172,7 @@ describe("benchmark folder", () => {
   });
 
   it.each(["..", "a/b", "-x", ".hidden", "a b", "x".repeat(61)])(
-    "blocks Write files for the folder name %j",
+    "blocks Save jobs file for the folder name %j",
     async (name) => {
       const store = await umbrellaStore();
       makeWritable(store);

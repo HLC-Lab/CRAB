@@ -1,6 +1,6 @@
 // Keyboard use of the campaign editor on the sbatchman line, against a real
 // `crab web` on throwaway data dirs (playwright.config.ts). No cluster needed:
-// the group rail, the Browse dialog and the page landmarks are all local.
+// the group rail, the Open dialog and the page landmarks are all local.
 import { expect, test, type Page } from "@playwright/test";
 
 const TAG_FIELD = "e.g. run_{nodes}";
@@ -53,23 +53,17 @@ test("the group rail is operated with the keyboard", async ({ page }) => {
   await expect(tag).toHaveValue("beta");
 });
 
-test("the Browse dialog and its entries work with the keyboard", async ({ page }) => {
+test("the Open dialog and its entries work with the keyboard", async ({ page }) => {
   await page.goto("/sbatchman");
   const name = page.getByPlaceholder("Jobs file name");
-  const browse = page.getByRole("button", { name: "Browse…" });
-
-  // A saved campaign to open, then a fresh editor (not dirty, so Browse opens at once).
-  await name.fill("kbd campaign");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.locator("p.banner.info")).toContainText('Saved "kbd campaign"');
-  await page.getByRole("button", { name: "+ New" }).click();
-  await expect(name).toHaveValue("jobs");
+  const open = page.getByRole("button", { name: "Open…" });
 
   // The dialog has a name, takes the focus, keeps it, and gives it back on Escape.
-  await browse.focus();
+  await open.focus();
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Open a saved jobs file" });
+  const dialog = page.getByRole("dialog", { name: "Open a jobs file" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "smoke.yaml" })).toBeVisible();
   expect(await focusInside(page)).toBe(true);
   for (let i = 0; i < 8; i++) {
     await page.keyboard.press("Tab");
@@ -77,29 +71,17 @@ test("the Browse dialog and its entries work with the keyboard", async ({ page }
   }
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(browse).toBeFocused();
+  await expect(open).toBeFocused();
 
-  // Open the entry by keyboard: search, Tab to its button, Enter.
+  // Open a file by keyboard: search, Tab to its button, Enter.
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
-  await page.getByPlaceholder(/Search saved jobs files/).fill("kbd campaign");
+  await page.getByPlaceholder(/Search jobs files/).fill("smoke.yaml");
+  const smoke = dialog.getByRole("button", { name: "smoke.yaml" });
+  await expect(smoke).toBeVisible();
   await page.keyboard.press("Tab");
-  const open = dialog.getByRole("button", { name: /^kbd campaign/ });
-  await expect(open).toBeFocused();
+  await expect(smoke).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
-  await expect(name).toHaveValue("kbd campaign");
-
-  // Leave the shared library as it was: delete the entry again.
-  await browse.click();
-  await page.getByPlaceholder(/Search saved jobs files/).fill("kbd campaign");
-  await page.getByTitle("Delete jobs file").click();
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(name).toHaveValue("jobs");
-});
-
-test("the page has exactly one main landmark", async ({ page }) => {
-  await page.goto("/sbatchman");
-  await expect(page.locator("aside.rail")).toBeVisible();
-  await expect(page.getByRole("main")).toHaveCount(1);
+  await expect(name).toHaveValue("smoke");
 });

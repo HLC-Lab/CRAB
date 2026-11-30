@@ -158,7 +158,9 @@ def create_app(
         app.include_router(jobs_router)
         app.include_router(jobs_report_router)
         app.include_router(results_router)
-    app.include_router(sbatchman_router)
+        # The drafts library and the SSH write path (ADR-048): the editor opens and saves files in
+        # the local umbrella clone through /api/umbrella instead.
+        app.include_router(sbatchman_router)
 
     _mount_frontend(app, settings)
     return app

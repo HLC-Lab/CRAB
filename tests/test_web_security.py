@@ -610,6 +610,7 @@ def test_sbatchman_routes_refuse_a_missing_or_wrong_token(tmp_path: Path, token:
             assert resp.json()["code"] == "auth_required"
 
 
+@requires_route("/api/sbatchman")
 def test_sbatchman_routes_accept_the_session_token(tmp_path: Path):
     app, client = _port_client(tmp_path)
     headers = {"X-Crab-Token": app.state.api_token}

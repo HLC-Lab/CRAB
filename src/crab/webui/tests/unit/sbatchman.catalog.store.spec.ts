@@ -11,7 +11,6 @@ vi.mock("@/api/client", () => ({
   api: {
     umbrella: { info: vi.fn(), write: vi.fn() },
     local: { benchmarks: vi.fn() },
-    sbatchman: { campaigns: {} },
   },
   ApiError: class ApiError extends Error {},
 }));
