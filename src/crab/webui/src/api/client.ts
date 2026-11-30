@@ -8,6 +8,9 @@ import type {
   CampaignEntry,
   CancelResponse,
   CloneStatus,
+  ClusterAdded,
+  ConfigsInfo,
+  ConfigsUpdateBody,
   ConnectResult,
   CrabConfig,
   DetectResult,
@@ -290,6 +293,21 @@ export const api = {
       request<JobsFileWritten>("/api/umbrella/jobs-files", {
         method: "POST",
         body: JSON.stringify({ folder, name, yaml, overwrite }),
+      }),
+  },
+
+  // The umbrella's configs template: read, edit, add a cluster block (Configs tab).
+  configs: {
+    get: () => request<ConfigsInfo>("/api/umbrella/configs"),
+    save: (body: ConfigsUpdateBody) =>
+      request<ConfigsInfo>("/api/umbrella/configs", {
+        method: "PUT",
+        body: JSON.stringify(body),
+      }),
+    addCluster: (name: string, partition: string, qos: string) =>
+      request<ClusterAdded>("/api/umbrella/configs/clusters", {
+        method: "POST",
+        body: JSON.stringify({ name, partition, qos }),
       }),
   },
 };

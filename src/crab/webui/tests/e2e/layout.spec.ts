@@ -8,7 +8,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
-const ROUTES = ["/sbatchman", "/author", "/wrappers", "/jobs", "/results"];
+const ROUTES = ["/sbatchman", "/configs", "/author", "/wrappers", "/jobs", "/results"];
 
 /** Lets the route render before it is measured; skips the test when the build has no such route. */
 async function open(page: Page, route: string): Promise<void> {

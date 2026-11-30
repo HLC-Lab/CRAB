@@ -20,6 +20,14 @@ export const routes = [
     beforeEnter: () => (isSbatchmanMode() ? true : { path: "/wrappers" }),
   },
   {
+    path: "/configs",
+    name: "configs",
+    component: () => import("@/views/ConfigsView.vue"),
+    meta: { title: "Configs" },
+    // Edits the umbrella's configs template: part of the SbatchMan mode, like /sbatchman.
+    beforeEnter: () => (isSbatchmanMode() ? true : { path: "/wrappers" }),
+  },
+  {
     path: "/wrappers",
     name: "wrappers",
     component: () => import("@/views/WrappersView.vue"),
