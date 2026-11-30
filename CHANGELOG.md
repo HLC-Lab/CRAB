@@ -15,6 +15,56 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-30
+
+### Added
+
+- **The Wrappers page shows a wrapper's source, samples and keys, and has a Test button.** Pick a wrapper
+  in the Library and its panel shows the source read only, its sample cases, the keys it reads, and a
+  **Test** button that runs the wrapper's own cases and lists the ones that fail.
+- **The Wrappers Library has a Registered only filter, on by default.** A suite with no registered
+  wrapper starts collapsed, with a count. The wrapper you selected stays in the list.
+- **`crab wrappers test --json` prints one row per case.** Each row has `status`, `label`, `detail` and
+  `wrapper`, and the output has a `failed` count. In this mode the command exits 0 even when cases fail.
+  Without `--json` nothing changes: it still exits 1 on a failure.
+- **`crab wrappers show --json` lists a wrapper's samples and says whether it is local.** The new `samples`
+  field has the name, arguments and kind of each sample case. `local` is true when the file sits in
+  `local/wrappers`. `--source` adds `code` with the file's text, cut at 256 KiB.
+
+### Changed
+
+- **The Wrappers page no longer treats a wrapper without a binary as a problem.** It reads "not registered
+  on this machine", in grey. Only a wrapper that cannot be loaded is red, only those count on the tab, and
+  nothing opens by itself.
+
+### SbatchMan line
+
+These changes are only in the `+sbatchman` tag. Everything above applies to both lines.
+
+- **The dashboard works on your clone of the umbrella and opens no SSH connection.** Start `crab web`
+  from the umbrella folder after `source env.sh`. A folder that is not an umbrella is named on the
+  SbatchMan and Configs pages, and Wrappers keeps working.
+- **Breaking: the Remotes, Connect and Install CRAB pages are gone from this line.** The top bar is
+  SbatchMan, Configs and Wrappers. The dashboard no longer writes into a cluster: run `sbatchman sync`
+  on your laptop, then `sbatchman launch -f <file>` on the cluster. The saved drafts library is gone too.
+- **Jobs file replaces "campaign" in the dashboard.** The settings card, the name field and the messages say
+  "Jobs file". SbatchMan's own `campaign` command is not renamed.
+- **Save jobs file writes `benchmarks/<folder>/<name>.yaml` in the umbrella.** The page then says the file
+  is not launched yet and shows the next commands. Saving a file you opened, or just saved, replaces it
+  without a question.
+- **Open… loads a jobs file from the umbrella into the editor.** It lists `benchmarks/*/*.yaml`. A file the
+  editor cannot write back without loss, for example one you edited by hand, is listed with the reason and
+  is never loaded in part.
+- **One wrapper list.** The wrapper picker, the app rows and the Wrappers tab read the same list of this
+  laptop's wrappers. Each row says whether the wrapper is registered, and **Register binary** works in
+  place. The Wrappers tab warns only about unregistered wrappers the open jobs file uses.
+- **A new Configs tab edits the umbrella's configs template.** One tab per cluster block and a form per
+  config (name, nodes, GPUs, time, exclusive nodes, modules, environment, partition, QoS). Comments in the
+  file are kept, values that hold a `<TOKEN>` are read only, and **+ Add cluster** adds a block and its
+  `site/<name>.env`. New configs show in the SbatchMan page's config suggestions after a save, and **Edit
+  configs** under a group's config opens that config.
+- **Configs need `ruamel.yaml`.** It is part of the `web` extra.
+
 ## [1.5.2] - 2026-11-30
 
 ### Added
@@ -185,6 +235,26 @@ Author view changes: this line has no Author view.
   checkout, and `make` does not clone the wrappers when `CRAB_PATH_WRAPPERS` points at them.
 - **The progress line keeps its dot beside the text when the text wraps**, and never reroutes standard
   output.
+
+### SbatchMan line
+
+These changes are only in `v1.5.0+sbatchman`. Everything above applies to both lines.
+
+- **Saved dashboard campaigns lose their config name.** The saved field was renamed and there is no
+  migration. Breaking: open each saved campaign and type the config name again.
+- **The campaign editor writes the `configs:` key** and names the SbatchMan config field `config` in
+  every place. Before, the file had no `configs:` line.
+- **On an umbrella cluster the dashboard writes the campaign into `benchmarks/<folder>/`.** The
+  SbatchMan page asks for the benchmark folder and suggests config names from the cluster. A new
+  folder name creates the folder. Before, the file was staged in `CRAB/.web_staging/` of the
+  install directory.
+- **A write that cannot probe the cluster fails, and a write without overwrite is atomic.** A file
+  that appeared in the meantime is never replaced.
+- **A group that uses `$VAR` in a config gets an unquoted heredoc,** so the variable expands on the
+  cluster.
+- **The editor refuses cpus, bind, empty and duplicate tags before it writes.**
+- **The `web` extra installs PyYAML.**
+- **This line mounts no Jobs or Results routes.** Unknown dashboard paths go to the SbatchMan page.
 
 ## [1.4.0] - 2026-11-02
 
