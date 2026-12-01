@@ -116,17 +116,19 @@ shows:
 - The description. It is the wrapper file's docstring. When there is none, it is the first
   paragraph of the nearest `README.md` under the wrappers folder, with a line saying so. When
   there is neither, a line says there is no description.
-- What it measures: the metrics the wrapper declares, with their unit. `convergence target`
-  marks a metric an experiment waits on (see [Convergence](../glossary.md#convergence)), and
-  `check` marks a pass or fail verdict on the run (see
-  [Correctness checks](../extending/wrappers.md#correctness-checks)). A wrapper with none says
-  `This wrapper declares no metrics.`
-- How it runs: the wrapper's executable (or `not declared`) and where its binary comes from on
-  the shown target: `found, set in config`, `found, receipt`, `found on PATH`,
-  `not registered on <target>` with the reason, or `could not look up the binary here` with the
-  reason. **Import binary** appears here too, under the same conditions as in Status.
-- Keys: the sweep dimensions each result row of the wrapper carries (for example `size`), when it
-  declares any.
+- A short list under the title:
+  - Binary: where the binary comes from on the shown target: `found, set in config`,
+    `found, receipt`, `found on PATH`, `not registered on <target>` with the reason, or
+    `could not look up the binary here` with the reason. **Import binary** sits on this row, under
+    the same conditions as in Status.
+  - Executable: the wrapper's executable, when it declares one.
+  - Metrics: the metrics the wrapper declares, with their unit. `convergence target` marks a
+    metric an experiment waits on (see [Convergence](../glossary.md#convergence)), and `check`
+    marks a pass or fail verdict on the run (see
+    [Correctness checks](../extending/wrappers.md#correctness-checks)). A wrapper with none says
+    `none declared`.
+  - Keys: the sweep dimensions each result row of the wrapper carries (for example `size`), when
+    it declares any.
 - Samples: the sample cases that name this wrapper, each with its arguments and what it expects
   (parsed rows or a parse error). **Test** runs the sample cases of the wrapper's app folder on the
   shown target and says `N ok`, or `N ok, M failed` with the failing cases, this wrapper's own
