@@ -440,6 +440,35 @@ def test_the_output_tail_is_the_last_200_lines(tmp_path: Path, monkeypatch: pyte
     assert result.output_tail[0] == "line 301" and result.output_tail[-1] == "  ✓ umbrella done"
 
 
+def test_the_home_folder_at_the_start_of_a_path_is_masked():
+    assert us._mask_home("/home/alice/work/x", "/home/alice") == "~/work/x"
+
+
+def test_a_folder_whose_name_only_starts_with_home_is_not_masked():
+    assert us._mask_home("/home/alice2/work/x", "/home/alice") == "/home/alice2/work/x"
+
+
+def test_every_home_folder_on_a_line_is_masked():
+    line = "rsync /home/alice/a -> /home/alice/b"
+    assert us._mask_home(line, "/home/alice") == "rsync ~/a -> ~/b"
+
+
+def test_the_output_tail_masks_the_home_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(us, "sbatchman_binary", lambda: Path("/venv/bin/sbatchman"))
+    monkeypatch.setattr(us.Path, "home", classmethod(lambda cls: Path("/home/alice")))
+
+    async def runner(spec: us.CommandSpec, timeout: float) -> us.RunOutput:
+        return us.RunOutput(
+            exit_code=0,
+            output="  ↑ /home/alice/work/crab-sbatchman\n  ✓ umbrella done\n",
+            timed_out=False,
+        )
+
+    result = asyncio.run(us.run_sync(tmp_path, _BLOCKS[:1], runner=runner))
+    assert result.ok
+    assert result.output_tail == ["  ↑ ~/work/crab-sbatchman", "  ✓ umbrella done"]
+
+
 # --- routes -------------------------------------------------------------------------------
 
 
