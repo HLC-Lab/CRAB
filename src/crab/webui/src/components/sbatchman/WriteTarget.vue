@@ -9,6 +9,9 @@
 // does the API call.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { JobsFileWritten } from "@/api/types";
+import CopyButton from "@/components/CopyButton.vue";
+// Only commands get a copy icon; a lone flag mentioned in a sentence (`--dry-run`) does not.
+import { isCopyableCommand } from "@/lib/clipboard";
 
 // What the folder is, for the field's tooltip.
 const BENCHMARK_HINT =
@@ -165,7 +168,9 @@ const nextStepLines = computed(() =>
       </p>
       <p v-for="(parts, n) in nextStepLines" :key="n" class="line">
         <template v-for="(part, i) in parts" :key="i"
-          ><code v-if="part.code">{{ part.text }}</code
+          ><template v-if="part.code"
+            ><code>{{ part.text }}</code
+            ><CopyButton v-if="isCopyableCommand(part.text)" :text="part.text" /></template
           ><template v-else>{{ part.text }}</template></template
         >
       </p>
