@@ -151,10 +151,11 @@ Copy the project's `SbatchMan/` folder to your laptop and run `sbatchman visuali
 
 ## The dashboard
 
-The dashboard works on your clone of the umbrella, on this laptop. It does not connect to a cluster and
-does not run SbatchMan: it writes the jobs file and the configs template, and you run `sbatchman sync`
-and `sbatchman launch` yourself. Its top bar has **SbatchMan** (the jobs file editor), **Configs** (the
-configs template) and **Wrappers** ([the wrappers of this laptop](dashboard-wrappers.md)).
+The dashboard works on your clone of the umbrella, on this laptop. It does not connect to a cluster. It writes
+the jobs file and the configs template, and its **Sync now** button runs `sbatchman sync` for you
+([below](#sync-now)). It never launches anything: you run `sbatchman launch` on the cluster yourself. Its top bar has
+**SbatchMan** (the jobs file editor), **Configs** (the configs template) and **Wrappers** ([the wrappers of this
+laptop](dashboard-wrappers.md)), and, on the right, **Sync now**.
 
 ### Start it
 
@@ -205,10 +206,41 @@ path that leads out of the clone through a symbolic link, is refused.
 
 After a save the page says `Not launched yet.` and the next steps:
 
-1. On this laptop, in the umbrella folder: `sbatchman sync`.
+1. On this laptop, in the umbrella folder: `sbatchman sync`. The **Sync now** button next to it runs it for you.
 2. A new folder only: on the cluster, in the umbrella folder, run `./install.sh` once, so SbatchMan knows the folder.
 3. On the cluster, in the umbrella folder: `cd benchmarks/<folder> && sbatchman launch -f <file> --dry-run`, then run it again without `--dry-run`.
    `--dry-run` lists the jobs without submitting them.
+
+Each command has a copy icon after it. Click it to copy the command: the icon shows a check and `Copied` for two seconds. When the browser
+blocks the clipboard, the command is selected instead and the icon says `Select and copy`, so you can press Ctrl+C. A lone flag such as
+`--dry-run` has no icon.
+
+#### Sync now
+
+**Sync now** pushes the umbrella clone to your clusters. It appears in three places: the top bar, the **Saved** notice under the jobs file bar,
+and the **Saved** line of the Configs page. All three share one state, so they show the same progress and the same result.
+
+- It runs `sbatchman sync --backend rsync --clusters <cluster> --aliases <alias>` in the umbrella folder, once for each sync block of
+  this umbrella in SbatchMan's `remotes-config.toml`. A block belongs to this umbrella when its `local` folder is the clone.
+- It has no terminal and cannot ask for a password or a passphrase. The cluster must be reachable through the ssh agent: run `ssh-add` first
+  if your key has a passphrase. Without the agent the sync fails at once, with the reason in the output.
+- It stops after 300 seconds. Only one sync runs at a time, also across browser tabs. When you stop `crab web`, a sync in progress is stopped
+  with it.
+- SbatchMan exits with code 0 even when a cluster failed, so the result comes from its `✓ <alias> done` and `✗ <alias> failed` lines. The
+  result reads `Synced (4.2 s)`, or `<alias> failed: <reason>` for each block that failed. **Output** shows the last lines SbatchMan printed.
+  A save clears the last result, because it no longer describes what is in the clone.
+
+The button is disabled, with the reason as its tooltip and next to it, when:
+
+- SbatchMan or `rsync` is not installed in the environment of `crab web`.
+- `remotes-config.toml` does not exist, has no sync block, or has none for this folder. `install.sh --role laptop --sync-cluster NAME
+  --sync-remote PATH` creates the block.
+- A block for this umbrella has the same cluster name and alias as a block for another folder that exists. SbatchMan would push both, so the
+  dashboard refuses. Run `install.sh` again with `--replace-sync`, or remove the other block.
+- A sync is already running.
+
+The button only syncs: `sbatchman launch` stays a command you run on the cluster
+([ADR-049](../dev/dashboard/decisions/adr-049-dashboard-runs-sbatchman-sync.md)).
 
 #### Open a jobs file
 
@@ -235,7 +267,8 @@ it as a problem. Every other group keeps the quoted `<<'JSON'` form.
 An app's **Choose wrapper…** lists the wrappers of this laptop, the same list as the Wrappers tab: `sbatchman sync` ships these wrappers to the
 cluster. A wrapper that is not registered on this machine is hidden until you untick **Registered only**, and has **Register binary** next to it.
 An app row says `Not registered on this machine` only for the wrapper it uses, and the Wrappers tab warns only about the wrappers the open jobs file
-uses. A path that is in no list can be typed into the search box.
+uses. A path that is in no list can be typed into the search box. On a fresh laptop, where no wrapper is registered yet, the picker
+lists every wrapper whatever **Registered only** says, and notes `No wrapper is registered on this laptop yet: showing all.`
 
 ### Edit the configs
 
@@ -252,7 +285,9 @@ The **Configs** page edits the umbrella's configs template, with one tab for eac
   no configs yet, and creates `site/<name>.env` with the partition and the QoS. An existing block, or an existing `site/<name>.env`, is
   refused and nothing is written. The template is created when the umbrella has none.
 
-A new config shows up in the SbatchMan page's config suggestions right after the save.
+A new config shows up in the SbatchMan page's config suggestions right after the save. The page then says `Saved <path>. Not on the
+cluster yet:` with a **Sync now** button and the next steps: `sbatchman sync` on this laptop, then `./install.sh` on the cluster, which
+refreshes `.local/configs.yaml` there.
 
 ## Troubleshooting
 

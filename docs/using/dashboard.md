@@ -3,7 +3,8 @@
 !!! note "This guide covers the full dashboard"
     The `sbatchman` line of CRAB shows a smaller dashboard. It works on your clone of the umbrella
     repository on this laptop and does not connect to any cluster. Its top bar has **SbatchMan**
-    (write a jobs file), **Configs** (edit the SbatchMan configs template) and **Wrappers**. The
+    (write a jobs file), **Configs** (edit the SbatchMan configs template) and **Wrappers**, plus a
+    **Sync now** button that runs `sbatchman sync` for you. The
     sections of this guide on connecting a cluster, the Author, Jobs and Results pages, and the files
     they keep do not apply there. [Start it](#start-it) and the Wrappers section do. For that line,
     read [Using CRAB with SbatchMan](sbatchman-integration.md#the-dashboard).

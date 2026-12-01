@@ -57,3 +57,4 @@ deleted.
 | [046](adr-046-results-through-sbatchman-visualize.md) | Results of SbatchMan-launched runs are explored with `sbatchman visualize`, on a laptop copy | accepted |
 | [047](adr-047-unregistered-wrappers-are-not-a-problem.md) | Wrappers that are not registered are not a problem | accepted |
 | [048](adr-048-sbatchman-dashboard-works-on-the-local-umbrella.md) | The SbatchMan dashboard works on the local umbrella clone | accepted |
+| [049](adr-049-dashboard-runs-sbatchman-sync.md) | The SbatchMan dashboard may run `sbatchman sync` on this laptop, never `sbatchman launch` | accepted |

@@ -51,3 +51,5 @@ Harder: the dashboard no longer shows what is on a cluster; `sbatchman sync` and
 code stays in the tree and is deleted in a later plan; re-mounting it is a revert. A change to the umbrella's layout now
 needs a matching change in `umbrella_local.py`. The branch model of [ADR-028](adr-028-branch-model.md) is unchanged:
 generic work merges down from `develop`.
+
+**Amendment (2026-12-01).** `sbatchman sync` is no longer manual: the dashboard runs it from a Sync now button, see [ADR-049](adr-049-dashboard-runs-sbatchman-sync.md). `sbatchman launch` stays manual.
