@@ -519,6 +519,16 @@ async def stop_running(grace: float = KILL_GRACE_SECONDS) -> None:
         await _stop(_CHILD, grace)
 
 
+def _mask_home(line: str, home: str) -> str:
+    """Replace the user's home folder at the start of a path in ``line`` with ``~``, so the
+    tail shown in the dashboard does not leak the user name. A path that merely starts with
+    the same text (``/home/alice2`` when home is ``/home/alice``) is left alone."""
+    home = home.rstrip("/")
+    if not home:
+        return line
+    return re.sub(re.escape(home) + r"(?=/|[^\w.-]|$)", "~", line)
+
+
 async def run_sync(
     root: Path,
     blocks: Sequence[SyncBlock],
@@ -585,11 +595,12 @@ async def run_sync(
     code: int | None = None
     if not timed_out and exit_codes and None not in exit_codes:
         code = next((c for c in exit_codes if c), 0)
+    home = str(Path.home())
     return SyncRun(
         ok=bool(verdicts) and failed == 0,
         message=message,
         blocks=verdicts,
         exit_code=code,
-        output_tail=output[-TAIL_LINES:],
+        output_tail=[_mask_home(line, home) for line in output[-TAIL_LINES:]],
         seconds=seconds,
     )
