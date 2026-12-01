@@ -7,6 +7,7 @@
 import { computed, nextTick, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import ConfigCard from "@/components/configs/ConfigCard.vue";
+import SyncButton from "@/components/SyncButton.vue";
 import {
   checkClusterName,
   checkForm,
@@ -144,10 +145,13 @@ const status = computed(() => {
         <button class="x" type="button" aria-label="Dismiss" @click="store.dismissNextSteps()">
           ×
         </button>
-        <p>
-          Saved <code>{{ store.lastSaved }}</code
-          >. Not on the cluster yet:
-        </p>
+        <div class="saved-line">
+          <p>
+            Saved <code>{{ store.lastSaved }}</code
+            >. Not on the cluster yet:
+          </p>
+          <SyncButton />
+        </div>
         <ol>
           <li v-for="s in store.nextSteps" :key="s">{{ s }}</li>
         </ol>
@@ -308,6 +312,14 @@ h1 {
   border: 1px solid var(--ok);
   color: var(--text2);
   position: relative;
+}
+/* The Saved line, then the Sync now button and its result on the same wrapping row. */
+.saved-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.7rem;
+  padding-right: 1.5rem;
 }
 .next ol {
   margin: 0.3rem 0 0 1.2rem;

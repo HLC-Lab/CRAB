@@ -497,6 +497,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/umbrella/sync": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Sync
+     * @description Which sync blocks push this umbrella, or why a sync cannot run.
+     */
+    get: operations["get_sync_api_umbrella_sync_get"];
+    put?: never;
+    /**
+     * Post Sync
+     * @description Run `sbatchman sync` in the umbrella root (non-interactive, five minutes at most, one
+     *     at a time: 409 while another runs). A sync block that failed is reported in the body, not
+     *     as an HTTP error.
+     */
+    post: operations["post_sync_api_umbrella_sync_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/experiments": {
     parameters: {
       query?: never;
@@ -1848,6 +1874,79 @@ export interface components {
       rerun_of?: string | null;
     };
     /**
+     * SyncBlockInfo
+     * @description One sync block that pushes this umbrella to a cluster.
+     */
+    SyncBlockInfo: {
+      /** Cluster */
+      cluster: string;
+      /** Alias */
+      alias: string;
+      /** Remote */
+      remote: string;
+    };
+    /** SyncBlockResult */
+    SyncBlockResult: {
+      /** Alias */
+      alias: string;
+      /** Cluster */
+      cluster: string;
+      /** Ok */
+      ok: boolean;
+      /**
+       * Detail
+       * @default
+       */
+      detail: string;
+    };
+    /**
+     * SyncResult
+     * @description What one ``sbatchman sync`` run did. ``ok`` comes from the result lines it printed: the
+     *     command exits 0 even when a block fails. ``exit_code`` is null when the run timed out.
+     */
+    SyncResult: {
+      /** Ok */
+      ok: boolean;
+      /** Message */
+      message: string;
+      /** Blocks */
+      blocks: components["schemas"]["SyncBlockResult"][];
+      /** Exit Code */
+      exit_code?: number | null;
+      /** Output Tail */
+      output_tail: string[];
+      /** Seconds */
+      seconds: number;
+    };
+    /**
+     * SyncStatus
+     * @description Whether ``sbatchman sync`` can run for this umbrella. ``reason`` says why not.
+     */
+    SyncStatus: {
+      /** Ready */
+      ready: boolean;
+      /**
+       * Reason
+       * @default
+       */
+      reason: string;
+      /**
+       * Config File
+       * @default
+       */
+      config_file: string;
+      /**
+       * Blocks
+       * @default []
+       */
+      blocks: components["schemas"]["SyncBlockInfo"][];
+      /**
+       * Running
+       * @default false
+       */
+      running: boolean;
+    };
+    /**
      * TargetResponse
      * @description What the cluster's install looks like to the campaign editor. Paths are absolute on
      *     the cluster and empty for a plain install.
@@ -2856,6 +2955,46 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_sync_api_umbrella_sync_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SyncStatus"];
+        };
+      };
+    };
+  };
+  post_sync_api_umbrella_sync_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SyncResult"];
         };
       };
     };

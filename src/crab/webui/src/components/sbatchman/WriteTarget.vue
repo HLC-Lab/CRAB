@@ -10,6 +10,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { JobsFileWritten } from "@/api/types";
 import CopyButton from "@/components/CopyButton.vue";
+import SyncButton from "@/components/SyncButton.vue";
 // Only commands get a copy icon; a lone flag mentioned in a sentence (`--dry-run`) does not.
 import { isCopyableCommand } from "@/lib/clipboard";
 
@@ -91,6 +92,10 @@ const nextStepLines = computed(() =>
     .filter(Boolean)
     .map((line) => codeParts(line)),
 );
+/** The step that names `sbatchman sync`: the Sync now button sits on that line. */
+function isSyncStep(parts: { text: string; code: boolean }[]): boolean {
+  return parts.some((p) => p.code && p.text === "sbatchman sync");
+}
 </script>
 
 <template>
@@ -166,14 +171,17 @@ const nextStepLines = computed(() =>
         <b class="ok">Saved</b> to
         <span class="written-path" :title="lastWrite.path">{{ lastWrite.relative_path }}</span>
       </p>
-      <p v-for="(parts, n) in nextStepLines" :key="n" class="line">
-        <template v-for="(part, i) in parts" :key="i"
-          ><template v-if="part.code"
-            ><code>{{ part.text }}</code
-            ><CopyButton v-if="isCopyableCommand(part.text)" :text="part.text" /></template
-          ><template v-else>{{ part.text }}</template></template
+      <div v-for="(parts, n) in nextStepLines" :key="n" class="line steps">
+        <span class="step"
+          ><template v-for="(part, i) in parts" :key="i"
+            ><template v-if="part.code"
+              ><code>{{ part.text }}</code
+              ><CopyButton v-if="isCopyableCommand(part.text)" :text="part.text" /></template
+            ><template v-else>{{ part.text }}</template></template
+          ></span
         >
-      </p>
+        <SyncButton v-if="isSyncStep(parts)" />
+      </div>
     </div>
   </section>
 </template>
@@ -345,8 +353,16 @@ const nextStepLines = computed(() =>
   flex-direction: column;
   gap: 0.25rem;
 }
+/* A step is its text, then (for the sync step) the Sync now button and its result on the same
+   wrapping row. */
 .written .line {
   margin: 0;
+}
+.written .line.steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.7rem;
 }
 .written .ok {
   color: var(--ok, var(--text));

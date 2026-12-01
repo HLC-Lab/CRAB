@@ -39,6 +39,8 @@ import type {
   StepResult,
   SubmissionAccepted,
   SubmissionStatus,
+  SyncResult,
+  SyncStatus,
   UmbrellaInfo,
   UseCaseReport,
   WrapperSource,
@@ -280,6 +282,9 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ folder, name, yaml, overwrite }),
       }),
+    // Push the clone to the clusters with a sync block (`sbatchman sync`): status first, then run.
+    syncStatus: () => request<SyncStatus>("/api/umbrella/sync"),
+    sync: () => request<SyncResult>("/api/umbrella/sync", { method: "POST" }),
   },
 
   // The umbrella's configs template: read, edit, add a cluster block (Configs tab).

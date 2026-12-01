@@ -1,10 +1,37 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, watch } from "vue";
 import { RouterLink, RouterView } from "vue-router";
 import { useAppStore } from "@/stores/app";
+import { useConfigsStore } from "@/stores/configs";
+import { useSbatchmanStore } from "@/stores/sbatchman";
+import { useUmbrellaSyncStore } from "@/stores/umbrellaSync";
 import StatusBar from "@/components/StatusBar.vue";
+import SyncButton from "@/components/SyncButton.vue";
 
 const app = useAppStore();
+const sync = useUmbrellaSyncStore();
+const sbatchman = useSbatchmanStore();
+const configs = useConfigsStore();
+
+// The sync status is read once at start and again after each save (a jobs file, the configs, a
+// new cluster), so the buttons follow what is in the umbrella and in SbatchMan's config. A save
+// also drops the last sync result: it no longer describes what is in the umbrella.
+function afterSave(): void {
+  sync.clearResult();
+  void sync.loadStatus();
+}
+watch(
+  () => sbatchman.lastWrite,
+  (written) => {
+    if (written) afterSave();
+  },
+);
+watch(
+  () => configs.saving,
+  (now, was) => {
+    if (was && !now && !configs.saveError) afterSave();
+  },
+);
 
 const nav = computed(() => [
   { to: "/wrappers", label: "Wrappers" },
@@ -18,7 +45,10 @@ const nav = computed(() => [
     : []),
 ]);
 
-onMounted(() => app.checkHealth());
+onMounted(() => {
+  app.checkHealth();
+  if (app.sbatchman) void sync.loadStatus();
+});
 </script>
 
 <template>
@@ -35,15 +65,18 @@ onMounted(() => app.checkHealth());
           >{{ item.label }}</RouterLink
         >
       </nav>
-      <button
-        class="theme"
-        title="Toggle theme"
-        aria-label="Dark mode"
-        :aria-pressed="app.theme === 'dark'"
-        @click="app.toggleTheme()"
-      >
-        {{ app.theme === "dark" ? "☀" : "☾" }}
-      </button>
+      <div class="top-right">
+        <SyncButton v-if="app.sbatchman" variant="bar" />
+        <button
+          class="theme"
+          title="Toggle theme"
+          aria-label="Dark mode"
+          :aria-pressed="app.theme === 'dark'"
+          @click="app.toggleTheme()"
+        >
+          {{ app.theme === "dark" ? "☀" : "☾" }}
+        </button>
+      </div>
     </header>
 
     <main class="content">
@@ -98,8 +131,13 @@ onMounted(() => app.checkHealth());
   background: var(--sel-bg);
   box-shadow: inset 0 -2px 0 var(--accent);
 }
-.theme {
+.top-right {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.theme {
   background: none;
   border: 1px solid var(--border);
   color: var(--text2);

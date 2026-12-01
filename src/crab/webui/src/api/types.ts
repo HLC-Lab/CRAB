@@ -263,6 +263,13 @@ export type JobsFileText = components["schemas"]["JobsFileText"];
 /** POST /api/umbrella/jobs-files: where the jobs file was written. */
 export type JobsFileWritten = components["schemas"]["JobsFileWritten"];
 
+/** GET /api/umbrella/sync: whether `sbatchman sync` can run, and which sync blocks it would push. */
+export type SyncStatus = components["schemas"]["SyncStatus"];
+
+/** POST /api/umbrella/sync: what one run did (a failed block is in `blocks`, not an HTTP error). */
+export type SyncResult = components["schemas"]["SyncResult"];
+export type SyncBlockResult = components["schemas"]["SyncBlockResult"];
+
 // -- The umbrella's configs template (Configs tab) -----------------
 
 /** GET/PUT /api/umbrella/configs: the template's cluster blocks and what is wrong in it. */
