@@ -57,7 +57,7 @@ test("open the dashboard, write a jobs file, open it, edit a config, see the nex
     const writeBar = page.getByRole("region", { name: "Write to umbrella" });
     await writeBar.getByLabel("Benchmark folder").fill("blink");
 
-    const group = page.locator("section.card").first();
+    const group = page.getByRole("region", { name: "Group", exact: true });
     await group.getByLabel(/^Tag/).fill(TAG);
     await group.getByLabel(/^SbatchMan config/).fill(CONFIG);
     await group.getByLabel(/^Nodes/).fill("{nodes}");
@@ -138,8 +138,7 @@ test("open the dashboard, write a jobs file, open it, edit a config, see the nex
     await page.getByRole("link", { name: "SbatchMan", exact: true }).click();
     await expect(page.getByPlaceholder("e.g. run_{nodes}")).toHaveValue(TAG);
     await page
-      .locator("section.card")
-      .first()
+      .getByRole("region", { name: "Group", exact: true })
       .getByLabel(/^Processes per node/)
       .fill("8");
     await writeBar.getByRole("button", { name: "Save jobs file" }).click();

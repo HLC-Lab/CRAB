@@ -45,11 +45,10 @@ const showSamples = computed(() => props.samples.length > 0 && /\{[^}]+\}/.test(
 
 <template>
   <div class="grid">
-    <label
+    <label title="Names the jobs. {var} allowed."
       >Tag <input v-model="tagModel" placeholder="e.g. run_{nodes}" />
-      <small>Names the jobs. {var} allowed.</small>
     </label>
-    <label
+    <label :title="CONFIG_HINT"
       >SbatchMan config
       <input
         v-model="configNameModel"
@@ -60,34 +59,34 @@ const showSamples = computed(() => props.samples.length > 0 && /\{[^}]+\}/.test(
       <datalist id="sbatchman-config-names">
         <option v-for="n in configNames ?? []" :key="n" :value="n" />
       </datalist>
-      <small
-        >{{ CONFIG_HINT }}
-        <RouterLink :to="configsTo" class="configs-link">Edit configs</RouterLink></small
-      >
     </label>
     <label>Nodes <input v-model="d.numnodes" placeholder="e.g. {nodes}" /> </label>
     <label>Processes per node <input v-model="d.ppn" /> </label>
   </div>
 
-  <p v-if="showSamples" class="samples">
-    Sample tags: <span v-for="(s, i) in samples" :key="i" class="chip">{{ s }}</span>
+  <p class="line">
+    <template v-if="showSamples"
+      ><span class="samples">{{ samples.join(" · ") }}</span> ·
+    </template>
+    <RouterLink :to="configsTo" class="configs-link">Edit configs</RouterLink>
   </p>
 </template>
 
 <style scoped>
 .grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1.4fr 1.4fr 0.7fr 0.9fr;
   gap: 0.9rem;
 }
 .grid label {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.2rem;
   color: var(--text2);
-  font-size: var(--t-md);
+  font-size: var(--t-sm);
 }
 input {
+  width: 100%;
   background: var(--bg2);
   border: 1px solid var(--border);
   color: var(--text);
@@ -100,29 +99,15 @@ input:focus {
   outline: none;
   border-color: var(--accent);
 }
-small {
-  color: var(--text3);
-  font-size: var(--t-sm);
-}
 .configs-link {
   color: var(--accent);
   white-space: nowrap;
 }
-
-.samples {
-  color: var(--text2);
+/* The sample tags and the link to the configs: one muted line. */
+.line {
+  margin: 0;
+  color: var(--text3);
   font-size: var(--t-sm);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-}
-.chip {
   font-family: var(--mono);
-  background: var(--bg2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0.05rem 0.5rem;
-  color: var(--text);
 }
 </style>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // SbatchMan campaign authoring: a rail with the Jobs file settings entry and the
-// job groups, the selected group as three numbered cards (1 Group, 2 Variables,
-// 3 Experiment: the CRAB experiment template via the now-decoupled
+// job groups, the selected group as three plain sections (Group, Variables,
+// Experiment: the CRAB experiment template via the now-decoupled
 // ExperimentPane/AllocationEditor), a live YAML preview, and writing it to
 // the local umbrella clone (ADR-048). Launching is SbatchMan's job (ADR-026): this view never
 // triggers `sbatchman launch`.
@@ -36,6 +36,12 @@ const experiment = computed(() => group.value?.draft.experiments[0]);
 const varRows = computed(() =>
   variableRows(store.campaign, store.campaign.groups[store.selected] ?? store.campaign.groups[0]),
 );
+
+// The selected group's job count (the same number the rail shows), as the Variables aside.
+const jobsLabel = computed(() => {
+  const n = store.jobsForGroup(store.selected);
+  return `${n} job${n === 1 ? "" : "s"}`;
+});
 
 const showPreview = ref(true);
 
@@ -120,7 +126,7 @@ function confirmRemoveGroup(): void {
         </SectionCard>
 
         <template v-else-if="group">
-          <SectionCard :n="1" title="Group">
+          <SectionCard title="Group" headless>
             <GroupBasics
               :tag="group.tag"
               :config-name="group.configName"
@@ -132,11 +138,7 @@ function confirmRemoveGroup(): void {
               @update:configName="group.configName = $event"
             />
           </SectionCard>
-          <SectionCard
-            :n="2"
-            title="Variables"
-            subtitle="Every combination of values becomes one job"
-          >
+          <SectionCard title="Variables" :aside="jobsLabel">
             <VariablesCard
               :group-variables="group.variables"
               :shared="varRows.shared"
@@ -144,7 +146,7 @@ function confirmRemoveGroup(): void {
               @replace="store.replaceForGroup"
             />
           </SectionCard>
-          <SectionCard v-if="experiment" :n="3" title="Experiment">
+          <SectionCard v-if="experiment" title="Experiment">
             <ExperimentPane
               :experiment="experiment"
               :exp-index="0"
@@ -270,8 +272,5 @@ function confirmRemoveGroup(): void {
 }
 .pane {
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
 }
 </style>

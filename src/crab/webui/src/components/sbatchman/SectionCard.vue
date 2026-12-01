@@ -1,20 +1,20 @@
 <script setup lang="ts">
-// One numbered card of the SbatchMan page: a header (step number, title, optional one-line
-// subtitle) over a body. The number is left out for cards that are not a step.
+// One plain section of the SbatchMan page: a heading with an optional muted aside on the right
+// (e.g. "8 jobs"), the content, and a hairline under it (none under the last section). `headless`
+// leaves the heading out (the first section is self-evident); the title still names the region.
 defineProps<{
   title: string;
-  subtitle?: string;
-  n?: number;
+  aside?: string;
+  headless?: boolean;
 }>();
 </script>
 
 <template>
-  <section class="card">
-    <header class="head">
-      <span v-if="n !== undefined" class="n">{{ n }}</span>
-      <h2>{{ title }}</h2>
-      <p v-if="subtitle">{{ subtitle }}</p>
-    </header>
+  <section class="sec" :aria-label="title">
+    <h2 v-if="!headless">
+      {{ title }}
+      <span v-if="aside" class="aside">{{ aside }}</span>
+    </h2>
     <div class="body">
       <slot />
     </div>
@@ -22,43 +22,34 @@ defineProps<{
 </template>
 
 <style scoped>
-.card {
-  background: var(--bg1);
-  border: 1px solid var(--border);
-  border-radius: var(--r2);
-  overflow: hidden;
+.sec {
   min-width: 0;
-}
-.head {
-  display: flex;
-  align-items: baseline;
-  gap: 0.7rem;
-  padding: 0.65rem 1.1rem;
-  background: var(--bg2);
+  padding: 0 0 1.4rem;
+  margin-bottom: 1.4rem;
   border-bottom: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
 }
-.n {
-  font-family: var(--sans);
-  font-weight: 800;
-  color: var(--accent);
-  font-size: var(--t-md);
+.sec:last-child {
+  margin-bottom: 0;
+  border-bottom: none;
 }
 h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  margin: 0 0 0.7rem;
   font-family: var(--sans);
   font-size: var(--t-lg);
   font-weight: 700;
   color: var(--text);
 }
-p {
-  margin: 0 0 0 auto;
-  color: var(--text3);
+.aside {
+  margin-left: auto;
+  font-family: var(--mono);
   font-size: var(--t-sm);
-  font-family: var(--sans);
-  text-align: right;
+  font-weight: 400;
+  color: var(--text3);
 }
 .body {
-  padding: 1.1rem;
   display: flex;
   flex-direction: column;
   gap: 1rem;

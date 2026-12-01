@@ -24,7 +24,7 @@ test("validate, fix, save, replace and open a jobs file", async ({ page }) => {
   await page.keyboard.press("Escape");
 
   // Fill the group: tag, SbatchMan config, nodes, one app with a wrapper path.
-  await expect(page.getByText("Sample tags:")).toHaveCount(0); // no {var} in the tag yet
+  await expect(page.locator(".samples")).toHaveCount(0); // no {var} in the tag yet
   await page.getByPlaceholder("e.g. run_{nodes}").fill("e2e_{nodes}");
   await page.getByLabel("SbatchMan config").fill("cpu");
   await page.getByPlaceholder("e.g. {nodes}", { exact: true }).fill("{nodes}");
@@ -33,7 +33,7 @@ test("validate, fix, save, replace and open a jobs file", async ({ page }) => {
   await varRow.getByPlaceholder("name").fill("nodes");
   await varRow.getByPlaceholder("values, comma separated").fill("2, 4");
   await varRow.getByPlaceholder("values, comma separated").blur();
-  await expect(page.getByText("Sample tags:")).toBeVisible();
+  await expect(page.locator(".samples")).toContainText("e2e_2 · e2e_4");
   await page.getByRole("button", { name: "+ Add app" }).click();
   await page.getByTitle("Choose or change the wrapper").click();
   await page.getByPlaceholder(/Search wrappers/).fill("fixture/path_app.py");
@@ -126,11 +126,12 @@ test("shared variables are edited in Jobs file settings and read only in the gro
   const campaignEntry = rail.locator("li", { hasText: "Jobs file settings" });
   const groupEntry = rail.locator("li", { hasText: "untitled group" });
 
-  // Three numbered cards for the selected group, in order.
-  const cards = page.locator("section.card");
+  // Three plain sections for the selected group, in order; the first has no heading.
+  const cards = page.locator("section.sec");
   await expect(cards).toHaveCount(3);
-  await expect(cards.nth(0)).toContainText("Group");
+  await expect(cards.nth(0)).toHaveAttribute("aria-label", "Group");
   await expect(cards.nth(1)).toContainText("Variables");
+  await expect(cards.nth(1)).toContainText(/\d+ jobs?/);
   await expect(cards.nth(2)).toContainText("Experiment");
   await expect(groupEntry).toHaveClass(/on/);
   await expect(campaignEntry).not.toHaveClass(/on/);
