@@ -376,6 +376,17 @@ export interface WrapperSummary {
 export interface WrapperSource {
   relpath: string;
   code: { text: string; truncated: boolean };
+  /** Of the text above; only the local target returns it (the editor sends it back with a save). */
+  sha256?: string;
+}
+
+/** PUT /api/wrappers/local/source: the new text and the sha256 of the text it replaces. */
+export type WrapperSourceEdit = components["schemas"]["WrapperSourceEdit"];
+
+/** The answer of that PUT: the saved path and the sha256 of the text now on disk. */
+export interface WrapperSourceSaved {
+  relpath: string;
+  sha256: string;
 }
 
 /** One sample case's result (`crab wrappers test --json`); `wrapper` is "" for an unreadable case. */

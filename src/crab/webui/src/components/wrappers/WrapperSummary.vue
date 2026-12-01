@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The Library's right column: what the selected wrapper is, what it measures and how it runs on
-// the shown target, its keys, its sample cases with a Test button, and its source (read-only).
+// the shown target, its keys, its sample cases with a Test button, and its source (read-only, or
+// editable for a wrapper in this laptop's local/wrappers).
 // Everything comes from the target's own crab (`wrappers show`, `show --source`, `test`); Import
 // binary reuses the form of the Status tab.
 import { computed, ref, watch } from "vue";
@@ -18,6 +19,7 @@ import {
 import { canImport, shortSha } from "@/lib/wrappers";
 import { useWrappersStore } from "@/stores/wrappers";
 import ImportBinaryForm from "./ImportBinaryForm.vue";
+import WrapperSourceEditor from "./WrapperSourceEditor.vue";
 
 const props = defineProps<{
   target: WrapperTarget;
@@ -239,12 +241,13 @@ function errorText(e: WrappersError): string {
             {{ partError(sourceError) }}
           </p>
           <p v-else-if="!source" class="quiet">Loading the source…</p>
-          <template v-else>
-            <pre class="code" aria-label="Source"><code>{{ source.code.text }}</code></pre>
-            <p v-if="source.code.truncated" class="quiet">
-              Only the first 256 KiB are shown; the file is longer.
-            </p>
-          </template>
+          <WrapperSourceEditor
+            v-else
+            :target="target"
+            :relpath="relpath"
+            :source="source"
+            :local="local"
+          />
         </template>
       </section>
     </template>
@@ -378,18 +381,6 @@ section {
 }
 .bad {
   color: var(--danger);
-}
-.code {
-  max-height: 32rem;
-  overflow: auto;
-  padding: 0.75rem 1rem;
-  background: var(--bg1);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  white-space: pre;
-  overflow-wrap: normal;
-  color: var(--text);
-  font-size: 0.9em;
 }
 .btn:disabled {
   opacity: 0.6;

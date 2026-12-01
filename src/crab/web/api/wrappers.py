@@ -9,18 +9,28 @@ Remotes routes that would have connected one are unmounted. Runs
 
 from __future__ import annotations
 
+import ast
+import hashlib
+import os
 import shlex
+import stat
+import tempfile
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from crab.cli.progress import stage
+from crab.cli.wrappers_catalog import is_wrapper_relpath
+from crab.cli.wrappers_show import SOURCE_CAP
+from crab.core.wrapper_paths import wrapper_search_path
 from crab.web.api.local import _LOCAL_PROFILE
 from crab.web.connections.transport import LocalTransport, Transport
 from crab.web.errors import (
     ConflictError,
     CrabOutdatedError,
+    CrabWebError,
     InputError,
     NotFoundError,
     RemoteCommandError,
@@ -39,6 +49,21 @@ _MAX_RELPATH = 512
 class WrapperTest(BaseModel):
     # An app folder name, never an option: `crab wrappers test` takes it as a positional argument.
     app: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$", max_length=64)
+
+
+class WrapperSourceEdit(BaseModel):
+    """A new text for a wrapper in `local/wrappers`, with the sha256 of the text it replaces."""
+
+    relpath: str
+    text: str
+    sha: str
+
+
+class SaveError(CrabWebError):
+    """The edited wrapper could not be written (disk full, no permission)."""
+
+    code = "save_error"
+    http_status = 500
 
 
 class ReceiptImport(BaseModel):
@@ -237,7 +262,105 @@ async def wrappers_source(target: str, request: Request, relpath: str = Query())
             f"{where} crab does not return a wrapper's source. Update it there (crab update), "
             "then retry."
         )
-    return {"relpath": data.get("relpath", checked), "code": code}
+    answer: dict = {"relpath": data.get("relpath", checked), "code": code}
+    if target == _LOCAL_TARGET and isinstance(code.get("text"), str):
+        # What the editor sends back with a save, so an edit made on an older text is refused.
+        answer["sha256"] = _sha256(code["text"].encode("utf-8"))
+    return answer
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _local_wrapper_file(relpath: str) -> Path:
+    """The real file `relpath` names in `local/wrappers` (symlinks resolved, kept inside it).
+
+    Raises:
+        InputError: not a wrapper `.py` path, a shipped wrapper, or it resolves outside the folder.
+        NotFoundError: no such file anywhere on the search path.
+    """
+    if not is_wrapper_relpath(Path(relpath)):
+        raise InputError("Only a wrapper's .py file can be saved here (not a _helper or a sample).")
+    local_dir, *shipped_dirs = (Path(folder) for folder in wrapper_search_path())
+    try:
+        folder = local_dir.resolve(strict=True)
+        real = (folder / relpath).resolve(strict=True)
+    except (OSError, RuntimeError):
+        if any((shipped / relpath).is_file() for shipped in shipped_dirs):
+            raise InputError(
+                f"{relpath} is a shipped wrapper and is never edited in place. Copy it into "
+                "local/wrappers (same path) and edit the copy."
+            ) from None
+        raise NotFoundError(
+            f"No wrapper {relpath} in local/wrappers. Saving never creates a file."
+        ) from None
+    if not real.is_relative_to(folder):
+        raise InputError(f"{relpath} points outside local/wrappers and is not saved.")
+    if not real.is_file():
+        raise NotFoundError(f"No wrapper {relpath} in local/wrappers. Saving never creates a file.")
+    return real
+
+
+def _write_atomically(real: Path, data: bytes) -> None:
+    """Replace `real` with `data` through a temp file next to it, keeping its mode.
+
+    Raises:
+        SaveError: the file could not be written; the original is untouched and no temp file stays.
+    """
+    tmp_name = ""
+    try:
+        fd, tmp_name = tempfile.mkstemp(dir=real.parent, prefix=".crab-edit-", suffix=".tmp")
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.chmod(tmp_name, stat.S_IMODE(real.stat().st_mode))
+        os.replace(tmp_name, real)
+    except OSError as exc:
+        if tmp_name:
+            Path(tmp_name).unlink(missing_ok=True)
+        raise SaveError(
+            f"Could not save {real.name}: {exc.strerror or exc}. The file is unchanged."
+        ) from exc
+
+
+@router.put("/api/wrappers/local/source")
+async def wrappers_save_source(body: WrapperSourceEdit) -> dict:
+    """Save a new text for a wrapper in this laptop's `local/wrappers` (never a cluster, never shipped).
+
+    Refused with the file untouched when the path leaves `local/wrappers`, the file is missing
+    (nothing is created), the text is over the engine's source cap or does not parse as Python,
+    or the file no longer matches `sha` (the sha256 the source route returned; 409).
+    """
+    relpath = _check_relpath(body.relpath)
+    real = _local_wrapper_file(relpath)
+    try:
+        data = body.text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise InputError("The text is not valid Unicode and cannot be saved.") from None
+    if len(data) > SOURCE_CAP:
+        raise InputError(
+            f"The text is too big ({len(data) // 1024} KiB; the limit is {SOURCE_CAP // 1024} KiB)."
+        )
+    current = real.read_bytes()
+    if len(current) > SOURCE_CAP:
+        raise InputError(f"{relpath} is too big to edit here ({SOURCE_CAP // 1024} KiB limit).")
+    try:
+        current.decode("utf-8")
+    except UnicodeDecodeError:
+        raise InputError(f"{relpath} is not UTF-8 text and is not edited here.") from None
+    if _sha256(current) != body.sha:
+        raise ConflictError(
+            f"{relpath} changed on disk since you opened it. Reload it, then redo the edit."
+        )
+    try:
+        ast.parse(body.text, filename=relpath)
+    except SyntaxError as exc:
+        where = f"line {exc.lineno}" if exc.lineno else "the text"
+        raise InputError(f"Not saved: syntax error at {where}: {exc.msg}.") from exc
+    except (ValueError, RecursionError) as exc:
+        raise InputError(f"Not saved: the text does not parse as Python ({exc}).") from exc
+    _write_atomically(real, data)
+    return {"relpath": relpath, "sha256": _sha256(data)}
 
 
 @router.post("/api/wrappers/{target}/test")

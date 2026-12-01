@@ -3,8 +3,9 @@
 The **Wrappers** page of the web dashboard (`crab web`, see [Installation](installation.md)) shows
 which [wrappers](../glossary.md#wrapper) CRAB can see on this laptop and on each cluster you
 connect, whether their copy is current, what each one measures, and whether its sample cases still
-pass. It does not edit wrappers: you write them in your editor (see
-[Writing a new wrapper](#writing-a-new-wrapper)).
+pass. It can edit a wrapper that lives in this laptop's `local/wrappers` (see
+[Editing a local wrapper](#editing-a-local-wrapper)); it never creates one, so new wrappers are
+written in your editor (see [Writing a new wrapper](#writing-a-new-wrapper)).
 
 Every check runs the `crab` that is installed on the machine in question, so the dashboard shows
 what a run there would see. The [equivalent commands](#the-same-from-the-command-line) are at the end.
@@ -131,8 +132,10 @@ shows:
   shown target and says `N ok`, or `N ok, M failed` with the failing cases, this wrapper's own
   cases first. A wrapper directly in the wrappers folder has no app folder and no Test button.
   Test runs the wrappers' own code on that machine, as listing them does.
-- Source: **Show source** loads the wrapper's file read-only, up to 256 KiB (a note says when the
-  file is longer). A file that is a symlink out of its wrappers folder is refused.
+- Source: **Show source** loads the wrapper's file, up to 256 KiB (a note says when the
+  file is longer). A file that is a symlink out of its wrappers folder is refused. A wrapper in
+  `local/wrappers` on This laptop also has an **Edit** button (see
+  [Editing a local wrapper](#editing-a-local-wrapper)); every other source is read-only.
 
 Samples, Test and Source come from the `crab` on the shown target, so on a cluster they need a
 `crab` that has them; an older one answers `Update crab on <cluster> (crab update) to see this.`
@@ -140,9 +143,29 @@ Samples, Test and Source come from the `crab` on the shown target, so on a clust
 A wrapper that was deleted from the target while the page was open reports that it is no longer
 there. A target with no wrappers says so, and the Status tab can clone or pull them.
 
+## Editing a local wrapper
+
+A wrapper in `local/wrappers` on This laptop can be changed in the dashboard. Open it in the
+Library, click **Show source**, then **Edit**. The source becomes a plain text box (no
+highlighting). **Save** writes the file, **Cancel** drops your changes. Saving is refused, and the
+file stays as it was, when:
+
+- the text does not parse as Python: the message names the line;
+- the file changed on disk after you opened the editor (for example in another editor): reload,
+  then redo the edit;
+- the file is longer than 256 KiB, or the new text would be.
+
+After a save, **Test** runs the sample cases of the wrapper's app folder, the same as the **Test**
+button in the summary, and says `N ok` or `N ok, M failed` next to the button.
+
+There is no **Edit** for a wrapper in your crab-wrappers clone (shipped wrappers: copy the file into
+`local/wrappers` at the same path and edit the copy) or for any wrapper on a cluster: the
+dashboard writes files on this laptop only. Saving never creates a file, and it does not run the
+wrapper; only **Test** does.
+
 ## Writing a new wrapper
 
-The dashboard does not write wrapper files. **New wrapper** (top right of the Library) shows the
+The dashboard does not create wrapper files. **New wrapper** (top right of the Library) shows the
 command that creates them, with a **Copy** button:
 
 ```bash
@@ -171,6 +194,7 @@ when that cluster has the wrapper, and on This laptop otherwise.
 | Library tree | [`crab wrappers list`](../reference/cli.md#crab-wrappers) |
 | Library summary | [`crab wrappers show`](../reference/cli.md#crab-wrappers) |
 | Show source | [`crab wrappers show --source`](../reference/cli.md#crab-wrappers) |
+| Edit, Save | Your editor (no command) |
 | Test | [`crab wrappers test <app> --json`](../reference/cli.md#crab-wrappers) |
 | Save receipt | [`crab receipts set`](../reference/cli.md#crab-receipts-set) |
 | New wrapper | [`crab wrappers new`](../reference/cli.md#crab-wrappers) |

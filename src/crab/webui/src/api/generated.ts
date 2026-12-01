@@ -278,6 +278,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/wrappers/local/source": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Wrappers Save Source
+     * @description Save a new text for a wrapper in this laptop's `local/wrappers` (never a cluster, never shipped).
+     *
+     *     Refused with the file untouched when the path leaves `local/wrappers`, the file is missing
+     *     (nothing is created), the text is over the engine's source cap or does not parse as Python,
+     *     or the file no longer matches `sha` (the sha256 the source route returned; 409).
+     */
+    put: operations["wrappers_save_source_api_wrappers_local_source_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/wrappers/{target}/test": {
     parameters: {
       query?: never;
@@ -1911,6 +1935,18 @@ export interface components {
       /** Context */
       ctx?: Record<string, never>;
     };
+    /**
+     * WrapperSourceEdit
+     * @description A new text for a wrapper in `local/wrappers`, with the sha256 of the text it replaces.
+     */
+    WrapperSourceEdit: {
+      /** Relpath */
+      relpath: string;
+      /** Text */
+      text: string;
+      /** Sha */
+      sha: string;
+    };
     /** WrapperTest */
     WrapperTest: {
       /** App */
@@ -2435,6 +2471,41 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  wrappers_save_source_api_wrappers_local_source_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WrapperSourceEdit"];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {
