@@ -8,8 +8,9 @@
 //           for a run started from this button.
 // Disabled with the backend's reason: the whole text is the tooltip, the inline look also shows
 // its first sentence.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { firstSentence } from "@/lib/sbatchman";
+import { cleanSyncOutput } from "@/lib/umbrellaSync";
 import { useUmbrellaSyncStore } from "@/stores/umbrellaSync";
 
 const props = withDefaults(defineProps<{ variant?: "inline" | "bar" }>(), { variant: "inline" });
@@ -17,7 +18,10 @@ const props = withDefaults(defineProps<{ variant?: "inline" | "bar" }>(), { vari
 const store = useUmbrellaSyncStore();
 const button = computed(() => store.button);
 const summary = computed(() => store.summary);
-const output = computed(() => store.result?.output_tail ?? []);
+// The raw tail is mostly rules and names the login host: show it cleaned (screenshots get shared).
+const output = computed(() =>
+  cleanSyncOutput(store.result?.output_tail ?? [], store.result?.blocks ?? []),
+);
 
 // The reason is shown as text only once the status is known: not while it is still loading.
 const showWhy = computed(
@@ -29,6 +33,14 @@ const showWhy = computed(
 );
 
 const outputOpen = ref(false);
+const outputEl = ref<HTMLElement | null>(null);
+// The line that matters (`✓ <alias> done`) is the last one: open the panel scrolled to its end.
+watch(outputOpen, (open) => {
+  if (!open) return;
+  void nextTick(() => {
+    if (outputEl.value) outputEl.value.scrollTop = outputEl.value.scrollHeight;
+  });
+});
 // A new run starts with the output closed.
 watch(
   () => store.running,
@@ -123,7 +135,9 @@ const barTitle = computed(() => button.value.reason || "Push the umbrella to the
       >
         Output
       </button>
-      <pre v-if="outputOpen && output.length" class="output">{{ output.join("\n") }}</pre>
+      <pre v-if="outputOpen && output.length" ref="outputEl" class="output">{{
+        output.join("\n")
+      }}</pre>
     </template>
 
     <div v-else-if="popOpen && summary" class="pop" role="status">
@@ -140,7 +154,9 @@ const barTitle = computed(() => button.value.reason || "Push the umbrella to the
         </button>
         <button type="button" class="link" @click="popOpen = false">Close</button>
       </div>
-      <pre v-if="outputOpen && output.length" class="output">{{ output.join("\n") }}</pre>
+      <pre v-if="outputOpen && output.length" ref="outputEl" class="output">{{
+        output.join("\n")
+      }}</pre>
     </div>
   </div>
 </template>

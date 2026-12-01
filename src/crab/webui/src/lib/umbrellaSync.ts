@@ -57,3 +57,43 @@ export function summarizeSync(r: SyncResult): SyncSummary {
 export function syncErrorText(code: string, message: string): string {
   return code === "conflict" ? SYNC_BUSY_TEXT : message;
 }
+
+// The Output panel (plan 156 C7): the raw tail of `sbatchman sync` is mostly long rule lines and
+// it names the login host, which ends up in shared screenshots. A rule is a run of box-drawing
+// characters (two or more) or ten or more hyphens.
+const RULE = "(?:[─━═]{2,}|-{10,})";
+const RULE_START = new RegExp(`^\\s*${RULE}\\s*`);
+const RULE_END = new RegExp(`\\s*${RULE}\\s*$`);
+const REMOTE_TARGET = /[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:/g;
+
+/** What cleanSyncOutput needs to know about a block: its alias (a header names it) and cluster. */
+export interface SyncOutputBlock {
+  alias: string;
+  cluster: string;
+}
+
+/**
+ * The output lines made readable: rule lines dropped, a header like "── name ──" reduced to its
+ * text, and `user@host:` masked as `<cluster>:` (`remote:` when the block is not known). The
+ * block is the one the last header names, or the only one there is. The ✓/✗ result lines stay as
+ * they are.
+ */
+export function cleanSyncOutput(lines: string[], blocks: SyncOutputBlock[]): string[] {
+  const out: string[] = [];
+  let section = blocks.length === 1 ? blocks[0].cluster : "remote";
+  for (const line of lines) {
+    if (line.startsWith("✓") || line.startsWith("✗")) {
+      out.push(line);
+      continue;
+    }
+    const text = line.replace(RULE_START, "").replace(RULE_END, "").trim();
+    const isRule = text !== line.trim();
+    if (isRule && text === "") continue;
+    if (isRule) {
+      const named = blocks.find((b) => b.alias === text || b.cluster === text);
+      if (named) section = named.cluster;
+    }
+    out.push((isRule ? text : line).replace(REMOTE_TARGET, `${section}:`));
+  }
+  return out;
+}

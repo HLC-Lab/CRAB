@@ -22,7 +22,7 @@ vi.mock("@/api/client", () => {
 
 import { api, ApiError } from "@/api/client";
 import type { SyncResult, SyncStatus } from "@/api/types";
-import { summarizeSync, syncButtonState, syncErrorText } from "@/lib/umbrellaSync";
+import { cleanSyncOutput, summarizeSync, syncButtonState, syncErrorText } from "@/lib/umbrellaSync";
 import { useUmbrellaSyncStore } from "@/stores/umbrellaSync";
 
 const statusMock = vi.mocked(api.umbrella.syncStatus);
@@ -263,5 +263,74 @@ describe("after a save", () => {
     finish(result());
     await pending;
     expect(s.summary?.ok).toBe(true);
+  });
+});
+
+describe("cleanSyncOutput", () => {
+  const blocks = [{ alias: "a", cluster: "cluster-a" }];
+  const two = [
+    { alias: "a", cluster: "cluster-a" },
+    { alias: "b", cluster: "cluster-b" },
+  ];
+  const RULE = "─".repeat(70);
+
+  it("empty input gives no lines", () => {
+    expect(cleanSyncOutput([], blocks)).toEqual([]);
+    expect(cleanSyncOutput([], [])).toEqual([]);
+  });
+
+  it("drops lines made only of rule characters and spaces", () => {
+    const lines = [
+      RULE,
+      "building file list",
+      "  " + "━".repeat(12) + "  ",
+      "═".repeat(10),
+      "-".repeat(10),
+    ];
+    expect(cleanSyncOutput(lines, blocks)).toEqual(["building file list"]);
+  });
+
+  it("keeps the text of a header line and drops its rules", () => {
+    expect(cleanSyncOutput(["── leonardo ──", `── a ${RULE}`, `b ${RULE}`], blocks)).toEqual([
+      "leonardo",
+      "a",
+      "b",
+    ]);
+  });
+
+  it("leaves short dashes in ordinary text alone", () => {
+    const lines = ["--- not a rule", "sent 12 bytes -- received 3", "a-b-c"];
+    expect(cleanSyncOutput(lines, blocks)).toEqual(lines);
+  });
+
+  it("masks user@host: with the cluster name when there is one block", () => {
+    expect(cleanSyncOutput(["sending to name@login.example.org:~/umbrella"], blocks)).toEqual([
+      "sending to cluster-a:~/umbrella",
+    ]);
+  });
+
+  it("masks with the cluster of the header section above when there are several blocks", () => {
+    const lines = [
+      `── b ${RULE}`,
+      "rsync x me@host-b.example.org:~/u",
+      `── a ${RULE}`,
+      "rsync y me@host-a.example.org:~/u",
+    ];
+    expect(cleanSyncOutput(lines, two)).toEqual([
+      "b",
+      "rsync x cluster-b:~/u",
+      "a",
+      "rsync y cluster-a:~/u",
+    ]);
+  });
+
+  it("masks with remote: when the cluster is not known", () => {
+    expect(cleanSyncOutput(["to me@login.example.org:~/x"], two)).toEqual(["to remote:~/x"]);
+    expect(cleanSyncOutput(["to me@login.example.org:~/x"], [])).toEqual(["to remote:~/x"]);
+  });
+
+  it("leaves the done and failed lines untouched", () => {
+    const lines = ["✓ umbrella done", "✗ a failed: me@login.example.org: denied"];
+    expect(cleanSyncOutput(lines, blocks)).toEqual(lines);
   });
 });
