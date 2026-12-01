@@ -31,7 +31,7 @@ A jobs file is a YAML file that SbatchMan reads. CRAB never reads it: the `prepr
 
 SbatchMan replaces `{var}` in `tag`, `preprocess` and `command`. It does not replace `{EXP_DIR}`: write the shell variable `$SBATCHMAN_JOB_DIR` for the job folder.
 
-`variables` can also sit under a job (`jobs[].variables`). A job's own name replaces the shared values of the same name, whole; the other shared names still apply. SbatchMan sweeps only the variables a job references as `{name}` and ignores the rest. In the dashboard, shared variables are edited once, in the jobs file settings. Each group's Variables card shows them read only, marked "used", "not used here" or "replaced here". **Replace for this group** copies one into the group's own list; removing that copy brings the shared one back. A variable marked "not used here" is only a hint: it never blocks writing.
+`variables` can also sit under a job (`jobs[].variables`). A job's own name replaces the shared values of the same name, whole; the other shared names still apply. SbatchMan sweeps only the variables a job references as `{name}` and ignores the rest. In the dashboard, shared variables are edited once, under **Jobs file settings**. A group's **Variables** section lists them first, read only and marked `shared`, then the group's own variables. **Replace for this group** shows on a shared row when you hover it or focus it with the keyboard: it copies the variable into the group's own list, and the shared row is then struck through and marked `replaced here`. Removing that copy brings the shared one back. Hover a variable to see whether the group uses it (`used` or `not used here`). `not used here` is only a hint: it never blocks writing.
 
 Write the heredoc marker quoted (`<<'JSON'`) so the shell leaves the JSON as it is. The QE examples leave it unquoted, so the shell expands `$CRAB_ROOT` inside the JSON.
 
@@ -180,44 +180,50 @@ Start crab web from the umbrella folder after source env.sh.` and their buttons 
 
 ### Write a jobs file
 
-The SbatchMan page builds a jobs file ([Jobs file keys](#jobs-file-keys)) and saves it into the clone. The bar at the top has:
+The SbatchMan page builds a jobs file ([Jobs file keys](#jobs-file-keys)) and saves it into the clone. The list on the left has **Jobs file
+settings** and the job groups; **+** adds a group. A group has three sections: **Group** (the tag, the SbatchMan config, the node count and the
+processes per node), **Variables** and **Experiment**. The experiment's name and description sit under **Advanced**. A YAML preview shows the file
+as it will be written, with the job count. The bar at the top has:
 
 | Control | What it does |
 |---|---|
 | **+ New** | Starts an empty jobs file. When you have unsaved changes it asks before discarding them. |
 | **Open…** | Lists the clone's `benchmarks/<folder>/*.yaml` files by folder, with a search box. Click one to load it into the editor. |
 | **Jobs file name** | The name of the file. It becomes the file name: lower case, runs of other characters turned into `-`, plus `.yaml`. The default is `jobs`. |
+| **Benchmark folder** | At the right end of the bar, a field between `benchmarks/` and `/`. It names the folder under `benchmarks/` that gets the file. |
+| **Save jobs file** | Writes the file into that folder. |
 
-The bar under the editor has the **Benchmark folder** and **Save jobs file**:
-
-- **Benchmark folder** names the folder under `benchmarks/` that gets the file. The existing folders are suggested, and it starts on
-  the first one. A new name creates the folder.
-- **Save jobs file** writes `<umbrella>/benchmarks/<folder>/<name>.yaml`. The page then shows the path it wrote.
+- The existing folders are suggested in the **Benchmark folder** field. When it is empty, the file goes into the first folder of the list
+  (alphabetical order), and the grey text in the field is that folder. A new name creates the folder. Hover `benchmarks/` to see the full path
+  on this laptop.
+- **Save jobs file** writes `<umbrella>/benchmarks/<folder>/<name>.yaml`.
   Saving the file you opened, or the one you saved a moment ago, replaces it without a question. A name that another file already has asks
   `This file already exists in the umbrella.` with a **Replace** button.
+- While the jobs file has problems, **Save jobs file** is disabled and a `N problems` link next to it lists them.
 - The file starts with `configs: ../../.local/configs.yaml`, the filled copy of the template, as seen from the benchmark folder. An
   older umbrella with a single template such as `leonardo.yaml` gets `../../.local/<template name>`. The **Configs file** field in the
   Jobs file settings overrides it.
-- The **SbatchMan config** field suggests the config names of every cluster block of the template. It accepts any name. **Edit configs** under
-  it opens that config on the [Configs tab](#edit-the-configs). Your jobs file stays as it is when you come back.
+- The **SbatchMan config** field suggests the config names of every cluster block of the template. It accepts any name. **Edit configs**, under
+  the group's fields, opens that config on the [Configs page](#edit-the-configs). Your jobs file stays as it is when you come back.
 
 The dashboard only writes inside the clone's `benchmarks/`, `configs/` and `site/` folders. A folder name that is not one plain name, or a
 path that leads out of the clone through a symbolic link, is refused.
 
-After a save the page says `Not launched yet.` and the next steps:
+After a save the bar shows a **Saved** block: `Saved <path>` (the path inside the clone), the **Sync now** button, and the next steps, one
+command per line. A line starts with where to run it, then the command, then a copy icon:
 
-1. On this laptop, in the umbrella folder: `sbatchman sync`. The **Sync now** button next to it runs it for you.
-2. A new folder only: on the cluster, in the umbrella folder, run `./install.sh` once, so SbatchMan knows the folder.
-3. On the cluster, in the umbrella folder: `cd benchmarks/<folder> && sbatchman launch -f <file> --dry-run`, then run it again without `--dry-run`.
-   `--dry-run` lists the jobs without submitting them.
+1. `laptop` `sbatchman sync`. The **Sync now** button next to the path runs it for you.
+2. `cluster, once` `./install.sh`. This line shows only when the save created a new folder, so SbatchMan knows the folder.
+3. `cluster` `cd benchmarks/<folder> && sbatchman launch -f <file> --dry-run`. `--dry-run` lists the jobs without submitting them.
+4. `sbatchman launch -f <file>`, the same command without `--dry-run`.
 
-Each command has a copy icon after it. Click it to copy the command: the icon shows a check and `Copied` for two seconds. When the browser
-blocks the clipboard, the command is selected instead and the icon says `Select and copy`, so you can press Ctrl+C. A lone flag such as
-`--dry-run` has no icon.
+Run the cluster commands in the umbrella folder. Click a copy icon to copy the command: the icon shows a check and `Copied` for two seconds.
+When the browser blocks the clipboard, the command is selected instead and the icon says `Select and copy`, so you can press Ctrl+C. The next
+change to the jobs file, its name or its folder clears the block, because it no longer describes what is in the clone.
 
 #### Sync now
 
-**Sync now** pushes the umbrella clone to your clusters. It appears in three places: the top bar, the **Saved** notice under the jobs file bar,
+**Sync now** pushes the umbrella clone to your clusters. It appears in three places: the top bar, the **Saved** block of the SbatchMan page,
 and the **Saved** line of the Configs page. All three share one state, so they show the same progress and the same result.
 
 - It runs `sbatchman sync --backend rsync --clusters <cluster> --aliases <alias>` in the umbrella folder, once for each sync block of
@@ -251,7 +257,7 @@ Edit such a file by hand.
 
 #### Jobs file settings
 
-The settings card holds the **Configs file** override, the shared variables, and two **Run files** checkboxes, both checked by default, that are
+**Jobs file settings**, the first entry of the left list, holds the **Configs file** override, the **Shared variables**, and two **Run files** checkboxes, both checked by default, that are
 saved with the jobs file. Unchecking **Keep run files** writes `retain_files: false` into the `global_options` of every group, so a successful
 run's `run_<n>/` folder is deleted. Unchecking **Save app output** writes `save_app_output: false` there, so the apps' stdout and stderr are not
 saved under `logs/run_<n>/`. A checked box writes nothing: a value a group sets itself, in its config or in an experiment's local options, stands.
@@ -264,19 +270,26 @@ it as a problem. Every other group keeps the quoted `<<'JSON'` form.
 
 #### Pick a wrapper
 
-An app's **Choose wrapper…** lists the wrappers of this laptop, the same list as the Wrappers tab: `sbatchman sync` ships these wrappers to the
+An app's **Choose wrapper…** lists the wrappers of this laptop, the same list as the [Wrappers page](#the-wrappers-page): `sbatchman sync` ships these wrappers to the
 cluster. A wrapper that is not registered on this machine is hidden until you untick **Registered only**, and has **Register binary** next to it.
-An app row says `Not registered on this machine` only for the wrapper it uses, and the Wrappers tab warns only about the wrappers the open jobs file
+An app row says `Not registered on this machine` only for the wrapper it uses, and the Wrappers page warns only about the wrappers the open jobs file
 uses. A path that is in no list can be typed into the search box. On a fresh laptop, where no wrapper is registered yet, the picker
 lists every wrapper whatever **Registered only** says, and notes `No wrapper is registered on this laptop yet: showing all.`
 
 ### Edit the configs
 
-The **Configs** page edits the umbrella's configs template, with one tab for each cluster block. The path of the file is shown under the title.
+The **Configs** page edits the umbrella's configs template, with one tab for each cluster block. The top row has **Save configs**, **Discard**,
+a status (`Unsaved changes`, or the number of problems to fix before saving) and, at the right end, the path of the file. **Discard** drops your
+unsaved edits.
 
-- Each config has a form: `Name`, `Nodes`, `GPUs per node`, `Time` (`[D-]HH:MM:SS`), `Exclusive nodes`, `Modules` and `Environment`, one entry per line, and `Partition` and `QoS` when the block uses them. **+ Add config** adds
-  one, and **Remove** deletes one. A value that holds a `<TOKEN>` (`<YOUR_ACCOUNT>`, `<CRAB_DIR>`) is shown read only: `install.sh` fills it.
-- `variables.nodes` is the list of values `{nodes}` takes in config names. A config name with `{nodes}` needs it.
+- Under the tabs, one muted line shows what every config of the selected block shares (`key=value`, read only) and the **Node counts** field.
+  **Node counts** is `variables.nodes`: the values `{nodes}` takes in config names, comma separated, for every cluster. A config name with `{nodes}`
+  needs it.
+- Each config has a form: `Name`, `Nodes`, `GPUs`, `Time` (`[D-]HH:MM:SS`), `Exclusive`, `Modules` and `Environment` (one entry per line,
+  `NAME=value` for the environment), and `Partition` and `QoS` when the block uses them. Some labels show a hint when you hover them. **+ Add config** adds
+  one. **Remove** deletes one: it shows when you hover the config or focus it with the keyboard. A value that holds a `<TOKEN>` (`<YOUR_ACCOUNT>`,
+  `<CRAB_DIR>`) is shown read only: `install.sh` fills it. An ⓘ mark next to the config's name says which fields are locked and which keys the
+  form leaves to the file.
 - A config can set only the keys SbatchMan itself defines for the scheduler. When SbatchMan cannot be imported in the environment
   of `crab web`, the page says the keys are not checked.
 - **Save configs** writes the template back. Comments, order and quoting stay as they were, and only the fields listed here change. When the file changed on disk
@@ -288,6 +301,21 @@ The **Configs** page edits the umbrella's configs template, with one tab for eac
 A new config shows up in the SbatchMan page's config suggestions right after the save. The page then says `Saved <path>. Not on the
 cluster yet:` with a **Sync now** button and the next steps: `sbatchman sync` on this laptop, then `./install.sh` on the cluster, which
 refreshes `.local/configs.yaml` there.
+
+### The Wrappers page
+
+This laptop is the only target here, so the **Wrappers** page has no tabs and no target select. From the top:
+
+- One status line: the short commit and the subject of this laptop's crab-wrappers clone, how it compares with GitHub (`up to date`,
+  `3 commits behind`, `not cloned yet`), a **Pull** button (**Clone** when there is no clone yet) when that makes sense, when GitHub was last asked
+  with a **Check again** link, and **New wrapper**. The result of a pull shows under the line.
+- What needs a look, and nothing when all is fine: a red `Cannot load:` row for each wrapper that does not import, and one box for the wrappers
+  the open jobs file uses and that are not registered, with **Import binary** when the wrapper has a benchmark id. An unregistered wrapper that the
+  jobs file does not use is normal and not listed there.
+- The library: **Registered only** on top of the tree of wrappers, and the summary of the selected wrapper at its right.
+
+[Wrappers in the web dashboard](dashboard-wrappers.md) explains the tree, the summary, **Test** and the editing of a local wrapper; its
+**Status** and **Library** tabs and **Showing** select belong to the full dashboard.
 
 ## Troubleshooting
 

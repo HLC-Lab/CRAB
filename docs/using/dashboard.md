@@ -6,8 +6,9 @@
     (write a jobs file), **Configs** (edit the SbatchMan configs template) and **Wrappers**, plus a
     **Sync now** button that runs `sbatchman sync` for you. The
     sections of this guide on connecting a cluster, the Author, Jobs and Results pages, and the files
-    they keep do not apply there. [Start it](#start-it) and the Wrappers section do. For that line,
-    read [Using CRAB with SbatchMan](sbatchman-integration.md#the-dashboard).
+    they keep do not apply there. [Start it](#start-it) and the Wrappers section do, with a simpler
+    Wrappers page ([the Wrappers page on that line](sbatchman-integration.md#the-wrappers-page)). For
+    that line, read [Using CRAB with SbatchMan](sbatchman-integration.md#the-dashboard).
 
 The web dashboard (`crab web`) is a page in your browser for running CRAB on your clusters. It runs
 on your laptop and connects to each cluster over SSH. On the cluster it runs that cluster's own

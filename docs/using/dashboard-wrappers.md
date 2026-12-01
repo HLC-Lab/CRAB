@@ -17,7 +17,8 @@ A target is a place the dashboard looks at wrappers (see the [glossary](../gloss
 - This laptop is the machine running `crab web`. It is always listed and needs no connection.
 - Each cluster profile from the **Remotes** page is a target too. A cluster is listed before you
   connect to it, but its wrappers show only once it is connected. The SbatchMan line (`+sbatchman`
-  releases) has no **Remotes** page, so there this laptop is the only target.
+  releases) has no **Remotes** page, so there this laptop is the only target, and the Wrappers
+  page has no tabs and no **Showing** select ([that page](sbatchman-integration.md#the-wrappers-page)).
 
 Each target has its own crab-wrappers clone (the folder `crab update` manages) and its own
 [receipts](../glossary.md#receipt), so a wrapper can work on one target and fail on another.
