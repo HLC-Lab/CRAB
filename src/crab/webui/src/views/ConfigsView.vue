@@ -3,7 +3,8 @@
 // cluster block. The file is edited line by line by the backend, so its comments stay. A value that
 // holds an install.sh <TOKEN> is read-only. Syncing and launching stay SbatchMan's job (ADR-026):
 // after a save the page only names the next steps. `?cluster=&config=` opens a block and a
-// config (the link from a jobs file group).
+// config (the link from a jobs file group). The page is plain: no title row (the heading is for
+// screen readers only), no helper lines, the shared settings and the node counts on one muted line.
 import { computed, nextTick, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import ConfigCard from "@/components/configs/ConfigCard.vue";
@@ -109,6 +110,15 @@ async function addCluster(): Promise<void> {
   if (await store.addCluster(newName.value, newPartition.value, newQos.value)) closeAdd();
 }
 
+// A shared value on the muted line is one line: a multi-line value reads as a comma list.
+function oneLine(value: string): string {
+  return value
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "")
+    .join(", ");
+}
+
 const status = computed(() => {
   if (store.problemCount > 0)
     return `${store.problemCount} ${store.problemCount === 1 ? "problem" : "problems"} to fix before saving`;
@@ -119,10 +129,7 @@ const status = computed(() => {
 
 <template>
   <section class="configs">
-    <header class="top">
-      <h1>Configs</h1>
-      <code v-if="info?.path" class="path">{{ info.path }}</code>
-    </header>
+    <h1 class="sr-only">Configs</h1>
 
     <p v-if="store.loading && !info" class="muted">Reading the configs file…</p>
     <p v-else-if="store.loadError" class="banner err" role="alert">{{ store.loadError }}</p>
@@ -162,20 +169,14 @@ const status = computed(() => {
           {{ store.saving ? "Saving…" : "Save configs" }}
         </button>
         <button type="button" :disabled="!store.dirty || store.saving" @click="store.discard()">
-          Discard changes
+          Discard
         </button>
         <span v-if="status" class="status" :class="{ bad: store.problemCount > 0 }">{{
           status
         }}</span>
         <span v-if="store.saveError" class="status bad" role="alert">{{ store.saveError }}</span>
+        <code v-if="info.path" class="path">{{ info.path }}</code>
       </div>
-
-      <label v-if="readable" class="nodes"
-        >Node counts (variables.nodes)
-        <input v-model="store.nodesText" placeholder="1, 2, 4, 8" spellcheck="false" />
-        <small v-if="store.nodesProblem" class="err">{{ store.nodesProblem }}</small>
-        <small v-else>The values {nodes} takes in config names, shared by every cluster.</small>
-      </label>
 
       <div class="tabs" role="tablist" aria-label="Clusters">
         <button
@@ -226,23 +227,29 @@ const status = computed(() => {
         </div>
       </form>
 
-      <div v-if="current && readable" class="panel" role="tabpanel" :aria-label="current.name">
-        <details v-if="current.defaults.length" class="defaults">
-          <summary>
-            Shared by every config in {{ current.name }}
-            <span class="muted">({{ current.scheduler || "no scheduler" }}, read-only)</span>
-          </summary>
-          <dl>
-            <template v-for="d in current.defaults" :key="d.key">
-              <dt>{{ d.key }}</dt>
-              <dd>
-                <pre>{{ d.value }}</pre>
-                <span v-if="d.token" class="tag">filled by install.sh</span>
-              </dd>
-            </template>
-          </dl>
-        </details>
+      <div v-if="readable" class="line">
+        <template v-if="current && current.defaults.length">
+          <b>Shared by every config in {{ current.name }}</b>
+          <span>({{ current.scheduler || "no scheduler" }}, read-only):</span>
+          <span
+            v-for="d in current.defaults"
+            :key="d.key"
+            class="kv"
+            :title="d.token ? 'Filled by install.sh' : undefined"
+            >{{ d.key }}=<code>{{ oneLine(d.value) }}</code></span
+          >
+        </template>
+        <label
+          class="nodes"
+          title="The values {nodes} takes in config names, shared by every cluster"
+        >
+          <b>Node counts</b>
+          <input v-model="store.nodesText" placeholder="1, 2, 4, 8" spellcheck="false" />
+        </label>
+        <small v-if="store.nodesProblem" class="err">{{ store.nodesProblem }}</small>
+      </div>
 
+      <div v-if="current && readable" class="panel" role="tabpanel" :aria-label="current.name">
         <ul ref="cards" class="cards">
           <li v-for="(form, i) in forms" :id="`config-${i}`" :key="form.index ?? `new-${i}`">
             <ConfigCard
@@ -270,17 +277,16 @@ const status = computed(() => {
   height: calc(100vh - 48px - 2.4rem);
   overflow: auto;
 }
-.top {
-  display: flex;
-  align-items: baseline;
-  gap: 0.9rem;
-  margin-bottom: 0.9rem;
-}
-h1 {
-  font-size: var(--t-xl);
-  font-family: var(--sans);
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 .path {
+  margin-left: auto;
   color: var(--text3);
   font-size: var(--t-sm);
 }
@@ -374,15 +380,6 @@ button.primary {
   color: var(--danger);
   white-space: pre-line;
 }
-.nodes {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  max-width: 28rem;
-  margin-bottom: 1rem;
-  color: var(--text2);
-  font-size: var(--t-md);
-}
 input {
   background: var(--bg2);
   border: 1px solid var(--border);
@@ -453,44 +450,41 @@ small.err {
   gap: 0.5rem;
   flex: 1 1 100%;
 }
-.defaults {
-  margin-bottom: 1rem;
-  color: var(--text2);
-}
-.defaults summary {
-  cursor: pointer;
-}
-.defaults dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.2rem 1rem;
-  margin: 0.5rem 0 0 1rem;
-  font-size: var(--t-md);
-}
-.defaults dt {
-  color: var(--text3);
-}
-.defaults dd {
+/* The shared settings and the node counts: one muted line. */
+.line {
   display: flex;
-  gap: 0.6rem;
+  flex-wrap: wrap;
   align-items: baseline;
-}
-.defaults pre {
-  font-family: var(--mono);
-  white-space: pre-wrap;
-}
-.tag {
-  font-size: var(--t-sm);
+  gap: 0.2rem 0.6rem;
+  margin: 0 0 1.1rem;
   color: var(--text3);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0 0.5rem;
+  font-size: var(--t-sm);
+}
+.line b {
+  color: var(--text2);
+  font-weight: 500;
+}
+.kv code {
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+.kv[title] {
+  text-decoration: underline dotted;
+}
+.nodes {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.nodes input {
+  width: 9rem;
+  padding: 0.1rem 0.4rem;
+  font-size: var(--t-sm);
 }
 .cards {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
   margin-bottom: 1rem;
 }
 .addcfg {
