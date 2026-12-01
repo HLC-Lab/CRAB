@@ -225,6 +225,17 @@ export interface PickerOptions {
   keep: string[];
 }
 
+/** The filter the picker applies, given the box. With a loaded list and no registered wrapper
+ * (a fresh laptop) the filter would hide nothing useful, so it is off and `none` asks for a note;
+ * the box itself stays as the viewer set it. */
+export function pickerFilter(
+  wrappers: WrapperEntry[],
+  registeredOnly: boolean,
+): { registeredOnly: boolean; none: boolean } {
+  const none = registeredOnly && wrappers.length > 0 && !wrappers.some(isRegistered);
+  return { registeredOnly: registeredOnly && !none, none };
+}
+
 /** The picker's rows grouped by suite (suites and rows in path order), and how many matching
  * wrappers "Registered only" hid. The search matches the path, the benchmark id and the suite,
  * ignoring case. Like the Library, the filter hides the unregistered wrappers of a suite that has

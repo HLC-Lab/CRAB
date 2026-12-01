@@ -8,7 +8,7 @@ import { computed, ref } from "vue";
 import ModalDialog from "@/components/ModalDialog.vue";
 import ImportBinaryForm from "@/components/wrappers/ImportBinaryForm.vue";
 import type { WrapperEntry } from "@/api/types";
-import { pickerView } from "@/lib/wrapperTree";
+import { pickerFilter, pickerView } from "@/lib/wrapperTree";
 import { canImport, isRegistered, isUnregistered, LOCAL_TARGET } from "@/lib/wrappers";
 import { useWrappersStore } from "@/stores/wrappers";
 
@@ -42,10 +42,12 @@ function isSuiteOpen(group: string): boolean {
   return wrapperQuery.value.trim() !== "" || !collapsedSuites.value.has(group);
 }
 
+// With nothing registered (a fresh laptop) the filter is off here, whatever the box says.
+const filter = computed(() => pickerFilter(props.wrappers, store.registeredOnly));
 const view = computed(() =>
   pickerView(props.wrappers, {
     query: wrapperQuery.value,
-    registeredOnly: store.registeredOnly,
+    registeredOnly: filter.value.registeredOnly,
     keep: props.keep,
   }),
 );
@@ -102,6 +104,9 @@ function toggleRegister(relpath: string): void {
       <p v-if="error" class="wm-hint err">
         {{ error }}
         <button class="btn" @click="emit('retry')">Retry</button>
+      </p>
+      <p v-if="filter.none" class="wm-hint">
+        No wrapper is registered on this laptop yet: showing all.
       </p>
       <p v-if="view.hidden" class="wm-hint">
         {{ view.hidden }} {{ view.hidden === 1 ? "wrapper" : "wrappers" }} not registered on this

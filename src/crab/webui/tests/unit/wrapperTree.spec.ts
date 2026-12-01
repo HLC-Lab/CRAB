@@ -12,6 +12,7 @@ import {
   filterSections,
   firstWrapper,
   librarySections,
+  pickerFilter,
   pickerGroups,
   pickerView,
   pickerSuite,
@@ -492,5 +493,42 @@ describe("wrapper picker, registered only", () => {
     const v = pickerView(list, { query: "b.py", registeredOnly: true, keep: [] });
     expect(shown(v)).toEqual([]);
     expect(v.hidden).toBe(1);
+  });
+});
+
+describe("wrapper picker, filter on a fresh laptop", () => {
+  const unregistered = [
+    entry("blink/a.py", "missing"),
+    entry("blink/b.py", "missing"),
+    entry("qe/pw.py", "missing"),
+  ];
+  const mixed = [entry("blink/a.py", "receipt"), entry("blink/b.py", "missing")];
+
+  it("turns the filter off, with a note, when no wrapper is registered", () => {
+    expect(pickerFilter(unregistered, true)).toEqual({ registeredOnly: false, none: true });
+  });
+
+  it("lists every wrapper with the box ticked and nothing registered", () => {
+    const f = pickerFilter(unregistered, true);
+    const v = pickerView(unregistered, { query: "", registeredOnly: f.registeredOnly, keep: [] });
+    expect(v.groups.flatMap(([, items]) => items.map((w) => w.relpath))).toEqual([
+      "blink/a.py",
+      "blink/b.py",
+      "qe/pw.py",
+    ]);
+    expect(v.hidden).toBe(0);
+  });
+
+  it("keeps the filter on once one wrapper is registered", () => {
+    expect(pickerFilter(mixed, true)).toEqual({ registeredOnly: true, none: false });
+  });
+
+  it("leaves the box as the viewer set it when it is off", () => {
+    expect(pickerFilter(unregistered, false)).toEqual({ registeredOnly: false, none: false });
+    expect(pickerFilter(mixed, false)).toEqual({ registeredOnly: false, none: false });
+  });
+
+  it("has nothing to say while the list is empty (not loaded yet)", () => {
+    expect(pickerFilter([], true)).toEqual({ registeredOnly: true, none: false });
   });
 });
