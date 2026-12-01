@@ -47,12 +47,15 @@ test("browse This laptop's wrappers offline", async ({ page }) => {
   await expect(page).toHaveURL(/tab=library&target=local&wrapper=fixture(%2F|\/)path_app\.py/);
   await expect(leaf).toHaveAttribute("aria-current", "true");
   await expect(page.getByRole("heading", { name: "path_app", level: 2 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "What it measures" })).toBeVisible();
+  // A plain list of labelled rows, no section headings.
+  await expect(page.getByRole("term").filter({ hasText: "Metrics" })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: "Binary" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What it measures" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "How it runs" })).toHaveCount(0);
   const metric = page.locator("table.metrics tbody tr");
   await expect(metric).toHaveCount(1);
   await expect(metric).toContainText("t");
   await expect(metric).toContainText("convergence target");
-  await expect(page.getByRole("heading", { name: "How it runs" })).toBeVisible();
 });
 
 test("the Library tab and the tree work from the keyboard", async ({ page }) => {
