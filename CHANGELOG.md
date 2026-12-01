@@ -15,6 +15,23 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-01
+
+### Added
+
+- **A wrapper in `local/wrappers` can be edited on the Wrappers page.** Open its source, click **Edit**,
+  change the text and **Save**; then **Test** runs its cases. Save refuses a text with a Python syntax
+  error (it names the line) and a file that changed on disk since you opened it (reload and redo the
+  edit). Shipped wrappers and wrappers on a cluster have no Edit, and the dashboard never creates a
+  file. The route is `PUT /api/wrappers/local/source`; `GET /api/wrappers/local/source` also returns
+  the text's `sha256`.
+
+### Changed
+
+- **A wrapper's details are a short list under its title.** Binary, Executable, Metrics and Keys
+  replace the "What it measures" and "How it runs" sections. A wrapper with no metrics says
+  `none declared`, and the Executable row shows only when the wrapper declares one.
+
 ## [1.6.0] - 2026-11-30
 
 ### Added
