@@ -81,115 +81,121 @@ function confirmRemoveGroup(): void {
 
 <template>
   <section class="sbatchman">
-    <div ref="actionbar" class="actionbar" :class="{ loose: hasNotice }">
-      <JobsFileBar @new="afterNew" @opened="afterOpened" />
-      <WriteTarget
-        :umbrella-ok="store.isUmbrella"
-        :no-umbrella-reason="store.umbrella?.reason ?? ''"
-        :target-path="store.targetPath"
-        :busy="store.busy"
-        :problem-count="store.issues.length"
-        :issues="store.issues"
-        :can-write="store.canWrite"
-        :benchmark="store.benchmark"
-        :default-benchmark="store.effectiveBenchmark"
-        :benchmarks="store.umbrella?.benchmarks ?? []"
-        :benchmark-problem="store.benchmarkProblem"
-        :last-write="store.lastWrite"
-        :next-step="store.nextStepNotice ?? ''"
-        :needs-overwrite="store.needsOverwrite"
-        @update:benchmark="store.benchmark = $event"
-        @write="store.write"
-        @replace="store.write({ overwrite: true })"
+    <div class="page">
+      <div ref="actionbar" class="actionbar" :class="{ loose: hasNotice }">
+        <JobsFileBar @new="afterNew" @opened="afterOpened" />
+        <WriteTarget
+          :umbrella-ok="store.isUmbrella"
+          :no-umbrella-reason="store.umbrella?.reason ?? ''"
+          :target-path="store.targetPath"
+          :busy="store.busy"
+          :problem-count="store.issues.length"
+          :issues="store.issues"
+          :can-write="store.canWrite"
+          :benchmark="store.benchmark"
+          :default-benchmark="store.effectiveBenchmark"
+          :benchmarks="store.umbrella?.benchmarks ?? []"
+          :benchmark-problem="store.benchmarkProblem"
+          :last-write="store.lastWrite"
+          :next-step="store.nextStepNotice ?? ''"
+          :needs-overwrite="store.needsOverwrite"
+          @update:benchmark="store.benchmark = $event"
+          @write="store.write"
+          @replace="store.write({ overwrite: true })"
+        />
+      </div>
+
+      <!-- Page-level so they show even with the YAML preview hidden. -->
+      <p v-if="store.error" class="banner err" role="alert">{{ store.error }}</p>
+      <p v-if="store.notice" class="banner info" role="status">{{ store.notice }}</p>
+
+      <div class="layout">
+        <GroupRail
+          :groups="store.groups"
+          :selected="view.kind === 'group' ? store.selected : -1"
+          :campaign-active="view.kind === 'campaign'"
+          :jobs-for-group="store.jobsForGroup"
+          @select="selectGroup"
+          @select-campaign="selectCampaign"
+          @add="store.addGroup"
+          @request-remove="requestRemoveGroup"
+        />
+
+        <section class="pane">
+          <SectionCard v-if="view.kind === 'campaign'" :title="VARIABLES_COPY.settingsName">
+            <CampaignBar />
+          </SectionCard>
+
+          <template v-else-if="group">
+            <SectionCard title="Group" headless>
+              <GroupBasics
+                :tag="group.tag"
+                :config-name="group.configName"
+                :config-names="store.configNames"
+                :clusters="store.umbrella?.clusters"
+                :draft="group.draft"
+                :samples="store.tagSamples(store.selected)"
+                @update:tag="group.tag = $event"
+                @update:configName="group.configName = $event"
+              />
+            </SectionCard>
+            <SectionCard title="Variables" :aside="jobsLabel">
+              <VariablesCard
+                :group-variables="group.variables"
+                :shared="varRows.shared"
+                :own="varRows.own"
+                @replace="store.replaceForGroup"
+              />
+            </SectionCard>
+            <SectionCard v-if="experiment" title="Experiment">
+              <ExperimentPane
+                :experiment="experiment"
+                :exp-index="0"
+                :global-allocation="group.draft.allocation"
+                :global-numnodes="group.draft.numnodes"
+                source-cluster=""
+                hide-remove
+                hide-cluster-select
+                compact
+                :used-wrappers="store.usedWrappers"
+              />
+            </SectionCard>
+          </template>
+        </section>
+
+        <CampaignPreview
+          v-model:open="showPreview"
+          :yaml="store.yaml"
+          :file-name="campaignFileName(store.name)"
+          :total-jobs="store.totalJobs"
+        />
+      </div>
+
+      <ConfirmModal
+        v-if="removeGroupTarget !== null"
+        title="Remove this group?"
+        :message="`Remove ${store.groups[removeGroupTarget]?.tag ? '“' + store.groups[removeGroupTarget]!.tag + '”' : 'this group'}? This cannot be undone.`"
+        confirm-label="Remove"
+        @confirm="confirmRemoveGroup"
+        @cancel="removeGroupTarget = null"
       />
     </div>
-
-    <!-- Page-level so they show even with the YAML preview hidden. -->
-    <p v-if="store.error" class="banner err" role="alert">{{ store.error }}</p>
-    <p v-if="store.notice" class="banner info" role="status">{{ store.notice }}</p>
-
-    <div class="layout">
-      <GroupRail
-        :groups="store.groups"
-        :selected="view.kind === 'group' ? store.selected : -1"
-        :campaign-active="view.kind === 'campaign'"
-        :jobs-for-group="store.jobsForGroup"
-        @select="selectGroup"
-        @select-campaign="selectCampaign"
-        @add="store.addGroup"
-        @request-remove="requestRemoveGroup"
-      />
-
-      <section class="pane">
-        <SectionCard v-if="view.kind === 'campaign'" :title="VARIABLES_COPY.settingsName">
-          <CampaignBar />
-        </SectionCard>
-
-        <template v-else-if="group">
-          <SectionCard title="Group" headless>
-            <GroupBasics
-              :tag="group.tag"
-              :config-name="group.configName"
-              :config-names="store.configNames"
-              :clusters="store.umbrella?.clusters"
-              :draft="group.draft"
-              :samples="store.tagSamples(store.selected)"
-              @update:tag="group.tag = $event"
-              @update:configName="group.configName = $event"
-            />
-          </SectionCard>
-          <SectionCard title="Variables" :aside="jobsLabel">
-            <VariablesCard
-              :group-variables="group.variables"
-              :shared="varRows.shared"
-              :own="varRows.own"
-              @replace="store.replaceForGroup"
-            />
-          </SectionCard>
-          <SectionCard v-if="experiment" title="Experiment">
-            <ExperimentPane
-              :experiment="experiment"
-              :exp-index="0"
-              :global-allocation="group.draft.allocation"
-              :global-numnodes="group.draft.numnodes"
-              source-cluster=""
-              hide-remove
-              hide-cluster-select
-              compact
-              :used-wrappers="store.usedWrappers"
-            />
-          </SectionCard>
-        </template>
-      </section>
-
-      <CampaignPreview
-        v-model:open="showPreview"
-        :yaml="store.yaml"
-        :file-name="campaignFileName(store.name)"
-        :total-jobs="store.totalJobs"
-      />
-    </div>
-
-    <ConfirmModal
-      v-if="removeGroupTarget !== null"
-      title="Remove this group?"
-      :message="`Remove ${store.groups[removeGroupTarget]?.tag ? '“' + store.groups[removeGroupTarget]!.tag + '”' : 'this group'}? This cannot be undone.`"
-      confirm-label="Remove"
-      @confirm="confirmRemoveGroup"
-      @cancel="removeGroupTarget = null"
-    />
   </section>
 </template>
 
 <style scoped>
 /* The page scrolls inside itself (app header 48px + status bar above and below):
    App's content wrapper is itself an overflow container that never scrolls, so a
-   sticky bar could not stick to the window. */
+   sticky bar could not stick to the window. The scroll container spans the window so
+   its scrollbar sits at the right edge; the content column keeps its width in the middle. */
 .sbatchman {
-  padding: 0 1.5rem 1.25rem;
-  max-width: 98rem;
   height: calc(100vh - 48px - 2.4rem);
   overflow: auto;
+}
+.page {
+  padding: 0 1.5rem 1.25rem;
+  max-width: 98rem;
+  margin-inline: auto;
 }
 /* The write controls never scroll away, except while they show a write result (see hasNotice). */
 .actionbar {

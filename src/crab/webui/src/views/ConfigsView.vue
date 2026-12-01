@@ -130,153 +130,161 @@ const status = computed(() => {
 
 <template>
   <section class="configs">
-    <h1 class="sr-only">Configs</h1>
+    <div class="page">
+      <h1 class="sr-only">Configs</h1>
 
-    <p v-if="store.loading && !info" class="muted">Reading the configs file…</p>
-    <p v-else-if="store.loadError" class="banner err" role="alert">{{ store.loadError }}</p>
+      <p v-if="store.loading && !info" class="muted">Reading the configs file…</p>
+      <p v-else-if="store.loadError" class="banner err" role="alert">{{ store.loadError }}</p>
 
-    <template v-else-if="info">
-      <p v-if="info.error" class="banner err" role="alert">{{ info.error }}</p>
-      <p v-else-if="!info.exists" class="banner info">
-        This umbrella has no configs template yet. Add the first cluster to create it.
-      </p>
-      <p v-if="info.notice" class="banner info">{{ info.notice }}</p>
-      <ul
-        v-if="info.problems.length"
-        class="banner warn problems"
-        aria-label="Problems in the file"
-      >
-        <li v-for="p in info.problems" :key="p">{{ p }}</li>
-      </ul>
-
-      <div v-if="store.nextSteps.length" class="banner ok next" role="status">
-        <button class="x" type="button" aria-label="Dismiss" @click="store.dismissNextSteps()">
-          ×
-        </button>
-        <div class="saved-line">
-          <p>
-            Saved <code>{{ store.lastSaved }}</code
-            >. Not on the cluster yet:
-          </p>
-          <SyncButton />
-        </div>
-        <ol>
-          <li v-for="s in store.nextSteps" :key="s"><CommandText :text="s" /></li>
-        </ol>
-      </div>
-
-      <div v-if="readable" class="actionbar">
-        <button type="button" class="primary" :disabled="!store.canSave" @click="store.save()">
-          {{ store.saving ? "Saving…" : "Save configs" }}
-        </button>
-        <button type="button" :disabled="!store.dirty || store.saving" @click="store.discard()">
-          Discard
-        </button>
-        <span v-if="status" class="status" :class="{ bad: store.problemCount > 0 }">{{
-          status
-        }}</span>
-        <span v-if="store.saveError" class="status bad" role="alert">{{ store.saveError }}</span>
-        <code v-if="info.path" class="path">{{ info.path }}</code>
-      </div>
-
-      <div class="tabs" role="tablist" aria-label="Clusters">
-        <button
-          v-for="c in clusters"
-          :key="c.name"
-          type="button"
-          role="tab"
-          class="tab"
-          :class="{ active: c.name === store.selected }"
-          :aria-selected="c.name === store.selected"
-          @click="store.select(c.name)"
-        >
-          {{ c.name }}
-        </button>
-        <button type="button" class="tab add" :aria-expanded="adding" @click="openAdd">
-          + Add cluster
-        </button>
-      </div>
-
-      <form v-if="adding || !info.exists" class="addform" @submit.prevent="addCluster">
-        <label
-          >Cluster name
-          <input v-model="newName" autocomplete="off" spellcheck="false" />
-          <small v-if="nameProblem" class="err">{{ nameProblem }}</small>
-        </label>
-        <label
-          >Partition
-          <input v-model="newPartition" autocomplete="off" spellcheck="false" />
-        </label>
-        <label
-          >QoS
-          <input v-model="newQos" autocomplete="off" spellcheck="false" />
-        </label>
-        <p class="hint">
-          Adds a block with the shared settings and no configs, and creates
-          <code>site/{{ newName.trim() || "&lt;name&gt;" }}.env</code> with this partition and QoS.
-          <template v-if="store.dirty"> Save or discard your edits first.</template>
+      <template v-else-if="info">
+        <p v-if="info.error" class="banner err" role="alert">{{ info.error }}</p>
+        <p v-else-if="!info.exists" class="banner info">
+          This umbrella has no configs template yet. Add the first cluster to create it.
         </p>
-        <div class="row">
-          <button
-            type="submit"
-            class="primary"
-            :disabled="!!addProblem || store.dirty || store.saving"
-          >
-            Add cluster
-          </button>
-          <button v-if="info.exists" type="button" @click="closeAdd">Cancel</button>
-        </div>
-      </form>
-
-      <div v-if="readable" class="line">
-        <template v-if="current && current.defaults.length">
-          <b>Shared by every config in {{ current.name }}</b>
-          <span>({{ current.scheduler || "no scheduler" }}, read-only):</span>
-          <span
-            v-for="d in current.defaults"
-            :key="d.key"
-            class="kv"
-            :title="d.token ? 'Filled by install.sh' : undefined"
-            >{{ d.key }}=<code>{{ oneLine(d.value) }}</code></span
-          >
-        </template>
-        <label
-          class="nodes"
-          title="The values {nodes} takes in config names, shared by every cluster"
+        <p v-if="info.notice" class="banner info">{{ info.notice }}</p>
+        <ul
+          v-if="info.problems.length"
+          class="banner warn problems"
+          aria-label="Problems in the file"
         >
-          <b>Node counts</b>
-          <input v-model="store.nodesText" placeholder="1, 2, 4, 8" spellcheck="false" />
-        </label>
-        <small v-if="store.nodesProblem" class="err">{{ store.nodesProblem }}</small>
-      </div>
-
-      <div v-if="current && readable" class="panel" role="tabpanel" :aria-label="current.name">
-        <ul ref="cards" class="cards">
-          <li v-for="(form, i) in forms" :id="`config-${i}`" :key="form.index ?? `new-${i}`">
-            <ConfigCard
-              :form="form"
-              :problems="problemsOf(i)"
-              :has-partition="hasPartition"
-              :has-qos="hasQos"
-              :highlight="highlight !== '' && form.name === highlight"
-              @remove="store.removeConfig(store.selected, i)"
-            />
-          </li>
+          <li v-for="p in info.problems" :key="p">{{ p }}</li>
         </ul>
-        <p v-if="!forms.length" class="muted">{{ current.name }} has no configs yet.</p>
-        <button type="button" class="addcfg" @click="addConfig">+ Add config</button>
-      </div>
-    </template>
+
+        <div v-if="store.nextSteps.length" class="banner ok next" role="status">
+          <button class="x" type="button" aria-label="Dismiss" @click="store.dismissNextSteps()">
+            ×
+          </button>
+          <div class="saved-line">
+            <p>
+              Saved <code>{{ store.lastSaved }}</code
+              >. Not on the cluster yet:
+            </p>
+            <SyncButton />
+          </div>
+          <ol>
+            <li v-for="s in store.nextSteps" :key="s"><CommandText :text="s" /></li>
+          </ol>
+        </div>
+
+        <div v-if="readable" class="actionbar">
+          <button type="button" class="primary" :disabled="!store.canSave" @click="store.save()">
+            {{ store.saving ? "Saving…" : "Save configs" }}
+          </button>
+          <button type="button" :disabled="!store.dirty || store.saving" @click="store.discard()">
+            Discard
+          </button>
+          <span v-if="status" class="status" :class="{ bad: store.problemCount > 0 }">{{
+            status
+          }}</span>
+          <span v-if="store.saveError" class="status bad" role="alert">{{ store.saveError }}</span>
+          <code v-if="info.path" class="path">{{ info.path }}</code>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Clusters">
+          <button
+            v-for="c in clusters"
+            :key="c.name"
+            type="button"
+            role="tab"
+            class="tab"
+            :class="{ active: c.name === store.selected }"
+            :aria-selected="c.name === store.selected"
+            @click="store.select(c.name)"
+          >
+            {{ c.name }}
+          </button>
+          <button type="button" class="tab add" :aria-expanded="adding" @click="openAdd">
+            + Add cluster
+          </button>
+        </div>
+
+        <form v-if="adding || !info.exists" class="addform" @submit.prevent="addCluster">
+          <label
+            >Cluster name
+            <input v-model="newName" autocomplete="off" spellcheck="false" />
+            <small v-if="nameProblem" class="err">{{ nameProblem }}</small>
+          </label>
+          <label
+            >Partition
+            <input v-model="newPartition" autocomplete="off" spellcheck="false" />
+          </label>
+          <label
+            >QoS
+            <input v-model="newQos" autocomplete="off" spellcheck="false" />
+          </label>
+          <p class="hint">
+            Adds a block with the shared settings and no configs, and creates
+            <code>site/{{ newName.trim() || "&lt;name&gt;" }}.env</code> with this partition and
+            QoS.
+            <template v-if="store.dirty"> Save or discard your edits first.</template>
+          </p>
+          <div class="row">
+            <button
+              type="submit"
+              class="primary"
+              :disabled="!!addProblem || store.dirty || store.saving"
+            >
+              Add cluster
+            </button>
+            <button v-if="info.exists" type="button" @click="closeAdd">Cancel</button>
+          </div>
+        </form>
+
+        <div v-if="readable" class="line">
+          <template v-if="current && current.defaults.length">
+            <b>Shared by every config in {{ current.name }}</b>
+            <span>({{ current.scheduler || "no scheduler" }}, read-only):</span>
+            <span
+              v-for="d in current.defaults"
+              :key="d.key"
+              class="kv"
+              :title="d.token ? 'Filled by install.sh' : undefined"
+              >{{ d.key }}=<code>{{ oneLine(d.value) }}</code></span
+            >
+          </template>
+          <label
+            class="nodes"
+            title="The values {nodes} takes in config names, shared by every cluster"
+          >
+            <b>Node counts</b>
+            <input v-model="store.nodesText" placeholder="1, 2, 4, 8" spellcheck="false" />
+          </label>
+          <small v-if="store.nodesProblem" class="err">{{ store.nodesProblem }}</small>
+        </div>
+
+        <div v-if="current && readable" class="panel" role="tabpanel" :aria-label="current.name">
+          <ul ref="cards" class="cards">
+            <li v-for="(form, i) in forms" :id="`config-${i}`" :key="form.index ?? `new-${i}`">
+              <ConfigCard
+                :form="form"
+                :problems="problemsOf(i)"
+                :has-partition="hasPartition"
+                :has-qos="hasQos"
+                :highlight="highlight !== '' && form.name === highlight"
+                @remove="store.removeConfig(store.selected, i)"
+              />
+            </li>
+          </ul>
+          <p v-if="!forms.length" class="muted">{{ current.name }} has no configs yet.</p>
+          <button type="button" class="addcfg" @click="addConfig">+ Add config</button>
+        </div>
+      </template>
+    </div>
   </section>
 </template>
 
 <style scoped>
-/* The page scrolls inside itself (app header 48px + status bar above and below), like SbatchMan. */
+/* The page scrolls inside itself (app header 48px + status bar above and below), like SbatchMan.
+   The scroll container spans the window so its scrollbar sits at the right edge; the content
+   column keeps its width in the middle. */
 .configs {
-  padding: 1rem 1.5rem 1.5rem;
-  max-width: 64rem;
   height: calc(100vh - 48px - 2.4rem);
   overflow: auto;
+}
+.page {
+  padding: 1rem 1.5rem 1.5rem;
+  max-width: 64rem;
+  margin-inline: auto;
 }
 .sr-only {
   position: absolute;
