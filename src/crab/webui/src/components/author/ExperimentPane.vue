@@ -46,6 +46,9 @@ const props = defineProps<{
   // The wrapper paths the whole jobs file uses: the picker keeps them listed under "Registered
   // only" (the page owns the file, this pane only sees one experiment).
   usedWrappers?: string[];
+  // The SbatchMan page: the name and description fields leave the default view and sit inside
+  // "Advanced" (the Author view keeps them on top).
+  compact?: boolean;
 }>();
 const emit = defineEmits<{
   "update:sourceCluster": [string];
@@ -63,7 +66,10 @@ watch(
   [() => props.expIndex, () => props.experiment],
   () => {
     const e = sel.value;
-    advancedOpen.value = e ? advancedOpenOnLoad(e) : false;
+    // Compact: a note already typed must not hide behind a closed section (the name is always
+    // pre-filled with the group's placeholder, so it does not count).
+    const hasNote = props.compact && !!e && !!e.description.trim();
+    advancedOpen.value = e ? advancedOpenOnLoad(e) || hasNote : false;
   },
   { immediate: true },
 );
@@ -206,7 +212,7 @@ function chooseWrapper(relpath: string) {
 </script>
 
 <template>
-  <div v-if="sel" class="exp-edit">
+  <div v-if="sel && !compact" class="exp-edit">
     <label>Experiment name <input v-model="sel.name" /></label>
     <label>Description <input v-model="sel.description" placeholder="optional note" /></label>
   </div>
@@ -223,6 +229,10 @@ function chooseWrapper(relpath: string) {
       <span class="adv-title">Advanced</span>
     </summary>
     <div class="adv-body">
+      <div v-if="compact" class="exp-edit">
+        <label>Experiment name <input v-model="sel.name" /></label>
+        <label>Description <input v-model="sel.description" placeholder="optional note" /></label>
+      </div>
       <div class="place-section">
         <div class="seclabel">Placement</div>
         <div class="place">

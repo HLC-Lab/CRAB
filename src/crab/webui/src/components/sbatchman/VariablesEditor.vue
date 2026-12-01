@@ -12,6 +12,10 @@ const props = defineProps<{
   variables: SbatchmanVar[];
   /** A small label per row, same order as `variables`; empty or missing shows none. */
   notes?: string[];
+  /** A tooltip per row, same order as `variables`. */
+  titles?: string[];
+  /** Remove shows on row hover and keyboard focus only (always on touch screens). */
+  hoverActions?: boolean;
 }>();
 const vars = computed(() => props.variables);
 
@@ -39,7 +43,13 @@ function removeVar(i: number) {
 
 <template>
   <div class="vars">
-    <div v-for="(v, i) in variables" :key="rowKey(v)" class="var-row">
+    <div
+      v-for="(v, i) in variables"
+      :key="rowKey(v)"
+      class="var-row"
+      :class="{ quiet: hoverActions }"
+      :title="titles?.[i] || undefined"
+    >
       <input
         class="name"
         :value="v.name"
@@ -53,10 +63,12 @@ function removeVar(i: number) {
         placeholder="values, comma separated"
         @change="setValues(v, ($event.target as HTMLInputElement).value)"
       />
-      <span v-if="notes?.[i]" class="note">{{ notes[i] }}</span>
-      <button type="button" class="icon-btn danger" title="Remove variable" @click="removeVar(i)">
-        ×
-      </button>
+      <span class="tail">
+        <span v-if="notes?.[i]" class="note">{{ notes[i] }}</span>
+        <button type="button" class="icon-btn danger" title="Remove variable" @click="removeVar(i)">
+          ×
+        </button>
+      </span>
     </div>
     <button type="button" class="btn" @click="addVar">+ Add variable</button>
   </div>
@@ -69,9 +81,29 @@ function removeVar(i: number) {
   gap: 0.4rem;
 }
 .var-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr) var(--vars-tail, auto);
   align-items: center;
   gap: 0.4rem;
+}
+.tail {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.var-row.quiet .icon-btn {
+  opacity: 0;
+}
+.var-row.quiet:hover .icon-btn,
+.var-row.quiet:focus-within .icon-btn {
+  opacity: 1;
+}
+@media (hover: none) {
+  .var-row.quiet .icon-btn {
+    opacity: 1;
+  }
 }
 input {
   background: var(--bg2);
@@ -86,12 +118,11 @@ input:focus {
   outline: none;
   border-color: var(--accent);
 }
-.name {
-  flex: 0 0 9rem;
-}
+.name,
 .values {
-  flex: 1;
   min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 .note {
   color: var(--text3);

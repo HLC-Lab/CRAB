@@ -1,7 +1,9 @@
 <script setup lang="ts">
-// Body of the Variables card for one group: the shared variables read-only (they are edited in
-// the Jobs file settings), each with its state in this group and a button that copies it into the
-// group's own list, then the group's own editable list.
+// Body of the Variables section for one group: ONE list. The shared variables (edited in the Jobs
+// file settings) come first as dashed read-only rows marked "shared", each with a button that
+// copies it into the group's own list; the group's own editable rows follow. Row actions show on
+// hover and keyboard focus (always on touch screens). Whether a variable is used in this group is
+// a tooltip on its row, not a word in it.
 import {
   VARIABLES_COPY as COPY,
   type OwnVarRow,
@@ -19,104 +21,108 @@ const props = defineProps<{
 }>();
 defineEmits<{ replace: [name: string] }>();
 
-const SHARED_STATE: Record<SharedVarRow["state"], string> = {
-  used: COPY.used,
-  unused: COPY.unused,
-  replaced: COPY.replacedHere,
-};
+const LIST_LABEL = "Variables in this group";
+const SHARED_MARK = "shared";
 
-function ownNote(row: OwnVarRow | undefined): string {
-  if (!row) return "";
-  const notes: string[] = [];
-  if (row.replaces) notes.push(COPY.replacesShared);
-  if (row.state === "unused") notes.push(COPY.unused);
-  return notes.join(" · ");
+function sharedMark(row: SharedVarRow): string {
+  return row.state === "replaced" ? COPY.replacedHere : SHARED_MARK;
 }
-function notes(): string[] {
-  return props.groupVariables.map((_, i) => ownNote(props.own[i]));
+function sharedTitle(row: SharedVarRow): string | undefined {
+  if (row.state === "used") return COPY.used;
+  if (row.state === "unused") return COPY.unused;
+  return undefined;
+}
+function ownNotes(): string[] {
+  return props.groupVariables.map((_, i) => (props.own[i]?.replaces ? COPY.replacesShared : ""));
+}
+function ownTitles(): string[] {
+  return props.groupVariables.map((_, i) => {
+    const row = props.own[i];
+    return row ? (row.state === "used" ? COPY.used : COPY.unused) : "";
+  });
 }
 </script>
 
 <template>
-  <div v-if="shared.length" class="scope" role="group" :aria-label="COPY.sharedGroupLabel">
-    <div class="scope-head">
-      <span class="pill">{{ COPY.sharedTitle }}</span>
-      <span class="hint">{{ COPY.sharedHint }}</span>
-    </div>
-    <div v-for="(row, i) in shared" :key="i" class="shared-row" :class="row.state">
+  <div class="list" role="group" :aria-label="LIST_LABEL">
+    <div
+      v-for="(row, i) in shared"
+      :key="i"
+      class="shared-row"
+      :class="row.state"
+      :title="sharedTitle(row)"
+    >
       <span class="name">{{ row.name }}</span>
       <span class="values">{{ row.values.join(", ") }}</span>
-      <span class="state">{{ SHARED_STATE[row.state] }}</span>
-      <button
-        v-if="row.state !== 'replaced'"
-        type="button"
-        class="btn"
-        @click="$emit('replace', row.name)"
-      >
-        {{ COPY.replaceButton }}
-      </button>
+      <span class="tail">
+        <span class="mark">{{ sharedMark(row) }}</span>
+        <span v-if="row.state !== 'replaced'" class="acts">
+          <button type="button" class="btn" @click="$emit('replace', row.name)">
+            {{ COPY.replaceButton }}
+          </button>
+        </span>
+      </span>
     </div>
-  </div>
-  <div class="scope" role="group" :aria-label="COPY.ownGroupLabel">
-    <div class="scope-head">
-      <span class="pill grp">{{ COPY.ownTitle }}</span>
-    </div>
-    <VariablesEditor :variables="groupVariables" :notes="notes()" />
+    <VariablesEditor
+      :variables="groupVariables"
+      :notes="ownNotes()"
+      :titles="ownTitles()"
+      hover-actions
+    />
   </div>
 </template>
 
 <style scoped>
-.scope {
+.list {
+  /* The trailing column holds the "shared" mark and the replace button: the same width on shared
+     and own rows keeps every values field the same length. */
+  --vars-tail: 15rem;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
 }
-.scope + .scope {
-  border-top: 1px dashed var(--border);
-  padding-top: 0.9rem;
-}
-.scope-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.pill {
-  font-family: var(--sans);
-  font-size: var(--t-xs);
-  border: 1px solid var(--border2);
-  color: var(--text2);
-  border-radius: 999px;
-  padding: 0.05rem 0.55rem;
-  white-space: nowrap;
-}
-.pill.grp {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.hint {
-  color: var(--text3);
-  font-size: var(--t-sm);
-}
 .shared-row {
   display: grid;
-  grid-template-columns: 9rem 1fr auto 11rem;
+  grid-template-columns: 9rem minmax(0, 1fr) var(--vars-tail);
   align-items: center;
   gap: 0.4rem;
   font-family: var(--mono);
   font-size: var(--t-md);
 }
-.shared-row .name {
-  color: var(--text);
-}
-.shared-row .values {
+.name,
+.values {
   min-width: 0;
+  box-sizing: border-box;
+  border: 1px dashed var(--border2);
+  border-radius: var(--r);
+  padding: 0.35rem 0.5rem;
   color: var(--text2);
+  overflow-wrap: anywhere;
 }
-.shared-row .state {
+.tail {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.mark {
   font-family: var(--sans);
   font-size: var(--t-xs);
   color: var(--text3);
   white-space: nowrap;
+}
+.acts {
+  opacity: 0;
+}
+.shared-row:hover .acts,
+.shared-row:focus-within .acts {
+  opacity: 1;
+}
+@media (hover: none) {
+  .acts {
+    opacity: 1;
+  }
 }
 .shared-row.replaced .name,
 .shared-row.replaced .values {
@@ -133,9 +139,6 @@ function notes(): string[] {
   font-family: var(--sans);
   font-size: var(--t-sm);
   white-space: nowrap;
-}
-.shared-row .btn {
-  justify-self: end;
 }
 .btn:hover {
   border-color: var(--accent);

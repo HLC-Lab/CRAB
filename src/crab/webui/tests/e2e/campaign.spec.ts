@@ -136,20 +136,30 @@ test("shared variables are edited in Jobs file settings and read only in the gro
   await expect(groupEntry).toHaveClass(/on/);
   await expect(campaignEntry).not.toHaveClass(/on/);
 
+  // The experiment name and description sit inside "Advanced", closed by default.
+  const expCard = cards.nth(2);
+  await expect(expCard.getByLabel("Experiment name")).toBeHidden();
+  await expCard.locator("summary", { hasText: "Advanced" }).click();
+  await expect(expCard.getByLabel("Experiment name")).toBeVisible();
+  await expect(expCard.getByLabel("Description")).toBeVisible();
+  await expCard.locator("summary", { hasText: "Advanced" }).click();
+
   // The group's own list is edited in its card and reaches jobs[].variables.
   type Doc = {
     variables?: Record<string, unknown[]>;
     jobs: Array<{ variables?: Record<string, unknown[]> }>;
   };
   const readDoc = async () => yaml.load(await preview.locator("pre").innerText()) as Doc;
-  const ownVars = page.getByRole("group", { name: "This group variables", exact: true });
-  const sharedRO = page.getByRole("group", { name: "Shared variables, read only", exact: true });
-  await expect(sharedRO).toHaveCount(0); // nothing shared yet: no read-only block
+  // One list: shared rows (dashed, read only) first, then the group's own editable rows.
+  const ownVars = page.getByRole("group", { name: "Variables in this group", exact: true });
+  const sharedRows = ownVars.locator(".shared-row");
+  await expect(sharedRows).toHaveCount(0); // nothing shared yet
   await ownVars.getByRole("button", { name: "+ Add variable" }).click();
   await ownVars.getByPlaceholder("name").fill("size");
   await ownVars.getByPlaceholder("values, comma separated").fill("1, 2");
   await ownVars.getByPlaceholder("values, comma separated").blur();
-  await expect(ownVars.getByText("not used here")).toBeVisible(); // nothing references {size}
+  // Nothing references {size}: the row says so in its tooltip, not in a word on the row.
+  await expect(ownVars.locator(".var-row")).toHaveAttribute("title", "not used here");
   let doc = await readDoc();
   expect(doc.variables).toBeUndefined();
   expect(doc.jobs[0]!.variables).toEqual({ size: [1, 2] });
@@ -171,15 +181,18 @@ test("shared variables are edited in Jobs file settings and read only in the gro
   expect(doc.variables).toEqual({ iters: [10, 20, 30] });
   expect(doc.jobs[0]!.variables).toEqual({ size: [1, 2] });
 
-  // In the group the shared variable is read only and marked not used here.
+  // In the group the shared variable is a read only row of the same list, marked shared; it is
+  // not used here (tooltip).
   await groupEntry.click();
-  const iters = sharedRO.locator(".shared-row", { hasText: "iters" });
+  const iters = sharedRows.filter({ hasText: "iters" });
   await expect(iters).toContainText("10, 20, 30");
-  await expect(iters).toContainText("not used here");
-  await expect(sharedRO.locator("input")).toHaveCount(0);
+  await expect(iters).toContainText("shared");
+  await expect(iters).toHaveAttribute("title", "not used here");
+  await expect(sharedRows.locator("input")).toHaveCount(0);
 
-  // Replace for this group: the shared row is marked replaced, the group list gets a copy, the
-  // top-level list does not change.
+  // Replace for this group (shown on hover): the shared row is marked replaced, the group list
+  // gets a copy, the top-level list does not change.
+  await iters.hover();
   await iters.getByRole("button", { name: "Replace for this group" }).click();
   await expect(iters).toContainText("replaced here");
   await expect(iters.getByRole("button")).toHaveCount(0);
@@ -191,7 +204,7 @@ test("shared variables are edited in Jobs file settings and read only in the gro
 
   // Removing the group's copy brings the shared row back.
   await copy.getByTitle("Remove variable").click();
-  await expect(iters).toContainText("not used here");
+  await expect(iters).toHaveAttribute("title", "not used here");
   await expect(iters.getByRole("button", { name: "Replace for this group" })).toBeVisible();
   doc = await readDoc();
   expect(doc.jobs[0]!.variables).toEqual({ size: [1, 2] });
@@ -203,7 +216,7 @@ test("shared variables are edited in Jobs file settings and read only in the gro
   expect(doc.variables).toBeUndefined();
   await groupEntry.click();
   await expect(groupEntry).toHaveClass(/on/);
-  await expect(sharedRO).toHaveCount(0);
+  await expect(sharedRows).toHaveCount(0);
   await expect(cards).toHaveCount(3);
 });
 

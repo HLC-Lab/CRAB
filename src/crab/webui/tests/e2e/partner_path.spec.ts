@@ -63,7 +63,7 @@ test("open the dashboard, write a jobs file, open it, edit a config, see the nex
     await group.getByLabel(/^Nodes/).fill("{nodes}");
     await group.getByLabel(/^Processes per node/).fill("4");
 
-    const groupVars = page.getByRole("group", { name: "This group variables" });
+    const groupVars = page.getByRole("group", { name: "Variables in this group", exact: true });
     await groupVars.getByRole("button", { name: "+ Add variable" }).click();
     await groupVars.getByPlaceholder("name").fill("nodes");
     await groupVars.getByPlaceholder("values, comma separated").fill("2, 4");
