@@ -18,7 +18,9 @@ const READY = { timeout: 20_000 };
 async function waitForLoaded(page: Page) {
   await expect(page.getByTestId("tree-column")).toBeVisible(READY);
   // "Check again" replaces "Checking GitHub…" once both calls of the mount have answered.
-  await expect(page.getByTestId("wrappers-status").getByRole("button", { name: "Check again" })).toBeVisible(READY);
+  await expect(
+    page.getByTestId("wrappers-status").getByRole("button", { name: "Check again" }),
+  ).toBeVisible(READY);
 }
 
 test("browse This laptop's wrappers offline", async ({ page }) => {
