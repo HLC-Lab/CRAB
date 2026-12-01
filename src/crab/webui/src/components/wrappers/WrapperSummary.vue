@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The Library's right column: what the selected wrapper is, what it measures and how it runs on
-// the shown target, its keys, its sample cases with a Test button, and its source (read-only).
+// the shown target, its keys, its sample cases with a Test button, and its source (read-only, or
+// editable for a wrapper in this laptop's local/wrappers).
 // Everything comes from the target's own crab (`wrappers show`, `show --source`, `test`); Import
 // binary reuses the form of the Status tab.
 import { computed, ref, watch } from "vue";
@@ -18,6 +19,7 @@ import {
 import { canImport, shortSha } from "@/lib/wrappers";
 import { useWrappersStore } from "@/stores/wrappers";
 import ImportBinaryForm from "./ImportBinaryForm.vue";
+import WrapperSourceEditor from "./WrapperSourceEditor.vue";
 
 const props = defineProps<{
   target: WrapperTarget;
@@ -125,40 +127,14 @@ function errorText(e: WrappersError): string {
       <p v-if="summary.description.text" class="desc">{{ summary.description.text }}</p>
       <p v-if="note" class="note" :class="{ gap: !summary.description.text }">{{ note }}</p>
 
-      <section>
-        <h3>What it measures</h3>
-        <table v-if="summary.metrics.length" class="metrics">
-          <thead>
-            <tr>
-              <th>Metric</th>
-              <th>Unit</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="m in summary.metrics" :key="m.name">
-              <td>{{ m.name }}</td>
-              <td class="quiet">{{ m.unit }}</td>
-              <td class="quiet">{{ metricNote(m) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="quiet">This wrapper declares no metrics.</p>
-      </section>
-
-      <section>
-        <h3>How it runs</h3>
-        <dl class="kv">
-          <dt>Executable</dt>
-          <dd>
-            <code v-if="summary.executable">{{ summary.executable }}</code>
-            <span v-else class="quiet">not declared</span>
-          </dd>
+      <dl class="kv">
+        <div class="kv-row">
           <dt>Binary</dt>
           <dd>
-            <span v-if="line" :class="line.tone">{{ line.text }}</span>
-            <div v-if="importable && !showImport" class="act">
+            <div class="row">
+              <span v-if="line" :class="line.tone">{{ line.text }}</span>
               <button
+                v-if="importable && !showImport"
                 type="button"
                 class="btn"
                 :title="`Tell CRAB where this app's program is on ${where}`"
@@ -168,24 +144,43 @@ function errorText(e: WrappersError): string {
               </button>
             </div>
           </dd>
-        </dl>
-        <ImportBinaryForm
-          v-if="showImport && entry"
-          :target="target.id"
-          :target-label="where"
-          :wrapper="entry"
-          @done="showImport = false"
-          @cancel="showImport = false"
-        />
-      </section>
-
-      <section v-if="summary.keys.length">
-        <h3>Keys</h3>
-        <p class="quiet">Each result row also carries these.</p>
-        <p class="keys">
-          <code v-for="k in summary.keys" :key="k">{{ k }}</code>
-        </p>
-      </section>
+        </div>
+        <div v-if="summary.executable" class="kv-row">
+          <dt>Executable</dt>
+          <dd>
+            <code>{{ summary.executable }}</code>
+          </dd>
+        </div>
+        <div class="kv-row">
+          <dt>Metrics</dt>
+          <dd>
+            <table v-if="summary.metrics.length" class="metrics">
+              <tbody>
+                <tr v-for="m in summary.metrics" :key="m.name">
+                  <td>{{ m.name }}</td>
+                  <td class="quiet">{{ m.unit }}</td>
+                  <td class="quiet">{{ metricNote(m) }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <span v-else class="quiet">none declared</span>
+          </dd>
+        </div>
+        <div v-if="summary.keys.length" class="kv-row">
+          <dt>Keys</dt>
+          <dd class="keys">
+            <code v-for="k in summary.keys" :key="k">{{ k }}</code>
+          </dd>
+        </div>
+      </dl>
+      <ImportBinaryForm
+        v-if="showImport && entry"
+        :target="target.id"
+        :target-label="where"
+        :wrapper="entry"
+        @done="showImport = false"
+        @cancel="showImport = false"
+      />
 
       <section class="samples">
         <div class="head">
@@ -239,12 +234,13 @@ function errorText(e: WrappersError): string {
             {{ partError(sourceError) }}
           </p>
           <p v-else-if="!source" class="quiet">Loading the source…</p>
-          <template v-else>
-            <pre class="code" aria-label="Source"><code>{{ source.code.text }}</code></pre>
-            <p v-if="source.code.truncated" class="quiet">
-              Only the first 256 KiB are shown; the file is longer.
-            </p>
-          </template>
+          <WrapperSourceEditor
+            v-else
+            :target="target"
+            :relpath="relpath"
+            :source="source"
+            :local="local"
+          />
         </template>
       </section>
     </template>
@@ -301,35 +297,40 @@ pre {
   color: var(--text2);
 }
 section {
-  margin-top: 2rem;
-}
-.metrics {
-  border-collapse: collapse;
-  min-width: 26rem;
-}
-.metrics th,
-.metrics td {
-  text-align: left;
-  padding: 0.4rem 2.5rem 0.4rem 0;
-}
-.metrics th {
-  font-weight: normal;
-  color: var(--text3);
-}
-.metrics tbody tr {
-  border-top: 1px solid var(--hair);
+  margin-top: 1.5rem;
 }
 .kv {
+  margin-top: 1.25rem;
+  border-bottom: 1px solid var(--hair);
+}
+.kv-row {
   display: grid;
-  grid-template-columns: 9rem 1fr;
-  gap: 0.4rem 1rem;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: 0 1rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--hair);
 }
 .kv dt {
   color: var(--text3);
+  font-size: var(--t-sm);
+  padding-top: 0.15rem;
 }
 .kv dd {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+}
+.metrics {
+  border-collapse: collapse;
+}
+.metrics td {
+  text-align: left;
+  padding: 0.1rem 2rem 0.1rem 0;
 }
 .warn {
   color: var(--warn);
@@ -345,12 +346,10 @@ section {
   color: var(--danger);
   white-space: pre-line;
 }
-.act {
-  margin-top: 0.5rem;
-}
 .head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: 1rem;
   margin-bottom: 0.5rem;
 }
@@ -360,8 +359,8 @@ section {
 .keys {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem 0.75rem;
-  margin-top: 0.25rem;
+  gap: 0.2rem 0.75rem;
+  color: var(--text2);
 }
 .cases {
   list-style: none;
@@ -378,18 +377,6 @@ section {
 }
 .bad {
   color: var(--danger);
-}
-.code {
-  max-height: 32rem;
-  overflow: auto;
-  padding: 0.75rem 1rem;
-  background: var(--bg1);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  white-space: pre;
-  overflow-wrap: normal;
-  color: var(--text);
-  font-size: 0.9em;
 }
 .btn:disabled {
   opacity: 0.6;
