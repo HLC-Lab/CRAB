@@ -91,7 +91,7 @@ function select(t: WrapperTarget) {
             <td class="nowrap">
               <span class="tname">{{ t.label }}</span>
               <span v-if="t.connected && selected === t.id" class="arrow"> ←</span>
-              <span class="sub">{{ subline(t) }}</span>
+              <span class="sub" :title="subline(t)">{{ subline(t) }}</span>
             </td>
 
             <template v-if="!store.statuses[t.id]">
@@ -241,7 +241,9 @@ tr.sel + tr.extra {
   display: block;
   color: var(--text3);
   font-size: 0.92em;
-  white-space: nowrap;
+  /* A long clone path breaks where it must instead of widening the page. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sha {
   font-family: var(--mono);
