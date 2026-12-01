@@ -35,6 +35,8 @@ import type {
   SubmissionStatus,
   UseCaseReport,
   WrapperSource,
+  WrapperSourceEdit,
+  WrapperSourceSaved,
   WrapperSummary,
   WrapperTestResult,
   WrappersResult,
@@ -218,6 +220,12 @@ export const api = {
       request<WrapperSource>(
         `/api/wrappers/${encodeURIComponent(target)}/source?${new URLSearchParams({ relpath })}`,
       ),
+    /** Saves a local wrapper's text (this laptop only; `sha` is the sha256 of the text replaced). */
+    saveSource: (body: WrapperSourceEdit) =>
+      request<WrapperSourceSaved>("/api/wrappers/local/source", {
+        method: "PUT",
+        body: JSON.stringify(body),
+      }),
     test: (target: string, app: string) =>
       request<WrapperTestResult>(`/api/wrappers/${encodeURIComponent(target)}/test`, {
         method: "POST",

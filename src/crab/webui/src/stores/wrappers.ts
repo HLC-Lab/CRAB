@@ -8,6 +8,7 @@ import type {
   ReceiptImport,
   WrapperSource,
   WrapperSummary,
+  WrapperTarget,
   WrappersError,
   WrappersResult,
   WrapperTestResult,
@@ -72,6 +73,12 @@ export const useWrappersStore = defineStore("wrappers", () => {
   const sources = ref<Record<string, WrapperSource>>({});
   const sourceLoading = ref<Record<string, boolean>>({});
   const sourceError = ref<Record<string, WrappersError | undefined>>({});
+  // Editing a local wrapper's source, keyed "<target>:<relpath>": the text in the box (present
+  // while editing), a save in flight, its refusal, and the mark of a save that went through.
+  const drafts = ref<Record<string, string>>({});
+  const saving = ref<Record<string, boolean>>({});
+  const saveError = ref<Record<string, string | undefined>>({});
+  const saved = ref<Record<string, boolean>>({});
   // Keyed "<target>:<app>": a test runs every sample case of one app folder.
   const tests = ref<Record<string, WrapperTestResult>>({});
   const testing = ref<Record<string, boolean>>({});
@@ -129,6 +136,78 @@ export const useWrappersStore = defineStore("wrappers", () => {
       sourceError.value[key] = toError(e);
     } finally {
       sourceLoading.value[key] = false;
+    }
+  }
+
+  /** Edit is offered for a local wrapper on this laptop, once its whole source and sha are loaded. */
+  function canEdit(target: WrapperTarget, relpath: string, local: boolean): boolean {
+    const source = sources.value[`${target.id}:${relpath}`];
+    return target.local && local && !!source && !source.code.truncated && !!source.sha256;
+  }
+
+  /** Reloads the source (so the save checks against what is on disk now), then opens the draft. */
+  async function startEdit(target: string, relpath: string) {
+    const key = `${target}:${relpath}`;
+    delete saveError.value[key];
+    delete saved.value[key];
+    await loadSource(target, relpath);
+    const source = sources.value[key];
+    if (sourceError.value[key] || !source) return;
+    drafts.value[key] = source.code.text;
+  }
+
+  function cancelEdit(target: string, relpath: string) {
+    const key = `${target}:${relpath}`;
+    delete drafts.value[key];
+    delete saveError.value[key];
+  }
+
+  /** A changed draft, with no save already running. */
+  function canSave(target: string, relpath: string): boolean {
+    const key = `${target}:${relpath}`;
+    const source = sources.value[key];
+    return (
+      key in drafts.value &&
+      !!source &&
+      drafts.value[key] !== source.code.text &&
+      !saving.value[key]
+    );
+  }
+
+  /**
+   * Saves `text` as the local wrapper's new source. On success the shown source and its sha are the
+   * new ones and the draft is closed; on a refusal the draft stays, with the backend's message.
+   */
+  async function saveSource(target: string, relpath: string, text: string): Promise<boolean> {
+    const key = `${target}:${relpath}`;
+    const sha = sources.value[key]?.sha256;
+    delete saveError.value[key];
+    delete saved.value[key];
+    if (!sha) {
+      saveError.value[key] = "The source is not loaded. Reload it, then redo the edit.";
+      return false;
+    }
+    saving.value[key] = true;
+    try {
+      const answer = await api.wrappers.saveSource({ relpath, text, sha });
+      sources.value[key] = {
+        relpath,
+        code: { text, truncated: false },
+        sha256: answer.sha256,
+      };
+      delete drafts.value[key];
+      saved.value[key] = true;
+      // A test that ran on the old text says nothing about the new one.
+      const app = testApp(relpath);
+      if (app) delete tests.value[`${target}:${app}`];
+      // The description, metrics and "loadable" come from the file too (not awaited: the save is done).
+      if (key in summaries.value) void loadShow(target, relpath);
+      return true;
+    } catch (e) {
+      saveError.value[key] = msg(e);
+      return false;
+    } finally {
+      saving.value[key] = false;
     }
   }
 
@@ -212,6 +291,10 @@ export const useWrappersStore = defineStore("wrappers", () => {
     tests,
     testing,
     testError,
+    drafts,
+    saving,
+    saveError,
+    saved,
     pulling,
     lastPull,
     pullError,
@@ -219,6 +302,11 @@ export const useWrappersStore = defineStore("wrappers", () => {
     loadStatus,
     loadShow,
     loadSource,
+    canEdit,
+    startEdit,
+    cancelEdit,
+    canSave,
+    saveSource,
     runTest,
     pull,
     importBinaryOn,
