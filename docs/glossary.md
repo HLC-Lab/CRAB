@@ -87,8 +87,9 @@ job (a Slurm job on a cluster), producing one output directory under `data/<syst
 The command that actually starts an application's processes on the allocated nodes: `srun`,
 `mpirun`, or `direct` (the command as is, with no wrapper). The preset's `launcher` field picks the
 kind, and `launchers.srun` and `launchers.mpirun` hold its command and flags. A
-[receipt](#receipt) can set `launcher_override` to `srun` or `mpirun` for a benchmark that needs a
-different launcher than the preset's.
+[receipt](#receipt) can set `launcher_override` to `srun` or `mpirun`, and a wrapper can set
+`launcher_hint`, for a benchmark that needs a different launcher than the preset's. The receipt beats
+the experiment's `launcher` option, which beats the hint.
 
 ### Orchestrator
 

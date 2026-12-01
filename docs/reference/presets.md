@@ -101,8 +101,10 @@ A few details:
     - `mpirun`: `<command> -n <ranks> <hosts> [<binding>] [-x NAME ...] <report> <flags>`; see
       [The mpirun launcher](#the-mpirun-launcher) for each part
     - `direct`: the application command, unchanged
-- A receipt's `launcher_override` can switch one benchmark to `srun` or `mpirun`; see
-  [Receipts](../extending/receipts.md).
+- A receipt's `launcher_override`, or a wrapper's `launcher_hint`, can switch one benchmark to `srun`
+  or `mpirun`; an experiment's `launcher` option beats the hint but not the receipt. See
+  [Receipts](../extending/receipts.md) and
+  [Configuration](configuration.md#global_options).
 
 A Slurm preset and a local one, from the shared presets (shortened):
 

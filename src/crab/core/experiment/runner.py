@@ -93,7 +93,12 @@ class ExperimentRunner:
         for app, wrapper_path in zip(self.apps, wrapper_paths, strict=True):
             try:
                 launchers.append(
-                    resolve_launcher(self.settings, self.exp_opts, app.get_launcher_override())
+                    resolve_launcher(
+                        self.settings,
+                        self.exp_opts,
+                        app.get_launcher_override(),
+                        app.launcher_hint,
+                    )
                 )
             except ValueError as error:
                 raise ValueError(f"app {app.id_num} ({wrapper_path}): {error}") from error

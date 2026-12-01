@@ -456,7 +456,7 @@ crab receipts set --binary PATH [--pre-run CMD ...] [--launcher srun|mpirun] [--
 | `ID` | The wrapper's `benchmark_id`. Required. | none |
 | `--binary` | A command name on `PATH` (stored as typed), or the full path to the executable. Required. | none |
 | `--pre-run` | A command to run before each launch. Repeatable. | none |
-| `--launcher` | `srun` or `mpirun`. Sets this benchmark's launcher kind, which overrides the preset's `launcher` for this benchmark. Any other value is refused. | the preset's launcher |
+| `--launcher` | `srun` or `mpirun`. Sets this benchmark's launcher kind, which overrides the preset's `launcher` for this benchmark. Any other value is refused. | the launcher of the setup recipe whose `benchmark_id` is `ID` (`mpirun` for `qe-v6` and `qe-v7`), else no override: the wrapper's `launcher_hint`, then the preset's launcher |
 | `--allow-missing` | Record the path even if it does not exist here. Without it, a `PATH` that does not exist is refused. | off |
 | `--json` | Print the saved receipt as JSON. | off |
 

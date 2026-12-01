@@ -15,6 +15,19 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- **A wrapper can say which launcher its program needs.** Set `launcher_hint = "mpirun"` (or
+  `"srun"`) on the wrapper class. The launcher of an app is now the first of: the receipt's
+  `launcher_override`, the experiment's `launcher` option, the wrapper's `launcher_hint`, the
+  preset's `launcher`. An `srun` hint is ignored under a local preset.
+
+### Fixed
+
+- **`crab receipts set qe-v6` and `qe-v7` now store the `mpirun` launcher** the setup wizard stores,
+  so Quantum ESPRESSO no longer starts under `srun` and dies in `MPI_Init`. `--launcher` still
+  wins, and an ID with no setup recipe stores no override, as before.
+
 ## [1.7.0] - 2026-12-01
 
 ### Added

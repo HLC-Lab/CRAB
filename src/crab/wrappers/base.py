@@ -37,6 +37,10 @@ class base:
     shared_cores = False
     # Size recorded in the CSV when the app's args have no `-msgsize` (a program with a default size sets it).
     default_msg_size: int = 0
+    # The launcher this program needs: "srun", "mpirun" or "" (no preference, use the preset's). A
+    # receipt's launcher_override and the experiment's `launcher` option beat it; it beats the
+    # preset's launcher. An "srun" hint is dropped under a local scheduler.
+    launcher_hint: str = ""
 
     @property
     def app_env(self) -> dict[str, str]:

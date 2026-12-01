@@ -119,10 +119,17 @@ Settings applied to the whole run. An experiment can override most of these in i
 | `sbatch_directives` | list \| dict | `[]` | User Slurm directives. See [sbatch directives](#sbatch-directives). |
 
 !!! info "Launcher options"
-    `launcher` and `launcher_flags` can also be set per experiment in `local_options`. A
-    benchmark's [receipt](../extending/receipts.md) `launcher_override` still decides that
-    benchmark's launcher kind; in that case its flags come from the preset, not from
-    `launcher_flags`.
+    `launcher` and `launcher_flags` can also be set per experiment in `local_options`. The
+    launcher kind of each app is the first of these that is set:
+
+    1. the benchmark's [receipt](../extending/receipts.md) `launcher_override`;
+    2. the experiment's `launcher` option;
+    3. the wrapper's `launcher_hint` (see [Writing a wrapper](../extending/wrappers.md)), for a
+       program that only works with one launcher;
+    4. the preset's `launcher`.
+
+    When the receipt or the wrapper's hint chose a kind other than the preset's, the flags come
+    from the preset, not from `launcher_flags`. A hint of `srun` is ignored under a local preset.
 
 ### Ranks per node (`ppn`)
 

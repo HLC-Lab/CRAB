@@ -80,6 +80,7 @@ class app(base):
 | `read_data()` | Returns a list of rows, one dict per sample, holding every key and every metric and nothing else. The application's output is in `self.stdout` and `self.stderr`. |
 | `executable` | Program name found on `PATH` when neither the config nor a receipt gives a binary. |
 | `benchmark_id` | Name of the [receipt](receipts.md) that records where the binary lives. |
+| `launcher_hint` | Optional: `"srun"` or `"mpirun"`, for a program that only works with that launcher (for example an MPI build that dies in `MPI_Init` under `srun`). Default `""`: the preset's launcher. The launcher is the first of: the receipt's `launcher_override`, the experiment's `launcher` option, this hint, the preset's `launcher`. An `srun` hint is ignored under a local preset. Any other value makes the experiment fail at setup with an error naming the app. |
 | `get_extra_artifacts()` | Optional: paths or glob patterns, relative to `self.run_dir`, of files to keep with the results. |
 
 When the output is not what you expect, raise an exception. CRAB checks every result against
