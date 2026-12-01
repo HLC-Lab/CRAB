@@ -17,6 +17,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from crab.web import umbrella_local as local
+from crab.web import umbrella_sync as sync
 from crab.web.errors import InputError
 
 router = APIRouter(prefix="/api/umbrella", tags=["umbrella"])
@@ -291,3 +292,84 @@ async def add_cluster(body: ClusterAdd) -> ClusterAdded:
     )
     state = await asyncio.to_thread(local.read_configs, found)
     return ClusterAdded(site_env=site_env, configs=_configs_info(state))
+
+
+class SyncBlockInfo(BaseModel):
+    """One sync block that pushes this umbrella to a cluster."""
+
+    cluster: str
+    alias: str
+    remote: str
+
+
+class SyncStatus(BaseModel):
+    """Whether ``sbatchman sync`` can run for this umbrella. ``reason`` says why not."""
+
+    ready: bool
+    reason: str = ""
+    # SbatchMan's remotes-config.toml, where the sync blocks are.
+    config_file: str = ""
+    blocks: list[SyncBlockInfo] = []
+    # A sync is running right now.
+    running: bool = False
+
+
+class SyncBlockResult(BaseModel):
+    alias: str
+    cluster: str
+    ok: bool
+    # `rsync exit 255`, the error text, or `no result line`; empty when the block worked.
+    detail: str = ""
+
+
+class SyncResult(BaseModel):
+    """What one ``sbatchman sync`` run did. ``ok`` comes from the result lines it printed: the
+    command exits 0 even when a block fails. ``exit_code`` is null when the run timed out."""
+
+    ok: bool
+    message: str
+    blocks: list[SyncBlockResult]
+    exit_code: int | None = None
+    # The last 200 lines of the combined output.
+    output_tail: list[str]
+    seconds: float
+
+
+@router.get("/sync", response_model=SyncStatus)
+async def get_sync() -> SyncStatus:
+    """Which sync blocks push this umbrella, or why a sync cannot run."""
+    found = local.require_umbrella()
+    assert found.root is not None
+    state = await asyncio.to_thread(sync.current_status, found.root)
+    return SyncStatus(
+        ready=state.ready,
+        reason=state.reason,
+        config_file=state.config_file,
+        blocks=[
+            SyncBlockInfo(cluster=b.cluster, alias=b.alias, remote=b.remote) for b in state.blocks
+        ],
+        running=sync.is_running(),
+    )
+
+
+@router.post("/sync", response_model=SyncResult)
+async def post_sync() -> SyncResult:
+    """Run `sbatchman sync` in the umbrella root (non-interactive, five minutes at most, one
+    at a time: 409 while another runs). A sync block that failed is reported in the body, not
+    as an HTTP error."""
+    found = local.require_umbrella()
+    assert found.root is not None
+    state = await asyncio.to_thread(sync.current_status, found.root)
+    if not state.ready:
+        if state.tool_missing:
+            raise sync.SbatchmanMissingError(state.reason)
+        raise InputError(state.reason)
+    run = await sync.run_sync(found.root, state.blocks)
+    return SyncResult(
+        ok=run.ok,
+        message=run.message,
+        blocks=[SyncBlockResult(**dataclasses.asdict(b)) for b in run.blocks],
+        exit_code=run.exit_code,
+        output_tail=run.output_tail,
+        seconds=run.seconds,
+    )

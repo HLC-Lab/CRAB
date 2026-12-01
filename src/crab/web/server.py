@@ -71,6 +71,11 @@ def create_app(
             app.state.manager = ConnectionManager()
         logger.info("CRAB web starting, data dir: %s", settings.data_dir)
         yield
+        # A sync that runs when the app stops without a request in flight. A forced exit cancels
+        # the request task instead, and its `finally` stops the child.
+        from crab.web.umbrella_sync import stop_running
+
+        await stop_running()
         await app.state.manager.close_all()
         logger.info("CRAB web shutting down")
 
