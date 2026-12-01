@@ -153,7 +153,7 @@ Copy the project's `SbatchMan/` folder to your laptop and run `sbatchman visuali
 
 The dashboard works on your clone of the umbrella, on this laptop. It does not connect to a cluster. It writes
 the jobs file and the configs template, and its **Sync now** button runs `sbatchman sync` for you
-([below](#sync-now)). It never launches anything: you run `sbatchman launch` on the cluster yourself. Its top bar has
+([Sync now](#sync-now)). It never launches anything: you run `sbatchman launch` on the cluster yourself. Its top bar has
 **SbatchMan** (the jobs file editor), **Configs** (the configs template) and **Wrappers** ([the wrappers of this
 laptop](dashboard-wrappers.md)), and, on the right, **Sync now**.
 
