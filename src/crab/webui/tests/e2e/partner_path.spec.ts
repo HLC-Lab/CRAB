@@ -45,7 +45,6 @@ test("open the dashboard, write a jobs file, open it, edit a config, see the nex
     // --- Wrappers: the page lists the wrappers of this laptop ------------------------------
     await nav.getByRole("link", { name: "Wrappers", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Wrappers", level: 1 })).toBeVisible();
-    await page.getByRole("tab", { name: "Library", exact: true }).click();
     await expect(page.getByRole("button", { name: "path_app.py" })).toBeVisible({
       timeout: 20_000,
     });

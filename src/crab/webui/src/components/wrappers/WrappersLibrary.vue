@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// The Library tab: one target's wrappers as a folder tree on the left, the selected wrapper's
-// summary on the right. The selection is the route's `wrapper`, so a link can open one.
+// The library: one target's wrappers as a folder tree on the left (with the Registered only box
+// above it), the selected wrapper's summary on the right. The selection is the route's `wrapper`,
+// so a link can open one.
 import { computed, watch } from "vue";
 import type { WrapperTarget, WrappersError } from "@/api/types";
 import ProgressLine from "@/components/ProgressLine.vue";
@@ -56,16 +57,26 @@ function errorText(e: WrappersError): string {
     <ProgressLine :cluster="target.id" />
   </template>
   <p v-else-if="!list.wrappers.length" class="quiet">
-    No wrappers found on {{ target.label }}. The Status tab can clone or pull them.
+    No wrappers found on {{ target.label }}. Clone or pull them from the status line above.
   </p>
   <div v-else class="lib">
-    <WrapperTree
-      :key="target.id"
-      :sections="sections"
-      :current="current"
-      :registered-only="store.registeredOnly"
-      @select="emit('select', $event)"
-    />
+    <div class="side" data-testid="tree-column">
+      <label class="registered" title="Hide wrappers with no registered binary on this target">
+        <input
+          type="checkbox"
+          :checked="store.registeredOnly"
+          @change="store.setRegisteredOnly(($event.target as HTMLInputElement).checked)"
+        />
+        Registered only
+      </label>
+      <WrapperTree
+        :key="target.id"
+        :sections="sections"
+        :current="current"
+        :registered-only="store.registeredOnly"
+        @select="emit('select', $event)"
+      />
+    </div>
     <WrapperSummary
       v-if="current"
       :target="target"
@@ -81,6 +92,17 @@ function errorText(e: WrappersError): string {
   display: grid;
   grid-template-columns: 17rem minmax(0, 1fr);
   gap: 2.5rem;
+}
+.side {
+  min-width: 0;
+}
+.registered {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.6rem;
+  color: var(--text2);
+  cursor: pointer;
 }
 .quiet {
   color: var(--text3);

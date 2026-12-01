@@ -45,19 +45,15 @@ test.describe("accessibility basics", () => {
   test("every input has an accessible name", async ({ page }) => {
     await page.goto("/wrappers");
     await expect(page.getByRole("heading", { name: "Wrappers", level: 1 })).toBeVisible();
-    expect(await unnamedInputs(page), "wrappers, status").toEqual([]);
-    await page.getByRole("tab", { name: "Library", exact: true }).click();
     await expect(page.getByRole("button", { name: "path_app.py" })).toBeVisible();
-    expect(await unnamedInputs(page), "wrappers, library").toEqual([]);
+    expect(await unnamedInputs(page), "wrappers").toEqual([]);
   });
 
   test("every button has an accessible name", async ({ page }) => {
     await page.goto("/wrappers");
     await expect(page.getByRole("heading", { name: "Wrappers", level: 1 })).toBeVisible();
-    expect(await unnamedButtons(page), "wrappers, status").toEqual([]);
-    await page.getByRole("tab", { name: "Library", exact: true }).click();
     await expect(page.getByRole("button", { name: "path_app.py" })).toBeVisible();
-    expect(await unnamedButtons(page), "wrappers, library").toEqual([]);
+    expect(await unnamedButtons(page), "wrappers").toEqual([]);
 
     // A symbol alone is not a name: these buttons are named in words.
     await expect(page.getByRole("button", { name: "Dark mode" })).toBeVisible();
@@ -65,7 +61,7 @@ test.describe("accessibility basics", () => {
   });
 
   test("toggle buttons expose their state", async ({ page }) => {
-    await page.goto("/wrappers?tab=library");
+    await page.goto("/wrappers");
     await expect(page.getByRole("button", { name: "path_app.py" })).toBeVisible();
 
     // The theme toggle keeps one name and flips its state.

@@ -1,51 +1,46 @@
 <script setup lang="ts">
-// One row per target: its crab-wrappers commit, how it compares with GitHub, its wrapper count,
-// and a Pull button when pulling makes sense. A connected row can be selected (the list below the
-// table shows that target's problems).
+// The one status line on top of the Wrappers page: this laptop's crab-wrappers commit, how it
+// compares with GitHub, a Pull (or Clone) button when that makes sense, when GitHub was last
+// asked with a Check again link, and the New wrapper button. A pull's progress, result or error
+// shows under the line.
 import { computed } from "vue";
-import type { PullResult, WrapperTarget, WrappersError } from "@/api/types";
+import type { PullResult, WrapperTarget } from "@/api/types";
 import ModifiedFiles from "@/components/wrappers/ModifiedFiles.vue";
+import NewWrapperPopover from "@/components/wrappers/NewWrapperPopover.vue";
 import ProgressLine from "@/components/ProgressLine.vue";
-import { drift, driftLines, relativeTime, shortSha, statusAttention } from "@/lib/wrappers";
+import { drift, driftLines, relativeTime, shortSha } from "@/lib/wrappers";
 import { useProgressStore } from "@/stores/progress";
 import { useWrappersStore } from "@/stores/wrappers";
 
 const props = defineProps<{
-  targets: WrapperTarget[];
-  selected: string;
-  /** When the statuses were last loaded (ms since the epoch), null before the first load. */
+  target: WrapperTarget;
+  /** When the status was last loaded (ms since the epoch), null before the first load. */
   checkedAt: number | null;
   /** The current time in ms; the view ticks it so "5 min ago" stays right. */
   now: number;
-  /** The wrapper paths the open jobs file uses; only the laptop's row counts them. */
-  usedWrappers: string[];
 }>();
-const emit = defineEmits<{ select: [id: string]; check: [] }>();
+const emit = defineEmits<{ check: [] }>();
 
 const store = useWrappersStore();
 const progress = useProgressStore();
 
-const checking = computed(() => props.targets.some((t) => store.statusLoading[t.id]));
+const status = computed(() => store.statuses[props.target.id]);
+const checking = computed(() => !!store.statusLoading[props.target.id]);
+const hasNote = computed(
+  () =>
+    !!(
+      store.pulling[props.target.id] ||
+      store.lastPull[props.target.id] ||
+      store.pullError[props.target.id]
+    ),
+);
 
-function errorText(t: WrapperTarget, e: WrappersError): string {
-  if (e.code === "crab_outdated") return `Update crab on ${t.label} (crab update) to see this.`;
-  return e.message;
-}
-
-function subline(t: WrapperTarget): string {
-  if (!t.connected) return "not connected";
-  const dir = store.statuses[t.id]?.dir;
-  if (!dir) return "";
-  return t.local ? dir : `${dir} over ssh`;
-}
-
-function wrapperCount(t: WrapperTarget): number {
-  return store.lists[t.id]?.wrappers.length ?? 0;
-}
-
-function attention(t: WrapperTarget) {
-  return statusAttention(store.lists[t.id]?.wrappers ?? [], t.local ? props.usedWrappers : []);
-}
+/** The pull's error: its message, then the reason the cluster or git gave. */
+const pullError = computed(() => {
+  const e = store.pullError[props.target.id];
+  if (!e) return "";
+  return e.detail ? `${e.message}\n${e.detail}` : e.message;
+});
 
 function pullNote(r: PullResult): string {
   if (r.action === "updated") return `Pulled ${shortSha(r.old)} to ${shortSha(r.new)}`;
@@ -53,235 +48,111 @@ function pullNote(r: PullResult): string {
   if (r.action === "up to date") return "Already up to date";
   return r.detail ?? "Nothing to pull";
 }
-
-function pullErrorText(t: WrapperTarget, e: WrappersError): string {
-  if (e.code === "crab_outdated") return errorText(t, e);
-  return e.detail ? `${e.message}\n${e.detail}` : e.message;
-}
-
-function hasNote(t: WrapperTarget): boolean {
-  return !!(store.pulling[t.id] || store.lastPull[t.id] || store.pullError[t.id]);
-}
-
-function select(t: WrapperTarget) {
-  if (t.connected) emit("select", t.id);
-}
 </script>
 
 <template>
-  <div class="status">
-    <table class="targets">
-      <thead>
-        <tr>
-          <th>Target</th>
-          <th>crab-wrappers</th>
-          <th>GitHub</th>
-          <th>Wrappers</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        <template v-for="t in targets" :key="t.id">
-          <tr
-            :class="{ sel: t.connected && selected === t.id, pick: t.connected }"
-            :tabindex="t.connected ? 0 : undefined"
-            @click="select(t)"
-            @keydown.enter="select(t)"
-          >
-            <td class="nowrap">
-              <span class="tname">{{ t.label }}</span>
-              <span v-if="t.connected && selected === t.id" class="arrow"> ←</span>
-              <span class="sub" :title="subline(t)">{{ subline(t) }}</span>
-            </td>
+  <div class="status" data-testid="wrappers-status">
+    <div class="line">
+      <template v-if="!status">
+        <span v-if="store.statusError[target.id]" class="error" role="alert">{{
+          store.statusError[target.id]!.message
+        }}</span>
+        <span v-else class="muted">Checking…</span>
+      </template>
 
-            <template v-if="!store.statuses[t.id]">
-              <td colspan="3" :class="store.statusError[t.id] ? 'error' : 'muted'">
-                <span v-if="store.statusError[t.id]" role="alert">{{
-                  errorText(t, store.statusError[t.id]!)
-                }}</span>
-                <template v-else>Loading…</template>
-              </td>
-              <td></td>
-            </template>
-
-            <template v-else>
-              <td>
-                <code class="sha">{{ shortSha(store.statuses[t.id].commit) }}</code>
-                {{ store.statuses[t.id].subject }}
-              </td>
-              <td class="nowrap">
-                <div
-                  v-for="line in driftLines(store.statuses[t.id])"
-                  :key="line"
-                  :class="`tone-${drift(store.statuses[t.id]).tone}`"
-                >
-                  {{ line }}
-                </div>
-                <ModifiedFiles :files="store.statuses[t.id].modified" />
-              </td>
-              <td class="nowrap">
-                <template v-if="store.lists[t.id]">
-                  {{ wrapperCount(t)
-                  }}<span v-if="attention(t).broken" class="bad"
-                    >, {{ attention(t).broken }} cannot load</span
-                  ><span v-if="attention(t).used.length" class="warn"
-                    >, {{ attention(t).used.length }} used by your jobs file, not registered</span
-                  >
-                </template>
-                <span v-else-if="store.listError[t.id]" class="error" role="alert">{{
-                  errorText(t, store.listError[t.id]!)
-                }}</span>
-                <span v-else class="muted">Loading…</span>
-              </td>
-              <td class="act">
-                <button
-                  v-if="drift(store.statuses[t.id]).canPull"
-                  class="btn warn-btn"
-                  :disabled="store.pulling[t.id]"
-                  @click.stop="store.pull(t.id)"
-                >
-                  {{ store.pulling[t.id] ? "Pulling…" : drift(store.statuses[t.id]).pullLabel }}
-                </button>
-                <template
-                  v-else-if="
-                    store.statuses[t.id].modified.length && store.statuses[t.id].state === 'behind'
-                  "
-                >
-                  <button class="btn" disabled>Pull</button>
-                  <span class="pullnote">commit, stash or move the edits first</span>
-                </template>
-              </td>
-            </template>
-          </tr>
-
-          <tr v-if="hasNote(t)" class="extra">
-            <td colspan="5">
-              <template v-if="store.pulling[t.id]">
-                <span v-if="!progress.current[t.id]?.stages.length" class="muted"
-                  >Pulling on {{ t.label }}…</span
-                >
-                <ProgressLine :cluster="t.id" />
-              </template>
-              <span v-else-if="store.pullError[t.id]" class="error" role="alert">{{
-                pullErrorText(t, store.pullError[t.id]!)
-              }}</span>
-              <span v-else-if="store.lastPull[t.id]" class="muted">{{
-                pullNote(store.lastPull[t.id])
-              }}</span>
-            </td>
-          </tr>
-        </template>
-      </tbody>
-    </table>
-
-    <p class="foot">
-      <template v-if="checkedAt === null">Checking GitHub…</template>
       <template v-else>
-        GitHub checked {{ relativeTime(now - checkedAt) }} ·
+        <span class="clone" :title="status.dir ?? ''">
+          crab-wrappers
+          <code v-if="status.commit" class="sha">{{ shortSha(status.commit) }}</code>
+          <span v-if="status.subject">“{{ status.subject }}”</span>
+        </span>
+        <span
+          v-for="text in driftLines(status)"
+          :key="text"
+          :class="`tone-${drift(status).tone}`"
+          >{{ text }}</span
+        >
+        <button
+          v-if="drift(status).canPull"
+          class="btn warn-btn"
+          :disabled="store.pulling[target.id]"
+          @click="store.pull(target.id)"
+        >
+          {{ store.pulling[target.id] ? "Pulling…" : drift(status).pullLabel }}
+        </button>
+        <template v-else-if="status.modified.length && status.state === 'behind'">
+          <button class="btn" disabled>Pull</button>
+          <span class="muted">commit, stash or move the edits first</span>
+        </template>
+      </template>
+
+      <span class="spacer"></span>
+      <span v-if="checkedAt === null" class="muted">Checking GitHub…</span>
+      <template v-else>
+        <span class="muted">checked {{ relativeTime(now - checkedAt) }}</span>
         <button class="link" :disabled="checking" @click="emit('check')">
           {{ checking ? "Checking…" : "Check again" }}
         </button>
       </template>
-    </p>
+      <NewWrapperPopover />
+    </div>
+
+    <ModifiedFiles v-if="status" :files="status.modified" />
+
+    <div v-if="hasNote" class="note">
+      <template v-if="store.pulling[target.id]">
+        <span v-if="!progress.current[target.id]?.stages.length" class="muted"
+          >Pulling on {{ target.label }}…</span
+        >
+        <ProgressLine :cluster="target.id" />
+      </template>
+      <span v-else-if="pullError" class="error" role="alert">{{ pullError }}</span>
+      <span v-else-if="store.lastPull[target.id]" class="muted">{{
+        pullNote(store.lastPull[target.id])
+      }}</span>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .status {
-  --hair: color-mix(in srgb, var(--border) 60%, var(--bg));
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1rem;
+  color: var(--text2);
 }
-table {
-  border-collapse: collapse;
-  width: 100%;
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
 }
-th,
-td {
-  text-align: left;
-  vertical-align: top;
-  padding: 0.7rem 1rem 0.7rem 0;
-}
-th {
-  font-weight: normal;
-  color: var(--text3);
-}
-th:last-child,
-td.act {
-  text-align: right;
-  padding-right: 0;
-}
-tbody tr {
-  border-top: 1px solid var(--hair);
-}
-tbody tr:last-child {
-  border-bottom: 1px solid var(--hair);
-}
-tbody tr.extra {
-  border-top: 0;
-}
-tbody tr.extra td {
-  padding-top: 0;
-  padding-bottom: 0.7rem;
-}
-tbody tr.pick {
-  cursor: pointer;
-}
-tbody tr.sel {
-  background: linear-gradient(90deg, var(--sel-bg), transparent 70%);
-}
-tr.sel + tr.extra {
-  background: linear-gradient(90deg, var(--sel-bg), transparent 70%);
-}
-.tname {
-  font-weight: 700;
-}
-.arrow {
-  color: var(--text3);
-}
-.sub {
-  display: block;
-  color: var(--text3);
-  font-size: 0.92em;
-  /* A long clone path breaks where it must instead of widening the page. */
-  white-space: normal;
-  overflow-wrap: anywhere;
+.spacer {
+  flex: 1;
 }
 .sha {
   font-family: var(--mono);
   color: var(--text);
-  margin-right: 0.35rem;
-}
-td {
-  color: var(--text2);
-}
-td.nowrap {
-  white-space: nowrap;
+  margin: 0 0.25rem;
 }
 .muted {
-  color: var(--text2);
+  color: var(--text3);
 }
 .tone-ok {
   color: var(--text2);
 }
-.bad {
-  color: var(--danger);
-}
-.tone-warn,
-.warn {
+.tone-warn {
   color: var(--warn);
 }
-.tone-muted,
-.pullnote {
+.tone-muted {
   color: var(--text3);
 }
 .error {
   color: var(--danger);
   white-space: pre-line;
 }
-.pullnote {
-  display: block;
-  font-size: 0.9em;
-  margin-top: 0.25rem;
-  white-space: nowrap;
+.note {
+  margin-top: 0.4rem;
 }
 .btn {
   display: inline-block;
@@ -297,7 +168,6 @@ td.nowrap {
 }
 .btn:hover:not(:disabled) {
   border-color: var(--border2);
-  text-decoration: none;
 }
 .btn:disabled {
   opacity: 0.45;
@@ -307,10 +177,6 @@ td.nowrap {
   background: var(--warn);
   border-color: var(--warn);
   color: #1a1a1a;
-}
-.foot {
-  margin-top: 0.5rem;
-  color: var(--text3);
 }
 .link {
   background: none;
