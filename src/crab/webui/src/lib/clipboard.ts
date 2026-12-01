@@ -21,11 +21,16 @@ export async function copyText(
   }
 }
 
+/** First words that make a piece of code in a notice a command. */
+const COMMAND_WORDS = new Set(["sbatchman", "cd", "crab", "git", "source", "module"]);
+
 /**
- * Whether a piece of code in a notice is a command worth a copy icon. A lone flag mentioned in
- * prose ("run it again without `--dry-run`") starts with "-" and is not runnable by itself.
+ * Whether a piece of code in a notice is a command worth a copy icon: it starts with "./" (a
+ * script in the current folder) or its first word is a known command. A lone flag mentioned in
+ * prose ("run it again without `--dry-run`") and a path (`.local/configs.yaml`,
+ * `site/gamma.env`) are not runnable, so they get no icon.
  */
 export function isCopyableCommand(text: string): boolean {
   const t = text.trim();
-  return t !== "" && !t.startsWith("-");
+  return t.startsWith("./") || COMMAND_WORDS.has(t.split(/\s+/)[0]);
 }

@@ -7,6 +7,7 @@
 // screen readers only), no helper lines, the shared settings and the node counts on one muted line.
 import { computed, nextTick, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
+import CommandText from "@/components/CommandText.vue";
 import ConfigCard from "@/components/configs/ConfigCard.vue";
 import SyncButton from "@/components/SyncButton.vue";
 import {
@@ -160,7 +161,7 @@ const status = computed(() => {
           <SyncButton />
         </div>
         <ol>
-          <li v-for="s in store.nextSteps" :key="s">{{ s }}</li>
+          <li v-for="s in store.nextSteps" :key="s"><CommandText :text="s" /></li>
         </ol>
       </div>
 

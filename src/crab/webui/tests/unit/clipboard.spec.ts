@@ -42,4 +42,25 @@ describe("isCopyableCommand", () => {
   it("is false for a lone flag mentioned in prose", () => {
     expect(isCopyableCommand("--dry-run")).toBe(false);
   });
+
+  it("is true for the commands the next-step lists show", () => {
+    expect(isCopyableCommand("./install.sh")).toBe(true);
+    expect(isCopyableCommand("./install.sh --cluster gamma")).toBe(true);
+    expect(isCopyableCommand("sbatchman launch -f a.yaml")).toBe(true);
+    expect(isCopyableCommand("cd x && sbatchman launch -f a.yaml")).toBe(true);
+    expect(isCopyableCommand("crab web")).toBe(true);
+    expect(isCopyableCommand("git pull")).toBe(true);
+    expect(isCopyableCommand("source .venv/bin/activate")).toBe(true);
+    expect(isCopyableCommand("module load python")).toBe(true);
+  });
+
+  it("is false for a path that is not a command", () => {
+    expect(isCopyableCommand(".local/configs.yaml")).toBe(false);
+    expect(isCopyableCommand("site/gamma.env")).toBe(false);
+    expect(isCopyableCommand("benchmarks/x/jobs.yaml")).toBe(false);
+  });
+
+  it("is false for empty text", () => {
+    expect(isCopyableCommand("  ")).toBe(false);
+  });
 });
