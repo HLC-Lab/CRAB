@@ -451,23 +451,22 @@ export const useSbatchmanStore = defineStore("sbatchman", () => {
     }
   }
 
-  // What to do after a write, shown under the "Saved" line, one step per line. The dashboard
-  // never launches jobs, syncs or runs `sbatchman init` (ADR-026), so it says so and names the
-  // next commands. Commands sit between backticks (the view renders them as code). A folder this
-  // write made has no SbatchMan project on the cluster yet: `./install.sh` there makes it one.
+  // The commands to run after a write, shown under the "Saved" line, one per line: a short place
+  // label (laptop, cluster), then the command between backticks (the view renders it as code with
+  // a copy icon). The last line has no label: it follows the dry run in the same folder. The
+  // dashboard never launches jobs, syncs on its own or runs `sbatchman init` (ADR-026); it names
+  // the commands. A folder this write made has no SbatchMan project on the cluster yet:
+  // `./install.sh` there makes it one.
   const nextStepNotice = computed<string | null>(() => {
     const written = lastWrite.value;
     if (!written) return null;
-    const steps = ["1) On this laptop, in the umbrella folder: `sbatchman sync`."];
-    if (written.new_folder) {
-      steps.push(
-        "2) New folder: on the cluster, in the umbrella folder, run `./install.sh` once so SbatchMan knows it.",
-      );
-    }
+    const steps = ["laptop `sbatchman sync`"];
+    if (written.new_folder) steps.push("cluster, once `./install.sh`");
     steps.push(
-      `${steps.length + 1}) On the cluster, in the umbrella folder: \`cd benchmarks/${written.folder} && sbatchman launch -f ${written.file} --dry-run\`, then run it again without \`--dry-run\`.`,
+      `cluster \`cd benchmarks/${written.folder} && sbatchman launch -f ${written.file} --dry-run\``,
+      `\`sbatchman launch -f ${written.file}\``,
     );
-    return ["Not launched yet.", ...steps].join("\n");
+    return steps.join("\n");
   });
 
   return {

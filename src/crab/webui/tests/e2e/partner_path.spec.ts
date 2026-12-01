@@ -80,7 +80,7 @@ test("open the dashboard, write a jobs file, open it, edit a config, see the nex
     await writeBar.getByRole("button", { name: "Save jobs file" }).click();
     const saved = writeBar.locator(".written-path");
     await expect(saved).toHaveText(`benchmarks/blink/${FILE}`);
-    await expect(writeBar.getByText("Not launched yet.")).toBeVisible();
+    await expect(writeBar.getByText("Not launched yet.")).toHaveCount(0);
     await expect(writeBar.getByText("sbatchman sync")).toBeVisible();
     await expect(
       writeBar.getByText(`cd benchmarks/blink && sbatchman launch -f ${FILE} --dry-run`),
@@ -142,7 +142,7 @@ test("open the dashboard, write a jobs file, open it, edit a config, see the nex
       .getByLabel(/^Processes per node/)
       .fill("8");
     await writeBar.getByRole("button", { name: "Save jobs file" }).click();
-    await expect(writeBar.getByText("Not launched yet.")).toBeVisible();
+    await expect(writeBar.getByText(`sbatchman launch -f ${FILE}`, { exact: true })).toBeVisible();
     await expect(writeBar.getByText("sbatchman sync")).toBeVisible();
     expect(readFileSync(jobsFilePath, "utf8")).toContain('"ppn": "8"');
   } finally {

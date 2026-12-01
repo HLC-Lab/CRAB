@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// The "Write to umbrella" block in the SbatchMan page's sticky top bar: where the file will
-// land in the umbrella clone on this machine, the benchmark folder it goes into (existing folders
-// are suggested, a new name is allowed) and the Save jobs file button. When saving is not possible the reason
-// sits next to the button: a problem count that opens the problem list, or the reason there is no
-// umbrella. When the clone already has a file with this name it asks whether to replace it. The
-// problem count opens the list of problems right under the button (a popover that hangs below the
-// bar, so the sticky bar stays one compact row). Presentational only: the store owns the state and
-// does the API call.
+// The "Write to umbrella" block in the SbatchMan page's sticky top bar: the benchmark folder the
+// file goes into (existing folders are suggested, a new name is allowed) and the Save jobs file
+// button. The root has no box of its own (display: contents): the folder and the button sit in
+// the bar's row, and the messages below (a problem, replace, the Saved block) take full rows of it.
+// When saving is not possible the reason sits next to the button: a problem count that opens the
+// problem list, or the reason there is no umbrella. When the clone already has a file with this name
+// it asks whether to replace it. The problem list is a popover that hangs below the button, so the
+// sticky bar stays one compact row. After a write the Saved block names the file, holds Sync now
+// and lists the commands to run, each with a copy icon. Presentational only: the store owns the
+// state and does the API call.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { JobsFileWritten } from "@/api/types";
 import CopyButton from "@/components/CopyButton.vue";
@@ -77,34 +79,34 @@ watch(
   },
 );
 
-// The directory part is dimmed context, the file name is what changes with the jobs file name.
-const targetDir = computed(() => props.targetPath.slice(0, props.targetPath.lastIndexOf("/") + 1));
-const targetFile = computed(() => props.targetPath.slice(props.targetPath.lastIndexOf("/") + 1));
-
 /** Text with commands between backticks: odd parts are code. */
 function codeParts(text: string): { text: string; code: boolean }[] {
   return text.split("`").map((part, i) => ({ text: part, code: i % 2 === 1 }));
 }
 const reasonParts = computed(() => codeParts(props.noUmbrellaReason));
-const nextStepLines = computed(() =>
+/** One line per command: a short place label (may be empty), then the command. */
+const commands = computed(() =>
   props.nextStep
     .split("\n")
     .filter(Boolean)
-    .map((line) => codeParts(line)),
+    .map((line) => {
+      const [label = "", command = ""] = line.split("`");
+      return { label: label.trim(), command };
+    })
+    .filter((c) => c.command !== ""),
 );
-/** The step that names `sbatchman sync`: the Sync now button sits on that line. */
-function isSyncStep(parts: { text: string; code: boolean }[]): boolean {
-  return parts.some((p) => p.code && p.text === "sbatchman sync");
-}
 </script>
 
 <template>
   <section ref="root" class="write-target" aria-label="Write to umbrella">
     <div class="main">
-      <div v-if="umbrellaOk" class="lbl folder">
-        <label class="seclabel" for="benchmark-folder">Benchmark folder</label>
+      <!-- No label box: the field is named for assistive tech, and the "benchmarks/" before it
+           says what it is. The whole path is the tooltip of that prefix. -->
+      <div v-if="umbrellaOk" class="folder">
+        <span class="affix" :title="targetPath || undefined">benchmarks/</span>
         <input
           id="benchmark-folder"
+          aria-label="Benchmark folder"
           list="benchmark-folders"
           autocomplete="off"
           spellcheck="false"
@@ -114,6 +116,7 @@ function isSyncStep(parts: { text: string; code: boolean }[]): boolean {
           :aria-invalid="benchmarkProblem ? 'true' : undefined"
           @input="emit('update:benchmark', ($event.target as HTMLInputElement).value)"
         />
+        <span class="affix" aria-hidden="true" :title="targetPath || undefined">/</span>
         <datalist id="benchmark-folders">
           <option v-for="b in benchmarks" :key="b" :value="b" />
         </datalist>
@@ -141,22 +144,15 @@ function isSyncStep(parts: { text: string; code: boolean }[]): boolean {
           {{ busy ? "Saving…" : "Save jobs file" }}
         </button>
       </div>
-    </div>
 
-    <!-- The whole path, wrapped rather than cut: it is where the file goes. After a write the
-         notice below names the path it wrote, so this line makes way for it. -->
-    <p v-if="targetPath && !lastWrite" class="staging" :title="targetPath">
-      &rarr; <span class="dir">{{ targetDir }}</span
-      ><b>{{ targetFile }}</b>
-    </p>
-
-    <div v-if="problemsOpen && issues.length" id="write-problems" class="problem-pop">
-      <p class="pop-title">
-        {{ issues.length }} problem{{ issues.length === 1 ? "" : "s" }} to fix before writing
-      </p>
-      <ul>
-        <li v-for="msg in issues" :key="msg">{{ msg }}</li>
-      </ul>
+      <div v-if="problemsOpen && issues.length" id="write-problems" class="problem-pop">
+        <p class="pop-title">
+          {{ issues.length }} problem{{ issues.length === 1 ? "" : "s" }} to fix before writing
+        </p>
+        <ul>
+          <li v-for="msg in issues" :key="msg">{{ msg }}</li>
+        </ul>
+      </div>
     </div>
 
     <p v-if="benchmarkProblem" class="out problem" role="alert">{{ benchmarkProblem }}</p>
@@ -166,59 +162,60 @@ function isSyncStep(parts: { text: string; code: boolean }[]): boolean {
       <button type="button" class="btn" :disabled="busy" @click="emit('replace')">Replace</button>
     </div>
 
+    <!-- The file, Sync now, then the commands to run. The full path is the file's tooltip. -->
     <div v-if="lastWrite" class="out written" role="status">
-      <p class="line">
-        <b class="ok">Saved</b> to
-        <span class="written-path" :title="lastWrite.path">{{ lastWrite.relative_path }}</span>
-      </p>
-      <div v-for="(parts, n) in nextStepLines" :key="n" class="line steps">
-        <span class="step"
-          ><template v-for="(part, i) in parts" :key="i"
-            ><template v-if="part.code"
-              ><code>{{ part.text }}</code
-              ><CopyButton v-if="isCopyableCommand(part.text)" :text="part.text" /></template
-            ><template v-else>{{ part.text }}</template></template
-          ></span
+      <div class="head">
+        <span
+          ><b class="ok">Saved</b>
+          <span class="written-path" :title="lastWrite.path">{{
+            lastWrite.relative_path
+          }}</span></span
         >
-        <SyncButton v-if="isSyncStep(parts)" />
+        <SyncButton />
       </div>
+      <ul class="cmds">
+        <li v-for="(c, n) in commands" :key="n">
+          <span class="where">{{ c.label }}</span>
+          <code>{{ c.command }}</code>
+          <CopyButton v-if="isCopyableCommand(c.command)" :text="c.command" />
+        </li>
+      </ul>
     </div>
   </section>
 </template>
 
 <style scoped>
+/* No box: the children are items of the top bar's wrapping row. The folder and Save sit at its
+   right end; the messages take a full row each. */
 .write-target {
+  display: contents;
+}
+.main {
   position: relative;
   margin-left: auto;
   min-width: 0;
-  max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  border: 1px solid var(--border);
-  border-radius: var(--r2);
-  background: var(--bg1);
-  padding: 0.45rem 0.45rem 0.45rem 0.9rem;
-}
-.main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.8rem;
+  gap: 0.6rem;
 }
-.lbl {
+/* A narrow window: the bar wraps and the folder and Save get their own row. */
+@media (max-width: 900px) {
+  .main {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+}
+.folder {
   display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
+  align-items: center;
+  gap: 0.3rem;
   min-width: 0;
 }
-.seclabel {
-  font-family: var(--sans);
-  font-size: var(--t-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text2);
-  font-weight: 700;
+.affix {
+  color: var(--text3);
+  font-family: var(--mono);
+  font-size: var(--t-sm);
 }
 .folder input {
   width: 11rem;
@@ -240,20 +237,7 @@ function isSyncStep(parts: { text: string; code: boolean }[]): boolean {
 .out.problem {
   color: var(--warn);
 }
-/* Its own line under the controls, wrapped when long: nothing of the path is cut off. */
-.staging {
-  margin: 0;
-  max-width: 60rem;
-  font-family: var(--mono);
-  font-size: var(--t-sm);
-  color: var(--text2);
-  overflow-wrap: anywhere;
-}
-.staging b {
-  color: var(--text);
-  font-weight: 600;
-}
-/* Hangs under the bar instead of growing it: the sticky bar stays one compact row. */
+/* Hangs under the button instead of growing the bar: the sticky bar stays one compact row. */
 .problem-pop {
   position: absolute;
   top: calc(100% + 0.5rem);
@@ -331,9 +315,10 @@ function isSyncStep(parts: { text: string; code: boolean }[]): boolean {
   opacity: 0.5;
   cursor: default;
 }
+/* A full row of the bar. */
 .out {
+  flex: 0 0 100%;
   margin: 0;
-  max-width: 60rem;
   font-size: var(--t-sm);
   color: var(--text2);
   overflow-wrap: anywhere;
@@ -349,24 +334,23 @@ function isSyncStep(parts: { text: string; code: boolean }[]): boolean {
   font-size: var(--t-sm);
 }
 .written {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ok);
+  border-radius: var(--r);
+  background: var(--bg1);
 }
-/* A step is its text, then (for the sync step) the Sync now button and its result on the same
-   wrapping row. */
-.written .line {
-  margin: 0;
-}
-.written .line.steps {
+/* The file, then Sync now with its reason or result, all on one wrapping row. */
+.written .head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.2rem 0.7rem;
+  gap: 0.2rem 0.8rem;
 }
 .written .ok {
   color: var(--ok, var(--text));
   font-weight: 700;
+  margin-right: 0.4rem;
 }
 .written-path {
   color: var(--text);
@@ -374,12 +358,30 @@ function isSyncStep(parts: { text: string; code: boolean }[]): boolean {
   overflow-wrap: anywhere;
   word-break: break-all;
 }
-.written code {
+.cmds {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.cmds li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.cmds .where {
+  flex: none;
+  min-width: 4.2rem;
+  color: var(--text3);
+}
+.cmds code {
   font-family: var(--mono);
   color: var(--text);
   background: var(--bg2);
   border-radius: var(--r);
-  padding: 0.05rem 0.3rem;
+  padding: 0.05rem 0.45rem;
   overflow-wrap: anywhere;
 }
 </style>

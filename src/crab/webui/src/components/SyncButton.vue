@@ -6,8 +6,10 @@
 //           toggle on the same row (it spreads its parts into the row it sits in);
 //   bar:    the top bar's icon + label button, the result in a short popover under it that opens
 //           for a run started from this button.
-// Disabled with the backend's reason (tooltip, and visible text for the inline look).
+// Disabled with the backend's reason: the whole text is the tooltip, the inline look also shows
+// its first sentence.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { firstSentence } from "@/lib/sbatchman";
 import { useUmbrellaSyncStore } from "@/stores/umbrellaSync";
 
 const props = withDefaults(defineProps<{ variant?: "inline" | "bar" }>(), { variant: "inline" });
@@ -101,7 +103,9 @@ const barTitle = computed(() => button.value.reason || "Push the umbrella to the
     </button>
 
     <template v-if="props.variant === 'inline'">
-      <span v-if="showWhy" class="why">{{ button.reason }}</span>
+      <span v-if="showWhy" class="why" :title="button.reason">{{
+        firstSentence(button.reason)
+      }}</span>
       <span
         v-if="summary"
         class="result"

@@ -862,13 +862,21 @@ export const VARIABLES_COPY = {
   /** Where the shared variables are edited. */
   settingsName: "Jobs file settings",
   sharedTitle: "Shared variables",
-  sharedGroupLabel: "Shared variables, read only",
-  ownTitle: "This group",
-  ownGroupLabel: "This group variables",
-  sharedHint: "Shared variables are edited in Jobs file settings.",
   replaceButton: "Replace for this group",
   used: "used",
   unused: "not used here",
   replacedHere: "replaced here",
   replacesShared: "replaces the shared one",
 } as const;
+
+/**
+ * The first sentence of a longer reason, for a line that shows only that much (the whole text
+ * goes in a tooltip). A sentence ends at a dot, "!" or "?" followed by a space or the end of the
+ * text, so the dots inside a path or a file name do not end it. Without such an end the trimmed
+ * text is returned whole.
+ */
+export function firstSentence(text: string): string {
+  const t = text.trim();
+  const end = t.search(/[.!?](\s|$)/);
+  return end === -1 ? t : t.slice(0, end + 1);
+}

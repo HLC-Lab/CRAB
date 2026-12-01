@@ -251,20 +251,20 @@ describe("next step after a write", () => {
     expect(store.nextStepNotice).toBeNull();
   });
 
-  it("existing folder: not launched, sync, then the dry run for that folder and file", async () => {
+  it("existing folder: sync on the laptop, the dry run, then the real launch, as plain lines", async () => {
     writeMock.mockResolvedValue(WRITTEN(false));
     const store = await umbrellaStore();
     makeWritable(store);
     await store.write();
 
-    const text = store.nextStepNotice ?? "";
-    expect(text).toMatch(/not launched/i);
-    expect(text).toContain("1) On this laptop, in the umbrella folder: `sbatchman sync`");
-    expect(text).toContain(
-      "2) On the cluster, in the umbrella folder: `cd benchmarks/blink && sbatchman launch -f pilot.yaml --dry-run`",
-    );
-    expect(text).toContain("without `--dry-run`");
-    expect(text).not.toContain("install.sh");
+    expect(store.nextStepNotice?.split("\n")).toEqual([
+      "laptop `sbatchman sync`",
+      "cluster `cd benchmarks/blink && sbatchman launch -f pilot.yaml --dry-run`",
+      "`sbatchman launch -f pilot.yaml`",
+    ]);
+    // No "Not launched yet." line, no step numbers, no install step for an existing folder.
+    expect(store.nextStepNotice).not.toMatch(/not launched/i);
+    expect(store.nextStepNotice).not.toContain("install.sh");
   });
 
   it("goes away with the write result when the folder field changes", async () => {
@@ -278,19 +278,18 @@ describe("next step after a write", () => {
     expect(store.nextStepNotice).toBeNull();
   });
 
-  it("new folder: sync, then install.sh on the cluster, then the dry run", async () => {
+  it("new folder: sync, then install.sh on the cluster, then the dry run and the launch", async () => {
     writeMock.mockResolvedValue(WRITTEN(true, "fresh"));
     const store = await umbrellaStore();
     makeWritable(store);
     store.benchmark = "fresh";
     await store.write();
 
-    const text = store.nextStepNotice ?? "";
-    expect(text).toMatch(/not launched/i);
-    expect(text).toContain("`./install.sh`");
-    expect(text).toContain("`cd benchmarks/fresh && sbatchman launch -f pilot.yaml --dry-run`");
-    expect(text.indexOf("sbatchman sync")).toBeLessThan(text.indexOf("./install.sh"));
-    expect(text.indexOf("./install.sh")).toBeLessThan(text.indexOf("sbatchman launch"));
-    expect(text).toContain("3) On the cluster");
+    expect(store.nextStepNotice?.split("\n")).toEqual([
+      "laptop `sbatchman sync`",
+      "cluster, once `./install.sh`",
+      "cluster `cd benchmarks/fresh && sbatchman launch -f pilot.yaml --dry-run`",
+      "`sbatchman launch -f pilot.yaml`",
+    ]);
   });
 });

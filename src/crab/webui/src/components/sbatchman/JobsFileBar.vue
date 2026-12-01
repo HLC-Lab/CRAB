@@ -92,6 +92,7 @@ function confirmDiscard(): void {
         placeholder="Jobs file name"
         title="Jobs file name (it gives the YAML file name)"
       />
+      <span class="ext" aria-hidden="true">.yaml</span>
     </div>
   </header>
 
@@ -176,7 +177,12 @@ function confirmDiscard(): void {
 }
 
 .name {
-  width: 16rem;
+  width: 13rem;
+}
+.ext {
+  color: var(--text3);
+  font-family: var(--mono);
+  font-size: var(--t-sm);
 }
 input {
   background: var(--bg2);

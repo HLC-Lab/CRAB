@@ -197,8 +197,9 @@ function confirmRemoveGroup(): void {
   top: 0;
   z-index: 50;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1.25rem;
+  gap: 0.6rem 1.25rem;
   background: var(--bg);
   /* extend over the page's side padding so scrolled content cannot peek out there */
   margin: 0 -1.5rem 0.25rem;
@@ -207,20 +208,15 @@ function confirmRemoveGroup(): void {
 .actionbar.loose {
   position: static;
 }
-/* The library buttons keep their width; the write block (with its long path) takes what is left. */
+/* The library buttons keep their width; the folder and Save (WriteTarget's .main) sit at the right
+   end of the row, and what follows a write (the Saved block) takes the rows below. */
 .actionbar > :first-child {
   flex: none;
 }
-/* A narrow window: the bar stops being sticky and wraps, so the write block gets its own row
-   instead of a sliver beside the library buttons. */
+/* A narrow window: the bar stops being sticky and wraps. */
 @media (max-width: 900px) {
   .actionbar {
     position: static;
-    flex-wrap: wrap;
-  }
-  .actionbar > :deep(.write-target) {
-    flex: 1 1 100%;
-    margin-left: 0;
   }
 }
 .banner {
@@ -233,10 +229,13 @@ function confirmRemoveGroup(): void {
   color: var(--danger);
   border: 1px solid var(--danger);
 }
+/* A notice is information, not a problem: a muted line, no box and no accent tint (the accent is
+   the same red family as an error). Errors above keep the red box. */
 .banner.info {
-  background: var(--accent-glow);
+  padding: 0 0.1rem;
+  margin: 0 0 0.75rem;
   color: var(--text2);
-  border: 1px solid var(--border2);
+  font-size: var(--t-sm);
 }
 /* Rail and pane side by side, the YAML preview under the pane. From 1280 px it is a third
    column (narrow rail and preview, so 1440x900 shows it without scrolling); from 1500 px the

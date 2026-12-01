@@ -68,10 +68,13 @@ test("validate, fix, save, replace and open a jobs file", async ({ page }) => {
   await write.click();
   const saved = writeBar.locator(".written-path");
   await expect(saved).toHaveText("benchmarks/blink/e2e-campaign.yaml");
-  await expect(writeBar.getByText("Not launched yet.")).toBeVisible();
+  await expect(writeBar.getByText("Not launched yet.")).toHaveCount(0);
   await expect(writeBar.getByText("sbatchman sync")).toBeVisible();
   await expect(
     writeBar.getByText("cd benchmarks/blink && sbatchman launch -f e2e-campaign.yaml --dry-run"),
+  ).toBeVisible();
+  await expect(
+    writeBar.getByText("sbatchman launch -f e2e-campaign.yaml", { exact: true }),
   ).toBeVisible();
   const onDisk = yaml.load(readFileSync((await saved.getAttribute("title"))!, "utf8")) as {
     jobs: Array<{ tag: string; config: string }>;
@@ -284,11 +287,13 @@ test("the page suggests the umbrella's folders and configs and derives configs:"
   await expect(page.locator("#benchmark-folders option")).toHaveCount(2);
   await expect(page.locator("#sbatchman-config-names option")).toHaveCount(2);
 
-  // Where the file will land follows the folder and the name.
+  // Where the file will land follows the folder and the name: the full path is the tooltip of the
+  // "benchmarks/" before the field (no line of its own).
   const writeBar = page.getByRole("region", { name: "Write to umbrella" });
-  await expect(writeBar.locator(".staging")).toContainText("/benchmarks/blink/jobs.yaml");
+  const where = writeBar.locator(".affix").first();
+  await expect(where).toHaveAttribute("title", /\/benchmarks\/blink\/jobs\.yaml$/);
   await folder.fill("fresh");
-  await expect(writeBar.locator(".staging")).toContainText("/benchmarks/fresh/jobs.yaml");
+  await expect(where).toHaveAttribute("title", /\/benchmarks\/fresh\/jobs\.yaml$/);
 
   // configs: is derived from the umbrella's filled configs file, and the field says so.
   await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();

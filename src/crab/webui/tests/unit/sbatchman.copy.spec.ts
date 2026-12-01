@@ -10,6 +10,7 @@ import {
   CONFIG_PLACEHOLDER,
   VARIABLES_COPY,
   campaignFileName,
+  firstSentence,
   validateCampaign,
 } from "@/lib/sbatchman";
 
@@ -122,5 +123,27 @@ describe("SbatchMan editor copy", () => {
     expect(text).toContain('noPreset ? "(default)" : "(preset default)"');
     // Every "preset" left in the template sits behind the flag.
     expect(template(join(src, "components/OptionsFields.vue"))).not.toMatch(/preset/i);
+  });
+});
+
+describe("firstSentence (the visible part of a long reason, the rest goes in a tooltip)", () => {
+  it("cuts a reason after its first sentence, dots inside a path do not end it", () => {
+    const reason =
+      "SbatchMan has no sync settings yet: /home/u/.config/sbatchman/remotes-config.toml does not exist. Run `./install.sh --role laptop` in the umbrella folder (add `--sync-host HOST` when the cluster has no block yet).";
+    expect(firstSentence(reason)).toBe(
+      "SbatchMan has no sync settings yet: /home/u/.config/sbatchman/remotes-config.toml does not exist.",
+    );
+  });
+
+  it("keeps a single sentence whole, with or without its final dot", () => {
+    expect(firstSentence("Sync is not set up for this umbrella.")).toBe(
+      "Sync is not set up for this umbrella.",
+    );
+    expect(firstSentence("Checking the sync setup…")).toBe("Checking the sync setup…");
+    expect(firstSentence("  A sync is already running  ")).toBe("A sync is already running");
+  });
+
+  it("is empty for an empty reason", () => {
+    expect(firstSentence("")).toBe("");
   });
 });

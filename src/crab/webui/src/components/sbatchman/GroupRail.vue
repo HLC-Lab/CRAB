@@ -78,11 +78,8 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
+/* Unboxed: the rail is a list on the page background; the selected row has an accent edge. */
 .rail {
-  background: var(--bg1);
-  border: 1px solid var(--border);
-  border-radius: var(--r2);
-  padding: 0.75rem;
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -129,19 +126,20 @@ const emit = defineEmits<{
   align-items: center;
   gap: 0.5rem;
   padding: 0.4rem 2.4rem 0.4rem 0.55rem;
-  border: 1px solid transparent;
-  border-radius: var(--r);
+  border: 0 solid transparent;
+  border-left-width: 2px;
+  border-radius: 0 var(--r) var(--r) 0;
   cursor: pointer;
   color: var(--text2);
   font-size: var(--t-md);
 }
 .zone li:hover {
-  background: var(--bg2);
+  background: var(--sel-bg);
   color: var(--text);
 }
 .zone li.on {
-  background: var(--bg2);
-  border-color: var(--accent);
+  background: var(--sel-bg);
+  border-left-color: var(--accent);
   color: var(--text);
 }
 .zone li:has(.camp, .g-select) {
