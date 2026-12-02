@@ -262,16 +262,22 @@ def from_json(data: object) -> ExecutionSettings:
 
 
 def resolve_launcher(
-    settings: ExecutionSettings, exp_opts: Mapping[str, Any], receipt_override: str | None
+    settings: ExecutionSettings,
+    exp_opts: Mapping[str, Any],
+    receipt_override: str | None,
+    wrapper_hint: str = "",
 ) -> LauncherSpec:
     """Pick an experiment's launcher.
 
     The kind comes from the receipt's `launcher_override`, else `exp_opts["launcher"]`, else the
-    preset. `exp_opts["launcher_flags"]` replaces the flags of the kind the options or the preset
-    chose; a kind the receipt switched to keeps the preset's flags.
+    wrapper's `launcher_hint`, else the preset. `exp_opts["launcher_flags"]` replaces the flags of
+    the kind the options or the preset chose; a kind the receipt or the hint switched to keeps the
+    preset's flags. A hint is a preference: an `srun` hint under a local scheduler is dropped, so
+    the preset's launcher stays.
 
     Raises:
-        ValueError: an override or option is invalid, or the result is `srun` under a local scheduler.
+        ValueError: an override, hint or option is invalid, or the result is `srun` under a local
+            scheduler.
     """
     chosen = exp_opts.get("launcher", settings.launcher)
     if chosen not in LAUNCHER_KINDS:
@@ -288,6 +294,17 @@ def resolve_launcher(
                 f'The receipt\'s launcher_override must be "srun" or "mpirun", got {receipt_override!r}.'
             )
         kind = receipt_override
+    if wrapper_hint and wrapper_hint not in ("srun", "mpirun"):
+        raise ValueError(
+            f'The wrapper\'s launcher_hint must be "srun" or "mpirun", got {wrapper_hint!r}.'
+        )
+    if (
+        wrapper_hint
+        and not receipt_override
+        and "launcher" not in exp_opts
+        and not (wrapper_hint == "srun" and settings.scheduler == "local")
+    ):
+        kind = wrapper_hint
     if kind == "srun" and settings.scheduler == "local":
         raise ValueError("The srun launcher needs the slurm scheduler, but this preset is local.")
     if kind == "direct":

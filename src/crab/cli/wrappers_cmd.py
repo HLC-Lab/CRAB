@@ -99,6 +99,21 @@ def handle_parse(args: argparse.Namespace) -> None:
     writer.writerows(parsed.rows)
 
 
+def _recipe_launcher(receipt_id: str) -> str:
+    """The launcher a setup recipe with this benchmark id needs ("" for an id no recipe has)."""
+    import contextlib
+
+    from crab.setup.registry import discover_recipes
+
+    # A recipe that fails to import prints a warning: keep it off stdout, which may carry --json.
+    with contextlib.redirect_stdout(sys.stderr):
+        recipes = discover_recipes()
+    for recipe in recipes:
+        if recipe.benchmark_id == receipt_id:
+            return recipe.launcher_override
+    return ""
+
+
 def handle_receipts_set(args: argparse.Namespace) -> None:
     import crab.setup.memory as memory
     from crab.cli.contract import CONTRACT_SCHEMA
@@ -119,7 +134,7 @@ def handle_receipts_set(args: argparse.Namespace) -> None:
         "id": args.id,
         "type": "binary",
         "binary_path": args.binary,
-        "launcher_override": args.launcher or "",
+        "launcher_override": args.launcher or _recipe_launcher(args.id),
         "hooks": {"pre_run": list(args.pre_run or []), "post_run": []},
     }
     memory.save_receipt(args.id, receipt)
