@@ -133,7 +133,7 @@ export const useConfigsStore = defineStore("configs", () => {
 
   const SYNC_STEPS = [
     "On this laptop, in the umbrella folder: `sbatchman sync`.",
-    "On the cluster, in the umbrella folder: `./install.sh` (it refreshes `.local/configs.yaml`).",
+    "On the cluster, in the umbrella folder: `./install.sh` (it writes `.local/site.yaml`).",
   ];
 
   async function save(): Promise<boolean> {

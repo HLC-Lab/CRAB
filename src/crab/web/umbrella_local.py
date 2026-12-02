@@ -2,8 +2,10 @@
 
 The SbatchMan line of the dashboard works on the laptop's clone of the umbrella repository
 (ADR-048), never on a cluster. The clone keeps jobs files in ``<root>/benchmarks/<folder>/*.yaml``
-and the SbatchMan configs template in ``<root>/configs/``. SbatchMan itself ships the files
-to a cluster (``sbatchman sync``) and launches them there; CRAB only writes them.
+and the SbatchMan configs file in ``<root>/configs/``. That file is the template itself: it loads
+``<root>/.local/site.yaml`` with ``include_variables``, the untracked file where ``install.sh``
+writes the account and the CRAB folder. SbatchMan ships the files to a cluster
+(``sbatchman sync``) and launches them there; CRAB only writes them.
 
 Discovery order: ``CRAB_UMBRELLA_ROOT`` (the umbrella's ``env.sh`` exports it) decides alone
 when it is set. Otherwise the parent of the first ``CRAB_PATH_WRAPPERS`` entry (``env.sh``
@@ -45,9 +47,8 @@ NOT_AN_UMBRELLA = (
 TEMPLATE_NAME = "clusters.yaml"
 OLD_TEMPLATE_NAME = "leonardo.yaml"
 
-# The jobs files' `configs:` value. install.sh fills `.local/configs.yaml` from `clusters.yaml`;
-# an older umbrella filled `.local/<template name>`.
-FILLED_CONFIGS_REF = "../../.local/configs.yaml"
+# The jobs files' `configs:` value: the template itself, which loads `.local/site.yaml`.
+CONFIGS_REF = "../../configs/clusters.yaml"
 
 # A jobs file's name as it sits on disk: one segment, `.yaml`. Hand-written files may use
 # underscores (the slug a new file gets never does), so reads accept more than writes make.
@@ -109,7 +110,7 @@ def _accept(root: Path) -> Umbrella | None:
     template = _template_of(root)
     if template is None:
         return None
-    ref = FILLED_CONFIGS_REF if template.name == TEMPLATE_NAME else f"../../.local/{template.name}"
+    ref = CONFIGS_REF if template.name == TEMPLATE_NAME else f"../../configs/{template.name}"
     return Umbrella(ok=True, root=root, template=template, configs_ref=ref)
 
 
@@ -311,10 +312,13 @@ def write_jobs_file(root: Path, folder: str, name: str, text: str, *, overwrite:
 # The Configs tab edits ``configs/clusters.yaml`` through ``ruamel.yaml``'s round trip, so
 # comments, order and quoting survive an edit. Only a few fields of a config are managed
 # (``MANAGED_FIELDS``); anything else a config sets is listed read-only. A value holding one of
-# install.sh's ``<TOKEN>`` placeholders is never edited here.
+# the site placeholders is never edited here: install.sh writes their values into
+# ``.local/site.yaml``, which the template loads with ``include_variables``.
 
-# install.sh fills tokens such as <YOUR_ACCOUNT> and <CRAB_DIR> when it copies the template.
-TOKEN = re.compile(r"<[A-Z][A-Z0-9_]*>")
+# The SbatchMan variables install.sh writes into `.local/site.yaml`; their `{name}` placeholders
+# in the template are filled when SbatchMan loads it.
+SITE_VARIABLES = ("account", "crab_dir")
+SITE_PLACEHOLDER = re.compile(r"\{(?:" + "|".join(re.escape(v) for v in SITE_VARIABLES) + r")\}")
 
 SCALAR_FIELDS = ("nodes", "gpus", "time", "partition", "qos")
 LIST_FIELDS = ("modules", "env")
@@ -345,7 +349,10 @@ NOT_CHECKED_NOTICE = (
 
 @dataclass(frozen=True)
 class DefaultValue:
-    """One entry of a cluster's ``default_conf``, shown read-only."""
+    """One entry of a cluster's ``default_conf``, shown read-only.
+
+    ``token`` says the value holds a site placeholder, so install.sh fills it.
+    """
 
     key: str
     value: str
@@ -357,7 +364,7 @@ class ConfigEntry:
     """One item of a cluster's ``configs:`` list, as the form shows it.
 
     ``index`` is its position in the list. ``locked`` names the managed fields whose value
-    holds a ``<TOKEN>`` (or is not a plain value) and so cannot be edited; ``other_keys``
+    holds a site placeholder (or is not a plain value) and so cannot be edited; ``other_keys``
     are the keys the form does not manage (``tasks_per_node``, ``mem``, ...).
     """
 
@@ -494,7 +501,7 @@ def _entry(index: int, item: Mapping[Any, Any]) -> ConfigEntry:
             locked.append(key)
             return None
         text = str(value)
-        if TOKEN.search(text):
+        if SITE_PLACEHOLDER.search(text):
             locked.append(key)
         return text
 
@@ -506,7 +513,7 @@ def _entry(index: int, item: Mapping[Any, Any]) -> ConfigEntry:
             locked.append(key)
             return []
         out = [str(v) for v in value]
-        if any(TOKEN.search(v) for v in out):
+        if any(SITE_PLACEHOLDER.search(v) for v in out):
             locked.append(key)
         return out
 
@@ -602,7 +609,7 @@ def read_configs(umbrella: Umbrella) -> ConfigsState:
                     DefaultValue(
                         key=str(key),
                         value=_show(value),
-                        token=bool(TOKEN.search(_show(value))),
+                        token=bool(SITE_PLACEHOLDER.search(_show(value))),
                     )
                     for key, value in defaults.items()
                 ],
@@ -730,9 +737,9 @@ def _optional(value: str | None) -> str | None:
     return text or None
 
 
-def _token_in(values: list[str | None] | list[str]) -> str | None:
+def _site_placeholder_in(values: list[str | None] | list[str]) -> str | None:
     for value in values:
-        found = TOKEN.search(value or "")
+        found = SITE_PLACEHOLDER.search(value or "")
         if found:
             return found.group(0)
     return None
@@ -820,24 +827,25 @@ def _validate_cluster(
                 raise InputError(f"{where}: the config index {update.index} is not in the file.")
             used.add(update.index)
         was = current.get(update.index) if update.index is not None else None
-        # A token is filled by install.sh: never typed here, and never changed or dropped.
+        # A site placeholder is filled by install.sh from .local/site.yaml: never typed here,
+        # and never changed or dropped.
         for key in ("name", *SCALAR_FIELDS, *LIST_FIELDS):
             value = getattr(update, key)
             values = value if isinstance(value, list) else [value]
             if key in (was.locked if was else []):
                 if value != getattr(was, key):
                     shown = getattr(was, key)
-                    held = _token_in(shown if isinstance(shown, list) else [shown])
+                    held = _site_placeholder_in(shown if isinstance(shown, list) else [shown])
                     raise InputError(
-                        f"{where}: `{key}` holds a token that install.sh fills "
-                        f"({held or 'a value the form cannot show'}); it cannot be changed here."
+                        f"{where}: `{key}` holds {held or 'a site placeholder'}, and install.sh "
+                        "writes it into .local/site.yaml; it cannot be changed here."
                     )
                 continue
-            token = _token_in(values)
-            if token:
+            placeholder = _site_placeholder_in(values)
+            if placeholder:
                 raise InputError(
-                    f"{where}: `{key}` cannot contain {token}; install.sh fills tokens, "
-                    "so a token is only written by hand in the template."
+                    f"{where}: `{key}` cannot contain {placeholder}; install.sh writes it into "
+                    ".local/site.yaml, so a placeholder is only written by hand in the template."
                 )
         _check_values(where, update, was)
         if update.name in names:
@@ -1196,7 +1204,7 @@ def update_configs(umbrella: Umbrella, update: ConfigsUpdate) -> None:
     as the form asked. A save that changes nothing leaves the file alone.
 
     Raises:
-        InputError: a value is not valid, a token would change, a cluster is not in the
+        InputError: a value is not valid, a site placeholder would change, a cluster is not in the
             file, or the file's layout cannot be edited safely.
         ConflictError: the file changed since ``update.revision`` was read.
         NotFoundError: the template is not there.
@@ -1272,33 +1280,30 @@ def update_configs(umbrella: Umbrella, update: ConfigsUpdate) -> None:
 _SITE_ENV = """\
 # Site settings for {name}, as shell variable assignments.
 # Copy the account into an untracked site/local.env; never commit the real account here.
+#
+# The cluster's partition and quality of service are literals in the `{name}:` block of
+# configs/clusters.yaml, not here.
 
 # Slurm account to charge (placeholder; set the real one in site/local.env).
 SLURM_ACCOUNT="<YOUR_ACCOUNT>"
-
-# Partition for the benchmark jobs.
-SLURM_PARTITION="{partition}"
-
-# Quality of service.
-SLURM_QOS="{qos}"
 """
 
-# A new cluster's block. The tokens are filled by install.sh from site/<name>.env and
-# site/local.env; `configs` starts empty (the Configs tab adds them).
+# A new cluster's block. The account and the CRAB folder are site placeholders, filled from
+# .local/site.yaml; the partition and the QoS are literal. `configs` starts empty.
 _CLUSTER_SKELETON = """\
 {name}:
   scheduler: slurm
 
   default_conf:
-    account: "<YOUR_ACCOUNT>"
-    partition: "<SLURM_PARTITION>"
-    qos: "<SLURM_QOS>"
+    account: "{{account}}"
+    partition: "{partition}"
+    qos: "{qos}"
     time: "00:30:00"
     env:
-      - "PATH=<CRAB_DIR>/.venv/bin:$PATH"
-      - "CRAB_ROOT=<CRAB_DIR>"
+      - "PATH={{crab_dir}}/.venv/bin:$PATH"
+      - "CRAB_ROOT={{crab_dir}}"
       - "CRAB_SYSTEM={name}"
-      - "CRAB_PATH_WRAPPERS=<CRAB_DIR>/wrappers"
+      - "CRAB_PATH_WRAPPERS={{crab_dir}}/wrappers"
 
   configs: []
 """
@@ -1328,11 +1333,11 @@ def add_cluster(umbrella: Umbrella, name: str, partition: str, qos: str) -> str:
     if not _WORD.fullmatch(partition):
         raise InputError(
             "Give the partition: letters, digits and `_ . , : + -` only. It goes into "
-            f"site/{name}.env."
+            f"the `{name}` block."
         )
     if not _WORD.fullmatch(qos):
         raise InputError(
-            f"Give the QOS: letters, digits and `_ . , : + -` only. It goes into site/{name}.env."
+            f"Give the QOS: letters, digits and `_ . , : + -` only. It goes into the `{name}` block."
         )
     try:
         text = template.read_text(encoding="utf-8")
@@ -1351,13 +1356,13 @@ def add_cluster(umbrella: Umbrella, name: str, partition: str, qos: str) -> str:
             f"site/{name}.env already exists, and it is not overwritten. Move it away or add "
             "the block to the template by hand."
         )
-    block = _CLUSTER_SKELETON.format(name=name)
+    block = _CLUSTER_SKELETON.format(name=name, partition=partition, qos=qos)
     new_text = f"{text.rstrip(chr(10))}\n\n{block}" if text.strip() else block
     _load(new_text)  # what is about to be written must read back
     site.mkdir(exist_ok=True)
     template.parent.mkdir(exist_ok=True)
     with target.open("x", encoding="utf-8") as handle:
-        handle.write(_SITE_ENV.format(name=name, partition=partition, qos=qos))
+        handle.write(_SITE_ENV.format(name=name))
     try:
         _replace_file(template, new_text)
     except BaseException:

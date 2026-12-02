@@ -124,17 +124,20 @@ def test_reads_the_template_shape(umbrella: Path, slurm: None):
     assert qe.modules == ["profile/chem-phys", "quantum-espresso"]
 
 
-def test_the_shared_defaults_are_shown_and_their_tokens_marked(umbrella: Path, slurm: None):
+def test_the_shared_defaults_are_shown_and_the_site_placeholders_marked(
+    umbrella: Path, slurm: None
+):
     defaults = {d.key: d for d in _read(umbrella).clusters[0].defaults}
-    assert defaults["account"].value == "<YOUR_ACCOUNT>" and defaults["account"].token
-    assert defaults["qos"].token and defaults["partition"].token
+    assert defaults["account"].value == "{account}" and defaults["account"].token
+    assert defaults["partition"].value == "gpu_prod" and not defaults["partition"].token
+    assert defaults["qos"].value == "normal" and not defaults["qos"].token
     assert defaults["time"].value == "00:30:00" and not defaults["time"].token
     assert defaults["tasks_per_node"].value == "4"
     env = defaults["env"]
-    assert env.token and env.value.splitlines()[0] == "PATH=<CRAB_DIR>/.venv/bin:$PATH"
+    assert env.token and env.value.splitlines()[0] == "PATH={crab_dir}/.venv/bin:$PATH"
 
 
-def test_a_config_value_with_a_token_is_locked(
+def test_a_config_value_with_a_site_placeholder_is_locked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slurm: None
 ):
     root = make_umbrella(tmp_path / "u")
@@ -142,13 +145,13 @@ def test_a_config_value_with_a_token_is_locked(
     path.write_text(
         path.read_text().replace(
             '      nodes: "{nodes}"\n      modules:\n        - "gcc/12.2.0"',
-            '      nodes: "{nodes}"\n      partition: "<SLURM_PARTITION>"\n'
-            '      modules:\n        - "gcc/12.2.0"\n        - "<CRAB_DIR>/mod"',
+            '      nodes: "{nodes}"\n      partition: "{account}"\n'
+            '      modules:\n        - "gcc/12.2.0"\n        - "{crab_dir}/mod"',
         )
     )
     monkeypatch.setenv("CRAB_UMBRELLA_ROOT", str(root))
     run = _read(root).clusters[0].configs[0]
-    assert run.partition == "<SLURM_PARTITION>"
+    assert run.partition == "{account}"
     assert set(run.locked) == {"partition", "modules"}
 
 
@@ -182,7 +185,7 @@ def test_a_template_that_is_not_there_reads_as_missing(tmp_path: Path):
         ok=True,
         root=root,
         template=root / "configs" / "clusters.yaml",
-        configs_ref="../../.local/configs.yaml",
+        configs_ref="../../configs/clusters.yaml",
     )
     state = umbrella_local.read_configs(ghost)
     assert not state.exists and state.clusters == [] and state.revision == ""
@@ -291,7 +294,7 @@ def test_get_configs_returns_the_state(tmp_path: Path, umbrella: Path, slurm: No
     assert body["clusters"][0]["configs"][0]["locked"] == []
     assert body["clusters"][0]["defaults"][0] == {
         "key": "account",
-        "value": "<YOUR_ACCOUNT>",
+        "value": "{account}",
         "token": True,
     }
     assert body["allowed_keys"]["slurm"] and body["revision"]
@@ -431,39 +434,56 @@ def test_the_node_counts_keep_their_flow_style(umbrella: Path, slurm: None):
     assert _read(umbrella).variables_nodes == [1, 2, 4]
 
 
-def test_a_token_value_cannot_be_changed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slurm: None
+@pytest.mark.parametrize(
+    ("field", "placeholder", "change"),
+    [
+        ("partition", "{account}", "debug"),
+        ("partition", "{account}", None),
+        ("env", "{crab_dir}", ["X=elsewhere"]),
+        ("env", "{crab_dir}", []),
+    ],
+)
+def test_a_site_placeholder_value_cannot_be_changed_or_dropped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    slurm: None,
+    field: str,
+    placeholder: str,
+    change,
 ):
     root = make_umbrella(tmp_path / "u")
     path = _template(root)
+    extra = (
+        f'      env:\n        - "{placeholder}"\n'
+        if field == "env"
+        else f'      {field}: "{placeholder}"\n'
+    )
     path.write_text(
         path.read_text().replace(
             '      nodes: "{nodes}"\n      modules:\n        - "gcc/12.2.0"',
-            '      nodes: "{nodes}"\n      partition: "<SLURM_PARTITION>"\n      modules:\n        - "gcc/12.2.0"',
+            '      nodes: "{nodes}"\n' + extra + '      modules:\n        - "gcc/12.2.0"',
         )
     )
     monkeypatch.setenv("CRAB_UMBRELLA_ROOT", str(root))
     text = path.read_text()
-    _save(root)  # echoing the token back is fine
+    _save(root)  # echoing the placeholder back is fine
     assert path.read_text() == text
 
-    with pytest.raises(umbrella_local.InputError, match="SLURM_PARTITION"):
-        _save(root, lambda f: dataclasses.replace(f, partition="debug") if f.index == 0 else f)
-    with pytest.raises(umbrella_local.InputError, match="SLURM_PARTITION"):
-        _save(root, lambda f: dataclasses.replace(f, partition=None) if f.index == 0 else f)
+    with pytest.raises(umbrella_local.InputError, match=".local/site.yaml"):
+        _save(root, lambda f: dataclasses.replace(f, **{field: change}) if f.index == 0 else f)
     assert path.read_text() == text
 
 
-def test_a_new_value_cannot_hold_a_token(umbrella: Path, slurm: None):
+def test_a_new_value_cannot_hold_a_site_placeholder(umbrella: Path, slurm: None):
     text = _template(umbrella).read_text()
-    with pytest.raises(umbrella_local.InputError, match="YOUR_ACCOUNT"):
+    with pytest.raises(umbrella_local.InputError, match=".local/site.yaml"):
         _save(
             umbrella,
-            lambda f: dataclasses.replace(f, partition="<YOUR_ACCOUNT>") if f.index == 0 else f,
+            lambda f: dataclasses.replace(f, partition="{account}") if f.index == 0 else f,
         )
-    with pytest.raises(umbrella_local.InputError, match="CRAB_DIR"):
+    with pytest.raises(umbrella_local.InputError, match=".local/site.yaml"):
         _save(
-            umbrella, lambda f: dataclasses.replace(f, env=["X=<CRAB_DIR>"]) if f.index == 0 else f
+            umbrella, lambda f: dataclasses.replace(f, env=["X={crab_dir}"]) if f.index == 0 else f
         )
     assert _template(umbrella).read_text() == text
 
@@ -604,22 +624,21 @@ def test_a_cluster_block_is_appended_with_its_site_file(umbrella: Path, slurm: N
     block = after[len(before) :]
     assert "\nbeta:\n  scheduler: slurm\n" in block
     for line in (
-        '    account: "<YOUR_ACCOUNT>"',
-        '    partition: "<SLURM_PARTITION>"',
-        '    qos: "<SLURM_QOS>"',
+        '    account: "{account}"',
+        '    partition: "gpu_prod"',
+        '    qos: "normal"',
         '    time: "00:30:00"',
-        '      - "PATH=<CRAB_DIR>/.venv/bin:$PATH"',
-        '      - "CRAB_ROOT=<CRAB_DIR>"',
+        '      - "PATH={crab_dir}/.venv/bin:$PATH"',
+        '      - "CRAB_ROOT={crab_dir}"',
         '      - "CRAB_SYSTEM=beta"',
-        '      - "CRAB_PATH_WRAPPERS=<CRAB_DIR>/wrappers"',
+        '      - "CRAB_PATH_WRAPPERS={crab_dir}/wrappers"',
         "  configs: []",
     ):
         assert line in block
     # install.sh finds the block by a line that starts with `beta:`
     assert any(line.startswith("beta:") for line in after.splitlines())
     env = (umbrella / "site" / "beta.env").read_text()
-    assert 'SLURM_PARTITION="gpu_prod"' in env and 'SLURM_QOS="normal"' in env
-    assert 'SLURM_ACCOUNT="<YOUR_ACCOUNT>"' in env
+    assert "SLURM_PARTITION" not in env and "SLURM_QOS" not in env and "SLURM_ACCOUNT=" in env
     state = _read(umbrella)
     assert [c.name for c in state.clusters] == ["alpha", "beta"]
     beta = state.clusters[1]
@@ -646,7 +665,7 @@ def test_a_cluster_block_creates_the_site_folder_and_a_missing_template(tmp_path
         ok=True,
         root=root,
         template=root / "configs" / "clusters.yaml",
-        configs_ref="../../.local/configs.yaml",
+        configs_ref="../../configs/clusters.yaml",
     )
     assert umbrella_local.add_cluster(ghost, "alpha", "p1", "q1") == "site/alpha.env"
     assert (root / "site" / "alpha.env").is_file()
@@ -684,7 +703,7 @@ def test_bad_cluster_names_are_refused(umbrella: Path, slurm: None, name: str):
     assert not (umbrella / "site").exists()
 
 
-@pytest.mark.parametrize("value", ["", "a b", "$(id)", "x;y", '"q"', "<TOKEN>", "a`b`", "x\ny"])
+@pytest.mark.parametrize("value", ["", "a b", "$(id)", "x;y", '"q"', "{account}", "a`b`", "x\ny"])
 def test_site_values_must_be_shell_safe(umbrella: Path, slurm: None, value: str):
     with pytest.raises(umbrella_local.InputError, match="partition"):
         _add(umbrella, partition=value)

@@ -57,7 +57,7 @@ beforeEach(() => {
     reason: "",
     root: "/home/u/umbrella",
     template: "configs/clusters.yaml",
-    configs_ref: "../../.local/configs.yaml",
+    configs_ref: "../../configs/clusters.yaml",
     benchmarks: ["blink"],
     clusters: [],
     configs_names: [],

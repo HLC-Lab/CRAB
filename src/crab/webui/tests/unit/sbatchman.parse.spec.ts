@@ -59,7 +59,7 @@ function jobsFile(
 ): string {
   const lines = body.split("\n").map((l) => `      ${l}`);
   return [
-    "configs: ../../.local/configs.yaml",
+    "configs: ../../configs/clusters.yaml",
     opts.top ?? "",
     "variables:",
     "  nodes:",
@@ -151,7 +151,7 @@ describe("parseJobsFile: the shipped examples", () => {
 
 describe("parseJobsFile: what the composer writes", () => {
   const draftState = (): SbatchmanCampaign => ({
-    configsFile: "../../.local/configs.yaml",
+    configsFile: "../../configs/clusters.yaml",
     variables: [{ name: "nodes", values: [2, 4] }],
     groups: [
       {
@@ -250,7 +250,7 @@ describe("parseJobsFile: refusals name the cause", () => {
 
   it("a hand-written umbrella file (blink, no heredoc)", () => {
     const text = [
-      "configs: ../../.local/configs.yaml",
+      "configs: ../../configs/clusters.yaml",
       "jobs:",
       "  - config: crab_run",
       "    tag: blink",

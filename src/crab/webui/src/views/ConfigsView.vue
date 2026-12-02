@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Configs: edits the umbrella's SbatchMan configs template (configs/clusters.yaml), one tab per
 // cluster block. The file is edited line by line by the backend, so its comments stay. A value that
-// holds an install.sh <TOKEN> is read-only. Syncing and launching stay SbatchMan's job (ADR-026):
+// holds a site placeholder (`{account}`, `{crab_dir}`) is read-only. Syncing and launching stay
+// SbatchMan's job (ADR-026):
 // after a save the page only names the next steps. `?cluster=&config=` opens a block and a
 // config (the link from a jobs file group). The page is plain: no title row (the heading is for
 // screen readers only), no helper lines, the shared settings and the node counts on one muted line.
@@ -77,7 +78,7 @@ function addConfig(): void {
   });
 }
 
-// "+ Add cluster": a name, then the partition and QOS that go into site/<name>.env.
+// "+ Add cluster": a name, then the partition and QOS that go into the new block.
 const adding = ref(false);
 const newName = ref("");
 const newPartition = ref("");
@@ -213,9 +214,8 @@ const status = computed(() => {
             <input v-model="newQos" autocomplete="off" spellcheck="false" />
           </label>
           <p class="hint">
-            Adds a block with the shared settings and no configs, and creates
-            <code>site/{{ newName.trim() || "&lt;name&gt;" }}.env</code> with this partition and
-            QoS.
+            Adds a block with this partition, this QoS and no configs, and creates
+            <code>site/{{ newName.trim() || "&lt;name&gt;" }}.env</code>.
             <template v-if="store.dirty"> Save or discard your edits first.</template>
           </p>
           <div class="row">
@@ -238,7 +238,7 @@ const status = computed(() => {
               v-for="d in current.defaults"
               :key="d.key"
               class="kv"
-              :title="d.token ? 'Filled by install.sh' : undefined"
+              :title="d.token ? 'Filled by install.sh from .local/site.yaml' : undefined"
               >{{ d.key }}=<code>{{ oneLine(d.value) }}</code></span
             >
           </template>

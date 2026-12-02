@@ -27,7 +27,7 @@ const COMMAND_WORDS = new Set(["sbatchman", "cd", "crab", "git", "source", "modu
 /**
  * Whether a piece of code in a notice is a command worth a copy icon: it starts with "./" (a
  * script in the current folder) or its first word is a known command. A lone flag mentioned in
- * prose ("run it again without `--dry-run`") and a path (`.local/configs.yaml`,
+ * prose ("run it again without `--dry-run`") and a path (`configs/clusters.yaml`,
  * `site/gamma.env`) are not runnable, so they get no icon.
  */
 export function isCopyableCommand(text: string): boolean {

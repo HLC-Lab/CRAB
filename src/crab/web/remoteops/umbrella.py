@@ -1,14 +1,14 @@
 """Tell an umbrella cluster from a plain CRAB install.
 
 An umbrella install keeps its SbatchMan projects in ``<root>/benchmarks/<name>/`` and its
-configs file in ``<root>/.local/configs.yaml``, where ``<root>`` is the profile's install
-directory (``remote_crab``). ``install.sh`` fills that one file from the template
-``configs/clusters.yaml``; it holds one block per cluster, and SbatchMan loads the block named
-by ``SBATCHMAN_CLUSTER_NAME``, which the installer writes into ``<root>/env.sh``. An older
-install has ``.local/configs.<cluster>.yaml`` instead; the probe uses it when there is no
-``configs.yaml``. The dashboard writes a campaign into one of the project folders so
-``sbatchman launch`` needs no hand copy. A plain install has neither, and the campaign stays
-in the staging directory.
+configs file in ``<root>/configs/clusters.yaml``, where ``<root>`` is the profile's install
+directory (``remote_crab``). That file is the template itself: it loads
+``<root>/.local/site.yaml`` with ``include_variables``, the untracked file where ``install.sh``
+writes the account and the CRAB folder. It holds one block per cluster, and SbatchMan loads the
+block named by ``SBATCHMAN_CLUSTER_NAME``, which the installer writes into ``<root>/env.sh``.
+The dashboard writes a campaign into one of the project folders so ``sbatchman launch`` needs no
+hand copy. A plain install has no ``benchmarks/`` or no configs file, and the campaign stays in
+the staging directory.
 
 The config names offered are those of the block ``env.sh`` names. When the probe cannot tell
 which block that is (no ``env.sh``, no such line, no such block in the file), it offers the
@@ -41,8 +41,8 @@ BENCHMARK_FOLDER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$")
 _SCRIPT = """\
 cd {root} 2>/dev/null || exit 2
 test -d benchmarks || exit 3
-if test -f .local/configs.yaml; then set -- .local/configs.yaml; else set -- .local/configs.*.yaml; fi
-test -f "$1" || exit 4
+test -f configs/clusters.yaml || exit 4
+set -- configs/clusters.yaml
 echo '@@{mark}:root'
 pwd
 echo '@@{mark}:configs'

@@ -35,7 +35,7 @@ export function installDirHint(
 }
 
 /** The hint under the Name field of the Add cluster form. Only SbatchMan mode shows one: readers
- * there ask whether the name must match the cluster name in `.local/configs.yaml`. */
+ * there ask whether the name must match the cluster name in `configs/clusters.yaml`. */
 export function clusterNameHint(sbatchman: boolean): string {
   if (!sbatchman) return "";
   return "A label for this profile on your laptop. Nothing on the cluster or in SbatchMan reads it.";

@@ -17,17 +17,18 @@ from crab.web import umbrella_local  # noqa: E402
 from crab.web.server import create_app  # noqa: E402
 from crab.web.settings import Settings  # noqa: E402
 
-_JOBS = 'configs: ../../.local/configs.yaml\njobs:\n  - tag: "demo"\n    config: crab_run_1\n'
+_JOBS = 'configs: ../../configs/clusters.yaml\njobs:\n  - tag: "demo"\n    config: crab_run_1\n'
 
 _CLUSTERS = """\
 # the template
+include_variables: ../.local/site.yaml
 variables:
   nodes: [1, 2]
 
 leonardo:
   scheduler: slurm
   default_conf:
-    account: "<YOUR_ACCOUNT>"
+    account: "{account}"
   configs:
     - name: "crab_run_{nodes}"
       nodes: "{nodes}"
@@ -128,12 +129,14 @@ def test_benchmarks_without_a_template_is_not_an_umbrella(
     assert not umbrella_local.find_umbrella().ok
 
 
-def test_clusters_yaml_gets_the_filled_configs_ref(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_clusters_yaml_gets_the_template_configs_ref(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     root = make_umbrella(tmp_path / "u")
     monkeypatch.setenv("CRAB_UMBRELLA_ROOT", str(root))
     found = umbrella_local.find_umbrella()
     assert found.template == root / "configs" / "clusters.yaml"
-    assert found.configs_ref == "../../.local/configs.yaml"
+    assert found.configs_ref == "../../configs/clusters.yaml"
 
 
 def test_an_old_umbrella_with_leonardo_yaml_keeps_its_own_ref(
@@ -143,7 +146,7 @@ def test_an_old_umbrella_with_leonardo_yaml_keeps_its_own_ref(
     monkeypatch.setenv("CRAB_UMBRELLA_ROOT", str(root))
     found = umbrella_local.find_umbrella()
     assert found.template == root / "configs" / "leonardo.yaml"
-    assert found.configs_ref == "../../.local/leonardo.yaml"
+    assert found.configs_ref == "../../configs/leonardo.yaml"
 
 
 def test_the_one_other_template_is_used_and_two_others_are_not(
@@ -151,7 +154,7 @@ def test_the_one_other_template_is_used_and_two_others_are_not(
 ):
     root = make_umbrella(tmp_path / "u", template="naxos.yaml")
     monkeypatch.setenv("CRAB_UMBRELLA_ROOT", str(root))
-    assert umbrella_local.find_umbrella().configs_ref == "../../.local/naxos.yaml"
+    assert umbrella_local.find_umbrella().configs_ref == "../../configs/naxos.yaml"
     (root / "configs" / "other.yaml").write_text(_CLUSTERS)
     assert not umbrella_local.find_umbrella().ok
 
@@ -171,7 +174,7 @@ def test_info_lists_folders_and_config_names_per_cluster(
     assert body["ok"] is True
     assert body["root"] == str(root)
     assert body["template"] == "configs/clusters.yaml"
-    assert body["configs_ref"] == "../../.local/configs.yaml"
+    assert body["configs_ref"] == "../../configs/clusters.yaml"
     assert body["benchmarks"] == ["blink", "qe"]
     assert body["clusters"] == [
         {"name": "leonardo", "configs": ["crab_run_{nodes}", "crab_qe_{nodes}"]},

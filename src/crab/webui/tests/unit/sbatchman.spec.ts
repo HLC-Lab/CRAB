@@ -122,12 +122,12 @@ describe("sampleTags", () => {
 
 describe("composeCampaignYaml configs key", () => {
   it("writes the configs file first in the document", () => {
-    const c = { ...campaign(), configsFile: "../../.local/configs.leonardo.yaml" };
+    const c = { ...campaign(), configsFile: "../../configs/leonardo.yaml" };
     const text = composeCampaignYaml(c);
-    expect(text.startsWith("configs: ../../.local/configs.leonardo.yaml\n")).toBe(true);
+    expect(text.startsWith("configs: ../../configs/leonardo.yaml\n")).toBe(true);
     const doc = yaml.load(text) as any;
     expect(Object.keys(doc)[0]).toBe("configs");
-    expect(doc.configs).toBe("../../.local/configs.leonardo.yaml");
+    expect(doc.configs).toBe("../../configs/leonardo.yaml");
   });
 
   it.each([undefined, "", "   "])("omits the key when the file is %j", (configsFile) => {

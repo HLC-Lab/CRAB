@@ -55,7 +55,7 @@ describe("isCopyableCommand", () => {
   });
 
   it("is false for a path that is not a command", () => {
-    expect(isCopyableCommand(".local/configs.yaml")).toBe(false);
+    expect(isCopyableCommand("configs/clusters.yaml")).toBe(false);
     expect(isCopyableCommand("site/gamma.env")).toBe(false);
     expect(isCopyableCommand("benchmarks/x/jobs.yaml")).toBe(false);
   });

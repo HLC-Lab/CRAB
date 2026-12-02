@@ -36,7 +36,7 @@ const UMBRELLA: UmbrellaInfo = {
   reason: "",
   root: "/home/u/umbrella",
   template: "configs/clusters.yaml",
-  configs_ref: "../../.local/configs.yaml",
+  configs_ref: "../../configs/clusters.yaml",
   benchmarks: ["blink", "qe"],
   clusters: [],
   configs_names: [],
@@ -53,7 +53,7 @@ function jobsYaml(tag = "pilot"): string {
   app.path = "blink/alltoall/alltoall_b.py";
   g.draft.experiments[0].apps.push(app);
   const campaign: SbatchmanCampaign = {
-    configsFile: "../../.local/configs.yaml",
+    configsFile: "../../configs/clusters.yaml",
     variables: [{ name: "nodes", values: [2, 4] }],
     groups: [{ tag, configName: "crab_run", variables: [], config: toConfig(g.draft) }],
   };
@@ -130,7 +130,7 @@ describe("openFile", () => {
 
     expect(store.name).toBe("pilot");
     expect(store.benchmark).toBe("qe");
-    expect(store.configsFile).toBe("../../.local/configs.yaml");
+    expect(store.configsFile).toBe("../../configs/clusters.yaml");
     expect(store.groups).toHaveLength(1);
     expect(store.groups[0].tag).toBe("opened_{nodes}");
     expect(store.variables).toEqual([{ name: "nodes", values: [2, 4] }]);

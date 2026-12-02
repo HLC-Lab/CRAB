@@ -165,11 +165,12 @@ async def write_jobs_file(body: JobsFileWrite) -> JobsFileWritten:
 class DefaultValueModel(BaseModel):
     key: str
     value: str
+    # The value holds a site placeholder (`{account}`, `{crab_dir}`), so install.sh fills it.
     token: bool
 
 
 class ConfigEntryModel(BaseModel):
-    """One config of a cluster block. ``locked`` names the fields that hold a `<TOKEN>`."""
+    """One config of a cluster block. ``locked`` names the fields that hold a site placeholder."""
 
     index: int
     name: str
@@ -251,8 +252,8 @@ class ConfigsUpdateBody(BaseModel):
 
 @router.put("/configs", response_model=ConfigsInfo)
 async def update_configs(body: ConfigsUpdateBody) -> ConfigsInfo:
-    """Save the Configs form into the template: managed fields only, comments kept, tokens
-    never changed. Answers the fresh state."""
+    """Save the Configs form into the template: managed fields only, comments kept, site
+    placeholders never changed. Answers the fresh state."""
     found = local.require_umbrella()
     update = local.ConfigsUpdate(
         revision=body.revision,

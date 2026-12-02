@@ -253,10 +253,10 @@ test("a QE-like campaign is written with the configs key and an unquoted heredoc
   await fillQeGroup(page);
   await page.getByPlaceholder("Jobs file name").fill("qe alone");
   await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();
-  await page.getByLabel("Configs file").fill("../../.local/configs.x.yaml");
+  await page.getByLabel("Configs file").fill("../../configs/custom.yaml");
 
   const preview = page.locator("aside.yamlpane pre");
-  await expect(preview).toContainText("configs: ../../.local/configs.x.yaml");
+  await expect(preview).toContainText("configs: ../../configs/custom.yaml");
   await expect(preview).toContainText("<<JSON");
   await expect(preview).not.toContainText("<<'JSON'");
   await expect(preview).toContainText('"input_file": "$CRAB_ROOT/examples/sbatchman/qe/si-scf.in"');
@@ -271,7 +271,7 @@ test("a QE-like campaign is written with the configs key and an unquoted heredoc
     jobs: Array<{ config: string; preprocess: string }>;
   };
   expect(Object.keys(doc)[0]).toBe("configs");
-  expect(doc.configs).toBe("../../.local/configs.x.yaml");
+  expect(doc.configs).toBe("../../configs/custom.yaml");
   expect(doc.jobs[0].config).toBe("crab_qe_2");
   expect(doc.jobs[0].preprocess).toContain('config.json" <<JSON\n');
 });
@@ -299,10 +299,10 @@ test("the page suggests the umbrella's folders and configs and derives configs:"
   await page.locator("aside.rail li", { hasText: "Jobs file settings" }).click();
   await expect(page.getByLabel("Configs file")).toHaveAttribute(
     "placeholder",
-    "../../.local/configs.yaml",
+    "../../configs/clusters.yaml",
   );
   await expect(page.locator("aside.yamlpane pre")).toContainText(
-    "configs: ../../.local/configs.yaml",
+    "configs: ../../configs/clusters.yaml",
   );
 
   // A folder name that is not one safe name blocks Save jobs file and says why.

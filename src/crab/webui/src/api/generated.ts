@@ -465,8 +465,8 @@ export interface paths {
     get: operations["read_configs_api_umbrella_configs_get"];
     /**
      * Update Configs
-     * @description Save the Configs form into the template: managed fields only, comments kept, tokens
-     *     never changed. Answers the fresh state.
+     * @description Save the Configs form into the template: managed fields only, comments kept, site
+     *     placeholders never changed. Answers the fresh state.
      */
     put: operations["update_configs_api_umbrella_configs_put"];
     post?: never;
@@ -1142,7 +1142,7 @@ export interface components {
     };
     /**
      * ConfigEntryModel
-     * @description One config of a cluster block. ``locked`` names the fields that hold a `<TOKEN>`.
+     * @description One config of a cluster block. ``locked`` names the fields that hold a site placeholder.
      */
     ConfigEntryModel: {
       /** Index */

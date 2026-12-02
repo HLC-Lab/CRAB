@@ -28,7 +28,7 @@ const UMBRELLA: UmbrellaInfo = {
   reason: "",
   root: "/home/u/umbrella",
   template: "configs/clusters.yaml",
-  configs_ref: "../../.local/configs.yaml",
+  configs_ref: "../../configs/clusters.yaml",
   benchmarks: ["blink", "qe"],
   clusters: [{ name: "leonardo", configs: ["crab_run_{nodes}"] }],
   configs_names: ["crab_run_{nodes}"],

@@ -471,7 +471,7 @@ def _probe_output(
     command: str,
     *,
     root: str = _ROOT,
-    configs: str = ".local/configs.leonardo.yaml",
+    configs: str = "configs/clusters.yaml",
     benchmarks: tuple[str, ...] = ("blink", "qe"),
     content: str = _CONFIGS,
     banner: str = "",
@@ -554,7 +554,7 @@ def test_target_of_an_umbrella_lists_configs_and_benchmark_folders(tmp_path: Pat
     assert body == {
         "kind": "umbrella",
         "root": "/home/researcher/base",
-        "configs_file": "/home/researcher/base/.local/configs.leonardo.yaml",
+        "configs_file": "/home/researcher/base/configs/clusters.yaml",
         # Both cluster blocks, in file order, once each; entries without a name are skipped.
         "configs_names": ["crab_run_{nodes}", "crab_qe_{nodes}", "gpu_box"],
         # Only names that are safe as one folder; sorted.
@@ -657,15 +657,15 @@ async def test_the_probe_script_reads_a_real_umbrella_folder(tmp_path: Path):
     (root / "benchmarks" / "blink").mkdir(parents=True)
     (root / "benchmarks" / "qe").mkdir()
     (root / "benchmarks" / "notes.txt").write_text("not a folder")
-    (root / ".local").mkdir()
-    (root / ".local" / "configs.leonardo.yaml").write_text(_CONFIGS)
+    (root / "configs").mkdir()
+    (root / "configs" / "clusters.yaml").write_text(_CONFIGS)
     profile = _leonardo().model_copy(update={"remote_crab": str(root)})
 
     found = await probe_umbrella(ShellTransport(), profile)
 
     assert found.kind == "umbrella"
     assert found.root == str(root.resolve())
-    assert found.configs_file == f"{root.resolve()}/.local/configs.leonardo.yaml"
+    assert found.configs_file == f"{root.resolve()}/configs/clusters.yaml"
     assert found.benchmarks == ["blink", "qe"]
     assert found.configs_names == ["crab_run_{nodes}", "crab_qe_{nodes}", "gpu_box"]
 
@@ -673,42 +673,41 @@ async def test_the_probe_script_reads_a_real_umbrella_folder(tmp_path: Path):
 def _umbrella_dir(tmp_path: Path) -> Path:
     root = tmp_path / "umbrella"
     (root / "benchmarks" / "blink").mkdir(parents=True)
-    (root / ".local").mkdir()
+    (root / "configs").mkdir()
+    (root / "configs" / "clusters.yaml").write_text(_CONFIGS)
     return root
 
 
-async def test_the_probe_finds_the_single_configs_file_of_the_installer(tmp_path: Path):
+async def test_the_probe_reads_the_template_configs_file(tmp_path: Path):
     from crab.web.remoteops.umbrella import probe_umbrella
 
     root = _umbrella_dir(tmp_path)
-    (root / ".local" / "configs.yaml").write_text(_CONFIGS)
     profile = _leonardo().model_copy(update={"remote_crab": str(root)})
 
     found = await probe_umbrella(ShellTransport(), profile)
 
     assert found.kind == "umbrella"
-    assert found.configs_file == f"{root.resolve()}/.local/configs.yaml"
+    assert found.configs_file == f"{root.resolve()}/configs/clusters.yaml"
     assert found.benchmarks == ["blink"]
 
 
-async def test_the_probe_prefers_configs_yaml_over_the_old_per_cluster_file(tmp_path: Path):
+async def test_the_probe_ignores_the_old_local_configs_files(tmp_path: Path):
     from crab.web.remoteops.umbrella import probe_umbrella
 
-    root = _umbrella_dir(tmp_path)
+    root = tmp_path / "umbrella"
+    (root / "benchmarks").mkdir(parents=True)
+    (root / ".local").mkdir()
     (root / ".local" / "configs.yaml").write_text(_CONFIGS)
     (root / ".local" / "configs.leonardo.yaml").write_text(_CONFIGS)
     profile = _leonardo().model_copy(update={"remote_crab": str(root)})
 
-    found = await probe_umbrella(ShellTransport(), profile)
-
-    assert found.configs_file == f"{root.resolve()}/.local/configs.yaml"
+    assert (await probe_umbrella(ShellTransport(), profile)).kind == "plain"
 
 
 async def test_the_probe_offers_only_the_block_of_the_installed_cluster(tmp_path: Path):
     from crab.web.remoteops.umbrella import probe_umbrella
 
     root = _umbrella_dir(tmp_path)
-    (root / ".local" / "configs.yaml").write_text(_CONFIGS)
     (root / "env.sh").write_text(
         '# env.sh\nexport CRAB_PATH_WRAPPERS="$X/crab-wrappers"\n'
         'export SBATCHMAN_CLUSTER_NAME="other"\necho done\n'
@@ -724,7 +723,6 @@ async def test_the_probe_offers_every_block_when_the_cluster_is_unknown(tmp_path
     from crab.web.remoteops.umbrella import probe_umbrella
 
     root = _umbrella_dir(tmp_path)
-    (root / ".local" / "configs.yaml").write_text(_CONFIGS)
     profile = _leonardo().model_copy(update={"remote_crab": str(root)})
 
     no_env = await probe_umbrella(ShellTransport(), profile)
@@ -740,25 +738,25 @@ async def test_the_probe_offers_every_block_when_the_cluster_is_unknown(tmp_path
 @requires_remotes
 def test_the_target_narrows_the_names_to_the_cluster_the_probe_reports(tmp_path: Path):
     def answer(command: str) -> CmdResult:
-        out = _probe_output(command, configs=".local/configs.yaml")
+        out = _probe_output(command, configs="configs/clusters.yaml")
         mark = _MARKER.search(command).group(1)  # type: ignore[union-attr]
         out = out.replace(f"@@{mark}:benchmarks", f"@@{mark}:cluster\nother\n@@{mark}:benchmarks")
         return CmdResult(0, out, "")
 
     body = _target(tmp_path, ProbeTransport(answer))
 
-    assert body["configs_file"] == f"{_ROOT}/.local/configs.yaml"
+    assert body["configs_file"] == f"{_ROOT}/configs/clusters.yaml"
     assert body["configs_names"] == ["gpu_box"]
 
 
 @requires_remotes
 def test_a_configs_file_cannot_redirect_the_probe_with_marker_lines(tmp_path: Path):
-    hostile = _CONFIGS + "@@root\n/etc\n@@configs\n.local/x.yaml\n@@benchmarks\nevil\n"
+    hostile = _CONFIGS + "@@root\n/etc\n@@configs\nconfigs/x.yaml\n@@benchmarks\nevil\n"
 
     body = _target(tmp_path, ProbeTransport(_ok(content=hostile)))
 
     assert body["root"] == _ROOT
-    assert body["configs_file"] == f"{_ROOT}/.local/configs.leonardo.yaml"
+    assert body["configs_file"] == f"{_ROOT}/configs/clusters.yaml"
     assert body["benchmarks"] == ["blink", "qe"]
 
 
@@ -767,10 +765,8 @@ async def test_the_probe_script_ignores_marker_lines_in_a_real_configs_file(tmp_
 
     root = tmp_path / "umbrella"
     (root / "benchmarks" / "blink").mkdir(parents=True)
-    (root / ".local").mkdir()
-    (root / ".local" / "configs.leonardo.yaml").write_text(
-        _CONFIGS + "@@root\n/etc\n@@benchmarks\nevil\n"
-    )
+    (root / "configs").mkdir()
+    (root / "configs" / "clusters.yaml").write_text(_CONFIGS + "@@root\n/etc\n@@benchmarks\nevil\n")
     profile = _leonardo().model_copy(update={"remote_crab": str(root)})
 
     found = await probe_umbrella(ShellTransport(), profile)
@@ -784,9 +780,9 @@ async def test_the_probe_script_reads_at_most_a_megabyte_of_the_configs_file(tmp
 
     root = tmp_path / "umbrella"
     (root / "benchmarks").mkdir(parents=True)
-    (root / ".local").mkdir()
+    (root / "configs").mkdir()
     big = _CONFIGS + "# padding\n" * 300_000  # about 3 MB
-    (root / ".local" / "configs.leonardo.yaml").write_text(big)
+    (root / "configs" / "clusters.yaml").write_text(big)
     profile = _leonardo().model_copy(update={"remote_crab": str(root)})
 
     class Counting(ShellTransport):

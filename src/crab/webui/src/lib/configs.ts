@@ -17,7 +17,7 @@ export interface ConfigForm {
   exclusive: boolean | null;
   modules: string;
   env: string;
-  /** Fields that hold an install.sh `<TOKEN>`: shown, never edited. */
+  /** Fields that hold a site placeholder (`{account}`, `{crab_dir}`): shown, never edited. */
   locked: string[];
   /** Keys the form does not manage (`tasks_per_node`, `mem`, ...): shown as a note. */
   otherKeys: string[];
@@ -27,7 +27,7 @@ export type ConfigField =
   "name" | "nodes" | "gpus" | "time" | "partition" | "qos" | "modules" | "env";
 export type FieldProblems = Partial<Record<ConfigField, string>>;
 
-export const TOKEN = /<[A-Z][A-Z0-9_]*>/;
+export const SITE_PLACEHOLDER = /\{(?:account|crab_dir)\}/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.{}-]{0,119}$/;
 const COUNT = /^([0-9]{1,6}|\{[A-Za-z_][A-Za-z0-9_]*\})$/;
 const TIME = /^([0-9]{1,3}-)?[0-9]{1,3}:[0-9]{2}:[0-9]{2}$/;
@@ -147,12 +147,13 @@ export function parseCounts(value: string): Counts {
   return { ok: true, values };
 }
 
-const TOKEN_HINT = "install.sh fills tokens like <YOUR_ACCOUNT>; they cannot be typed here.";
+const SITE_HINT =
+  "install.sh writes {account} and {crab_dir} into .local/site.yaml; they cannot be typed here.";
 
 /**
- * The problems of one config, by field. A field that holds a token is locked and never
- * checked; one the user did not change is not checked either (a hand-written value must not
- * block a save, same as the backend). `siblings` are the other configs of the block and
+ * The problems of one config, by field. A field that holds a site placeholder is locked and
+ * never checked; one the user did not change is not checked either (a hand-written value must
+ * not block a save, same as the backend). `siblings` are the other configs of the block and
  * `original` is this config as the file had it (null for a new one).
  */
 export function checkForm(
@@ -168,7 +169,7 @@ export function checkForm(
   const name = form.name.trim();
 
   if (!skip("name")) {
-    if (TOKEN.test(name)) out.name = TOKEN_HINT;
+    if (SITE_PLACEHOLDER.test(name)) out.name = SITE_HINT;
     else if (!NAME.test(name))
       out.name = "Letters, digits and _ . - { } only, up to 120, starting with a letter or digit.";
   }
@@ -178,23 +179,23 @@ export function checkForm(
   for (const key of ["nodes", "gpus"] as const) {
     const v = form[key].trim();
     if (v === "" || skip(key)) continue;
-    if (TOKEN.test(v)) out[key] = TOKEN_HINT;
+    if (SITE_PLACEHOLDER.test(v)) out[key] = SITE_HINT;
     else if (!COUNT.test(v)) out[key] = "A number, or a {variable}.";
   }
   const time = form.time.trim();
   if (time !== "" && !skip("time")) {
-    if (TOKEN.test(time)) out.time = TOKEN_HINT;
+    if (SITE_PLACEHOLDER.test(time)) out.time = SITE_HINT;
     else if (!TIME.test(time)) out.time = "Like 01:30:00, or 1-12:00:00 with days.";
   }
   for (const key of ["partition", "qos"] as const) {
     const v = form[key].trim();
     if (v === "" || skip(key)) continue;
-    if (TOKEN.test(v)) out[key] = TOKEN_HINT;
+    if (SITE_PLACEHOLDER.test(v)) out[key] = SITE_HINT;
     else if (!WORD.test(v)) out[key] = "Letters, digits and _ . , : + - only.";
   }
   for (const key of ["modules", "env"] as const) {
     if (skip(key)) continue;
-    if (TOKEN.test(form[key])) out[key] = TOKEN_HINT;
+    if (SITE_PLACEHOLDER.test(form[key])) out[key] = SITE_HINT;
   }
   const usesNodes = name.includes(NODES_PLACEHOLDER) || form.nodes.includes(NODES_PLACEHOLDER);
   if (usesNodes && !hasNodesVariable && out.name === undefined && !form.locked.includes("name"))

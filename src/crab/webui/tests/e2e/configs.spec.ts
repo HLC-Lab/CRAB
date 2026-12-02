@@ -52,7 +52,7 @@ test("edit a config, add a config and a cluster, and the jobs editor offers the 
     const saved = readFileSync(templatePath, "utf8");
     expect(saved).toContain("02:00:00");
     expect(saved).toContain("crab_e2e_new");
-    expect(saved).toContain('account: "<YOUR_ACCOUNT>"'); // a token the form never touches
+    expect(saved).toContain('account: "{account}"'); // a site placeholder the form never touches
 
     // A new cluster block: its name, partition and QoS, then the skeleton and the site file.
     await page.getByRole("button", { name: "+ Add cluster" }).click();

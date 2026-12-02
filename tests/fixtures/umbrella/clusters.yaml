@@ -1,9 +1,7 @@
 # TEMPLATE of the SbatchMan configs file, one block per cluster.
-# The installer replaces four tokens, written in angle brackets in the lines below:
-#   YOUR_ACCOUNT     your Slurm account
-#   SLURM_PARTITION  the partition, from site/<cluster>.env
-#   SLURM_QOS        the quality of service, from site/<cluster>.env
-#   CRAB_DIR         the absolute path of the umbrella's `CRAB` folder
+# It loads the site values with include_variables; install.sh writes {account} and {crab_dir}
+# into the untracked ../.local/site.yaml. The partition and the QoS are literal.
+include_variables: ../.local/site.yaml
 variables:
   nodes: [1, 2, 4, 8, 16]
 
@@ -11,18 +9,18 @@ alpha:
   scheduler: slurm
 
   default_conf:
-    account: "<YOUR_ACCOUNT>"
-    partition: "<SLURM_PARTITION>"
+    account: "{account}"
+    partition: "gpu_prod"
     # The template asks for shared nodes (no `exclusive`), so jobs start sooner on a busy machine.
-    qos: "<SLURM_QOS>"      # the short debug QOS: check its node and time limits first
+    qos: "normal"      # the short debug QOS: check its node and time limits first
     time: "00:30:00"
     tasks_per_node: 4  # ranks per node
     env:
       # CRAB env block
-      - "PATH=<CRAB_DIR>/.venv/bin:$PATH"
-      - "CRAB_ROOT=<CRAB_DIR>"
+      - "PATH={crab_dir}/.venv/bin:$PATH"
+      - "CRAB_ROOT={crab_dir}"
       - "CRAB_SYSTEM=alpha"
-      - "CRAB_PATH_WRAPPERS=<CRAB_DIR>/wrappers"
+      - "CRAB_PATH_WRAPPERS={crab_dir}/wrappers"
       # Network settings
       - "UCX_IB_SL=1"
 

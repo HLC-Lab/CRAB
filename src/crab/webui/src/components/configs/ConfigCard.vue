@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // One config of a cluster block: the form fields SbatchMan's config takes that CRAB manages.
-// A value that holds an install.sh <TOKEN> is shown but locked; keys the form does not manage are
-// named in the tooltip of a small mark next to the title. A flat block with a hairline: no helper
-// lines (a label's title holds the hint) and Remove shows on hover or focus. Checks live in
-// lib/configs.ts; this component only shows them.
+// A value that holds a site placeholder (`{account}`, `{crab_dir}`) is shown but locked; keys the
+// form does not manage are named in the tooltip of a small mark next to the title. A flat block
+// with a hairline: no helper lines (a label's title holds the hint) and Remove shows on hover or
+// focus. Checks live in lib/configs.ts; this component only shows them.
 import { computed } from "vue";
 import ConfirmButton from "@/components/ConfirmButton.vue";
 import type { ConfigField, ConfigForm, FieldProblems } from "@/lib/configs";
@@ -37,7 +37,7 @@ const titleNote = computed(() => {
   const notes: string[] = [];
   if (lockedFields.value)
     notes.push(
-      `${lockedFields.value}: holds a token that install.sh fills, so it is shown but not edited here.`,
+      `${lockedFields.value}: holds a site placeholder that install.sh fills from .local/site.yaml, so it is shown but not edited here.`,
     );
   if (props.form.otherKeys.length)
     notes.push(`Also sets ${props.form.otherKeys.join(", ")}: edit those in the file.`);

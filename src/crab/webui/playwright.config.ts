@@ -21,13 +21,16 @@ mkdirSync(join(umbrella, "configs"), { recursive: true });
 writeFileSync(
   join(umbrella, "configs", "clusters.yaml"),
   [
+    "include_variables: ../.local/site.yaml",
     "variables:",
     "  nodes: [1, 2]",
     "",
     "leonardo:",
     "  scheduler: slurm",
     "  default_conf:",
-    '    account: "<YOUR_ACCOUNT>"',
+    '    account: "{account}"',
+    '    partition: "gpu_prod"',
+    '    qos: "normal"',
     "  configs:",
     '    - name: "crab_run_{nodes}"',
     '      nodes: "{nodes}"',
@@ -44,7 +47,7 @@ writeFileSync(join(umbrella, "benchmarks", "blink", "smoke.yaml"), smoke);
 writeFileSync(join(umbrella, "benchmarks", "blink", "taken.yaml"), smoke);
 writeFileSync(
   join(umbrella, "benchmarks", "blink", "hand-written.yaml"),
-  "configs: ../../.local/configs.yaml\njobs:\n  - config: crab_run_1\n    tag: by-hand\n    command: srun hostname\n",
+  "configs: ../../configs/clusters.yaml\njobs:\n  - config: crab_run_1\n    tag: by-hand\n    command: srun hostname\n",
 );
 
 export default defineConfig({

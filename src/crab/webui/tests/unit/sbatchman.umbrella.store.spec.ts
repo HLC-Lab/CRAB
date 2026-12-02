@@ -28,7 +28,7 @@ const UMBRELLA: UmbrellaInfo = {
   reason: "",
   root: "/home/u/umbrella",
   template: "configs/clusters.yaml",
-  configs_ref: "../../.local/configs.yaml",
+  configs_ref: "../../configs/clusters.yaml",
   benchmarks: ["blink", "qe"],
   clusters: [
     { name: "leonardo", configs: ["crab_run_{nodes}", "crab_qe_{nodes}"] },
@@ -106,15 +106,15 @@ describe("config names and the configs: value", () => {
     expect(store.configNames).toEqual(["crab_run_{nodes}", "crab_qe_{nodes}", "naxos_big"]);
   });
 
-  it("writes the umbrella's filled configs file when the field is empty", async () => {
+  it("writes the umbrella's configs file when the field is empty", async () => {
     const store = await umbrellaStore();
-    expect(store.configsRef).toBe("../../.local/configs.yaml");
-    expect(store.yaml.startsWith("configs: ../../.local/configs.yaml\n")).toBe(true);
+    expect(store.configsRef).toBe("../../configs/clusters.yaml");
+    expect(store.yaml.startsWith("configs: ../../configs/clusters.yaml\n")).toBe(true);
   });
 
   it("writes the old template's own file in an old umbrella", async () => {
-    const store = await umbrellaStore({ ...UMBRELLA, configs_ref: "../../.local/leonardo.yaml" });
-    expect(store.configsRef).toBe("../../.local/leonardo.yaml");
+    const store = await umbrellaStore({ ...UMBRELLA, configs_ref: "../../configs/leonardo.yaml" });
+    expect(store.configsRef).toBe("../../configs/leonardo.yaml");
   });
 
   it("prefers what the user typed", async () => {

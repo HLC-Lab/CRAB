@@ -62,7 +62,7 @@ function info(over: Partial<ConfigsInfo> = {}): ConfigsInfo {
       {
         name: "alpha",
         scheduler: "slurm",
-        defaults: [{ key: "account", value: "<YOUR_ACCOUNT>", token: true }],
+        defaults: [{ key: "account", value: "{account}", token: true }],
         configs: [entry(0, "crab_run_{nodes}"), entry(1, "crab_qe_{nodes}", { gpus: "4" })],
       },
       { name: "beta", scheduler: "slurm", defaults: [], configs: [entry(0, "beta_run")] },

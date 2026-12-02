@@ -43,8 +43,8 @@ describe("sbatchman store: configs file", () => {
 
   it("reaches the YAML as the first key", () => {
     const store = useSbatchmanStore();
-    store.configsFile = "../../.local/configs.x.yaml";
-    expect(store.yaml.startsWith("configs: ../../.local/configs.x.yaml\n")).toBe(true);
+    store.configsFile = "../../configs/custom.yaml";
+    expect(store.yaml.startsWith("configs: ../../configs/custom.yaml\n")).toBe(true);
   });
 
   it("marks the jobs file dirty and is cleared by New", () => {
@@ -93,7 +93,7 @@ describe("sbatchman store: write is gated on validation", () => {
       reason: "",
       root: "/umbrella",
       template: "configs/clusters.yaml",
-      configs_ref: "../../.local/configs.yaml",
+      configs_ref: "../../configs/clusters.yaml",
       benchmarks: ["blink"],
       clusters: [],
       configs_names: [],

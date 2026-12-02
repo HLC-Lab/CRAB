@@ -149,13 +149,17 @@ describe("checkForm", () => {
     expect(checkForm(form({ name: "dup" }), [other], true, was).name).toContain("Another config");
   });
 
-  it("refuses a typed token but not a locked one", () => {
-    expect(checkForm(form({ partition: "<SLURM_PARTITION>" }), [], true, was).partition).toContain(
-      "install.sh",
+  it("refuses a typed site placeholder but not a locked one", () => {
+    expect(checkForm(form({ partition: "{account}" }), [], true, was).partition).toContain(
+      ".local/site.yaml",
     );
-    expect(checkForm(form({ env: "X=<CRAB_DIR>" }), [], true, was).env).toContain("install.sh");
-    const locked = form({ partition: "<SLURM_PARTITION>", locked: ["partition"] });
-    expect(checkForm(locked, [], true, toForm({ ...QE, partition: "<SLURM_PARTITION>" }))).toEqual(
+    expect(checkForm(form({ env: "X={crab_dir}" }), [], true, was).env).toContain(
+      ".local/site.yaml",
+    );
+    const locked = form({ partition: "{account}", locked: ["partition"] });
+    expect(checkForm(locked, [], true, toForm({ ...QE, partition: "{account}" }))).toEqual({});
+    const lockedEnv = form({ env: "PATH={crab_dir}/bin", locked: ["env"] });
+    expect(checkForm(lockedEnv, [], true, toForm({ ...QE, env: ["PATH={crab_dir}/bin"] }))).toEqual(
       {},
     );
   });

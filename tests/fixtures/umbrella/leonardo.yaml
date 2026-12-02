@@ -1,4 +1,5 @@
-# The single-template layout of an older umbrella: one block, filled into .local/leonardo.yaml.
+# The single-template layout of an older umbrella: one block in configs/leonardo.yaml.
+include_variables: ../.local/site.yaml
 variables:
   nodes: [1, 2]
 
@@ -6,9 +7,12 @@ alpha:
   scheduler: slurm
 
   default_conf:
-    account: "<YOUR_ACCOUNT>"
-    partition: "<SLURM_PARTITION>"
+    account: "{account}"
+    partition: "gpu_prod"
     time: "00:10:00"
+    env:
+      - "PATH={crab_dir}/.venv/bin:$PATH"
+      - "CRAB_ROOT={crab_dir}"
 
   configs:
     - name: "crab_run_{nodes}"

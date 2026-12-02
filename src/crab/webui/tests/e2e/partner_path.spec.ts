@@ -91,7 +91,7 @@ test("open the dashboard, write a jobs file, open it, edit a config, see the nex
       jobs: Array<Record<string, unknown>>;
     };
     expect(Object.keys(onDisk)[0]).toBe("configs");
-    expect(onDisk.configs).toBe("../../.local/configs.yaml");
+    expect(onDisk.configs).toBe("../../configs/clusters.yaml");
     expect(onDisk.jobs).toHaveLength(1);
     expect(onDisk.jobs[0]).toMatchObject({
       tag: TAG,
