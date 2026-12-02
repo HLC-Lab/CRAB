@@ -15,6 +15,8 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-02
+
 ### Added
 
 - **A wrapper can say which launcher its program needs.** Set `launcher_hint = "mpirun"` (or
