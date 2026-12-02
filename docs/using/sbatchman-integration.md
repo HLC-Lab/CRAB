@@ -200,9 +200,10 @@ as it will be written, with the job count. The bar at the top has:
   Saving the file you opened, or the one you saved a moment ago, replaces it without a question. A name that another file already has asks
   `This file already exists in the umbrella.` with a **Replace** button.
 - While the jobs file has problems, **Save jobs file** is disabled and a `N problems` link next to it lists them.
-- The file starts with `configs: ../../.local/configs.yaml`, the filled copy of the template, as seen from the benchmark folder. An
-  older umbrella with a single template such as `leonardo.yaml` gets `../../.local/<template name>`. The **Configs file** field in the
-  Jobs file settings overrides it.
+- The file starts with `configs: ../../configs/clusters.yaml`, the template itself, as seen from the benchmark folder. That file
+  loads `../.local/site.yaml` with `include_variables`: `install.sh` writes the account and the CRAB folder there, and SbatchMan fills
+  the `{account}` and `{crab_dir}` placeholders. An older umbrella with a single template such as `leonardo.yaml` gets
+  `../../configs/<template name>`. The **Configs file** field in the Jobs file settings overrides it.
 - The **SbatchMan config** field suggests the config names of every cluster block of the template. It accepts any name. **Edit configs**, under
   the group's fields, opens that config on the [Configs page](#edit-the-configs). Your jobs file stays as it is when you come back.
 
@@ -287,20 +288,20 @@ unsaved edits.
   needs it.
 - Each config has a form: `Name`, `Nodes`, `GPUs`, `Time` (`[D-]HH:MM:SS`), `Exclusive`, `Modules` and `Environment` (one entry per line,
   `NAME=value` for the environment), and `Partition` and `QoS` when the block uses them. Some labels show a hint when you hover them. **+ Add config** adds
-  one. **Remove** deletes one: it shows when you hover the config or focus it with the keyboard. A value that holds a `<TOKEN>` (`<YOUR_ACCOUNT>`,
-  `<CRAB_DIR>`) is shown read only: `install.sh` fills it. An ⓘ mark next to the config's name says which fields are locked and which keys the
-  form leaves to the file.
+  one. **Remove** deletes one: it shows when you hover the config or focus it with the keyboard. A value that holds a site placeholder
+  (`{account}`, `{crab_dir}`) is shown read only: `install.sh` writes it into `.local/site.yaml`. An ⓘ mark next to the config's name says
+  which fields are locked and which keys the form leaves to the file.
 - A config can set only the keys SbatchMan itself defines for the scheduler. When SbatchMan cannot be imported in the environment
   of `crab web`, the page says the keys are not checked.
 - **Save configs** writes the template back. Comments, order and quoting stay as they were, and only the fields listed here change. When the file changed on disk
   since the page loaded it, the save is refused and says to reload the tab and make the edit again.
-- **+ Add cluster** asks for a name, a partition and a QoS. It appends a block with the CRAB `env` entries, the account, partition and QoS tokens and
-  no configs yet, and creates `site/<name>.env` with the partition and the QoS. An existing block, or an existing `site/<name>.env`, is
-  refused and nothing is written. The template is created when the umbrella has none.
+- **+ Add cluster** asks for a name, a partition and a QoS. It appends a block with the CRAB `env` entries, the `{account}` and `{crab_dir}`
+  placeholders, the partition and QoS you gave and no configs yet, and creates `site/<name>.env` with the partition and the QoS. An existing
+  block, or an existing `site/<name>.env`, is refused and nothing is written. The template is created when the umbrella has none.
 
 A new config shows up in the SbatchMan page's config suggestions right after the save. The page then says `Saved <path>. Not on the
 cluster yet:` with a **Sync now** button and the next steps: `sbatchman sync` on this laptop, then `./install.sh` on the cluster, which
-refreshes `.local/configs.yaml` there.
+writes `.local/site.yaml` there.
 
 ### The Wrappers page
 
