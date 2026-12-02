@@ -122,3 +122,7 @@ Two Consequences above are resolved:
 A group that uses `$NAME` or `${NAME}` in its config gets an unquoted heredoc (`<<JSON`) so the
 shell expands it, as `qe-alone.yaml` does; the dashboard then refuses a backtick, a backslash and
 `$(` in that group. `cpus` and `bind` stay refused.
+
+## Update 2026-12-02: jobs files load the configs file itself
+
+The generator now writes `configs: ../../configs/<configs file name>` instead of `../../.local/<configs file name>`: the umbrella dropped its filled copy (see the 2026-12-02 amendment of ADR-048).

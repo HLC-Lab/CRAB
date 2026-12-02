@@ -53,3 +53,5 @@ needs a matching change in `umbrella_local.py`. The branch model of [ADR-028](ad
 generic work merges down from `develop`.
 
 **Amendment (2026-12-01).** `sbatchman sync` is no longer manual: the dashboard runs it from a Sync now button, see [ADR-049](adr-049-dashboard-runs-sbatchman-sync.md). `sbatchman launch` stays manual.
+
+**Amendment (2026-12-02).** The umbrella has no filled copy any more. Jobs files load `configs/clusters.yaml` itself; it includes the untracked `.local/site.yaml` (written by `install.sh`) with `include_variables`, and writes `{account}` and `{crab_dir}` where the old `<TOKEN>` values were. The Configs tab keeps those two placeholders read-only, as it kept the tokens. Reason: a dashboard edit synced to the cluster was not used until `install.sh` ran again.
