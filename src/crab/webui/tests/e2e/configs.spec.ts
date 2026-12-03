@@ -66,7 +66,8 @@ test("edit a config, add a config and a cluster, and the jobs editor offers the 
       "true",
     );
     expect(existsSync(siteFile)).toBe(true);
-    expect(readFileSync(siteFile, "utf8")).toContain("e2e_part");
+    expect(readFileSync(siteFile, "utf8")).not.toContain("e2e_part");
+    expect(readFileSync(templatePath, "utf8")).toContain("e2e_part");
     expect(readFileSync(templatePath, "utf8")).toContain("e2e-site:");
 
     // The jobs editor offers the new config name without a reload (the nav keeps the stores).
