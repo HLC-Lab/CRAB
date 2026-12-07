@@ -100,7 +100,7 @@ def _layout_pick_warnings(config: dict[str, Any], settings: Any) -> list[str]:
         return [f"layout: {pick.unavailable}"]
     if not pick.met:
         return [f"layout: {reason}" for reason in pick.reasons]
-    return pick.group_lines()
+    return [*pick.group_lines(), pick.node_note()]
 
 
 def validate_file(path: str, preset: str | None = None) -> tuple[list[str], list[str]]:

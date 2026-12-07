@@ -8,7 +8,9 @@ nothing here talks to a real cluster.
 from __future__ import annotations
 
 import json
+import math
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -46,17 +48,40 @@ NEAR_LAYOUT: dict[str, Any] = {
     "switches": {"s2": {"from": "s1", "distance": "near"}},
 }
 
+# Two cells of two leaves each: cell-a (node001-004) comes first, cell-b (node005-008) next.
+CELLS_TOPOLOGY = TOPOLOGY + (
+    "SwitchName=cell-b Level=1 Nodes= Switches=leaf-b1,leaf-b2\n"
+    "SwitchName=leaf-b1 Level=0 Nodes=node[005-006]\n"
+    "SwitchName=leaf-b2 Level=0 Nodes=node[007-008]\n"
+    "SwitchName=top Level=2 Nodes= Switches=cell-a,cell-b\n"
+)
+
+# A fixed clock and squeue end times derived from it: tests never read the real time.
+NOW = 1_700_000_000.0
+
+
+def _end(offset: float) -> str:
+    """A squeue `%e` end time `offset` seconds after NOW, in Slurm's ISO format."""
+    return datetime.fromtimestamp(NOW + offset).isoformat()
+
+
+def _all_busy(first: int = 1, last: int = 8) -> str:
+    """Every node in the range allocated, in scheduler order."""
+    return "".join(f"node{number:03d}|alloc\n" for number in range(first, last + 1))
+
 
 class _FakeSlurm:
-    """A scheduler command runner: answers scontrol and sinfo, records every argv."""
+    """A scheduler command runner: answers scontrol, sinfo and squeue, records every argv."""
 
     def __init__(
         self,
         topology: str | BaseException | None = TOPOLOGY,
         nodes: str | BaseException = "",
+        ends: str | BaseException = "",
     ) -> None:
         self.topology = topology
         self.nodes = nodes
+        self.ends = ends
         self.calls: list[list[str]] = []
 
     def __call__(self, cmd: list[str]) -> str:
@@ -69,6 +94,10 @@ class _FakeSlurm:
             if isinstance(self.nodes, BaseException):
                 raise self.nodes
             return self.nodes
+        if cmd[:6] == ["squeue", "-h", "-t", "R,CG", "-o", "%N|%e"]:
+            if isinstance(self.ends, BaseException):
+                raise self.ends
+            return self.ends
         raise FileNotFoundError(cmd[0])
 
 
@@ -170,6 +199,40 @@ def test_usable_nodes_reports_a_missing_sinfo() -> None:
         _scheduler(runner).usable_nodes()
 
 
+# -- squeue end times: hostlists, several jobs per node, unknown ends --------------------------
+
+
+def test_node_free_times_expands_hostlists_and_takes_the_latest_end() -> None:
+    runner = _FakeSlurm(
+        ends="\n".join(
+            [
+                f"node[001-002]|{_end(600)}",
+                f"node001|{_end(1800)}",
+                "node003|N/A",
+                "node004|Unknown",
+                f"node005,gpu01|{_end(60)}",
+            ]
+        )
+        + "\n"
+    )
+
+    times = _scheduler(runner).node_free_times()
+
+    assert times["node001"] == NOW + 1800  # the later of its two jobs
+    assert times["node002"] == NOW + 600
+    assert times["node003"] == math.inf  # no end time: never free
+    assert times["node004"] == math.inf
+    assert times["node005"] == NOW + 60
+    assert times["gpu01"] == NOW + 60
+    assert runner.calls == [["squeue", "-h", "-t", "R,CG", "-o", "%N|%e"]]
+
+
+def test_node_free_times_is_empty_when_squeue_fails() -> None:
+    runner = _FakeSlurm(ends=FileNotFoundError("squeue"))
+
+    assert _scheduler(runner).node_free_times() == {}
+
+
 # -- the pick itself --------------------------------------------------------------------------
 
 
@@ -194,6 +257,7 @@ def test_the_pick_puts_idle_nodes_first_and_names_the_leaf() -> None:
         "reasons": [],
         "states": {"node003": "idle", "node002": "idle"},
         "facts": "slurm",
+        "expected_start": None,
     }
 
 
@@ -228,6 +292,63 @@ def test_the_pick_reports_busy_nodes() -> None:
     assert pick.all_idle() is False
     assert "node003 (mix)" in pick.node_note()
     assert "node001 (alloc)" in pick.node_note()
+
+
+def test_the_pick_takes_the_placement_that_starts_earliest() -> None:
+    # No idle nodes. cell-a comes first and fits, but its nodes free in 20 h; cell-b frees in 1 h.
+    runner = _FakeSlurm(
+        topology=CELLS_TOPOLOGY,
+        nodes=_all_busy(),
+        ends=f"node[001-004]|{_end(20 * 3600)}\nnode[005-008]|{_end(3600)}\n",
+    )
+
+    with patch("crab.core.allocation.pick.time.time", return_value=NOW):
+        pick = pick_layout_nodes(
+            _scheduler(runner), slurm_settings(), {"numnodes": 2, "layout": NEAR_LAYOUT}
+        )
+        note = pick.node_note()
+
+    assert pick.met is True
+    assert sorted(pick.hosts()) == ["node005", "node007"]  # the cell-b placement
+    assert pick.expected_start == pytest.approx(NOW + 3600)
+    assert "expected free in about 1 h" in note
+    assert "node005 (alloc)" in note
+    assert pick.to_json()["expected_start"] == _end(3600)
+
+
+def test_a_failed_squeue_keeps_the_old_busy_placement() -> None:
+    runner = _FakeSlurm(
+        nodes="node001|alloc\nnode003|mix\n",
+        ends=FileNotFoundError("squeue"),
+    )
+
+    with patch("crab.core.allocation.pick.time.time", return_value=NOW):
+        pick = pick_layout_nodes(
+            _scheduler(runner), slurm_settings(), {"numnodes": 2, "layout": NEAR_LAYOUT}
+        )
+        note = pick.node_note()
+
+    assert pick.met is True
+    assert sorted(pick.hosts()) == ["node001", "node003"]  # today's first fitting cell
+    assert pick.expected_start is None
+    assert note == "layout: the job will wait for busy nodes: node003 (mix), node001 (alloc)"
+
+
+def test_a_node_with_no_end_time_is_never_the_earliest() -> None:
+    runner = _FakeSlurm(
+        topology=CELLS_TOPOLOGY,
+        nodes=_all_busy(),
+        ends=f"node[001-004]|N/A\nnode[005-008]|{_end(3600)}\n",
+    )
+
+    with patch("crab.core.allocation.pick.time.time", return_value=NOW):
+        pick = pick_layout_nodes(
+            _scheduler(runner), slurm_settings(), {"numnodes": 2, "layout": NEAR_LAYOUT}
+        )
+
+    assert pick.met is True
+    assert sorted(pick.hosts()) == ["node005", "node007"]
+    assert pick.expected_start == pytest.approx(NOW + 3600)
 
 
 def test_the_pick_falls_back_to_the_preset_switch_map() -> None:
@@ -315,6 +436,7 @@ def test_a_met_pick_is_named_in_the_submitted_header(tmp_path: Path) -> None:
         "reasons": [],
         "states": {"node003": "idle", "node002": "idle"},
         "facts": "slurm",
+        "expected_start": None,
     }
     infos = [call.args[0] for call in engine.log.info.call_args_list]
     assert "layout: group A -> node003 (leaf leaf-a2, above cell-a)" in infos
@@ -473,6 +595,22 @@ def test_validate_without_sinfo_is_still_ok(
     captured = capsys.readouterr()
     assert f"ok: {path}" in captured.out
     assert "layout: could not read the cluster's nodes" in captured.out
+
+
+def test_validate_prints_the_expected_wait(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _validate_config(tmp_path)
+    runner = _FakeSlurm(
+        nodes="node001|alloc\nnode003|mix\n",
+        ends=f"node[001-004]|{_end(3600)}\n",
+    )
+
+    with patch("crab.core.allocation.pick.time.time", return_value=NOW):
+        _run_validate(monkeypatch, path, runner)
+
+    captured = capsys.readouterr()
+    assert "layout: the job will wait for busy nodes (expected free in about 1 h):" in captured.out
 
 
 def test_a_pick_record_keeps_the_layout_order() -> None:

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from crab.core.allocation.hostlist import expand_hostlist
@@ -292,6 +294,35 @@ class SlurmScheduler:
             return None
         return text if text.strip() else None
 
+    def node_free_times(self) -> dict[str, float]:
+        """The latest end time of the running jobs on each node, as POSIX timestamps.
+
+        Reads `squeue` for every user's running and completing jobs, expands each job's node
+        list and keeps the latest end time per host. Slurm prints `%e` as
+        `YYYY-MM-DDTHH:MM:SS` in local time, or `N/A`/`Unknown` when the job has no end yet:
+        those count as +infinity, so such a node is never the earliest free. A missing or
+        failing `squeue` gives an empty map, and the pre-submit pick keeps its old choice.
+        """
+        try:
+            output = self._run(["squeue", "-h", "-t", "R,CG", "-o", "%N|%e"])
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        free: dict[str, float] = {}
+        for line in output.splitlines():
+            hostlist, _, raw_end = line.partition("|")
+            hostlist = hostlist.strip()
+            if not hostlist:
+                continue
+            try:
+                hosts = expand_hostlist(hostlist)
+            except ValueError:
+                continue
+            end = _end_time(raw_end)
+            for host in hosts:
+                if host not in free or end > free[host]:
+                    free[host] = end
+        return free
+
     def status(self, ids: list[str]) -> list[JobStatus]:
         """The state of each job id, in input order.
 
@@ -440,6 +471,17 @@ class SlurmScheduler:
                 position += 1
         ranked.sort()
         return [(host, state) for _, _, host, state in ranked]
+
+
+def _end_time(raw: str) -> float:
+    """A squeue `%e` end time as a POSIX timestamp; an unknown end is +infinity."""
+    text = raw.strip()
+    if text.lower() in ("", "n/a", "unknown"):
+        return math.inf
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return math.inf
 
 
 def _clean_state(raw: str) -> str:

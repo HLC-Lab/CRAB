@@ -11,11 +11,20 @@ Nothing here submits, writes a file or changes the config: the caller decides.
 
 from __future__ import annotations
 
+import math
 import subprocess
+import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
-from crab.core.allocation.layout import Layout, group_counts, parse_layout, resolve
+from crab.core.allocation.layout import (
+    Layout,
+    Resolution,
+    group_counts,
+    parse_layout,
+    resolve,
+)
 from crab.core.allocation.topology import (
     TopologyFacts,
     facts_from_switch_map,
@@ -34,6 +43,8 @@ class LayoutPick:
     ``facts`` names where the switch facts came from ("slurm" or "preset"), ``unavailable``
     is set when the cluster's nodes could not be read at all, and ``group_switches`` holds
     the leaf switch and the level above it of each group's first host, for the log lines.
+    ``expected_start`` is the free-time threshold the placement waited for (a POSIX
+    timestamp), or None when the pick ran at once or no end times were known.
     """
 
     layout: Layout
@@ -44,6 +55,7 @@ class LayoutPick:
     facts: str | None
     group_switches: dict[str, tuple[str | None, str | None]]
     unavailable: str | None = None
+    expected_start: float | None = None
 
     def hosts(self) -> list[str]:
         """Every picked host, group by group in the layout's order."""
@@ -79,7 +91,10 @@ class LayoutPick:
         if self.all_idle():
             return "layout: every picked node is idle"
         busy = ", ".join(f"{host} ({state})" for host, state in self.busy_nodes())
-        return f"layout: the job will wait for busy nodes: {busy}"
+        if self.expected_start is None:
+            return f"layout: the job will wait for busy nodes: {busy}"
+        wait = _wait_text(self.expected_start - time.time())
+        return f"layout: the job will wait for busy nodes (expected free in about {wait}): {busy}"
 
     def to_json(self) -> dict[str, Any]:
         """The `<job_dir>/layout_pick.json` record."""
@@ -89,6 +104,11 @@ class LayoutPick:
             "reasons": list(self.reasons),
             "states": dict(self.states),
             "facts": self.facts,
+            "expected_start": (
+                datetime.fromtimestamp(self.expected_start).isoformat()
+                if self.expected_start is not None
+                else None
+            ),
         }
 
 
@@ -97,6 +117,7 @@ def pick_layout_nodes(
     settings: ExecutionSettings,
     global_options: dict[str, Any],
     log: CrabLogger | None = None,
+    now: float | None = None,
 ) -> LayoutPick:
     """Pick the hosts of `global_options["layout"]` among the cluster's usable nodes.
 
@@ -106,12 +127,19 @@ def pick_layout_nodes(
     and no facts, or a cluster whose nodes cannot be read, gives an unmet pick whose reasons
     say why.
 
+    Idle nodes alone are tried first, so the job can start at once. When they cannot meet the
+    layout, the scheduler's per-node end times pick the placement that frees first: the smallest
+    threshold whose nodes meet the layout, so a full cluster does not send the job to a cell
+    that stays busy for hours.
+
     Args:
-        scheduler: a scheduler with `usable_nodes` and, under Slurm, `topology_text`.
+        scheduler: a scheduler with `usable_nodes`, under Slurm `topology_text`, and
+            `node_free_times` when it can report running jobs' end times.
         settings: the preset's execution settings, for the scheduler kind and the switch map.
         global_options: the job's options; `layout`, `numnodes` and the sbatch directives are
             read, never changed.
         log: receives the topology warning when `scontrol show topology` output is malformed.
+        now: the current POSIX time; None reads the clock (tests pass a fixed value).
 
     Raises:
         KeyError: `global_options` has no `layout`.
@@ -142,13 +170,16 @@ def pick_layout_nodes(
         states = dict(usable)
         candidates = [host for host, _state in usable if facts is not None and host in facts.chains]
 
+    expected_start: float | None = None
     try:
-        # Idle nodes alone first, so the job can start at once; the whole list (busy nodes
-        # included, the job then waits for them) only when the idle ones cannot meet the layout.
+        # Idle nodes alone first, so the job can start at once; otherwise the placement whose
+        # busy nodes free first, so a full cluster does not add hours of avoidable waiting.
         idle = [host for host in candidates if states.get(host, "").lower() == "idle"]
         resolution = resolve(layout, counts, idle, facts)
         if not resolution.met:
-            resolution = resolve(layout, counts, candidates, facts)
+            expected_start, resolution = _earliest_resolution(
+                layout, counts, candidates, facts, scheduler, states, now
+            )
     except ValueError as error:
         return _unmet(layout, facts=source, reason=str(error))
 
@@ -161,6 +192,7 @@ def pick_layout_nodes(
         states={host: states[host] for host in picked if host in states},
         facts=source,
         group_switches=_group_switches(layout, resolution.groups, facts),
+        expected_start=expected_start,
     )
 
 
@@ -254,6 +286,69 @@ def _switch_text(leaf: str | None, above: str | None) -> str:
     if above is None:
         return f" (leaf {leaf})"
     return f" (leaf {leaf}, above {above})"
+
+
+def _earliest_resolution(
+    layout: Layout,
+    counts: dict[str, int],
+    candidates: list[str],
+    facts: TopologyFacts | None,
+    scheduler: Any,
+    states: dict[str, str],
+    now: float | None,
+) -> tuple[float | None, Resolution]:
+    """The earliest-starting placement, or today's all-candidate fallback.
+
+    An idle host is free now; a busy host's free time comes from the scheduler's
+    `node_free_times`, and a host with no known end is +infinity. Feasibility only grows with
+    the free-time threshold, so a binary search over the distinct times finds the smallest one
+    whose candidate subset meets the layout. That subset keeps the scheduler's order, so the
+    placement stays the same one `resolve` would pick among the nodes free by then. When no
+    threshold works, or the scheduler cannot report end times, the whole candidate list is
+    resolved as before.
+    """
+    moment = time.time() if now is None else now
+    reader = getattr(scheduler, "node_free_times", None)
+    busy = any(states.get(host, "").lower() != "idle" for host in candidates)
+    free_times: dict[str, float] = {}
+    if busy and callable(reader):
+        try:
+            free_times = dict(reader())
+        except (OSError, subprocess.SubprocessError, ValueError):
+            free_times = {}
+    free_at = {
+        host: (moment if states.get(host, "").lower() == "idle" else free_times.get(host, math.inf))
+        for host in candidates
+    }
+    thresholds = sorted({free_at[host] for host in candidates if math.isfinite(free_at[host])})
+
+    low, high = 0, len(thresholds)
+    found: tuple[float, Resolution] | None = None
+    while low < high:
+        middle = (low + high) // 2
+        threshold = thresholds[middle]
+        attempt = resolve(
+            layout, counts, [host for host in candidates if free_at[host] <= threshold], facts
+        )
+        if attempt.met:
+            found = (threshold, attempt)
+            high = middle
+        else:
+            low = middle + 1
+    if found is not None:
+        return found
+    return None, resolve(layout, counts, candidates, facts)
+
+
+def _wait_text(seconds: float) -> str:
+    """A wait rounded to minutes: `1 h 05 min`, `45 min` or `0 min`."""
+    minutes = max(0, round(seconds / 60))
+    hours, rest = divmod(minutes, 60)
+    if hours and rest:
+        return f"{hours} h {rest:02d} min"
+    if hours:
+        return f"{hours} h"
+    return f"{rest} min"
 
 
 def _unmet(
