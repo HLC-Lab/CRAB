@@ -25,6 +25,7 @@ from crab.core.allocation.chains import resolve_chains
 from crab.core.execution.bind_apply import AppBind, apply_binds
 from crab.core.execution.placement_parse import (
     app_ppn,
+    gpu_count_of,
     has_exclusive,
     parse_app_env,
     parse_app_gpus,
@@ -292,10 +293,11 @@ def _place(
     starts = [str(cfg.get("start", "0")) for cfg in configs]
     partitions = [cfg.get("partition") or None for cfg in configs]
     reuse = resolve_chains(starts, partitions)
+    gpu_count = gpu_count_of(settings)
     ppns = []
     for key, cfg in zip(keys, configs, strict=True):
         try:
-            ppns.append(app_ppn(cfg, exp_opts))
+            ppns.append(app_ppn(cfg, exp_opts, gpu_count))
         except ValueError as error:
             raise ValueError(f"app {key}: {error}") from error
     envs = [

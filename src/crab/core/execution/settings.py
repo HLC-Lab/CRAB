@@ -34,6 +34,7 @@ ALLOWED_PRESET_KEYS = (
     "extends",
     "notes",
     "topology",
+    "switches",
 )
 DROPPED_KEYS: dict[str, str] = {
     "CRAB_WL_MANAGER": "launcher",
@@ -72,6 +73,7 @@ class ExecutionSettings:
     mpirun: LauncherSpec
     env: Mapping[str, str]
     topology: Topology | None = None
+    switches: Mapping[str, str] | None = None
 
 
 def _read_text(path: str) -> str:
@@ -170,6 +172,24 @@ def _parse_hosts(
         raise ValueError(f"{where}: hostfile: {error}") from error
 
 
+def _parse_switches(value: object, where: str) -> Mapping[str, str] | None:
+    """A preset's `switches`: host -> switch label, or None when it names none."""
+    if not isinstance(value, dict):
+        raise ValueError(f"{where}: switches: must be an object of host -> switch label.")
+    if not value:
+        return None
+    switches: dict[str, str] = {}
+    for host, label in value.items():
+        if not isinstance(host, str) or not host:
+            raise ValueError(f"{where}: switches: host names must be non-empty strings.")
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError(
+                f"{where}: switches.{host}: must be a non-empty switch label, got {label!r}."
+            )
+        switches[host] = label
+    return MappingProxyType(switches)
+
+
 def from_preset(
     preset: object, name: str, read_file: Callable[[str], str] = _read_text
 ) -> ExecutionSettings:
@@ -223,6 +243,7 @@ def from_preset(
         mpirun=_parse_mpirun(launchers.get("mpirun", {}), f"{where}: launchers.mpirun"),
         env=env,
         topology=parse_topology(preset["topology"], where) if "topology" in preset else None,
+        switches=_parse_switches(preset["switches"], where) if "switches" in preset else None,
     )
 
 
@@ -253,6 +274,8 @@ def to_json(settings: ExecutionSettings) -> dict[str, Any]:
     data["env"] = dict(settings.env)
     if settings.topology is not None:
         data["topology"] = topology_to_json(settings.topology)
+    if settings.switches:
+        data["switches"] = dict(settings.switches)
     return data
 
 

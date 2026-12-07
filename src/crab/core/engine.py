@@ -8,8 +8,11 @@ import time
 from typing import Any
 
 from crab import paths
-from crab.core.config_checks import check_config
+from crab.core.allocation.layout import check, group_counts, parse_layout, resolve
+from crab.core.allocation.topology import TopologyFacts, facts_from_switch_map, parse_slurm_topology
+from crab.core.config_checks import apply_layout_numnodes, check_config
 from crab.core.execution.job_geometry import job_tasks_per_node, needs_job_geometry
+from crab.core.execution.placement_parse import gpu_count_of, is_gpu_ppn, resolve_ppn
 from crab.core.execution.resolved import (
     RESOLVED_KEY,
     check_resolved_for,
@@ -85,6 +88,81 @@ def check_config_schema_version(config: dict[str, Any]) -> None:
         )
 
 
+def _layout_facts(
+    settings: ExecutionSettings,
+    scheduler: Any,
+    hosts: list[str],
+    log: CrabLogger,
+) -> tuple[TopologyFacts | None, str | None]:
+    """The switch facts for a layout: the scheduler's tree, else the preset's `switches` map."""
+    if settings.scheduler == "slurm":
+        topology_text = getattr(scheduler, "topology_text", None)
+        text = topology_text() if callable(topology_text) else None
+        if text is not None:
+            try:
+                facts = parse_slurm_topology(text)
+            except ValueError as error:
+                log.warning(f"Could not read the scheduler's switch topology: {error}")
+            else:
+                if all(host in facts.chains for host in hosts):
+                    return facts, "slurm"
+                log.info(
+                    "The scheduler's switch topology does not list every job node; "
+                    "using the preset's switches map"
+                )
+    if settings.switches:
+        return facts_from_switch_map(dict(settings.switches)), "preset"
+    return None, None
+
+
+def _layout_record(
+    global_opts: dict[str, Any],
+    hosts: list[str],
+    settings: ExecutionSettings,
+    scheduler: Any,
+    log: CrabLogger,
+) -> dict[str, Any]:
+    """Resolve and check the job's `layout` once; return the `crab_run.json` record.
+
+    With `strict` (the default), the first unmet rule fails the job here, before any
+    experiment, after logging every reason.
+
+    Raises:
+        RuntimeError: the layout is not met and `strict` is true, or labels have no facts.
+    """
+    raw = global_opts["layout"]
+    layout = parse_layout(raw, "global_options")
+    try:
+        numnodes = int(global_opts["numnodes"])
+    except (KeyError, TypeError, ValueError):
+        numnodes = None
+    counts = group_counts(layout, numnodes)
+    facts, source = _layout_facts(settings, scheduler, hosts, log)
+    try:
+        resolution = resolve(layout, counts, hosts, facts)
+    except ValueError as error:
+        log.error(f"Layout not met: {error}")
+        raise RuntimeError(f"the job's node layout could not be met: {error}") from error
+    verdict = check(layout, resolution.groups, facts)
+    if not verdict.met:
+        if layout.strict:
+            for reason in verdict.reasons:
+                log.error(f"Layout not met: {reason}")
+            raise RuntimeError(
+                "the job's node layout could not be met: " + "; ".join(verdict.reasons)
+            )
+        for reason in verdict.reasons:
+            log.warning(f"Layout not met: {reason}")
+    return {
+        "requested": raw,
+        "groups": resolution.groups,
+        "met": verdict.met,
+        "reasons": verdict.reasons,
+        "achieved": verdict.achieved,
+        "facts": source,
+    }
+
+
 class Engine:
     def __init__(self, logger: CrabLogger):
         self.log = logger
@@ -103,6 +181,7 @@ class Engine:
         check_resolved_for(config, environment, settings)
         for warning in check_config(config, settings):
             self.log.warning(warning)
+        apply_layout_numnodes(config)
         if is_worker:
             return self._run_worker(config, environment, output_dir, settings=settings)
         else:
@@ -182,15 +261,19 @@ class Engine:
         with open(os.path.join(data_directory, "execution.json"), "w") as f:
             json.dump(to_json(settings), f, indent=4)
 
-        tasks_per_node = job_tasks_per_node(config)
+        tasks_per_node = job_tasks_per_node(config, settings)
         if tasks_per_node is None and needs_job_geometry(config):
             self.log.warning(
                 "The batch job's tasks per node fall back to the global ppn: the per-node load "
                 "of the apps could not be computed (a {var} token or an invalid value); "
                 "check that the global ppn covers the busiest node"
             )
+        submit_opts = g_opts
+        ppn = g_opts.get("ppn")
+        if is_gpu_ppn(ppn):
+            submit_opts = {**g_opts, "ppn": resolve_ppn(ppn, gpu_count_of(settings))}
         job_id = scheduler_for(settings, self.log, CRAB_ROOT).submit(
-            data_directory, g_opts, tasks_per_node=tasks_per_node
+            data_directory, submit_opts, tasks_per_node=tasks_per_node
         )
 
         # Structured result for programmatic callers (e.g. `crab run --json`).
@@ -217,7 +300,8 @@ class Engine:
         os.environ.update(expanded)
 
         try:
-            full_node_list = scheduler_for(settings, self.log, CRAB_ROOT).node_list()
+            scheduler = scheduler_for(settings, self.log, CRAB_ROOT)
+            full_node_list = scheduler.node_list()
             if settings.scheduler == "local":
                 # A local job uses the first `numnodes` hosts; a Slurm list is the allocation.
                 try:
@@ -227,9 +311,18 @@ class Engine:
                 except (KeyError, TypeError, ValueError):
                     pass
             self.log.info(f"Allocated {len(full_node_list)} node(s)")
-            write_provenance(output_dir, config, full_node_list, settings)
 
             global_opts = config.get("global_options", {})
+            layout_record = None
+            if "layout" in global_opts:
+                layout_record = _layout_record(
+                    global_opts, full_node_list, settings, scheduler, self.log
+                )
+            if layout_record is None:
+                write_provenance(output_dir, config, full_node_list, settings)
+            else:
+                write_provenance(output_dir, config, full_node_list, settings, layout=layout_record)
+
             experiments = config.get("experiments", {})
             sorted_exp_ids = sorted(experiments.keys())
             total_exps = len(sorted_exp_ids)
@@ -247,6 +340,7 @@ class Engine:
                     output_dir=output_dir,
                     logger=self.log,
                     settings=settings,
+                    layout_groups=layout_record["groups"] if layout_record else None,
                 )
                 try:
                     runner.setup()

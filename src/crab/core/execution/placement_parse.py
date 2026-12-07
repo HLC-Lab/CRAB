@@ -10,7 +10,9 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from crab.core.execution.settings import check_dropped_keys
+from crab.core.execution.settings import ExecutionSettings, check_dropped_keys
+
+_GPU_PPN = re.compile(r"gpus(?:/([0-9]+))?")
 
 
 def parse_ppn(value: object) -> int:
@@ -25,15 +27,78 @@ def parse_ppn(value: object) -> int:
     return int(text)
 
 
-def app_ppn(app_cfg: Mapping[str, Any], exp_opts: Mapping[str, Any]) -> int:
+def is_gpu_ppn(value: object) -> bool:
+    """Whether `value` is the `gpus` or `gpus/N` form of `ppn`."""
+    return isinstance(value, str) and _GPU_PPN.fullmatch(value.strip()) is not None
+
+
+def _gpu_share(value: str) -> int:
+    """The N of `gpus/N` (1 for plain `gpus`), at least 1."""
+    match = _GPU_PPN.fullmatch(value.strip())
+    assert match is not None
+    share = int(match.group(1)) if match.group(1) is not None else 1
+    if share < 1:
+        raise ValueError(f"ppn {value!r} must name a number of GPUs per rank of at least 1")
+    return share
+
+
+def resolve_ppn(value: object, gpus: int | None = None) -> int:
+    """Resolve a ranks-per-node value, expanding the `gpus` forms against a node's GPU count.
+
+    An integer or integer string is returned as is. `"gpus"` is one rank per GPU and
+    `"gpus/N"` one rank per N GPUs, so both need the node's GPU count.
+
+    Args:
+        value: the `ppn` as the config or an app gives it.
+        gpus: the GPU count of the preset's topology, or None/0 when the preset has no GPU facts.
+
+    Raises:
+        ValueError: the value is not a positive integer or a `gpus` form, the form needs GPU
+            facts the preset does not have, or N does not divide the GPU count.
+    """
+    if not is_gpu_ppn(value):
+        return parse_ppn(value)
+    share = _gpu_share(str(value))
+    if not gpus:
+        raise ValueError(
+            f"ppn {value!r} needs the GPUs of the preset's topology, but the preset lists none"
+        )
+    if gpus % share:
+        raise ValueError(
+            f"ppn {value!r}: {share} must divide the node's {gpus} GPU(s) listed by the preset"
+        )
+    return gpus // share
+
+
+def gpu_count_of(settings: ExecutionSettings) -> int | None:
+    """The preset topology's GPU count, or None when the preset has no topology."""
+    return len(settings.topology.gpus) if settings.topology is not None else None
+
+
+def check_ppn_value(value: object) -> None:
+    """Raise unless `value` is a positive integer or a well-formed `gpus` form.
+
+    The form is checked without resolving it, for callers that have no preset GPU facts.
+    """
+    if is_gpu_ppn(value):
+        _gpu_share(str(value))
+        return
+    parse_ppn(value)
+
+
+def app_ppn(
+    app_cfg: Mapping[str, Any], exp_opts: Mapping[str, Any], gpus: int | None = None
+) -> int:
     """An app's ranks per node: its own `ppn`, else the experiment's, else 1.
 
     `exp_opts` is the experiment's options, `global_options` overlaid by its `local_options`.
+    `gpus` is the preset topology's GPU count, needed for the `gpus` forms of `ppn`.
 
     Raises:
-        ValueError: the value that applies is not a positive integer (see `parse_ppn`).
+        ValueError: the value that applies is not a positive integer or a `gpus` form that
+            resolves against `gpus` (see `parse_ppn` and `resolve_ppn`).
     """
-    return parse_ppn(app_cfg.get("ppn", exp_opts.get("ppn", 1)))
+    return resolve_ppn(app_cfg.get("ppn", exp_opts.get("ppn", 1)), gpus)
 
 
 def parse_cpus(text: object, where: str) -> tuple[int, ...]:

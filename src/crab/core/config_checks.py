@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from crab.core.allocation.chains import resolve_chains
+from crab.core.allocation.layout import Layout, group_counts, parse_layout
 from crab.core.execution.launch_checks import (
     check_launcher_options,
     check_managed_directives,
@@ -26,7 +27,9 @@ OUTPUT_FORMATS = ("csv",)
 _BOOL_OPTIONS = ("convergeall", "retain_files", "save_app_output")
 _LEGACY_ALLOCATION_KEYS = ("allocationmode", "partitionsplit", "partitionlayout", "allocationsplit")
 # Slurm reads these once for the whole job, so an experiment's local_options cannot change them.
-_JOB_LEVEL_OPTIONS = ("numnodes", "sbatch_directives", "walltime")
+_JOB_LEVEL_OPTIONS = ("numnodes", "sbatch_directives", "walltime", "layout", "exclusive")
+# Of those, these are refused in local_options instead of warned about.
+_JOB_ONLY_OPTIONS = ("layout", "exclusive")
 _EXPERIMENT_KEYS = ("description", "local_options", "apps")
 
 
@@ -58,6 +61,91 @@ def _experiments(config: dict[str, Any]) -> dict[str, Any]:
 def _check_mode(mode: Any, where: str) -> None:
     if not has_token(mode) and mode not in ALLOCATION_MODES:
         raise ValueError(f"{where} {mode!r} is not one of: {', '.join(ALLOCATION_MODES)}")
+
+
+def _check_layout(global_opts: dict[str, Any]) -> Layout | None:
+    """Parse `global_options.layout` and check its node counts against `numnodes`.
+
+    The layout and `allocation` blocks cannot be combined. With every group giving `nodes`,
+    a missing `numnodes` is the groups' sum (the engine fills it in); with a `share` group it
+    is required.
+    """
+    if "layout" not in global_opts:
+        return None
+    if "allocation" in global_opts:
+        raise ValueError("global_options: use layout or allocation, not both")
+    layout = parse_layout(global_opts["layout"], "global_options")
+    numnodes = global_opts.get("numnodes")
+    if numnodes is not None:
+        if has_token(numnodes):
+            return layout  # the token is resolved when the job is submitted
+        try:
+            total = int(numnodes)
+        except (TypeError, ValueError):
+            return layout  # the engine reports an invalid numnodes itself
+        try:
+            group_counts(layout, total)
+        except ValueError as error:
+            raise ValueError(f"global_options: {error}") from None
+    else:
+        try:
+            group_counts(layout, None)
+        except ValueError as error:
+            raise ValueError(f"global_options: {error}") from None
+    return layout
+
+
+def apply_layout_numnodes(config: dict[str, Any]) -> None:
+    """Fill a missing `numnodes` with the sum of a layout's groups, before the job runs."""
+    global_opts = config.get("global_options")
+    if not isinstance(global_opts, dict) or "layout" not in global_opts:
+        return
+    if global_opts.get("numnodes") is not None:
+        return
+    layout = parse_layout(global_opts["layout"], "global_options")
+    global_opts["numnodes"] = sum(group_counts(layout, None).values())
+
+
+def _check_app_on(apps: dict[str, Any], exp: str, layout: Layout | None) -> None:
+    """Every app's `on` names existing groups of a global layout, and never on a chained app."""
+    keys = sorted(apps.keys(), key=lambda x: int(x) if x.isdigit() else x)  # runner.py order
+    starts = [str(apps[key].get("start", "0")) for key in keys]
+    partitions = [apps[key].get("partition") or None for key in keys]
+    try:
+        reuse = resolve_chains(starts, partitions)
+    except ValueError as error:
+        if layout is None:
+            reuse = {}  # the allocation checks report a bad chain
+        else:
+            # `_check_allocation` is skipped under a layout, so report the bad chain here.
+            raise ValueError(f"experiment {exp}: {error}") from None
+    for index, key in enumerate(keys):
+        app = apps[key]
+        if "on" not in app:
+            continue
+        where = f"experiment {exp}: app {key}"
+        if layout is None:
+            raise ValueError(f"{where}: on needs a layout in global_options")
+        if index in reuse:
+            raise ValueError(
+                f"{where}: on cannot be set on an app that starts after another "
+                f"(start {starts[index]!r}); it runs on that app's nodes"
+            )
+        on = app["on"]
+        if not isinstance(on, list) or not on:
+            raise ValueError(f"{where}: on must be a non-empty list of group names, got {on!r}")
+        named: list[str] = []
+        for name in on:
+            if not isinstance(name, str) or not name:
+                raise ValueError(f"{where}: on group names must be non-empty strings")
+            if name in named:
+                raise ValueError(f"{where}: on names group {name!r} twice")
+            if name not in layout.groups:
+                raise ValueError(
+                    f"{where}: on names group {name!r}, which is not in the layout's groups: "
+                    f"{', '.join(layout.groups)}"
+                )
+            named.append(name)
 
 
 def _check_shared_scope(scope: dict[str, Any], where: str) -> None:
@@ -161,8 +249,14 @@ def _check_split(
 
 
 def _check_ignored_keys(exp: dict[str, Any], exp_name: str, warnings: list[str]) -> None:
-    """Warn about experiment-level keys the engine never reads."""
+    """Warn about experiment-level keys the engine never reads; refuse job-level ones."""
     local = exp.get("local_options") or {}
+    for key in _JOB_ONLY_OPTIONS:
+        if key in local:
+            raise ValueError(
+                f"experiment {exp_name}: local_options.{key} is not allowed; it applies to the "
+                "whole job and is set in global_options"
+            )
     for key in _JOB_LEVEL_OPTIONS:
         if key in local:
             warnings.append(
@@ -334,23 +428,41 @@ def check_config(config: dict[str, Any], settings: ExecutionSettings | None = No
     global_opts = config.get("global_options") or {}
     warnings: list[str] = []
     check_managed_directives(global_opts)
-    check_ppn(global_opts, "global_options")
+    if "exclusive" in global_opts:
+        exclusive = global_opts["exclusive"]
+        if not isinstance(exclusive, bool):
+            raise ValueError(f"global_options: exclusive must be true or false, got {exclusive!r}")
+    layout = _check_layout(global_opts)
+    preset_global = global_opts
+    if layout is not None and global_opts.get("numnodes") is None:
+        preset_global = {
+            **global_opts,
+            "numnodes": sum(group_counts(layout, None).values()),
+        }
+    check_ppn(global_opts, "global_options", settings)
     _check_datapath(global_opts)
     for exp_name, exp in _experiments(config).items():
         opts = {**global_opts, **(exp.get("local_options") or {})}
+        _check_ignored_keys(exp, exp_name, warnings)
+        if layout is not None and "allocation" in opts:
+            raise ValueError(
+                f"experiment {exp_name}: use layout or allocation, not both "
+                "(global_options.layout places the nodes only through the layout)"
+            )
         _check_options(opts, exp_name)
         check_launcher_options(opts, exp_name)
         apps = exp.get("apps") or {}
         _check_app_keys(apps, exp_name)
-        check_ppn(exp.get("local_options") or {}, f"experiment {exp_name}: local_options")
+        check_ppn(exp.get("local_options") or {}, f"experiment {exp_name}: local_options", settings)
         for app_key, app in apps.items():
-            check_ppn(app, f"experiment {exp_name}: app {app_key}")
+            check_ppn(app, f"experiment {exp_name}: app {app_key}", settings)
+        _check_app_on(apps, exp_name, layout)
         if settings is not None:
-            check_preset_fit(opts, global_opts, apps, settings, exp_name, warnings)
-        _check_ignored_keys(exp, exp_name, warnings)
-        _check_allocation(
-            opts.get("allocation") or {}, apps, global_opts.get("numnodes"), exp_name, warnings
-        )
+            check_preset_fit(opts, preset_global, apps, settings, exp_name, warnings)
+        if layout is None:
+            _check_allocation(
+                opts.get("allocation") or {}, apps, global_opts.get("numnodes"), exp_name, warnings
+            )
         _check_waits_for_f_app(apps, exp_name, warnings)
         placement_keys = ("start", "partition", "cpus", "env", "ppn", "nics", "gpus", "bind")
         if settings is not None and not has_token(

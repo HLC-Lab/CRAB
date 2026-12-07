@@ -10,7 +10,8 @@ from crab.core.data.parse import collect_run, setup_containers
 from crab.core.data.utils import log_data
 from crab.core.execution.bind_resolve import RESOLVER_VERSION
 from crab.core.execution.node_check_run import AppDevices, run_node_check
-from crab.core.execution.placement import Placement, parse_ppn, place_experiment
+from crab.core.execution.placement import Placement, place_experiment
+from crab.core.execution.placement_parse import app_ppn, gpu_count_of
 from crab.core.execution.settings import (
     SLURM_DEFAULT,
     ExecutionSettings,
@@ -46,6 +47,7 @@ class ExperimentRunner:
         output_dir: str,
         logger: CrabLogger,
         settings: ExecutionSettings | None = None,
+        layout_groups: dict[str, list[str]] | None = None,
     ):
         self.name = exp_name
         self.config = config
@@ -54,6 +56,8 @@ class ExperimentRunner:
         self.log = logger.enter(exp_name)
         # A worker with no preset launches through Slurm's srun.
         self.settings = settings if settings is not None else SLURM_DEFAULT
+        # The job's one layout placement (group -> hosts), shared by every experiment.
+        self.layout_groups = layout_groups
 
         # Paths
         self.exp_dir = os.path.join(output_dir, self.name)
@@ -71,7 +75,7 @@ class ExperimentRunner:
         # What allocate_experiment returned at setup: mode, seed(s) and each app's nodes.
         self.allocation_record: dict[str, Any] = {}
         # The experiment's ranks per node, which the registry records; an app may set its own.
-        self.ppn = parse_ppn(self.exp_opts.get("ppn", 1))
+        self.ppn = app_ppn({}, self.exp_opts, gpu_count_of(self.settings))
         # Epoch seconds when execute began; the registry timestamps a job folder with none by it.
         self.started_at: float | None = None
 
@@ -82,7 +86,12 @@ class ExperimentRunner:
         # 1. Load Applications
         self.apps = []
         loaded = load_apps(
-            self.config.get("apps", {}), self.exp_opts, self.global_opts, self.log, self.apps
+            self.config.get("apps", {}),
+            self.exp_opts,
+            self.global_opts,
+            self.log,
+            self.apps,
+            settings=self.settings,
         )
         wrapper_paths = loaded.wrapper_paths
         placed_keys = loaded.placed_keys
@@ -106,7 +115,9 @@ class ExperimentRunner:
 
         # 2. Allocate Nodes
         allocation = self.exp_opts.get("allocation", {})
-        record = NodeAllocator.allocate_experiment(self.apps, self.node_list, allocation)
+        record = NodeAllocator.allocate_experiment(
+            self.apps, self.node_list, allocation, placement=self.layout_groups
+        )
         self.allocation_record, lines = record_experiment_allocation(
             os.path.dirname(self.exp_dir), self.name, self.apps, record
         )

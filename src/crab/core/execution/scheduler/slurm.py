@@ -177,6 +177,10 @@ class SlurmScheduler:
             # D. Apply (last write wins for user defaults, except protected)
             directives_map[key] = directive
 
+        # A job-level `exclusive: true` asks for the whole node; a user directive already has it.
+        if global_opts.get("exclusive") is True and "exclusive" not in directives_map:
+            directives_map["exclusive"] = "--exclusive"
+
         # 4. Rendering: the complete directive strings
         return [f"#SBATCH {v}" for v in directives_map.values()]
 
@@ -266,6 +270,18 @@ class SlurmScheduler:
         if not nodes:
             raise RuntimeError(f"`scontrol show hostnames {nodelist}` printed no hostname")
         return nodes
+
+    def topology_text(self) -> str | None:
+        """The cluster's switch tree from `scontrol show topology`, or None when unreadable.
+
+        A missing `scontrol`, a non-zero exit or empty output gives None: the engine then
+        falls back to the preset's `switches` map.
+        """
+        try:
+            text = self._run(["scontrol", "show", "topology"])
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return text if text.strip() else None
 
     def status(self, ids: list[str]) -> list[JobStatus]:
         """The state of each job id, in input order.

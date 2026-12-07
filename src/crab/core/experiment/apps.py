@@ -15,6 +15,8 @@ from typing import Any
 
 from crab.core.config_checks import parse_bool
 from crab.core.execution.placement import app_ppn
+from crab.core.execution.placement_parse import gpu_count_of
+from crab.core.execution.settings import ExecutionSettings
 from crab.core.wrapper_paths import (
     load_module,
     missing_wrappers_hint,
@@ -41,6 +43,7 @@ def load_apps(
     global_opts: dict[str, Any],
     log: CrabLogger,
     apps: list[Any],
+    settings: ExecutionSettings | None = None,
 ) -> LoadedApps:
     """Instantiate the app of every config entry that has a `path`, in key order.
 
@@ -52,6 +55,7 @@ def load_apps(
         log: the experiment's logger.
         apps: filled with each app instance as it is loaded, so an app that raises leaves the
             earlier ones in the caller's list (`ExperimentRunner.teardown` walks it).
+        settings: the preset, for the `gpus` forms of `ppn`.
 
     Raises:
         FileNotFoundError: a wrapper path does not resolve or does not exist.
@@ -112,11 +116,14 @@ def load_apps(
             "nics",
             "gpus",
             "bind",
+            "on",
         ]
         for key, value in details.items():
             if key not in reserved_keys:
                 setattr(app_instance, key, value)
-        app_instance.ppn = app_ppn(details, exp_opts)
+        app_instance.on = details.get("on")
+        gpus = gpu_count_of(settings) if settings is not None else None
+        app_instance.ppn = app_ppn(details, exp_opts, gpus)
         # --------------------------------
 
         # Find the binary now so a missing one fails the experiment before any run

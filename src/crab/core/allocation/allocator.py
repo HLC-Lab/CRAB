@@ -1,5 +1,6 @@
 import math
 import random
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from crab.core.allocation.chains import resolve_chains
@@ -74,13 +75,20 @@ class NodeAllocator:
 
     @staticmethod
     def allocate_experiment(
-        apps: list[Any], node_list: list[str], allocation: dict[str, Any]
+        apps: list[Any],
+        node_list: list[str],
+        allocation: dict[str, Any],
+        placement: Mapping[str, Sequence[str]] | None = None,
     ) -> dict[str, Any]:
         """Give every app of one experiment its nodes, per the experiment's `allocation`.
 
         The single entry point used by the runner and by the pre-submit config checks. Only
         chain heads get a share; an app that reuses nodes (ADR-032) gets its head's nodes.
         Apps are read through `start_string` (default "0") and `partition_id`.
+
+        With a `layout` placement (group name -> hosts), chain heads get the hosts of the
+        groups they name in `on` (every group when `on` is absent), in group and app order,
+        without duplicates; the allocation is ignored.
 
         Returns the allocation record: `{"mode": str, "apps": {"<index>": [nodes]}}`, plus
         `"seed"` when a top-level random shuffle ran (the given seed as given, else a drawn
@@ -99,7 +107,13 @@ class NodeAllocator:
         }
         slots = list(heads.values())
         record: dict[str, Any] = {"mode": allocation.get("mode", "linear")}
-        if "partitions" in allocation:
+        if placement is not None:
+            record["mode"] = "layout"
+            for index, slot in heads.items():
+                slot.set_nodes(
+                    NodeAllocator._layout_nodes(getattr(apps[index], "on", None), placement)
+                )
+        elif "partitions" in allocation:
             record["partitioned"] = True
             record.update(NodeAllocator.allocate_partitioned(slots, node_list, allocation))
         elif allocation.get("mode") == "shared":
@@ -125,6 +139,22 @@ class NodeAllocator:
             app.set_nodes(nodes)
             record["apps"][str(i)] = nodes
         return record
+
+    @staticmethod
+    def _layout_nodes(
+        on: Sequence[str] | None, placement: Mapping[str, Sequence[str]]
+    ) -> list[str]:
+        """The hosts of the groups an app names, in its order, without duplicates."""
+        nodes: list[str] = []
+        seen: set[str] = set()
+        for name in on if on is not None else list(placement):
+            if name not in placement:
+                raise ValueError(f"layout placement has no group {name!r}")
+            for host in placement[name]:
+                if host not in seen:
+                    seen.add(host)
+                    nodes.append(host)
+        return nodes
 
     @staticmethod
     def allocate_linear(apps: list[Any], node_list: list[str], split_counts: list[int]):
