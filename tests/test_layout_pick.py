@@ -409,6 +409,7 @@ def test_a_user_nodelist_or_w_is_recognized() -> None:
     assert sets_nodelist({"sbatch_directives": ["--nodelist=node001"]}) is True
     assert sets_nodelist({"sbatch_directives": ["-w node001"]}) is True
     assert sets_nodelist({"sbatch_directives": {"nodelist": "node001"}}) is True
+    assert sets_nodelist({"sbatch_directives": ["--switches=2@01:00:00"]}) is True
     assert sets_nodelist({"sbatch_directives": ["--partition=x"]}) is False
     assert directive_texts({"exclusive": True, "account": "x", "nice": False}) == [
         "--exclusive",

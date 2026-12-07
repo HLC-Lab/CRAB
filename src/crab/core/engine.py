@@ -233,7 +233,9 @@ def _layout_submit_opts(
     if layout is None:
         return global_opts
     if sets_nodelist(global_opts):
-        log.info("Layout: the job names its own nodes; no pre-submit pick")
+        log.info(
+            "Layout: the job places its own nodes (--nodelist or --switches); no pre-submit pick"
+        )
         return global_opts
 
     pick = pick_layout_nodes(scheduler, settings, global_opts, log)

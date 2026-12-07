@@ -208,9 +208,13 @@ def partition_from(global_options: dict[str, Any]) -> str | None:
 
 
 def sets_nodelist(global_options: dict[str, Any]) -> bool:
-    """Whether the user's own sbatch directives already name the job's nodes."""
+    """Whether the user's own sbatch directives already place the job's nodes.
+
+    A node list (`--nodelist`, `-w`) or a switch count (`--switches`) hands the placement to
+    the user and the scheduler; the job-start check still verifies the layout.
+    """
     return any(
-        directive_key(directive) in ("nodelist", "w")
+        directive_key(directive) in ("nodelist", "w", "switches")
         for directive in directive_texts(global_options.get("sbatch_directives"))
     )
 
