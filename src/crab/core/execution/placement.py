@@ -321,6 +321,9 @@ def _place(
         for i, (key, cfg) in enumerate(zip(keys, configs, strict=True))
     ]
     directives = [global_opts.get("sbatch_directives"), global_opts.get("system_sbatch")]
+    if global_opts.get("exclusive") is True:
+        # `exclusive: true` adds --exclusive to the job header at submit.
+        directives.append(["--exclusive"])
     chain_head = {i: reuse.get(i, i) for i in range(len(keys))}
     bound = apply_binds(
         keys,

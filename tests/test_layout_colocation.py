@@ -120,7 +120,7 @@ def _place(shape: _Shape) -> _Run:
         {},
         settings,
         PLACEMENT["A"] + PLACEMENT["B"] + PLACEMENT["C"],
-        {"sbatch_directives": ["--exclusive"]},
+        {"exclusive": True},
     )
     gpus = gpu_count_of(settings)
     ppns = tuple(app_ppn(config, {}, gpus) for config in configs)
