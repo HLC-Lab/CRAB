@@ -66,12 +66,50 @@ def _preset_settings(config: Any, preset: str) -> tuple[Any, dict[str, str]]:
     return loaded["settings"], orchestrator.prepare_execution_environment(loaded["env"])
 
 
+def _slurm_scheduler() -> Any:
+    """The Slurm scheduler `crab validate` asks for the cluster's nodes.
+
+    A separate function so tests can pass a scheduler with a fake command runner.
+    """
+    from crab.core.execution.scheduler.slurm import SlurmScheduler
+    from crab.log import CrabLogger
+
+    return SlurmScheduler(CrabLogger(), "")
+
+
+def _layout_pick_warnings(config: dict[str, Any], settings: Any) -> list[str]:
+    """The node pick a Slurm layout with switch labels would make, as printable lines.
+
+    Read-only and best effort: a missing `sinfo` or `scontrol` is a note, never a validation
+    error, because `crab validate` may run where the cluster's commands are absent.
+    """
+    from crab.core.allocation.layout import parse_layout
+    from crab.core.allocation.pick import pick_layout_nodes
+
+    options = config.get("global_options")
+    if not isinstance(options, dict) or "layout" not in options:
+        return []
+    try:
+        layout = parse_layout(options["layout"], "global_options")
+    except ValueError:
+        return []  # check_config_problems already reported the bad block
+    if not any(group.switch is not None for group in layout.groups.values()):
+        return []
+    pick = pick_layout_nodes(_slurm_scheduler(), settings, options)
+    if pick.unavailable is not None:
+        return [f"layout: {pick.unavailable}"]
+    if not pick.met:
+        return [f"layout: {reason}" for reason in pick.reasons]
+    return pick.group_lines()
+
+
 def validate_file(path: str, preset: str | None = None) -> tuple[list[str], list[str]]:
     """(errors, warnings) for a config file, optionally against a preset.
 
     Besides `check_config_problems`, every app's wrapper path must resolve on the wrapper search
     path (the preset's `CRAB_PATH_WRAPPERS`, when it sets one, as in `crab run -p`); a known
-    pre-rename Blink name gets a message saying what replaced it.
+    pre-rename Blink name gets a message saying what replaced it. Under a Slurm preset, a layout
+    with switch labels also reports the hosts the run would pick, or why it cannot meet them.
     """
     config = _load_config(path)
     if isinstance(config, str):
@@ -90,6 +128,8 @@ def validate_file(path: str, preset: str | None = None) -> tuple[list[str], list
         from crab.core.wrapper_paths import config_wrapper_path_problems
 
         errors = errors + config_wrapper_path_problems(config, env=execution_env)
+        if not errors and settings is not None and settings.scheduler == "slurm":
+            warnings = warnings + _layout_pick_warnings(config, settings)
     return errors, warnings
 
 

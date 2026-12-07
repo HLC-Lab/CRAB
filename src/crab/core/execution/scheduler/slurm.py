@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+from crab.core.allocation.hostlist import expand_hostlist
 from crab.core.execution.scheduler.base import CancelResult, JobStatus, worker_command
 from crab.log import CrabLogger
 
@@ -16,6 +17,14 @@ from crab.log import CrabLogger
 # binary is absent and subprocess.CalledProcessError on a non-zero exit: both
 # are caught by the scheduler methods for graceful degradation. Injectable for tests.
 CommandRunner = Callable[[list[str]], str]
+
+# sinfo marks a node state with a trailing flag: `*` not responding, `~` power save,
+# `#` powering up, `!` pending, `%` reboot, `$` powered down, `@` powering down,
+# `^` powered up, `-` not responding for another reason. They do not change the state.
+_STATE_FLAGS = "*~#!%$@^-"
+# States (and their longer forms) whose nodes cannot host work. Compared on a lower-case
+# state with `_` and `-` removed, so `pow_dn`, `power_down` and `powered-down` all match `pow`.
+_UNUSABLE_PREFIXES = ("down", "drain", "drng", "fail", "maint", "resv", "unk", "boot", "pow")
 
 
 def _default_runner(cmd: list[str]) -> str:
@@ -391,3 +400,64 @@ class SlurmScheduler:
             pass  # partitions still useful without the node breakdown
 
         return result
+
+    def usable_nodes(self, partition: str | None = None) -> list[tuple[str, str]]:
+        """The nodes `sinfo` reports usable, with their states, idle first then mix.
+
+        Hostlists are expanded into their single nodes; a node `sinfo` lists twice keeps its
+        first row. Nodes in a down, drain, drng, fail, maint, resv, unk, boot or powered-down
+        state are left out. The rest keep their `sinfo` order within each state rank: idle
+        nodes first, then mix (some cores busy), then allocated and the other states.
+
+        Args:
+            partition: limits the listing to one partition; None asks every partition.
+
+        Raises:
+            OSError, subprocess.SubprocessError: `sinfo` is missing or exits non-zero; the caller
+                decides whether that is fatal (the pre-submit pick falls back to a note).
+        """
+        command = ["sinfo", "-h", "-N", "-o", "%N|%t"]
+        if partition:
+            command += ["-p", partition]
+        output = self._run(command)
+
+        seen: set[str] = set()
+        ranked: list[tuple[int, int, str, str]] = []
+        position = 0
+        for line in output.splitlines():
+            hostlist, _, raw_state = line.partition("|")
+            hostlist = hostlist.strip()
+            state = _clean_state(raw_state)
+            if not hostlist or not state:
+                continue
+            for host in expand_hostlist(hostlist):
+                if host in seen:
+                    continue
+                seen.add(host)
+                if not _is_usable_state(state):
+                    continue
+                ranked.append((_state_rank(state), position, host, state))
+                position += 1
+        ranked.sort()
+        return [(host, state) for _, _, host, state in ranked]
+
+
+def _clean_state(raw: str) -> str:
+    """A sinfo state without its trailing flag characters."""
+    return raw.strip().rstrip(_STATE_FLAGS).strip()
+
+
+def _is_usable_state(state: str) -> bool:
+    """Whether a node in this state can host a job (allocated can, run out later)."""
+    key = state.lower().replace("_", "").replace("-", "")
+    return not key.startswith(_UNUSABLE_PREFIXES)
+
+
+def _state_rank(state: str) -> int:
+    """Sort rank for a usable state: idle first, then mix, then everything else."""
+    key = state.lower()
+    if key == "idle":
+        return 0
+    if key == "mix":
+        return 1
+    return 2

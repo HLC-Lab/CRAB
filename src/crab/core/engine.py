@@ -8,7 +8,13 @@ import time
 from typing import Any
 
 from crab import paths
-from crab.core.allocation.layout import check, group_counts, parse_layout, resolve
+from crab.core.allocation.layout import Layout, check, group_counts, parse_layout, resolve
+from crab.core.allocation.pick import (
+    LayoutPick,
+    directive_texts,
+    pick_layout_nodes,
+    sets_nodelist,
+)
 from crab.core.allocation.topology import TopologyFacts, facts_from_switch_map, parse_slurm_topology
 from crab.core.config_checks import apply_layout_numnodes, check_config
 from crab.core.execution.job_geometry import job_tasks_per_node, needs_job_geometry
@@ -121,11 +127,13 @@ def _layout_record(
     settings: ExecutionSettings,
     scheduler: Any,
     log: CrabLogger,
+    output_dir: str | None = None,
 ) -> dict[str, Any]:
     """Resolve and check the job's `layout` once; return the `crab_run.json` record.
 
     With `strict` (the default), the first unmet rule fails the job here, before any
-    experiment, after logging every reason.
+    experiment, after logging every reason. The record is written to `<output_dir>/crab_run.json`
+    first, so a failed job still says which hosts it got and why that was not enough.
 
     Raises:
         RuntimeError: the layout is not met and `strict` is true, or labels have no facts.
@@ -144,16 +152,7 @@ def _layout_record(
         log.error(f"Layout not met: {error}")
         raise RuntimeError(f"the job's node layout could not be met: {error}") from error
     verdict = check(layout, resolution.groups, facts)
-    if not verdict.met:
-        if layout.strict:
-            for reason in verdict.reasons:
-                log.error(f"Layout not met: {reason}")
-            raise RuntimeError(
-                "the job's node layout could not be met: " + "; ".join(verdict.reasons)
-            )
-        for reason in verdict.reasons:
-            log.warning(f"Layout not met: {reason}")
-    return {
+    record = {
         "requested": raw,
         "groups": resolution.groups,
         "met": verdict.met,
@@ -161,6 +160,101 @@ def _layout_record(
         "achieved": verdict.achieved,
         "facts": source,
     }
+    if not verdict.met:
+        if layout.strict:
+            _write_failed_layout(output_dir, record)
+            for reason in verdict.reasons:
+                log.error(f"Layout not met: {reason}")
+            raise RuntimeError(
+                "the job's node layout could not be met: " + "; ".join(verdict.reasons)
+            )
+        for reason in verdict.reasons:
+            log.warning(f"Layout not met: {reason}")
+    return record
+
+
+def _write_failed_layout(job_dir: str | None, record: dict[str, Any]) -> None:
+    """Write a strict job's layout record to `crab_run.json` before it fails.
+
+    Best effort: a missing or unwritable job folder never hides the layout error itself.
+    """
+    if not job_dir or not os.path.isdir(job_dir):
+        return
+    try:
+        with open(os.path.join(job_dir, "crab_run.json"), "w") as f:
+            json.dump({"layout": record}, f, indent=2)
+    except OSError:
+        pass
+
+
+def _switch_layout(global_opts: dict[str, Any]) -> Layout | None:
+    """The job's layout when it places at least one group by switch label, else None."""
+    raw = global_opts.get("layout")
+    if not isinstance(raw, dict):
+        return None
+    layout = parse_layout(raw, "global_options")
+    if not any(group.switch is not None for group in layout.groups.values()):
+        return None
+    return layout
+
+
+def _options_with_nodelist(global_opts: dict[str, Any], nodelist: str) -> dict[str, Any]:
+    """A copy of the options whose directives name the picked nodes.
+
+    The user's config dict is never changed: the `submit` call gets this copy instead.
+    """
+    directives = directive_texts(global_opts.get("sbatch_directives"))
+    return {**global_opts, "sbatch_directives": [*directives, f"--nodelist={nodelist}"]}
+
+
+def _write_layout_pick(job_dir: str, pick: LayoutPick) -> None:
+    """Write the pre-submit pick to `<job_dir>/layout_pick.json`."""
+    with open(os.path.join(job_dir, "layout_pick.json"), "w") as f:
+        json.dump(pick.to_json(), f, indent=2)
+
+
+def _layout_submit_opts(
+    global_opts: dict[str, Any],
+    settings: ExecutionSettings,
+    scheduler: Any,
+    job_dir: str,
+    log: CrabLogger,
+) -> dict[str, Any]:
+    """Pick a switch layout's nodes before submit and name them in the job's directives.
+
+    Only a Slurm job whose layout uses switch labels takes part, and a user `--nodelist`/`-w`
+    is kept as typed. The pick is always written to `layout_pick.json`. A strict layout that
+    cannot be met raises before anything is submitted; a non-strict one submits without a node
+    list, and the job-start check records what the job got.
+    """
+    if settings.scheduler != "slurm":
+        return global_opts
+    layout = _switch_layout(global_opts)
+    if layout is None:
+        return global_opts
+    if sets_nodelist(global_opts):
+        log.info("Layout: the job names its own nodes; no pre-submit pick")
+        return global_opts
+
+    pick = pick_layout_nodes(scheduler, settings, global_opts, log)
+    _write_layout_pick(job_dir, pick)
+    if pick.met:
+        for line in pick.group_lines():
+            log.info(line)
+        log.info(pick.node_note())
+        return _options_with_nodelist(global_opts, pick.nodelist())
+
+    for reason in pick.reasons:
+        if layout.strict:
+            log.error(f"Layout not met: {reason}")
+        else:
+            log.warning(f"Layout not met: {reason}")
+    if layout.strict:
+        raise RuntimeError(
+            "the job's node layout could not be met, so nothing was submitted: "
+            + "; ".join(pick.reasons)
+        )
+    return global_opts
 
 
 class Engine:
@@ -272,9 +366,11 @@ class Engine:
         ppn = g_opts.get("ppn")
         if is_gpu_ppn(ppn):
             submit_opts = {**g_opts, "ppn": resolve_ppn(ppn, gpu_count_of(settings))}
-        job_id = scheduler_for(settings, self.log, CRAB_ROOT).submit(
-            data_directory, submit_opts, tasks_per_node=tasks_per_node
+        scheduler = scheduler_for(settings, self.log, CRAB_ROOT)
+        submit_opts = _layout_submit_opts(
+            submit_opts, settings, scheduler, data_directory, self.log
         )
+        job_id = scheduler.submit(data_directory, submit_opts, tasks_per_node=tasks_per_node)
 
         # Structured result for programmatic callers (e.g. `crab run --json`).
         return {
@@ -316,7 +412,7 @@ class Engine:
             layout_record = None
             if "layout" in global_opts:
                 layout_record = _layout_record(
-                    global_opts, full_node_list, settings, scheduler, self.log
+                    global_opts, full_node_list, settings, scheduler, self.log, output_dir
                 )
             if layout_record is None:
                 write_provenance(output_dir, config, full_node_list, settings)
