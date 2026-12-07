@@ -1,7 +1,7 @@
 # ADR-007 · The editor standardizes allocations on named partitions
 
 - **Date:** 2026-07-02
-- **Status:** accepted
+- **Status:** superseded in part by ADR-050
 
 ## Context
 
