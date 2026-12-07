@@ -143,7 +143,12 @@ def pick_layout_nodes(
         candidates = [host for host, _state in usable if facts is not None and host in facts.chains]
 
     try:
-        resolution = resolve(layout, counts, candidates, facts)
+        # Idle nodes alone first, so the job can start at once; the whole list (busy nodes
+        # included, the job then waits for them) only when the idle ones cannot meet the layout.
+        idle = [host for host in candidates if states.get(host, "").lower() == "idle"]
+        resolution = resolve(layout, counts, idle, facts)
+        if not resolution.met:
+            resolution = resolve(layout, counts, candidates, facts)
     except ValueError as error:
         return _unmet(layout, facts=source, reason=str(error))
 

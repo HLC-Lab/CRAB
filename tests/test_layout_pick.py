@@ -197,6 +197,27 @@ def test_the_pick_puts_idle_nodes_first_and_names_the_leaf() -> None:
     }
 
 
+def test_the_pick_prefers_idle_nodes_over_a_more_compact_busy_placement() -> None:
+    topology = TOPOLOGY + (
+        "SwitchName=cell-b Level=1 Nodes= Switches=leaf-b1,leaf-b2\n"
+        "SwitchName=leaf-b1 Level=0 Nodes=node[005-006]\n"
+        "SwitchName=leaf-b2 Level=0 Nodes=node[007-008]\n"
+        "SwitchName=top Level=2 Nodes= Switches=cell-a,cell-b\n"
+    )
+    # cell-a comes first but only its busy nodes fit; cell-b fits with idle nodes alone.
+    runner = _FakeSlurm(
+        topology=topology,
+        nodes="node005|idle\nnode007|idle\nnode001|alloc\nnode003|mix\n",
+    )
+    pick = pick_layout_nodes(
+        _scheduler(runner), slurm_settings(), {"numnodes": 2, "layout": NEAR_LAYOUT}
+    )
+
+    assert pick.met is True
+    assert sorted(pick.hosts()) == ["node005", "node007"]
+    assert pick.all_idle() is True
+
+
 def test_the_pick_reports_busy_nodes() -> None:
     runner = _FakeSlurm(nodes="node001|alloc\nnode003|mix\n")  # leaf-a1 and leaf-a2
     pick = pick_layout_nodes(
