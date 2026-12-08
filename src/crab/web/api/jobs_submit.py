@@ -131,6 +131,7 @@ async def _run_submission(
         run_args = ["run", RemotePath(staged_path), "-p", preset]
         if only:
             run_args += ["--only", ",".join(only)]
+        run_args += ["--idle-wait", "0"]
         run_args.append("--json")
         with stage(
             "crab-run",

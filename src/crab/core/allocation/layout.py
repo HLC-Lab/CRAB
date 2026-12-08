@@ -15,7 +15,7 @@ from typing import Any
 from crab.core.allocation.topology import TopologyFacts
 
 _ORDERS = ("linear", "interleaved", "random")
-_LAYOUT_KEYS = {"groups", "switches", "order", "seed", "strict"}
+_LAYOUT_KEYS = {"groups", "switches", "order", "seed", "strict", "idle_wait"}
 _GROUP_KEYS = {"nodes", "share", "switch", "hosts"}
 _RULE_KEYS = {"from", "distance"}
 _DISTANCES = ("near", "far")
@@ -49,6 +49,7 @@ class Layout:
     order: str
     seed: int | None
     strict: bool
+    idle_wait: float | None
 
 
 @dataclass(frozen=True)
@@ -117,6 +118,18 @@ def parse_layout(raw: dict[str, Any], where: str) -> Layout:
     if not isinstance(strict, bool):
         raise _error(where, "strict", "must be true or false")
 
+    idle_wait: float | None = None
+    if "idle_wait" in raw:
+        raw_wait = raw["idle_wait"]
+        if (
+            isinstance(raw_wait, bool)
+            or not isinstance(raw_wait, (int, float))
+            or not math.isfinite(raw_wait)
+            or raw_wait < 0
+        ):
+            raise _error(where, "idle_wait", "must be a number of minutes >= 0")
+        idle_wait = float(raw_wait)
+
     rules_raw = raw.get("switches", {})
     if not isinstance(rules_raw, dict):
         raise _error(where, "switches", "must be an object of label -> rule")
@@ -135,7 +148,14 @@ def parse_layout(raw: dict[str, Any], where: str) -> Layout:
                 f"switches.{label}.from",
                 f"label {rule.from_label!r} is not used by any group",
             )
-    return Layout(groups=groups, switches=rules, order=order, seed=seed, strict=strict)
+    return Layout(
+        groups=groups,
+        switches=rules,
+        order=order,
+        seed=seed,
+        strict=strict,
+        idle_wait=idle_wait,
+    )
 
 
 def group_counts(layout: Layout, numnodes: int | None) -> dict[str, int]:

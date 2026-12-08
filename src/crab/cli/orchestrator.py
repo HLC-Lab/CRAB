@@ -319,13 +319,15 @@ def execute_orchestrator(
     log_level_str: str = None,
     as_json: bool = False,
     only: list[str] | None = None,
+    idle_wait: float | None = None,
 ):
     """Executes the orchestrator logic directly from provided arguments.
 
     When ``as_json`` is True, all logs are routed to stderr and a single JSON
     object ``{job_id, data_dir, system}`` is printed to stdout, so the web
     backend gets a clean, parseable submit result. ``only`` reruns just the
-    given experiment key(s) instead of the whole config.
+    given experiment key(s) instead of the whole config. ``idle_wait``
+    overrides the layout's idle wait in minutes.
     """
     from crab.log import get_logger
 
@@ -404,6 +406,7 @@ def execute_orchestrator(
             is_worker=False,
             only=only,
             settings=preset_config["settings"],
+            idle_wait=idle_wait,
         )
 
         local = preset_config["settings"].scheduler == "local"

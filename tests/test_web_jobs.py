@@ -378,6 +378,28 @@ async def test_run_submission_without_only_has_no_only_flag(tmp_path: Path):
     assert "--only" not in run_calls[0]
 
 
+async def test_run_submission_passes_idle_wait_zero(tmp_path: Path):
+    """The dashboard must never wait for idle nodes: it always submits with --idle-wait 0."""
+    profile = _profile(tmp_path)
+    transport = ScriptedTransport()
+    tracker: dict = {}
+
+    await _run_submission(
+        tracker,
+        "sub-1",
+        transport,
+        profile,
+        _SNAPSHOT,
+        "My Run",
+        "leonardo",
+        None,
+        _settings(tmp_path),
+    )
+
+    run_calls = [c for c in transport.calls if "crab run" in c]
+    assert "--idle-wait 0" in run_calls[0]
+
+
 async def test_run_submission_failure_preserves_message_and_detail(tmp_path: Path):
     """A failed `crab run` must keep its stderr/traceback `detail` (commit 0d17605's fix),
     not just the top-line message, once it travels through the tracker instead of an HTTP

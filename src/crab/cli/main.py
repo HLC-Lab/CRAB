@@ -1,12 +1,26 @@
 import argparse
 import importlib
 import importlib.util
+import math
 import os
 import subprocess
 import sys
 
 import argcomplete
 from argcomplete.completers import FilesCompleter
+
+
+def _minutes_arg(value: str) -> float:
+    """A duration in minutes on the command line: a finite number >= 0."""
+    try:
+        minutes = float(value)
+    except ValueError:
+        minutes = math.nan
+    if not math.isfinite(minutes) or minutes < 0:
+        raise argparse.ArgumentTypeError(
+            f"invalid idle wait {value!r}: must be a number of minutes >= 0"
+        )
+    return minutes
 
 
 def _preset_completer(prefix, parsed_args, **kwargs):
@@ -34,6 +48,7 @@ def handle_run(args):
         args.log_level,
         as_json=getattr(args, "json", False),
         only=only,
+        idle_wait=getattr(args, "idle_wait", None),
     )
 
 
@@ -310,6 +325,13 @@ def cli_router():
         "--only",
         default=None,
         help="Comma-separated experiment key(s) to run, skipping the rest of the config.",
+    )
+    parser_run.add_argument(
+        "--idle-wait",
+        type=_minutes_arg,
+        default=None,
+        metavar="MIN",
+        help="Wait up to MIN minutes for the layout's picked nodes to be idle before submitting.",
     )
     parser_run.set_defaults(func=handle_run)
 

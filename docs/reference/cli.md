@@ -24,7 +24,7 @@ Runs an experiment: prepares the output directory and submits the job, to Slurm 
 scheduler, as the preset says.
 
 ```bash
-crab run [-p PRESET] [--log-level LEVEL] [--json] [--only KEYS] <config.json>
+crab run [-p PRESET] [--log-level LEVEL] [--json] [--only KEYS] [--idle-wait MIN] <config.json>
 ```
 
 | Argument | Description | Default |
@@ -34,6 +34,7 @@ crab run [-p PRESET] [--log-level LEVEL] [--json] [--only KEYS] <config.json>
 | `--log-level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. Any other value counts as `INFO`. | `INFO` |
 | `--json` | Print the submit result as JSON on stdout: `job_id`, `data_dir` and `system`. Logs go to stderr. | off |
 | `--only` | Comma-separated experiment keys of the config to run. The other experiments are skipped. A key the config does not have is an error. | the whole config |
+| `--idle-wait` | Minutes to wait for every node picked by a switch layout to be idle before submitting. `0` submits at once. When the wait runs out, CRAB submits on the nodes that free first; a waited-on job still pending after two minutes is cancelled and picked again. | the layout's `idle_wait` (60 minutes when the layout uses switch labels, 0 otherwise) |
 
 ```bash
 crab run examples/local/sequential_barrier.json -p local

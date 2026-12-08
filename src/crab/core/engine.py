@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import re
 import time
@@ -213,32 +214,39 @@ def _write_layout_pick(job_dir: str, pick: LayoutPick) -> None:
         json.dump(pick.to_json(), f, indent=2)
 
 
-def _layout_submit_opts(
+_IDLE_POLL_S = 30.0
+_START_POLL_S = 20.0
+_START_WAIT_S = 120.0
+
+# Injectable from tests: no test ever sleeps or reads the real clock.
+_sleep = time.sleep
+_now = time.monotonic
+
+
+def _idle_wait_minutes(layout: Layout, override: float | None) -> float:
+    """The effective idle wait in minutes: the CLI value, the layout key, else 60 or 0.
+
+    A layout with no switch label never waits, because no pre-submit pick runs for it.
+    """
+    if override is not None:
+        return float(override)
+    if layout.idle_wait is not None:
+        return layout.idle_wait
+    return 60.0 if any(group.switch is not None for group in layout.groups.values()) else 0.0
+
+
+def _layout_opts_for_pick(
     global_opts: dict[str, Any],
-    settings: ExecutionSettings,
-    scheduler: Any,
+    layout: Layout,
+    pick: LayoutPick,
     job_dir: str,
     log: CrabLogger,
 ) -> dict[str, Any]:
-    """Pick a switch layout's nodes before submit and name them in the job's directives.
+    """Write the pick and return the submit options, naming its nodes when it is met.
 
-    Only a Slurm job whose layout uses switch labels takes part, and a user `--nodelist`/`-w`
-    is kept as typed. The pick is always written to `layout_pick.json`. A strict layout that
-    cannot be met raises before anything is submitted; a non-strict one submits without a node
-    list, and the job-start check records what the job got.
+    A strict layout that cannot be met raises before anything is submitted; a non-strict one
+    returns the options unchanged, so the job is submitted without a node list.
     """
-    if settings.scheduler != "slurm":
-        return global_opts
-    layout = _switch_layout(global_opts)
-    if layout is None:
-        return global_opts
-    if sets_nodelist(global_opts):
-        log.info(
-            "Layout: the job places its own nodes (--nodelist or --switches); no pre-submit pick"
-        )
-        return global_opts
-
-    pick = pick_layout_nodes(scheduler, settings, global_opts, log)
     _write_layout_pick(job_dir, pick)
     if pick.met:
         for line in pick.group_lines():
@@ -259,6 +267,108 @@ def _layout_submit_opts(
     return global_opts
 
 
+def _wait_for_idle_pick(
+    scheduler: Any,
+    settings: ExecutionSettings,
+    global_opts: dict[str, Any],
+    job_dir: str,
+    log: CrabLogger,
+    wait_minutes: float,
+    deadline: float,
+) -> LayoutPick:
+    """Pick nodes, waiting until every picked node is idle or the deadline passes.
+
+    A met pick whose nodes are busy is retried every 30 s. A pick that stops being met is
+    returned at once: the caller keeps today's strict refusal or un-nodelisted submit.
+    """
+    pick = pick_layout_nodes(scheduler, settings, global_opts, log)
+    _write_layout_pick(job_dir, pick)
+    if wait_minutes <= 0 or not pick.met or pick.all_idle():
+        return pick
+    while True:
+        remaining = deadline - _now()
+        if remaining <= 0:
+            log.warning(
+                f"layout: no idle fit in {wait_minutes:g} min; "
+                "submitting on the nodes that free first"
+            )
+            return pick
+        log.info(f"layout: waiting for idle nodes ({math.ceil(remaining / 60)} min left)")
+        _sleep(min(_IDLE_POLL_S, remaining))
+        pick = pick_layout_nodes(scheduler, settings, global_opts, log)
+        _write_layout_pick(job_dir, pick)
+        if not pick.met or pick.all_idle():
+            return pick
+
+
+def _job_started(scheduler: Any, job_id: str) -> bool:
+    """Whether the job left PENDING within two minutes.
+
+    Anything but PENDING ends the wait: a state the scheduler cannot tell is not cancelled.
+    """
+    deadline = _now() + _START_WAIT_S
+    while True:
+        statuses = scheduler.status([job_id])
+        state = statuses[0].state.upper() if statuses else "UNKNOWN"
+        if state != "PENDING":
+            return True
+        remaining = deadline - _now()
+        if remaining <= 0:
+            return False
+        _sleep(min(_START_POLL_S, remaining))
+
+
+def _submit_layout_job(
+    scheduler: Any,
+    settings: ExecutionSettings,
+    global_opts: dict[str, Any],
+    job_dir: str,
+    tasks_per_node: int | None,
+    log: CrabLogger,
+    idle_wait: float | None = None,
+) -> str | None:
+    """Submit the job, choosing a switch layout's nodes first.
+
+    Only a Slurm job whose layout uses switch labels takes part, and a user `--nodelist`/`-w`
+    is kept as typed. The pick is written to `layout_pick.json` before every attempt. With an
+    idle wait, a met pick whose nodes are busy waits for an all-idle pick; a job still PENDING
+    two minutes after submit is cancelled and picked again within the same wait budget.
+    """
+    if settings.scheduler != "slurm":
+        return scheduler.submit(job_dir, global_opts, tasks_per_node=tasks_per_node)
+    layout = _switch_layout(global_opts)
+    if layout is None:
+        return scheduler.submit(job_dir, global_opts, tasks_per_node=tasks_per_node)
+    if sets_nodelist(global_opts):
+        log.info(
+            "Layout: the job places its own nodes (--nodelist or --switches); no pre-submit pick"
+        )
+        return scheduler.submit(job_dir, global_opts, tasks_per_node=tasks_per_node)
+
+    wait = _idle_wait_minutes(layout, idle_wait)
+    deadline = _now() + wait * 60
+    pick = _wait_for_idle_pick(scheduler, settings, global_opts, job_dir, log, wait, deadline)
+    while True:
+        opts = _layout_opts_for_pick(global_opts, layout, pick, job_dir, log)
+        job_id = scheduler.submit(job_dir, opts, tasks_per_node=tasks_per_node)
+        if wait <= 0 or job_id is None or not pick.met or not pick.all_idle():
+            return job_id
+        if _job_started(scheduler, job_id):
+            return job_id
+        if _now() >= deadline:
+            log.warning(
+                f"layout: job {job_id} is still pending and the idle wait is spent; keeping it"
+            )
+            return job_id
+        result = scheduler.cancel(job_id)
+        if not result.cancelled:
+            detail = result.detail or "unknown reason"
+            log.warning(f"layout: could not cancel job {job_id} ({detail}); keeping it")
+            return job_id
+        log.info(f"layout: job {job_id} did not start in 2 min, cancelled; picking again")
+        pick = _wait_for_idle_pick(scheduler, settings, global_opts, job_dir, log, wait, deadline)
+
+
 class Engine:
     def __init__(self, logger: CrabLogger):
         self.log = logger
@@ -271,6 +381,7 @@ class Engine:
         output_dir: str = None,
         only: list[str] | None = None,
         settings: ExecutionSettings | None = None,
+        idle_wait: float | None = None,
     ):
         check_config_schema_version(config)
         settings = settings or SLURM_DEFAULT
@@ -281,7 +392,9 @@ class Engine:
         if is_worker:
             return self._run_worker(config, environment, output_dir, settings=settings)
         else:
-            return self._run_orchestrator(config, environment, only=only, settings=settings)
+            return self._run_orchestrator(
+                config, environment, only=only, settings=settings, idle_wait=idle_wait
+            )
 
     def _run_orchestrator(
         self,
@@ -289,6 +402,7 @@ class Engine:
         environment: dict[str, Any],
         only: list[str] | None = None,
         settings: ExecutionSettings = SLURM_DEFAULT,
+        idle_wait: float | None = None,
     ):
         self.log.info("Engine running in ORCHESTRATOR mode")
 
@@ -369,10 +483,15 @@ class Engine:
         if is_gpu_ppn(ppn):
             submit_opts = {**g_opts, "ppn": resolve_ppn(ppn, gpu_count_of(settings))}
         scheduler = scheduler_for(settings, self.log, CRAB_ROOT)
-        submit_opts = _layout_submit_opts(
-            submit_opts, settings, scheduler, data_directory, self.log
+        job_id = _submit_layout_job(
+            scheduler,
+            settings,
+            submit_opts,
+            data_directory,
+            tasks_per_node,
+            self.log,
+            idle_wait,
         )
-        job_id = scheduler.submit(data_directory, submit_opts, tasks_per_node=tasks_per_node)
 
         # Structured result for programmatic callers (e.g. `crab run --json`).
         return {

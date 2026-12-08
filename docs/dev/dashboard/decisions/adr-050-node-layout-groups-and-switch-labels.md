@@ -49,6 +49,11 @@ block (modes, `split`, `partitions`) says how many nodes each app gets, not whic
   label.
 - **`strict`** defaults to true. Unmet labels refuse; false runs on the best placement and records
   the gap.
+- **`idle_wait`** (minutes, default 60 when the layout uses switch labels, 0 otherwise) makes a run
+  wait for a met pick whose nodes are all idle before it submits, so other users' jobs cannot take
+  them; `crab run --idle-wait` overrides it for one run. When the wait runs out, CRAB submits on
+  the nodes that free first. A waited-on job still PENDING two minutes after submit is cancelled
+  and picked again within the same wait.
 - **`on`** lists the groups an app runs on. An app without `on` gets every group. Apps naming the
   same group run together on its nodes. Chained apps inherit their predecessor's groups, as they
   inherit its nodes.
