@@ -20,6 +20,7 @@ from crab.core.execution.settings import (
 from crab.core.execution.topology import device_env, topology_sha256
 from crab.core.provenance import record_experiment_allocation, record_placement
 from crab.log import CrabLogger
+from crab.wrappers.replay import save_replay_files
 
 from ..allocation import NodeAllocator
 from ..data import check_CI
@@ -297,6 +298,7 @@ class ExperimentRunner:
 
                 # Before any cleanup below can remove the run directory.
                 copy_artifacts(self.apps, self.exp_dir, runs + 1, run_log)
+                save_replay_files(self.apps, self.exp_dir, runs + 1, run_log)
 
                 # Remove app directories whose only visible content is the hidden
                 # .wrappers/ build artefact (they look empty), then the run directory if

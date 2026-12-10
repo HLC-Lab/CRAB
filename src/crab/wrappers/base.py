@@ -1,6 +1,7 @@
 import os
 import shlex
 import shutil
+import sys
 
 import crab.setup.memory as memory
 from crab.fsutil import expand_binary, relative_path_word
@@ -41,6 +42,27 @@ class base:
     # receipt's launcher_override and the experiment's `launcher` option beat it; it beats the
     # preset's launcher. An "srun" hint is dropped under a local scheduler.
     launcher_hint: str = ""
+
+    def __init_subclass__(cls, **kwargs):
+        """Install the module-level `read_data(path)` SbatchMan's `visualize --crab` calls.
+
+        That tool loads a wrapper file and calls `read_data(path)` on the module, while CRAB
+        wrappers keep `read_data` as an app method. A subclass named `app` therefore gets a module
+        function that replays one saved run, unless the module defines its own `read_data`.
+        """
+        super().__init_subclass__(**kwargs)
+        if cls.__name__ != "app":
+            return
+        from crab.wrappers.replay import module_read_data
+
+        # A wrapper loaded with spec_from_file_location is not in sys.modules: find the module
+        # globals through the frames, where `__name__` is the module the class was written in.
+        frame = sys._getframe(1)
+        while frame is not None:
+            if frame.f_globals.get("__name__") == cls.__module__:
+                frame.f_globals.setdefault("read_data", module_read_data(cls))
+                break
+            frame = frame.f_back
 
     @property
     def app_env(self) -> dict[str, str]:
