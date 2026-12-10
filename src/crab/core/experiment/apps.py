@@ -25,6 +25,22 @@ from crab.core.wrapper_paths import (
 from crab.log import CrabLogger
 from crab.wrappers.base import base
 
+# Config keys the engine consumes itself: they never become attributes of the app instance.
+RESERVED_APP_KEYS = (
+    "path",
+    "args",
+    "collect",
+    "start",
+    "end",
+    "partition",
+    "cpus",
+    "env",
+    "ppn",
+    "nics",
+    "gpus",
+    "bind",
+)
+
 
 @dataclass(frozen=True)
 class LoadedApps:
@@ -33,6 +49,16 @@ class LoadedApps:
     wrapper_paths: list[str]
     placed_keys: list[str]  # the config key each app has in `apps`
     placed_configs: list[dict[str, Any]]  # each app's own config dict
+
+
+def placed_app_items(app_configs: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """The (config key, config dict) of the apps that have a `path`, in `load_apps` order.
+
+    `load_apps` numbers the placed apps (their `app_<id>` folders) by this order, so anything that
+    maps a folder number back to the config must read the config the same way.
+    """
+    keys = sorted(app_configs.keys(), key=lambda x: int(x) if x.isdigit() else x)
+    return [(str(key), app_configs[key]) for key in keys if app_configs[key].get("path")]
 
 
 def load_apps(
@@ -57,19 +83,14 @@ def load_apps(
         FileNotFoundError: a wrapper path does not resolve or does not exist.
         RuntimeError: a GPU-built app is placed on a CPU partition.
     """
-    sorted_keys = sorted(app_configs.keys(), key=lambda x: int(x) if x.isdigit() else x)
-
     # App Instantiation
     idx_counter = 0
     wrapper_paths: list[str] = []
     placed_keys: list[str] = []
     placed_configs: list[dict[str, Any]] = []
-    for key in sorted_keys:
-        details = app_configs[key]
+    for key, details in placed_app_items(app_configs):
         config_key = str(key)  # `key` is reused below
         path = details.get("path")
-        if not path:
-            continue
 
         moved_note = moved_wrapper_note(path)
         if moved_note:
@@ -99,22 +120,8 @@ def load_apps(
         # --- DYNAMIC CONFIG INJECTION ---
         # Any key in the JSON 'apps' config that isn't a reserved CRAB keyword
         # gets injected as an attribute into the app instance.
-        reserved_keys = [
-            "path",
-            "args",
-            "collect",
-            "start",
-            "end",
-            "partition",
-            "cpus",
-            "env",
-            "ppn",
-            "nics",
-            "gpus",
-            "bind",
-        ]
         for key, value in details.items():
-            if key not in reserved_keys:
+            if key not in RESERVED_APP_KEYS:
                 setattr(app_instance, key, value)
         app_instance.ppn = app_ppn(details, exp_opts)
         # --------------------------------
