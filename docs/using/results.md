@@ -35,7 +35,7 @@ data/leonardo/
         ├── logs/
         │   └── run_3/app_0.out, app_0.err   # each app's stdout and stderr
         ├── artifacts/
-        │   └── run_3/app_0/...          # files a wrapper asked to keep
+        │   └── run_3/app_0/...          # files a wrapper asked to keep, crab-stdout.txt
         └── run_3/app_1/                 # only when the app wrote visible files
 ```
 
@@ -52,7 +52,7 @@ Each file, from the job folder down:
 | `<experiment>/node_check_spec.json`, `<experiment>/node_check.log` | Only for an experiment whose apps use `bind`: what the node check was asked to verify, and the raw output of each attempt, with the launcher's errors. Read the log when the check stops a run. |
 | `<experiment>/logs/run_<n>/app_<i>.out`, `app_<i>.err` | The stdout and the stderr of app `i` in run `n`, saved for every run, successful or failed, whatever `retain_files` says. Both files exist for an app that ran, even when empty; an app that did not run has none. Set `save_app_output: false` to save nothing. See [`save_app_output`](../reference/configuration.md#global_options). |
 | `<experiment>/bindings_app_<i>.log` | The launcher's stderr for app `i`, with a `# run <n>` line before each run. It records how `mpirun` or `srun` bound the ranks. |
-| `<experiment>/artifacts/run_<n>/app_<i>/` | The files a wrapper's `get_extra_artifacts()` named, copied for every run, failed ones included. |
+| `<experiment>/artifacts/run_<n>/app_<i>/` | The files a wrapper's `get_extra_artifacts()` named, copied for every run, failed ones included. For an app CRAB parsed (`collect: true`, exit code 0) it also holds `crab-stdout.txt` and `crab-stderr.txt`, a copy of that run's output that `sbatchman visualize --crab` parses again with the wrapper. |
 | `<experiment>/run_<n>/app_<i>/` | The working directory of app `i` in run `n`. It holds the files the app wrote, and a hidden `.wrappers/` folder with the launch scripts. CRAB deletes a folder that holds nothing else. With `retain_files: false`, it deletes the whole `run_<n>/` of every successful run. |
 
 CRAB parses the metrics from each app's stdout and, unless `save_app_output` is `false`, also keeps the
