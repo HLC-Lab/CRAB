@@ -13,6 +13,47 @@
         "sbatch": ["--partition=h100_4nodes"],
         "env": {
             "LD_LIBRARY_PATH": "/root/crab/lab/ucx-cuda/lib:/usr/local/cuda-12.3/targets/x86_64-linux/lib:/usr/local/cuda-12.8/targets/x86_64-linux/lib:/root/crab/lab/ompi-cuda/lib:$LD_LIBRARY_PATH"
+        },
+        "topology": {
+            "gpu_vendor": "nvidia",
+            "nic_env": "UCX_NET_DEVICES",
+            "numa": { "0": "0-39", "1": "40-79" },
+            "gpus": [
+                { "numa": 0 },
+                { "numa": 0 },
+                { "numa": 0 },
+                { "numa": 0 },
+                { "numa": 1 },
+                { "numa": 1 },
+                { "numa": 1 },
+                { "numa": 1 }
+            ],
+            "nics": [
+                { "dev": "mlx5_0:1", "numa": 0, "near_gpu": 0, "card": "00:00" },
+                { "dev": "mlx5_1:1", "numa": 0, "near_gpu": 0, "card": "00:00" },
+                { "dev": "mlx5_2:1", "numa": 0, "near_gpu": 1, "card": "01:00" },
+                { "dev": "mlx5_3:1", "numa": 0, "near_gpu": 1, "card": "01:00" },
+                { "dev": "mlx5_4:1", "numa": 0, "near_gpu": 2, "card": "02:00" },
+                { "dev": "mlx5_5:1", "numa": 0, "near_gpu": 2, "card": "02:00" },
+                { "dev": "mlx5_8:1", "numa": 0, "near_gpu": 3, "card": "03:00" },
+                { "dev": "mlx5_9:1", "numa": 0, "near_gpu": 3, "card": "03:00" },
+                { "dev": "mlx5_10:1", "numa": 1, "near_gpu": 4, "card": "04:00" },
+                { "dev": "mlx5_11:1", "numa": 1, "near_gpu": 4, "card": "04:00" },
+                { "dev": "mlx5_12:1", "numa": 1, "near_gpu": 5, "card": "05:00" },
+                { "dev": "mlx5_13:1", "numa": 1, "near_gpu": 5, "card": "05:00" },
+                { "dev": "mlx5_14:1", "numa": 1, "near_gpu": 6, "card": "06:00" },
+                { "dev": "mlx5_15:1", "numa": 1, "near_gpu": 6, "card": "06:00" },
+                { "dev": "mlx5_16:1", "numa": 1, "near_gpu": 7, "card": "07:00" },
+                { "dev": "mlx5_17:1", "numa": 1, "near_gpu": 7, "card": "07:00" }
+            ],
+            "source": { "kind": "handwritten" }
+        },
+        "switches": {
+            "node110": "pod-L5L6",
+            "node114": "pod-L1L2",
+            "node115": "pod-L1L2",
+            "node116": "pod-L3L4",
+            "node117": "pod-L3L4"
         }
     }
 }

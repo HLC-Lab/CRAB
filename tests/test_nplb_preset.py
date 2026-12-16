@@ -125,3 +125,55 @@ def test_the_gpu_preset_forwards_the_library_path_to_the_ranks(
     assert line == LAUNCH_LINE.replace(
         "mpirun -n 1 -H n1", f"{GPU_MPIRUN} -n 1 -H n1 -x LD_LIBRARY_PATH"
     )
+
+
+LAB_NODES = {"node110", "node114", "node115", "node116", "node117"}
+F0_PORTS = (
+    "mlx5_0:1",
+    "mlx5_2:1",
+    "mlx5_4:1",
+    "mlx5_8:1",
+    "mlx5_10:1",
+    "mlx5_12:1",
+    "mlx5_14:1",
+    "mlx5_16:1",
+)
+
+
+def test_the_gpu_topology_has_8_gpus_and_16_ports() -> None:
+    topology = _gpu_settings().topology
+    assert topology is not None
+    assert topology.gpu_vendor == "nvidia"
+    assert topology.nic_env == "UCX_NET_DEVICES"
+    assert len(topology.gpus) == 8
+    assert [gpu.numa for gpu in topology.gpus] == [0, 0, 0, 0, 1, 1, 1, 1]
+    assert len(topology.nics) == 16
+    assert topology.numa == {0: tuple(range(40)), 1: tuple(range(40, 80))}
+
+
+def test_each_gpus_nearest_ports_are_its_f0_f1_pair() -> None:
+    topology = _gpu_settings().topology
+    assert topology is not None
+    for gpu, f0 in enumerate(F0_PORTS):
+        index, port = f0.split("_")[1].split(":")
+        f1 = f"mlx5_{int(index) + 1}:{port}"
+        near = [nic for nic in topology.nics if nic.near_gpu == gpu]
+        assert sorted(nic.dev for nic in near) == sorted((f0, f1))
+        assert len({nic.card for nic in near}) == 1
+        assert {nic.numa for nic in near} == {0 if gpu < 4 else 1}
+    assert all(nic.near_gpu is not None for nic in topology.nics)
+
+
+def test_every_lab_node_has_a_switch_fact() -> None:
+    switches = _gpu_settings().switches
+    assert switches is not None
+    assert set(switches) == LAB_NODES
+    assert all(label.strip() for label in switches.values())
+
+
+def test_the_b_and_c_pod_shares_a_leaf_and_node110_has_another() -> None:
+    switches = _gpu_resolved()["nplb_h100_gpu"]["switches"]
+    assert switches["node116"] == switches["node117"]
+    assert switches["node110"] != switches["node116"]
+    assert switches["node114"] == switches["node115"]
+    assert len(set(switches.values())) == 3
