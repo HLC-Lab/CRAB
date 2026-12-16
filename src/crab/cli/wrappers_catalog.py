@@ -172,10 +172,19 @@ class CaseResult:
     status: str  # PASS, FAIL, ERROR, NO SAMPLE, UNVERIFIED
     label: str
     detail: str = ""
+    wrapper: str = ""  # the wrapper's path relative to its folder, "" when the case is unreadable
 
     @property
     def ok(self) -> bool:
         return self.status in ("PASS", "UNVERIFIED")
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            "status": self.status,
+            "label": self.label,
+            "detail": self.detail,
+            "wrapper": self.wrapper,
+        }
 
 
 def _expectation(case_dir: Path) -> tuple[list[dict[str, Any]] | None, str | None]:
@@ -199,9 +208,11 @@ def _brief(rows: list[dict[str, Any]], limit: int = 3) -> str:
 
 def _run_case(app_dir: Path, case_dir: Path) -> tuple[CaseResult, str | None]:
     label = f"{app_dir.name}/{case_dir.name}"
+    rel = ""  # the wrapper relpath, known once case.json is read
     try:
         case = json.loads((case_dir / "case.json").read_text())
         wrapper = str(app_dir / case["wrapper"])
+        rel = os.path.normpath(f"{app_dir.name}/{case['wrapper']}")
         expected, expected_error = _expectation(case_dir)
         stderr_file = case_dir / "stderr.txt"
         # A fresh run_dir per case: wrappers may write into it, and the sample must not change.
@@ -224,19 +235,23 @@ def _run_case(app_dir: Path, case_dir: Path) -> tuple[CaseResult, str | None]:
             )
     except ParseError as exc:
         if expected_error is None:
-            return CaseResult("ERROR", label, str(exc)), None
+            return CaseResult("ERROR", label, str(exc), rel), None
         if expected_error in str(exc):
-            return CaseResult("PASS", label), os.path.normpath(wrapper)
+            return CaseResult("PASS", label, "", rel), os.path.normpath(wrapper)
         detail = f"expected a parse error containing {expected_error!r}, got {str(exc)!r}"
-        return CaseResult("FAIL", label, detail), os.path.normpath(wrapper)
+        return CaseResult("FAIL", label, detail, rel), os.path.normpath(wrapper)
     except Exception as exc:  # a broken case or wrapper is a test failure, not a crash
-        return CaseResult("ERROR", label, f"{type(exc).__name__}: {exc}"), None
+        return CaseResult("ERROR", label, f"{type(exc).__name__}: {exc}", rel), None
     if expected_error is not None:
         detail = f"expected a parse error containing {expected_error!r}, got no parse error"
         detail += f"; rows: {_brief(parsed.rows)}"
-        return CaseResult("FAIL", label, detail), os.path.normpath(wrapper)
+        return CaseResult("FAIL", label, detail, rel), os.path.normpath(wrapper)
     diffs = row_differences(parsed.rows, expected or [])
-    status = CaseResult("FAIL", label, "; ".join(diffs)) if diffs else CaseResult("PASS", label)
+    status = (
+        CaseResult("FAIL", label, "; ".join(diffs), rel)
+        if diffs
+        else CaseResult("PASS", label, "", rel)
+    )
     return status, os.path.normpath(wrapper)
 
 
@@ -280,7 +295,7 @@ def run_samples(apps: list[str] | None, strict: bool) -> list[CaseResult]:
                         continue
                     rel = str(path.relative_to(folder))
                     status = "UNVERIFIED" if rel in unverified else "NO SAMPLE"
-                    results.append(CaseResult(status, rel))
+                    results.append(CaseResult(status, rel, "", rel))
     missing = set(apps or []) - found
     if missing:
         raise LookupError(f"no app folder named {', '.join(sorted(missing))} on the search path")

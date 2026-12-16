@@ -25,6 +25,7 @@ from crab.core.allocation.chains import resolve_chains
 from crab.core.execution.bind_apply import AppBind, apply_binds
 from crab.core.execution.placement_parse import (
     app_ppn,
+    gpu_count_of,
     has_exclusive,
     parse_app_env,
     parse_app_gpus,
@@ -292,10 +293,11 @@ def _place(
     starts = [str(cfg.get("start", "0")) for cfg in configs]
     partitions = [cfg.get("partition") or None for cfg in configs]
     reuse = resolve_chains(starts, partitions)
+    gpu_count = gpu_count_of(settings)
     ppns = []
     for key, cfg in zip(keys, configs, strict=True):
         try:
-            ppns.append(app_ppn(cfg, exp_opts))
+            ppns.append(app_ppn(cfg, exp_opts, gpu_count))
         except ValueError as error:
             raise ValueError(f"app {key}: {error}") from error
     envs = [
@@ -319,6 +321,9 @@ def _place(
         for i, (key, cfg) in enumerate(zip(keys, configs, strict=True))
     ]
     directives = [global_opts.get("sbatch_directives"), global_opts.get("system_sbatch")]
+    if global_opts.get("exclusive") is True:
+        # `exclusive: true` adds --exclusive to the job header at submit.
+        directives.append(["--exclusive"])
     chain_head = {i: reuse.get(i, i) for i in range(len(keys))}
     bound = apply_binds(
         keys,

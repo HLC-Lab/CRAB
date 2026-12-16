@@ -24,16 +24,26 @@ const oneApp = (app: AnyObj, global: AnyObj = {}): AnyObj => ({
 });
 
 describe("text booleans (core/config_checks.py parse_bool: 'true'/'false' in any case)", () => {
-  it("keeps convergeall and retain_files false when they arrive as text", () => {
-    const round = toConfig(fromConfig(oneApp({}, { convergeall: "false", retain_files: "False" })));
+  it("keeps convergeall, retain_files and save_app_output false when they arrive as text", () => {
+    const round = toConfig(
+      fromConfig(
+        oneApp({}, { convergeall: "false", retain_files: "False", save_app_output: "False" }),
+      ),
+    );
     expect(round.global_options.convergeall).toBe(false);
     expect(round.global_options.retain_files).toBe(false);
+    expect(round.global_options.save_app_output).toBe(false);
   });
 
   it("keeps text true as true", () => {
-    const round = toConfig(fromConfig(oneApp({}, { convergeall: "TRUE", retain_files: "true" })));
+    const round = toConfig(
+      fromConfig(
+        oneApp({}, { convergeall: "TRUE", retain_files: "true", save_app_output: "true" }),
+      ),
+    );
     expect(round.global_options.convergeall).toBe(true);
     expect(round.global_options.retain_files).toBe(true);
+    expect(round.global_options.save_app_output).toBe(true);
   });
 });
 

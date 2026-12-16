@@ -5,6 +5,9 @@ on:
     branches-ignore: [nplb]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: make verify (Python + frontend)

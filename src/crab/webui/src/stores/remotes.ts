@@ -1,13 +1,23 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import { api, ApiError } from "@/api/client";
+import { useProgressStore } from "@/stores/progress";
 import type { BootstrapPlan, CrabInfo, Profile, RemoteListItem, StepResult } from "@/api/types";
 
 function msg(e: unknown): string {
-  return e instanceof ApiError ? e.message : "Unexpected error";
+  return e instanceof ApiError
+    ? e.message
+    : "Something went wrong in the dashboard. Reload the page and try again.";
+}
+
+// The backend's technical text for a failure (stderr, exception type), when it sent one.
+function detailOf(e: unknown): string | undefined {
+  return e instanceof ApiError && e.detail ? e.detail : undefined;
 }
 
 export const useRemotesStore = defineStore("remotes", () => {
+  // The slow calls below (connect, install) show the backend's stage while they run.
+  const progress = useProgressStore();
   const items = ref<RemoteListItem[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
@@ -15,6 +25,8 @@ export const useRemotesStore = defineStore("remotes", () => {
   const busy = ref<Record<string, boolean>>({});
   // Real SSH/auth/connection failures, shown verbatim.
   const connectError = ref<Record<string, string>>({});
+  // The technical text behind connectError (the envelope's `detail`), for a collapsed block.
+  const connectDetail = ref<Record<string, string>>({});
   // Connected, but CRAB isn't installed there → drives the guided install.
   const crabMissing = ref<Record<string, boolean>>({});
   const info = ref<Record<string, CrabInfo>>({});
@@ -75,8 +87,10 @@ export const useRemotesStore = defineStore("remotes", () => {
   async function connect(name: string, password?: string) {
     busy.value[name] = true;
     delete connectError.value[name];
+    delete connectDetail.value[name];
     delete crabMissing.value[name];
     delete skew.value[name];
+    progress.watch(name);
     try {
       const res = await api.remotes.connect(name, password);
       if (res.crab_installed && res.info) {
@@ -89,10 +103,15 @@ export const useRemotesStore = defineStore("remotes", () => {
       }
       await refresh();
     } catch (e) {
-      // Real SSH/auth/connection failure (nothing connected).
+      // Real SSH/auth/connection failure (nothing connected): an info line from an earlier
+      // connect would still describe a connection that is gone.
       connectError.value[name] = msg(e);
+      const detail = detailOf(e);
+      if (detail) connectDetail.value[name] = detail;
+      delete info.value[name];
       await refresh();
     } finally {
+      progress.stop(name);
       busy.value[name] = false;
     }
   }
@@ -109,6 +128,9 @@ export const useRemotesStore = defineStore("remotes", () => {
       await refresh();
     } catch (e) {
       connectError.value[name] = msg(e);
+      const detail = detailOf(e);
+      if (detail) connectDetail.value[name] = detail;
+      else delete connectDetail.value[name];
     } finally {
       busy.value[name] = false;
     }
@@ -132,6 +154,7 @@ export const useRemotesStore = defineStore("remotes", () => {
   async function install(name: string, preCommands: string[]) {
     bootstrapBusy.value[name] = true;
     delete bootstrapError.value[name];
+    progress.watch(name);
     try {
       installResult.value[name] = await api.remotes.bootstrap.install(name, preCommands);
       const res = await api.remotes.bootstrap.verify(name);
@@ -150,6 +173,7 @@ export const useRemotesStore = defineStore("remotes", () => {
     } catch (e) {
       bootstrapError.value[name] = msg(e);
     } finally {
+      progress.stop(name);
       bootstrapBusy.value[name] = false;
     }
   }
@@ -160,6 +184,7 @@ export const useRemotesStore = defineStore("remotes", () => {
     error,
     busy,
     connectError,
+    connectDetail,
     crabMissing,
     info,
     skew,

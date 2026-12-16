@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sys
+from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 from typing import Any
 
@@ -98,6 +99,21 @@ def handle_parse(args: argparse.Namespace) -> None:
     writer.writerows(parsed.rows)
 
 
+def _recipe_launcher(receipt_id: str) -> str:
+    """The launcher a setup recipe with this benchmark id needs ("" for an id no recipe has)."""
+    import contextlib
+
+    from crab.setup.registry import discover_recipes
+
+    # A recipe that fails to import prints a warning: keep it off stdout, which may carry --json.
+    with contextlib.redirect_stdout(sys.stderr):
+        recipes = discover_recipes()
+    for recipe in recipes:
+        if recipe.benchmark_id == receipt_id:
+            return recipe.launcher_override
+    return ""
+
+
 def handle_receipts_set(args: argparse.Namespace) -> None:
     import crab.setup.memory as memory
     from crab.cli.contract import CONTRACT_SCHEMA
@@ -118,7 +134,7 @@ def handle_receipts_set(args: argparse.Namespace) -> None:
         "id": args.id,
         "type": "binary",
         "binary_path": args.binary,
-        "launcher_override": args.launcher or "",
+        "launcher_override": args.launcher or _recipe_launcher(args.id),
         "hooks": {"pre_run": list(args.pre_run or []), "post_run": []},
     }
     memory.save_receipt(args.id, receipt)
@@ -133,8 +149,10 @@ def _ensure_wrappers(args: argparse.Namespace) -> None:
     if getattr(args, "json", False):
         return
     from crab.cli import wrappers_clone
+    from crab.cli.progress_render import reporting
 
-    wrappers_clone.ensure_wrappers_clone(print)
+    with reporting(args):
+        wrappers_clone.ensure_wrappers_clone(print)
 
 
 def handle_wrappers_list(args: argparse.Namespace) -> None:
@@ -171,11 +189,15 @@ def handle_wrappers_show(args: argparse.Namespace) -> None:
     from crab.cli.wrappers_show import BadWrapperPath, show_wrapper
 
     try:
-        data = show_wrapper(args.relpath)
+        data = show_wrapper(args.relpath, source=args.source)
     except LookupError as exc:
         _fail(str(exc))
-    except BadWrapperPath:
-        _fail(f"show takes a path relative to the wrappers folders, got {args.relpath}")
+    except BadWrapperPath as exc:
+        reason = str(exc) if str(exc) != args.relpath else ""
+        _fail(
+            f"show takes a path relative to the wrappers folders, got {args.relpath}"
+            + (f" ({reason})" if reason else "")
+        )
 
     def human(data: dict[str, Any]) -> None:
         print(data["relpath"])
@@ -197,21 +219,45 @@ def handle_wrappers_show(args: argparse.Namespace) -> None:
         print(f"  executable: {data['executable'] or '-'}, binary {where}")
         source = data["source"]
         print(f"  source: {source['url'] or 'no GitHub URL'}")
+        print(f"  local: {'yes' if data['local'] else 'no'}")
+        if data["samples"]:
+            print("  samples: " + ", ".join(s["name"] for s in data["samples"]))
+        if "code" in data:
+            print()
+            print(data["code"]["text"], end="")
+            if data["code"]["truncated"]:
+                print("\n[truncated]")
 
     contract.emit(data, args.json, human)
 
 
 def handle_wrappers_test(args: argparse.Namespace) -> None:
+    from crab.cli.contract import CONTRACT_SCHEMA
     from crab.cli.wrappers_catalog import run_samples
 
     _ensure_wrappers(args)
     try:
-        results = run_samples(args.apps or None, args.strict)
+        # Wrapper code may print: in JSON mode stdout must stay clean JSON, so use stderr.
+        with redirect_stdout(sys.stderr) if args.json else nullcontext():
+            results = run_samples(args.apps or None, args.strict)
     except LookupError as exc:
         _fail(str(exc))
+    failed = [r for r in results if not r.ok]
+    if args.json:
+        # The dashboard reads the failed count; a failing case is data here, not an error.
+        print(
+            json.dumps(
+                {
+                    "schema": CONTRACT_SCHEMA,
+                    "results": [r.as_dict() for r in results],
+                    "failed": len(failed),
+                },
+                indent=2,
+            )
+        )
+        return
     for r in results:
         print(f"{r.status}  {r.label}" + (f": {r.detail}" if r.detail else ""))
-    failed = [r for r in results if not r.ok]
     print(f"{len(results) - len(failed)} ok, {len(failed)} failed")
     if failed:
         sys.exit(1)
@@ -242,6 +288,7 @@ def _wrappers_folder() -> tuple[Path, Path]:
 def handle_wrappers_status(args: argparse.Namespace) -> None:
     from crab.cli import contract
     from crab.cli.contract import CONTRACT_SCHEMA
+    from crab.cli.progress_render import reporting
     from crab.cli.wrappers_clone import clone_status
 
     _, wrappers_dir = _wrappers_folder()
@@ -262,15 +309,26 @@ def handle_wrappers_status(args: argparse.Namespace) -> None:
         if data["modified"]:
             print(f"  modified: {', '.join(data['modified'])}")
 
-    contract.emit({"schema": CONTRACT_SCHEMA, **clone_status(wrappers_dir)}, args.json, human)
+    with reporting(args):
+        status = clone_status(wrappers_dir)
+    contract.emit({"schema": CONTRACT_SCHEMA, **status}, args.json, human)
 
 
 def handle_wrappers_pull(args: argparse.Namespace) -> None:
     from crab.cli import contract, wrappers_clone
     from crab.cli.contract import CONTRACT_SCHEMA
-    from crab.cli.gitops import GitError
+    from crab.cli.gitops import GitError, is_repo_root, superproject_root
+    from crab.cli.progress_render import reporting
 
     root, wrappers_dir = _wrappers_folder()
+    superproject = superproject_root(wrappers_dir) if is_repo_root(wrappers_dir) else None
+    if superproject is not None:
+        _fail(
+            f"wrappers pull stopped: the wrappers clone {wrappers_dir} is a submodule of "
+            f"{superproject}: update the umbrella (`git pull`, then `git submodule update "
+            "--init`), not the wrappers alone.",
+            1,
+        )
     try:
         modified = wrappers_clone.modified_files(wrappers_dir)
     except GitError as exc:
@@ -282,9 +340,10 @@ def handle_wrappers_pull(args: argparse.Namespace) -> None:
             1,
         )
     try:
-        entry = wrappers_clone.update_wrappers_clone(
-            root, wrappers_dir, wrappers_clone.WRAPPERS_REPO_URL
-        )
+        with reporting(args):
+            entry = wrappers_clone.update_wrappers_clone(
+                root, wrappers_dir, wrappers_clone.WRAPPERS_REPO_URL
+            )
     except GitError as exc:
         _fail(f"wrappers pull stopped: {exc}", 1)
 
@@ -339,6 +398,11 @@ def register(subparsers: Any) -> None:
         "relpath", help="Wrapper path relative to the wrappers folders, e.g. blink/alltoall/a.py."
     )
     parser_show.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+    parser_show.add_argument(
+        "--source",
+        action="store_true",
+        help="Include the wrapper's source text (at most 256 KiB).",
+    )
     parser_show.set_defaults(func=handle_wrappers_show)
     parser_status = wrappers_sub.add_parser(
         "status",
@@ -357,6 +421,11 @@ def register(subparsers: Any) -> None:
         "--strict",
         action="store_true",
         help="Fail on wrappers with no sample unless listed in unverified.txt.",
+    )
+    parser_test.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON; exit 0 even when cases fail (see `failed`).",
     )
     parser_test.set_defaults(func=handle_wrappers_test)
     parser_new = wrappers_sub.add_parser(

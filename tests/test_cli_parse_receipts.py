@@ -210,6 +210,38 @@ def test_receipts_set_without_launcher_saves_no_override(
     assert json.loads((receipts / "hpl.json").read_text())["launcher_override"] == ""
 
 
+def _set_receipt(tmp_path, monkeypatch, capsys, receipt_id: str, *extra: str) -> dict:
+    binary = tmp_path / "pw.x"
+    binary.write_text("#!/bin/sh\n")
+    code, out, err = _crab_inprocess(
+        monkeypatch, capsys, "receipts", "set", receipt_id, "--binary", str(binary), *extra
+    )
+    assert code == 0, err
+    return json.loads(out)["receipt"]
+
+
+def test_receipts_set_for_a_recipe_id_uses_the_recipes_launcher(
+    tmp_path, receipts, monkeypatch, capsys
+) -> None:
+    receipt = _set_receipt(tmp_path, monkeypatch, capsys, "qe-v7", "--json")
+    assert receipt["launcher_override"] == "mpirun"
+    assert json.loads((receipts / "qe-v7.json").read_text())["launcher_override"] == "mpirun"
+
+
+def test_receipts_set_launcher_flag_beats_the_recipes_launcher(
+    tmp_path, receipts, monkeypatch, capsys
+) -> None:
+    receipt = _set_receipt(tmp_path, monkeypatch, capsys, "qe-v7", "--json", "--launcher", "srun")
+    assert receipt["launcher_override"] == "srun"
+
+
+def test_receipts_set_for_an_unknown_id_saves_no_override(
+    tmp_path, receipts, monkeypatch, capsys
+) -> None:
+    receipt = _set_receipt(tmp_path, monkeypatch, capsys, "mybench", "--json")
+    assert receipt["launcher_override"] == ""
+
+
 def _workdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A folder to type commands from; the first chdir makes teardown restore the real cwd."""
     monkeypatch.chdir(tmp_path)

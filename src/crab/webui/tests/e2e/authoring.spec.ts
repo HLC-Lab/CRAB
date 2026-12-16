@@ -68,12 +68,38 @@ test("author, save, reopen, override", async ({ page }) => {
   await expect(page.locator(".slicepick select").nth(1)).toHaveValue("aggressor");
 
   // --- Placement override forks from the global allocation -------------------
+  // Advanced is closed while the experiment has no placement or run overrides of its own.
+  await expect(page.locator(".adv")).not.toHaveAttribute("open", "");
+  await page.locator(".adv-head").click();
   await expect(page.locator(".place .inh")).toHaveText("inherited");
-  await page.getByRole("button", { name: "Override for this experiment" }).click();
+  await page.getByRole("button", { name: "Customize placement" }).click();
   await expect(page.locator(".place .inh")).toHaveText("override");
   // The inline editor opens pre-filled with the global slices, not blank.
   const ovSlices = page.locator(".place-section .alloc .slice input.nm");
   await expect(ovSlices).toHaveCount(2);
   await expect(ovSlices.nth(0)).toHaveValue("victim");
   await expect(ovSlices.nth(1)).toHaveValue("aggressor");
+});
+
+test("run settings: keep run files and save app output checkboxes", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Author" }).click();
+  await page.getByRole("button", { name: "{ } JSON" }).click();
+  const json = page.locator(".jsonpane pre");
+
+  await page.locator(".rail li", { hasText: "Run settings" }).click();
+  const keep = page.getByLabel("Keep run files");
+  const save = page.getByLabel("Save app output");
+  await expect(keep).toBeChecked();
+  await expect(save).toBeChecked();
+  await expect(page.getByText("Check one run's size before a large job.")).toBeVisible();
+  await expect(json).not.toContainText("save_app_output");
+  await expect(json).not.toContainText("retain_files");
+
+  await save.uncheck();
+  await expect(json).toContainText('"save_app_output": false');
+  await expect(json).not.toContainText("retain_files");
+
+  await save.check();
+  await expect(json).not.toContainText("save_app_output");
 });

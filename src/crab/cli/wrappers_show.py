@@ -7,6 +7,7 @@ its binary, and the GitHub URL of the file at the commit of the clone that holds
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 from pathlib import Path
@@ -32,8 +33,12 @@ _MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _GIT_TIMEOUT = 10
 
 
+# `--source` returns at most this many bytes of the file.
+SOURCE_CAP = 256 * 1024
+
+
 class BadWrapperPath(ValueError):
-    """The path is absolute or climbs out of the wrappers folders."""
+    """The path is absolute, climbs out of the wrappers folders, or (for `--source`) resolves out."""
 
 
 def _docstring(path: Path) -> str | None:
@@ -148,13 +153,62 @@ def _locate(relpath: str) -> tuple[Path, Path]:
     return found, owner
 
 
-def show_wrapper(relpath: str) -> dict[str, Any]:
-    """Describe the wrapper `relpath` names: what it is, its metrics, binary and source.
+def _samples(folder: Path, relpath: str) -> list[dict[str, str]]:
+    """The sample cases of this wrapper: `<app>/samples/<case>/case.json` naming it.
 
-    A metric's `conv` is True when the wrapper declares it a convergence target.
+    `kind` is `rows` (expects parsed rows), `error` (expects a parse error) or `invalid` (the
+    case has both or neither expectation file). A case.json that cannot be read is skipped.
+    """
+    parts = Path(relpath).parts
+    if len(parts) < 2:
+        return []
+    samples: list[dict[str, str]] = []
+    for case_json in sorted((folder / parts[0]).glob("samples/*/case.json")):
+        try:
+            case = json.loads(case_json.read_text())
+            wrapper = case["wrapper"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if not isinstance(wrapper, str) or os.path.normpath(f"{parts[0]}/{wrapper}") != relpath:
+            continue
+        case_dir = case_json.parent
+        has_rows = (case_dir / "expected.json").exists()
+        has_error = (case_dir / "expected_error.txt").exists()
+        kind = "invalid" if has_rows == has_error else "rows" if has_rows else "error"
+        args = case.get("args", "")
+        samples.append(
+            {"name": case_dir.name, "args": args if isinstance(args, str) else "", "kind": kind}
+        )
+    return samples
+
+
+def _code(path: Path, folder: Path) -> dict[str, Any]:
+    """The file's text, cut at SOURCE_CAP bytes.
 
     Raises:
-        BadWrapperPath: if `relpath` is absolute or has a `..` component.
+        BadWrapperPath: if the file, with symlinks resolved, is not inside the wrappers folder.
+    """
+    real = Path(os.path.realpath(path))
+    if not real.is_relative_to(os.path.realpath(folder)):
+        raise BadWrapperPath(f"{path.relative_to(folder)} resolves outside the wrappers folder")
+    with real.open("rb") as handle:
+        data = handle.read(SOURCE_CAP + 1)
+    return {
+        "text": data[:SOURCE_CAP].decode("utf-8", errors="replace"),
+        "truncated": len(data) > SOURCE_CAP,
+    }
+
+
+def show_wrapper(relpath: str, source: bool = False) -> dict[str, Any]:
+    """Describe the wrapper `relpath` names: what it is, its metrics, binary and source.
+
+    A metric's `conv` is True when the wrapper declares it a convergence target. `samples` lists
+    the sample cases of the wrapper and `local` says whether it sits in the first search folder
+    (`local/wrappers`). With `source`, `code` holds the file's text (at most SOURCE_CAP bytes).
+
+    Raises:
+        BadWrapperPath: if `relpath` is absolute or has a `..` component, or with `source` the
+            file resolves outside its folder.
         LookupError: if no wrapper along the search path has that path.
     """
     from crab.cli.contract import CONTRACT_SCHEMA
@@ -162,6 +216,7 @@ def show_wrapper(relpath: str) -> dict[str, Any]:
     if os.path.isabs(relpath) or ".." in Path(relpath).parts:
         raise BadWrapperPath(relpath)
     resolved, folder = _locate(relpath)
+    code = _code(resolved, folder) if source else None
 
     with _crab_root_env():
         entry, app = _describe_app(resolved, folder)
@@ -175,11 +230,16 @@ def show_wrapper(relpath: str) -> dict[str, Any]:
         }
         for m in (app.metadata if app is not None else [])
     ]
-    return {
+    result: dict[str, Any] = {
         "schema": CONTRACT_SCHEMA,
         **entry,
         "moved_from": relpath if moved_wrapper_note(relpath) else None,
         "description": _describe_text(resolved, folder),
         "metrics": metrics,
         "source": _source_of(resolved),
+        "samples": _samples(folder, entry["relpath"]),
+        "local": folder == Path(wrapper_search_path()[0]),
     }
+    if code is not None:
+        result["code"] = code
+    return result

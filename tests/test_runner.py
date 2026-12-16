@@ -184,6 +184,20 @@ def test_setup_uses_mpirun_for_an_app_whose_receipt_says_mpirun(tmp_path):
     assert [spec.kind for spec in runner.launchers] == ["srun", "mpirun"]
 
 
+def test_setup_uses_the_wrappers_launcher_hint(tmp_path):
+    hinted = _WRAPPER + "\n    launcher_hint = 'mpirun'\n"
+    runner = _runner(tmp_path, [_WRAPPER, hinted], slurm_settings())
+    runner.setup()
+    assert [spec.kind for spec in runner.launchers] == ["srun", "mpirun"]
+
+
+def test_setup_keeps_an_srun_hint_from_failing_a_local_run(tmp_path):
+    hinted = _WRAPPER + "\n    launcher_hint = 'srun'\n"
+    runner = _runner(tmp_path, [hinted], LOCAL_DIRECT)
+    runner.setup()
+    assert [spec.kind for spec in runner.launchers] == ["direct"]
+
+
 def test_setup_refuses_a_receipt_override_that_is_not_a_kind(tmp_path):
     runner = _runner(tmp_path, [_WRAPPER, _BAD_OVERRIDE_WRAPPER], slurm_settings())
     with pytest.raises(ValueError, match="launcher_override") as info:

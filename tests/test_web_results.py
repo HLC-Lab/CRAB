@@ -19,6 +19,7 @@ import pytest
 pytest.importorskip("fastapi", reason="web extra not installed")
 
 from conftest import auth_client  # noqa: E402
+from crab.cli.contract import CONTRACT_SCHEMA  # noqa: E402
 from crab.web.connections.manager import ConnectionManager  # noqa: E402
 from crab.web.connections.transport import CmdResult, Transport  # noqa: E402
 from crab.web.errors import RemoteCommandError, RemoteConnectionError  # noqa: E402
@@ -35,7 +36,7 @@ JOB_BASENAME = "demo_job"
 
 _INFO_JSON = json.dumps(
     {
-        "schema": 1,
+        "schema": CONTRACT_SCHEMA,
         "crab_version": "0.1.0",
         "crab_root": "/home/u/CRAB",
         "presets": [{"name": "leonardo", "description": "Leonardo @ CINECA"}],
@@ -44,7 +45,7 @@ _INFO_JSON = json.dumps(
 
 
 def _history_json(experiments: list[dict] | None = None) -> str:
-    return json.dumps({"schema": 1, "experiments": experiments or []})
+    return json.dumps({"schema": CONTRACT_SCHEMA, "experiments": experiments or []})
 
 
 def _settings(tmp_path: Path) -> Settings:
@@ -762,3 +763,70 @@ def test_results_experiments_disconnected_cluster_returns_empty(tmp_path: Path):
         resp = client.get(f"/api/results/{CLUSTER}/{SYSTEM}/{JOB_BASENAME}/experiments")
         assert resp.status_code == 200
         assert resp.json()["experiments"] == []
+
+
+# --- progress: the background fetch reports its stage under the cluster ---
+
+
+def _fetch_events(tmp_path: Path, transport_factory):
+    from conftest import RecordingBoard
+
+    _seed_job(tmp_path)
+    with _client(tmp_path, transport_factory=transport_factory) as client:
+        client.post("/api/remotes", json=_leonardo_profile())
+        client.post("/api/remotes/leonardo/connect")
+        board = client.app.state.progress = RecordingBoard()
+        fetch_id = client.post(_fetch_url()).json()["fetch_id"]
+        status = _poll(client, fetch_id)
+    return board, status
+
+
+def test_a_results_fetch_reports_its_stage_to_the_task(tmp_path: Path):
+    board, status = _fetch_events(tmp_path, FakeFetchTransport)
+    assert status["status"] == "done"
+    assert board.events == [
+        (CLUSTER, "begin", "fetch-results"),
+        (CLUSTER, "end", "fetch-results", True),
+    ]
+    assert board.snapshot(CLUSTER) == []
+
+
+def test_a_failed_results_fetch_ends_its_stage_not_ok(tmp_path: Path):
+    def failing():
+        return FakeFetchTransport(fail=RemoteCommandError("Could not fetch results.", detail="x"))
+
+    board, status = _fetch_events(tmp_path, failing)
+    assert status["status"] == "error"
+    assert board.events[-1] == (CLUSTER, "end", "fetch-results", False)
+    assert board.snapshot(CLUSTER) == []
+
+
+async def test_a_fetch_is_done_only_after_its_status_snapshot_is_written(tmp_path: Path):
+    """The client reloads the results index as soon as it sees "done" and compares the cached
+    job's status with the snapshot; "done" first showed a just-fetched job as possibly stale."""
+    from crab.web.api.results import _run_fetch
+    from crab.web.store.profiles import Profile
+
+    tracker: dict = {}
+    seen_while_snapshotting: list = []
+
+    class _Transport(FakeFetchTransport):
+        async def run(self, command: str, timeout: float | None = 30.0) -> CmdResult:
+            if "crab history" in command:
+                seen_while_snapshotting.append(tracker.get("f1"))
+            return await super().run(command, timeout)
+
+    await _run_fetch(
+        tracker,
+        "f1",
+        _Transport(),
+        Profile(**_leonardo_profile()),
+        "/remote/x",
+        str(tmp_path / "local"),
+        _settings(tmp_path),
+        SYSTEM,
+        JOB_BASENAME,
+    )
+
+    assert seen_while_snapshotting == [None]
+    assert tracker["f1"] == {"status": "done"}

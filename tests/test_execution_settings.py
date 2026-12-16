@@ -389,6 +389,48 @@ def test_srun_under_local_is_refused() -> None:
         resolve_launcher(LOCAL, {}, "srun")
 
 
+def test_wrapper_hint_is_used_when_nothing_else_is_set() -> None:
+    assert resolve_launcher(SLURM, {}, None, "mpirun").kind == "mpirun"
+    assert resolve_launcher(SLURM, {}, "", "mpirun").kind == "mpirun"
+    assert resolve_launcher(LOCAL, {}, None, "mpirun").kind == "mpirun"
+    assert resolve_launcher(SLURM, {}, None, "").kind == "srun"
+
+
+def test_option_beats_the_wrapper_hint() -> None:
+    assert resolve_launcher(SLURM, {"launcher": "srun"}, None, "mpirun").kind == "srun"
+    assert resolve_launcher(SLURM, {"launcher": "direct"}, None, "mpirun").kind == "direct"
+
+
+def test_receipt_beats_the_wrapper_hint() -> None:
+    assert resolve_launcher(SLURM, {}, "srun", "mpirun").kind == "srun"
+    assert resolve_launcher(SLURM, {"launcher": "mpirun"}, "srun", "mpirun").kind == "srun"
+
+
+@pytest.mark.parametrize("hint", ["/opt/ompi/bin/mpirun", "direct", "slurm"])
+def test_wrapper_hint_must_be_a_kind(hint: str) -> None:
+    with pytest.raises(ValueError) as info:
+        resolve_launcher(SLURM, {}, None, hint)
+    assert 'launcher_hint must be "srun" or "mpirun"' in str(info.value)
+    assert repr(hint) in str(info.value)
+
+
+def test_srun_hint_under_a_local_preset_falls_back_to_the_preset() -> None:
+    assert resolve_launcher(LOCAL, {}, None, "srun").kind == "direct"
+    assert resolve_launcher(from_preset(LAB, "lab"), {}, None, "srun").kind == "mpirun"
+    # An explicit receipt override keeps the error.
+    with pytest.raises(ValueError, match="srun.*local"):
+        resolve_launcher(LOCAL, {}, "srun", "srun")
+
+
+def test_wrapper_hint_switch_keeps_the_preset_flags() -> None:
+    switched = resolve_launcher(SLURM, {"launcher_flags": ["--x"]}, None, "mpirun")
+    assert switched.kind == "mpirun"
+    assert switched.flags == ("-x",)
+    same = resolve_launcher(SLURM, {"launcher_flags": ["--x"]}, None, "srun")
+    assert same.kind == "srun"
+    assert same.flags == ("--x",)
+
+
 def test_slurm_default_is_slurm_with_srun_and_no_flags() -> None:
     assert SLURM_DEFAULT.scheduler == "slurm"
     assert SLURM_DEFAULT.launcher == "srun"

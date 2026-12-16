@@ -15,11 +15,198 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-02
+
+### Added
+
+- **A wrapper can say which launcher its program needs.** Set `launcher_hint = "mpirun"` (or
+  `"srun"`) on the wrapper class. The launcher of an app is now the first of: the receipt's
+  `launcher_override`, the experiment's `launcher` option, the wrapper's `launcher_hint`, the
+  preset's `launcher`. An `srun` hint is ignored under a local preset.
+
+### Fixed
+
+- **`crab receipts set qe-v6` and `qe-v7` now store the `mpirun` launcher** the setup wizard stores,
+  so Quantum ESPRESSO no longer starts under `srun` and dies in `MPI_Init`. `--launcher` still
+  wins, and an ID with no setup recipe stores no override, as before.
+
+## [1.7.0] - 2026-12-01
+
+### Added
+
+- **A wrapper in `local/wrappers` can be edited on the Wrappers page.** Open its source, click **Edit**,
+  change the text and **Save**; then **Test** runs its cases. Save refuses a text with a Python syntax
+  error (it names the line) and a file that changed on disk since you opened it (reload and redo the
+  edit). Shipped wrappers and wrappers on a cluster have no Edit, and the dashboard never creates a
+  file. The route is `PUT /api/wrappers/local/source`; `GET /api/wrappers/local/source` also returns
+  the text's `sha256`.
+
+### Changed
+
+- **A wrapper's details are a short list under its title.** Binary, Executable, Metrics and Keys
+  replace the "What it measures" and "How it runs" sections. A wrapper with no metrics says
+  `none declared`, and the Executable row shows only when the wrapper declares one.
+
+## [1.6.0] - 2026-11-30
+
+### Added
+
+- **The Wrappers page shows a wrapper's source, samples and keys, and has a Test button.** Pick a wrapper
+  in the Library and its panel shows the source read only, its sample cases, the keys it reads, and a
+  **Test** button that runs the wrapper's own cases and lists the ones that fail.
+- **The Wrappers Library has a Registered only filter, on by default.** A suite with no registered
+  wrapper starts collapsed, with a count. The wrapper you selected stays in the list.
+- **`crab wrappers test --json` prints one row per case.** Each row has `status`, `label`, `detail` and
+  `wrapper`, and the output has a `failed` count. In this mode the command exits 0 even when cases fail.
+  Without `--json` nothing changes: it still exits 1 on a failure.
+- **`crab wrappers show --json` lists a wrapper's samples and says whether it is local.** The new `samples`
+  field has the name, arguments and kind of each sample case. `local` is true when the file sits in
+  `local/wrappers`. `--source` adds `code` with the file's text, cut at 256 KiB.
+
+### Changed
+
+- **The Wrappers page no longer treats a wrapper without a binary as a problem.** It reads "not registered
+  on this machine", in grey. Only a wrapper that cannot be loaded is red, only those count on the tab, and
+  nothing opens by itself.
+
+### SbatchMan line
+
+These changes are only in the `+sbatchman` tag. Everything above applies to both lines.
+
+- **The dashboard works on your clone of the umbrella and opens no SSH connection.** Start `crab web`
+  from the umbrella folder after `source env.sh`. A folder that is not an umbrella is named on the
+  SbatchMan and Configs pages, and Wrappers keeps working.
+- **Breaking: the Remotes, Connect and Install CRAB pages are gone from this line.** The top bar is
+  SbatchMan, Configs and Wrappers. The dashboard no longer writes into a cluster: run `sbatchman sync`
+  on your laptop, then `sbatchman launch -f <file>` on the cluster. The saved drafts library is gone too.
+- **Jobs file replaces "campaign" in the dashboard.** The settings card, the name field and the messages say
+  "Jobs file". SbatchMan's own `campaign` command is not renamed.
+- **Save jobs file writes `benchmarks/<folder>/<name>.yaml` in the umbrella.** The page then says the file
+  is not launched yet and shows the next commands. Saving a file you opened, or just saved, replaces it
+  without a question.
+- **Open… loads a jobs file from the umbrella into the editor.** It lists `benchmarks/*/*.yaml`. A file the
+  editor cannot write back without loss, for example one you edited by hand, is listed with the reason and
+  is never loaded in part.
+- **One wrapper list.** The wrapper picker, the app rows and the Wrappers tab read the same list of this
+  laptop's wrappers. Each row says whether the wrapper is registered, and **Register binary** works in
+  place. The Wrappers tab warns only about unregistered wrappers the open jobs file uses.
+- **A new Configs tab edits the umbrella's configs template.** One tab per cluster block and a form per
+  config (name, nodes, GPUs, time, exclusive nodes, modules, environment, partition, QoS). Comments in the
+  file are kept, values that hold a `<TOKEN>` are read only, and **+ Add cluster** adds a block and its
+  `site/<name>.env`. New configs show in the SbatchMan page's config suggestions after a save, and **Edit
+  configs** under a group's config opens that config.
+- **Configs need `ruamel.yaml`.** It is part of the `web` extra.
+
+## [1.5.2] - 2026-11-30
+
+### Added
+
+- **Every run saves each app's stdout and stderr.** They go to `<experiment>/logs/run_<n>/app_<i>.out`
+  and `.err`, for successful and failed runs, whatever `retain_files` says. Set `save_app_output: false`
+  to turn it off. `check_config` refuses a value that is not `true` or `false`.
+- **The config editor has Keep run files and Save app output checkboxes.** They set `retain_files` and
+  `save_app_output` for the experiment, next to the other run settings.
+- **`crab --version` prints the installed version.**
+
+### Changed
+
+- **The Author view puts Placement and the run-setting overrides under one Advanced section.** It stays
+  closed unless the experiment already sets something there. The Wrappers from choice shows only when
+  more than one cluster is connected.
+- **Plainer labels and hints in the Author and Wrappers views.** The args field says what it is for, the
+  processes-per-node fields say which value they inherit, the placement bar says what its colours mean,
+  and the wrapper origin reads "laptop only", "cluster only" or "laptop + cluster". The binary form says
+  "Save binary path" instead of "Save receipt".
+- **The README and the docs home send partners to the crab-sbatchman umbrella.** The wrapper guide
+  points to the wrapper skill of crab-wrappers, a file a language model can follow to write a wrapper
+  from a real output.
+
+### Fixed
+
+- **Installing CRAB no longer prints a setuptools warning about the static assets folders.**
+
+### SbatchMan line
+
+These changes are only in `v1.5.2+sbatchman`. Everything above applies to both lines, except the
+Author view changes: this line has no Author view.
+
+- **Variables can be shared by every group.** The campaign settings hold the shared variables once,
+  and each group shows them read-only next to its own. A group variable of the same name replaces the
+  shared values whole.
+- **The jobs file has Keep run files and Save app output checkboxes.** They are saved with the campaign
+  and write `retain_files: false` or `save_app_output: false` into the `global_options` of every group.
+- **After Write files the page says the file is written, not launched.** It shows the full path on the
+  cluster, the next command to run, and where the copy on this laptop is.
+- **The write bar stays compact, and problems open under Write files.** The SbatchMan view carries less
+  text and fits narrow windows better, and the job count in the group list no longer overlaps a long
+  group name.
+- **Clearer hints for the install folder, the `crab` command, the SbatchMan config and the benchmark
+  folder.** An empty benchmark folder is explained, and the cluster name is said to be only a label.
+- **The dashboard finds the umbrella's `.local/configs.yaml` again.** The umbrella now names its filled
+  configs file that way. With the old name the dashboard no longer recognized the umbrella, so it wrote
+  the jobs file elsewhere. It writes it into `benchmarks/<folder>/` again, and the config picker offers
+  the configs of the cluster that `env.sh` names.
+- **A variable name is trimmed, and a name that cannot expand is refused.** Only letters, digits and
+  underscores work in `{name}`; before, such a name was written and never expanded.
+- **`pip install crab-hpc[dev]` takes the SbatchMan commit the umbrella pins.** Before, it took version
+  2.0.4.
+- **Documentation:** the SbatchMan line needs Python 3.11 or newer, because SbatchMan does.
+
+## [1.5.1] - 2026-11-21
+
+### Added
+
+- **`check_config` warns when an app starts after an app that has `end: "f"`.** That app is stopped only
+  once every other app is done, so the run waits for the experiment `timeout` unless it exits on its own.
+  The warning says to give it a numeric `end`.
+
+### Changed
+
+- **The dashboard page answers only a local Host, and every response forbids framing and sniffing.**
+  Before, only `/api` checked the Host. Now the page and the static files do too, and every response
+  carries `Content-Security-Policy: frame-ancestors 'none'` and `X-Content-Type-Options: nosniff`, so
+  another site cannot show the dashboard in a frame. Breaking: a client that sends a Host that is not
+  a local name, such as a reverse proxy that rewrites Host, now gets a 403 for the page as well.
+- **The dashboard's data and config folders, and the staging folder on the cluster, are private to
+  your account.** Staging still works when the folder belongs to another account and `chmod` fails.
+- **`crab web` warns when `--host` is not a loopback address.** The dashboard is then open to the
+  network, and the docs now say so.
+
+### Fixed
+
+- **`crab web` on a port that is taken prints a short hint and exits 1.** Before, it printed the
+  start banner, then uvicorn's own bind error, and exited with status 3.
+- **Security: a results fetch can no longer write outside its cache.** It walks the remote tree itself
+  and never creates a symlink, so a hostile SFTP server cannot plant a link that points elsewhere.
+- **A failed app that exits on its own keeps its stderr in `error_app_<n>.log`.**
+- **A wrapper key named like a CSV column, such as `run_id` or `msg_size`, is a parse error.** The
+  message names the reserved columns.
+- **`check_config` names the problem when an app key is not a numeric string.** App keys are `"0"`,
+  `"1"` and so on.
+- **A results fetch reports done only after its status snapshot is written.**
+- **A long config name no longer ends in HTTP 500.** One unreadable file no longer empties the
+  library list.
+- **Profile names and config ids no longer accept a trailing newline.**
+- **Documentation:** `crab web` is for a single-user machine because another local user can read the
+  token; `SECURITY.md` supports the latest release of each line; `results.md` says a run cut by the
+  timeout counts in `total_runs` only; the install steps and troubleshooting headings, the `zsh`
+  editable install command and the architecture page were corrected.
+
+## [1.5.0] - 2026-11-15
+
 ### Added
 
 - **`crab probe` warns when it probably describes a login node, or when `nvidia-smi` sees other GPUs
   than sysfs.** It still exits 0 and prints the block; the warnings appear only when it reads the live
   node, not with `--sysfs` or `--node-file`.
+- **Slow steps show a progress line.** `crab update` and `crab wrappers` print the current stage, what
+  they wait for and how long. On a terminal this is one updating line; otherwise plain lines. The
+  dashboard shows the same for connect, install, wrappers, benchmarks, submit and results fetch, on the
+  Remotes card and where the action runs. It reads the new `GET /api/remotes/{name}/progress`.
+- **The Author view edits wrapper attributes.** An app card has a wrapper settings section for
+  attributes such as `input_file`.
+- **`make core` installs CRAB and the wrappers without the setup wizard.** Scripts and installers can
+  call it. `make` also reuses an existing virtual environment.
 
 ### Changed
 
@@ -36,6 +223,23 @@ its notes live in the tag and the GitHub release.
   refused two ranks of one app sharing a NIC. Now a NIC held by an `exclusive` app, or one an
   `exclusive` app would take from another app, stops the run before it is submitted. Apps that name
   no NIC are not checked.
+- **`crab web` listens on port 8899 by default.** The default was 8765. `--port` and `CRAB_WEB_PORT` still
+  set it, and a `CRAB_WEB_PORT` that is not a port number now prints a warning. Breaking: a bookmark or
+  script that uses port 8765 needs the new port or `--port 8765`.
+- **The dashboard API refuses a lookalike Host or Origin and an Origin on another port.** A Host or Origin
+  must be a loopback name with a numeric port, and an Origin must use the port the request arrived on.
+  An unknown `/api` path answers a 404 JSON error, not the app page. Breaking: a client that relied on
+  either old behavior, such as a reverse proxy that rewrites Host, now gets a 403 or a 404.
+- **The Add cluster form refuses a name that exists.** The message says what to do and sits beside the
+  Name field, and save errors show inside the form.
+- **`crab update` and `crab wrappers pull` refuse inside a superproject.** When CRAB or the wrappers
+  clone is a submodule of an umbrella checkout, the message tells you to update the umbrella.
+- **The custom benchmark wizard asks for the benchmark ID** and defaults to no launcher override.
+- **Cluster profiles are saved with private permissions.** A setup line that is not valid is refused
+  when the profile is saved.
+- **The docs were rewritten for plain English.** Every user page is tighter, the installation layout
+  moved to the architecture page, and a style guide and a test keep dashes, filler words and AI framing
+  out.
 
 ### Fixed
 
@@ -48,6 +252,41 @@ its notes live in the tag and the GitHub release.
   inside a multibyte character.
 - **A `null` tag in the `topology` of a preset is an error.** It used to be accepted and read as the
   tag `None`. The message names the NIC and the tag position.
+- **The Author page has one main landmark and fits a 1280 px window.**
+- **Dialogs trap focus and close on Escape.** Error banners are announced, icon buttons and inputs have
+  names, and the dimmest text meets a 4.5:1 contrast in both themes. Connection errors say what to do
+  and show the cluster's own message.
+- **The dashboard copes with a bad cluster.** A dropped or slow SSH connection is noticed, and one slow
+  cluster no longer blocks the others. A timed-out CRAB check no longer leaves the cluster shown as
+  connected. A cluster with an older or newer CRAB gives a readable error on every call. Installing
+  again on a half-built folder continues instead of failing.
+- **`crab update` keeps a detached checkout on its own release line.** A checkout on the SbatchMan line
+  no longer picks a product tag.
+- **`make` works on a cluster with a Python module loaded.** It ignores an inherited `PYTHONPATH`, and
+  `activate` clears `PYTHONPATH` and `PYTHONHOME`. `make clean` never deletes a venv outside the
+  checkout, and `make` does not clone the wrappers when `CRAB_PATH_WRAPPERS` points at them.
+- **The progress line keeps its dot beside the text when the text wraps**, and never reroutes standard
+  output.
+
+### SbatchMan line
+
+These changes are only in `v1.5.0+sbatchman`. Everything above applies to both lines.
+
+- **Saved dashboard campaigns lose their config name.** The saved field was renamed and there is no
+  migration. Breaking: open each saved campaign and type the config name again.
+- **The campaign editor writes the `configs:` key** and names the SbatchMan config field `config` in
+  every place. Before, the file had no `configs:` line.
+- **On an umbrella cluster the dashboard writes the campaign into `benchmarks/<folder>/`.** The
+  SbatchMan page asks for the benchmark folder and suggests config names from the cluster. A new
+  folder name creates the folder. Before, the file was staged in `CRAB/.web_staging/` of the
+  install directory.
+- **A write that cannot probe the cluster fails, and a write without overwrite is atomic.** A file
+  that appeared in the meantime is never replaced.
+- **A group that uses `$VAR` in a config gets an unquoted heredoc,** so the variable expands on the
+  cluster.
+- **The editor refuses cpus, bind, empty and duplicate tags before it writes.**
+- **The `web` extra installs PyYAML.**
+- **This line mounts no Jobs or Results routes.** Unknown dashboard paths go to the SbatchMan page.
 
 ## [1.4.0] - 2026-11-02
 

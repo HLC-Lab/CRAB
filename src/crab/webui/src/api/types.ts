@@ -28,6 +28,12 @@ export type Profile = components["schemas"]["Profile"];
 /** GET /api/remotes item = profile + live connection state. */
 export type RemoteListItem = components["schemas"]["RemoteListItem"];
 
+/** One slow step of an operation, from GET /api/remotes/{name}/progress. */
+export type ProgressStage = components["schemas"]["StageOut"];
+
+/** GET /api/remotes/{name}/progress: the running stages and the server clock (epoch seconds). */
+export type ProgressResponse = components["schemas"]["ProgressResponse"];
+
 /** crab info --json (subset the UI uses). */
 export interface CrabInfo {
   schema: number;
@@ -306,6 +312,14 @@ export interface WrapperSummaryMetric {
   conv: boolean;
 }
 
+/** One sample case that names the wrapper (`crab wrappers show --json`, `samples`). */
+export interface WrapperSample {
+  name: string;
+  args: string;
+  /** What the case expects: parsed rows, a parse error, or (invalid) neither or both. */
+  kind: "rows" | "error" | "invalid";
+}
+
 /** GET /api/wrappers/{target}/show (`crab wrappers show --json`). */
 export interface WrapperSummary {
   relpath: string;
@@ -321,6 +335,41 @@ export interface WrapperSummary {
   metrics: WrapperSummaryMetric[];
   binary: { status: BinaryStatus; path: string | null; detail?: string };
   source: { commit: string | null; url: string | null };
+  /** Absent when the target's crab is older than the dashboard. */
+  samples?: WrapperSample[];
+  local?: boolean;
+}
+
+/** GET /api/wrappers/{target}/source (`crab wrappers show --json --source`). */
+export interface WrapperSource {
+  relpath: string;
+  code: { text: string; truncated: boolean };
+  /** Of the text above; only the local target returns it (the editor sends it back with a save). */
+  sha256?: string;
+}
+
+/** PUT /api/wrappers/local/source: the new text and the sha256 of the text it replaces. */
+export type WrapperSourceEdit = components["schemas"]["WrapperSourceEdit"];
+
+/** The answer of that PUT: the saved path and the sha256 of the text now on disk. */
+export interface WrapperSourceSaved {
+  relpath: string;
+  sha256: string;
+}
+
+/** One sample case's result (`crab wrappers test --json`); `wrapper` is "" for an unreadable case. */
+export interface WrapperTestRow {
+  status: string;
+  label: string;
+  detail: string;
+  wrapper: string;
+}
+
+/** POST /api/wrappers/{target}/test (`crab wrappers test <app> --json`). */
+export interface WrapperTestResult {
+  schema: number;
+  failed: number;
+  results: WrapperTestRow[];
 }
 
 /** GET /api/wrappers/{target}/status (`crab wrappers status --json`). */

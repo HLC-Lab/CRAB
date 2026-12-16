@@ -2,14 +2,24 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import re
 import time
 from typing import Any
 
 from crab import paths
-from crab.core.config_checks import check_config
+from crab.core.allocation.layout import Layout, check, group_counts, parse_layout, resolve
+from crab.core.allocation.pick import (
+    LayoutPick,
+    directive_texts,
+    pick_layout_nodes,
+    sets_nodelist,
+)
+from crab.core.allocation.topology import TopologyFacts, facts_from_switch_map, parse_slurm_topology
+from crab.core.config_checks import apply_layout_numnodes, check_config
 from crab.core.execution.job_geometry import job_tasks_per_node, needs_job_geometry
+from crab.core.execution.placement_parse import gpu_count_of, is_gpu_ppn, resolve_ppn
 from crab.core.execution.resolved import (
     RESOLVED_KEY,
     check_resolved_for,
@@ -85,6 +95,280 @@ def check_config_schema_version(config: dict[str, Any]) -> None:
         )
 
 
+def _layout_facts(
+    settings: ExecutionSettings,
+    scheduler: Any,
+    hosts: list[str],
+    log: CrabLogger,
+) -> tuple[TopologyFacts | None, str | None]:
+    """The switch facts for a layout: the scheduler's tree, else the preset's `switches` map."""
+    if settings.scheduler == "slurm":
+        topology_text = getattr(scheduler, "topology_text", None)
+        text = topology_text() if callable(topology_text) else None
+        if text is not None:
+            try:
+                facts = parse_slurm_topology(text)
+            except ValueError as error:
+                log.warning(f"Could not read the scheduler's switch topology: {error}")
+            else:
+                if all(host in facts.chains for host in hosts):
+                    return facts, "slurm"
+                log.info(
+                    "The scheduler's switch topology does not list every job node; "
+                    "using the preset's switches map"
+                )
+    if settings.switches:
+        return facts_from_switch_map(dict(settings.switches)), "preset"
+    return None, None
+
+
+def _layout_record(
+    global_opts: dict[str, Any],
+    hosts: list[str],
+    settings: ExecutionSettings,
+    scheduler: Any,
+    log: CrabLogger,
+    output_dir: str | None = None,
+) -> dict[str, Any]:
+    """Resolve and check the job's `layout` once; return the `crab_run.json` record.
+
+    With `strict` (the default), the first unmet rule fails the job here, before any
+    experiment, after logging every reason. The record is written to `<output_dir>/crab_run.json`
+    first, so a failed job still says which hosts it got and why that was not enough.
+
+    Raises:
+        RuntimeError: the layout is not met and `strict` is true, or labels have no facts.
+    """
+    raw = global_opts["layout"]
+    layout = parse_layout(raw, "global_options")
+    try:
+        numnodes = int(global_opts["numnodes"])
+    except (KeyError, TypeError, ValueError):
+        numnodes = None
+    counts = group_counts(layout, numnodes)
+    facts, source = _layout_facts(settings, scheduler, hosts, log)
+    try:
+        resolution = resolve(layout, counts, hosts, facts)
+    except ValueError as error:
+        log.error(f"Layout not met: {error}")
+        raise RuntimeError(f"the job's node layout could not be met: {error}") from error
+    verdict = check(layout, resolution.groups, facts)
+    record = {
+        "requested": raw,
+        "groups": resolution.groups,
+        "met": verdict.met,
+        "reasons": verdict.reasons,
+        "achieved": verdict.achieved,
+        "facts": source,
+    }
+    if not verdict.met:
+        if layout.strict:
+            _write_failed_layout(output_dir, record)
+            for reason in verdict.reasons:
+                log.error(f"Layout not met: {reason}")
+            raise RuntimeError(
+                "the job's node layout could not be met: " + "; ".join(verdict.reasons)
+            )
+        for reason in verdict.reasons:
+            log.warning(f"Layout not met: {reason}")
+    return record
+
+
+def _write_failed_layout(job_dir: str | None, record: dict[str, Any]) -> None:
+    """Write a strict job's layout record to `crab_run.json` before it fails.
+
+    Best effort: a missing or unwritable job folder never hides the layout error itself.
+    """
+    if not job_dir or not os.path.isdir(job_dir):
+        return
+    try:
+        with open(os.path.join(job_dir, "crab_run.json"), "w") as f:
+            json.dump({"layout": record}, f, indent=2)
+    except OSError:
+        pass
+
+
+def _switch_layout(global_opts: dict[str, Any]) -> Layout | None:
+    """The job's layout when it places at least one group by switch label, else None."""
+    raw = global_opts.get("layout")
+    if not isinstance(raw, dict):
+        return None
+    layout = parse_layout(raw, "global_options")
+    if not any(group.switch is not None for group in layout.groups.values()):
+        return None
+    return layout
+
+
+def _options_with_nodelist(global_opts: dict[str, Any], nodelist: str) -> dict[str, Any]:
+    """A copy of the options whose directives name the picked nodes.
+
+    The user's config dict is never changed: the `submit` call gets this copy instead.
+    """
+    directives = directive_texts(global_opts.get("sbatch_directives"))
+    return {**global_opts, "sbatch_directives": [*directives, f"--nodelist={nodelist}"]}
+
+
+def _write_layout_pick(job_dir: str, pick: LayoutPick) -> None:
+    """Write the pre-submit pick to `<job_dir>/layout_pick.json`."""
+    with open(os.path.join(job_dir, "layout_pick.json"), "w") as f:
+        json.dump(pick.to_json(), f, indent=2)
+
+
+_IDLE_POLL_S = 30.0
+_START_POLL_S = 20.0
+_START_WAIT_S = 120.0
+
+# Injectable from tests: no test ever sleeps or reads the real clock.
+_sleep = time.sleep
+_now = time.monotonic
+
+
+def _idle_wait_minutes(layout: Layout, override: float | None) -> float:
+    """The effective idle wait in minutes: the CLI value, the layout key, else 60 or 0.
+
+    A layout with no switch label never waits, because no pre-submit pick runs for it.
+    """
+    if override is not None:
+        return float(override)
+    if layout.idle_wait is not None:
+        return layout.idle_wait
+    return 60.0 if any(group.switch is not None for group in layout.groups.values()) else 0.0
+
+
+def _layout_opts_for_pick(
+    global_opts: dict[str, Any],
+    layout: Layout,
+    pick: LayoutPick,
+    job_dir: str,
+    log: CrabLogger,
+) -> dict[str, Any]:
+    """Write the pick and return the submit options, naming its nodes when it is met.
+
+    A strict layout that cannot be met raises before anything is submitted; a non-strict one
+    returns the options unchanged, so the job is submitted without a node list.
+    """
+    _write_layout_pick(job_dir, pick)
+    if pick.met:
+        for line in pick.group_lines():
+            log.info(line)
+        log.info(pick.node_note())
+        return _options_with_nodelist(global_opts, pick.nodelist())
+
+    for reason in pick.reasons:
+        if layout.strict:
+            log.error(f"Layout not met: {reason}")
+        else:
+            log.warning(f"Layout not met: {reason}")
+    if layout.strict:
+        raise RuntimeError(
+            "the job's node layout could not be met, so nothing was submitted: "
+            + "; ".join(pick.reasons)
+        )
+    return global_opts
+
+
+def _wait_for_idle_pick(
+    scheduler: Any,
+    settings: ExecutionSettings,
+    global_opts: dict[str, Any],
+    job_dir: str,
+    log: CrabLogger,
+    wait_minutes: float,
+    deadline: float,
+) -> LayoutPick:
+    """Pick nodes, waiting until every picked node is idle or the deadline passes.
+
+    A met pick whose nodes are busy is retried every 30 s. A pick that stops being met is
+    returned at once: the caller keeps today's strict refusal or un-nodelisted submit.
+    """
+    pick = pick_layout_nodes(scheduler, settings, global_opts, log)
+    _write_layout_pick(job_dir, pick)
+    if wait_minutes <= 0 or not pick.met or pick.all_idle():
+        return pick
+    while True:
+        remaining = deadline - _now()
+        if remaining <= 0:
+            log.warning(
+                f"layout: no idle fit in {wait_minutes:g} min; "
+                "submitting on the nodes that free first"
+            )
+            return pick
+        log.info(f"layout: waiting for idle nodes ({math.ceil(remaining / 60)} min left)")
+        _sleep(min(_IDLE_POLL_S, remaining))
+        pick = pick_layout_nodes(scheduler, settings, global_opts, log)
+        _write_layout_pick(job_dir, pick)
+        if not pick.met or pick.all_idle():
+            return pick
+
+
+def _job_started(scheduler: Any, job_id: str) -> bool:
+    """Whether the job left PENDING within two minutes.
+
+    Anything but PENDING ends the wait: a state the scheduler cannot tell is not cancelled.
+    """
+    deadline = _now() + _START_WAIT_S
+    while True:
+        statuses = scheduler.status([job_id])
+        state = statuses[0].state.upper() if statuses else "UNKNOWN"
+        if state != "PENDING":
+            return True
+        remaining = deadline - _now()
+        if remaining <= 0:
+            return False
+        _sleep(min(_START_POLL_S, remaining))
+
+
+def _submit_layout_job(
+    scheduler: Any,
+    settings: ExecutionSettings,
+    global_opts: dict[str, Any],
+    job_dir: str,
+    tasks_per_node: int | None,
+    log: CrabLogger,
+    idle_wait: float | None = None,
+) -> str | None:
+    """Submit the job, choosing a switch layout's nodes first.
+
+    Only a Slurm job whose layout uses switch labels takes part, and a user `--nodelist`/`-w`
+    is kept as typed. The pick is written to `layout_pick.json` before every attempt. With an
+    idle wait, a met pick whose nodes are busy waits for an all-idle pick; a job still PENDING
+    two minutes after submit is cancelled and picked again within the same wait budget.
+    """
+    if settings.scheduler != "slurm":
+        return scheduler.submit(job_dir, global_opts, tasks_per_node=tasks_per_node)
+    layout = _switch_layout(global_opts)
+    if layout is None:
+        return scheduler.submit(job_dir, global_opts, tasks_per_node=tasks_per_node)
+    if sets_nodelist(global_opts):
+        log.info(
+            "Layout: the job places its own nodes (--nodelist or --switches); no pre-submit pick"
+        )
+        return scheduler.submit(job_dir, global_opts, tasks_per_node=tasks_per_node)
+
+    wait = _idle_wait_minutes(layout, idle_wait)
+    deadline = _now() + wait * 60
+    pick = _wait_for_idle_pick(scheduler, settings, global_opts, job_dir, log, wait, deadline)
+    while True:
+        opts = _layout_opts_for_pick(global_opts, layout, pick, job_dir, log)
+        job_id = scheduler.submit(job_dir, opts, tasks_per_node=tasks_per_node)
+        if wait <= 0 or job_id is None or not pick.met or not pick.all_idle():
+            return job_id
+        if _job_started(scheduler, job_id):
+            return job_id
+        if _now() >= deadline:
+            log.warning(
+                f"layout: job {job_id} is still pending and the idle wait is spent; keeping it"
+            )
+            return job_id
+        result = scheduler.cancel(job_id)
+        if not result.cancelled:
+            detail = result.detail or "unknown reason"
+            log.warning(f"layout: could not cancel job {job_id} ({detail}); keeping it")
+            return job_id
+        log.info(f"layout: job {job_id} did not start in 2 min, cancelled; picking again")
+        pick = _wait_for_idle_pick(scheduler, settings, global_opts, job_dir, log, wait, deadline)
+
+
 class Engine:
     def __init__(self, logger: CrabLogger):
         self.log = logger
@@ -97,16 +381,20 @@ class Engine:
         output_dir: str = None,
         only: list[str] | None = None,
         settings: ExecutionSettings | None = None,
+        idle_wait: float | None = None,
     ):
         check_config_schema_version(config)
         settings = settings or SLURM_DEFAULT
         check_resolved_for(config, environment, settings)
         for warning in check_config(config, settings):
             self.log.warning(warning)
+        apply_layout_numnodes(config)
         if is_worker:
             return self._run_worker(config, environment, output_dir, settings=settings)
         else:
-            return self._run_orchestrator(config, environment, only=only, settings=settings)
+            return self._run_orchestrator(
+                config, environment, only=only, settings=settings, idle_wait=idle_wait
+            )
 
     def _run_orchestrator(
         self,
@@ -114,6 +402,7 @@ class Engine:
         environment: dict[str, Any],
         only: list[str] | None = None,
         settings: ExecutionSettings = SLURM_DEFAULT,
+        idle_wait: float | None = None,
     ):
         self.log.info("Engine running in ORCHESTRATOR mode")
 
@@ -182,15 +471,26 @@ class Engine:
         with open(os.path.join(data_directory, "execution.json"), "w") as f:
             json.dump(to_json(settings), f, indent=4)
 
-        tasks_per_node = job_tasks_per_node(config)
+        tasks_per_node = job_tasks_per_node(config, settings)
         if tasks_per_node is None and needs_job_geometry(config):
             self.log.warning(
                 "The batch job's tasks per node fall back to the global ppn: the per-node load "
                 "of the apps could not be computed (a {var} token or an invalid value); "
                 "check that the global ppn covers the busiest node"
             )
-        job_id = scheduler_for(settings, self.log, CRAB_ROOT).submit(
-            data_directory, g_opts, tasks_per_node=tasks_per_node
+        submit_opts = g_opts
+        ppn = g_opts.get("ppn")
+        if is_gpu_ppn(ppn):
+            submit_opts = {**g_opts, "ppn": resolve_ppn(ppn, gpu_count_of(settings))}
+        scheduler = scheduler_for(settings, self.log, CRAB_ROOT)
+        job_id = _submit_layout_job(
+            scheduler,
+            settings,
+            submit_opts,
+            data_directory,
+            tasks_per_node,
+            self.log,
+            idle_wait,
         )
 
         # Structured result for programmatic callers (e.g. `crab run --json`).
@@ -217,7 +517,8 @@ class Engine:
         os.environ.update(expanded)
 
         try:
-            full_node_list = scheduler_for(settings, self.log, CRAB_ROOT).node_list()
+            scheduler = scheduler_for(settings, self.log, CRAB_ROOT)
+            full_node_list = scheduler.node_list()
             if settings.scheduler == "local":
                 # A local job uses the first `numnodes` hosts; a Slurm list is the allocation.
                 try:
@@ -227,9 +528,18 @@ class Engine:
                 except (KeyError, TypeError, ValueError):
                     pass
             self.log.info(f"Allocated {len(full_node_list)} node(s)")
-            write_provenance(output_dir, config, full_node_list, settings)
 
             global_opts = config.get("global_options", {})
+            layout_record = None
+            if "layout" in global_opts:
+                layout_record = _layout_record(
+                    global_opts, full_node_list, settings, scheduler, self.log, output_dir
+                )
+            if layout_record is None:
+                write_provenance(output_dir, config, full_node_list, settings)
+            else:
+                write_provenance(output_dir, config, full_node_list, settings, layout=layout_record)
+
             experiments = config.get("experiments", {})
             sorted_exp_ids = sorted(experiments.keys())
             total_exps = len(sorted_exp_ids)
@@ -247,6 +557,7 @@ class Engine:
                     output_dir=output_dir,
                     logger=self.log,
                     settings=settings,
+                    layout_groups=layout_record["groups"] if layout_record else None,
                 )
                 try:
                     runner.setup()

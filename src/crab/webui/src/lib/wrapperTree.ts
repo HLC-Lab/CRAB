@@ -1,11 +1,20 @@
 // Pure helpers for the Wrappers Library tab: the tree's sections, the summary's wording.
 // No fetch/DOM, so the unit suite imports them directly.
 
-import type { WrapperEntry, WrapperSummary, WrappersResult } from "@/api/types";
+import type {
+  WrapperEntry,
+  WrapperSample,
+  WrapperSummary,
+  WrappersResult,
+  WrapperTestResult,
+  WrapperTestRow,
+} from "@/api/types";
 import {
   binaryLabel,
   buildTree,
   filterTree,
+  filterTreeRegistered,
+  isRegistered,
   LOCAL_TARGET,
   missingReason,
   type WrapperFolder,
@@ -37,6 +46,18 @@ export function filterSections(sections: LibrarySection[], query: string): Libra
   return sections
     .map((s) => ({ ...s, tree: filterTree(s.tree, query) }))
     .filter((s) => s.tree.count > 0);
+}
+
+/** Registered only: every section's tree without the wrappers that have no registered binary,
+ * except the selected one and the suites where none is registered (see `filterTreeRegistered`). */
+export function filterRegistered(sections: LibrarySection[], current: string): LibrarySection[] {
+  return sections.map((s) => ({ ...s, tree: filterTreeRegistered(s.tree, current) }));
+}
+
+/** Whether a folder starts open: a suite does, unless the filter is on and nothing in it is
+ * registered (it then starts collapsed, showing only its count). Deeper folders start closed. */
+export function startsOpen(folder: WrapperFolder, depth: number, registeredOnly: boolean): boolean {
+  return depth === 0 && !(registeredOnly && folder.registered === 0);
 }
 
 /** The first `limit` files of a folder, and how many more there are while it is not expanded. */
@@ -91,7 +112,7 @@ export function binaryLine(summary: WrapperSummary, targetLabel: string): Binary
   }
   const { status, path, detail } = summary.binary;
   if (status === "missing") {
-    return { tone: "warn", text: `missing on ${targetLabel}: ${missingReason(summary)}` };
+    return { tone: "muted", text: `not registered on ${targetLabel}: ${missingReason(summary)}` };
   }
   if (status === "error") {
     const why = detail ? ` (${detail})` : "";
@@ -102,20 +123,24 @@ export function binaryLine(summary: WrapperSummary, targetLabel: string): Binary
   return { tone: "ok", text: path ? `${found} → ${path}` : found };
 }
 
-/** The first wrapper in the order the tree lists them: subfolders first, then the files. */
-export function firstWrapper(sections: LibrarySection[]): string {
-  const walk = (folder: WrapperFolder): string | undefined => {
+/** The first wrapper in the order the tree lists them: subfolders first, then the files. With
+ * `registeredFirst` the first one with a registered binary, and only when there is none, the first. */
+export function firstWrapper(sections: LibrarySection[], registeredFirst = false): string {
+  const walk = (folder: WrapperFolder, match: (w: WrapperEntry) => boolean): string | undefined => {
     for (const f of folder.folders) {
-      const found = walk(f);
+      const found = walk(f, match);
       if (found) return found;
     }
-    return folder.wrappers[0]?.relpath;
+    return folder.wrappers.find(match)?.relpath;
   };
-  for (const s of sections) {
-    const found = walk(s.tree);
-    if (found) return found;
-  }
-  return "";
+  const first = (match: (w: WrapperEntry) => boolean): string => {
+    for (const s of sections) {
+      const found = walk(s.tree, match);
+      if (found) return found;
+    }
+    return "";
+  };
+  return (registeredFirst && first(isRegistered)) || first(() => true);
 }
 
 /** The Wrappers page's Library link for a wrapper picked in the experiment editor: the source
@@ -134,4 +159,51 @@ export function wrapperSummaryLink(
   else return null;
   const query = new URLSearchParams({ tab: "library", target, wrapper: relpath });
   return `/wrappers?${query.toString()}`;
+}
+
+// -- Samples and the Test button ---------------------------------------------------------
+
+/** The app folder `crab wrappers test` runs for a wrapper: the first part of its path. A file
+ * in the wrappers folder itself has none, so it cannot be tested from here. */
+export function testApp(relpath: string): string | null {
+  const parts = relpath.split("/");
+  return parts.length > 1 ? parts[0] : null;
+}
+
+export interface TestView {
+  tone: "ok" | "bad" | "muted";
+  text: string;
+  /** The failing rows, the wrapper's own cases first. */
+  failures: WrapperTestRow[];
+}
+
+const PASSING = new Set(["PASS", "UNVERIFIED"]);
+
+/** What a test run says: "N ok", or "N ok, M failed" with the failing rows. A test runs every case
+ * of the wrapper's app, so the cases that name this wrapper come first. */
+export function testView(result: WrapperTestResult, relpath: string): TestView {
+  if (!result.results.length) {
+    return {
+      tone: "muted",
+      text: `No sample cases for ${testApp(relpath) ?? "this wrapper"}.`,
+      failures: [],
+    };
+  }
+  const failing = result.results.filter((r) => !PASSING.has(r.status));
+  const own = failing.filter((r) => r.wrapper === relpath);
+  const failures = [...own, ...failing.filter((r) => r.wrapper !== relpath)];
+  const ok = result.results.length - failing.length;
+  if (!failing.length) return { tone: "ok", text: `${ok} ok`, failures };
+  return { tone: "bad", text: `${ok} ok, ${failing.length} failed`, failures };
+}
+
+const EXPECTS: Record<WrapperSample["kind"], string> = {
+  rows: "parsed rows",
+  error: "a parse error",
+  invalid: "nothing usable: it needs exactly one of expected.json and expected_error.txt",
+};
+
+/** One sample case as shown: its name, its arguments and what it expects. */
+export function sampleLine(sample: WrapperSample): { name: string; args: string; expects: string } {
+  return { name: sample.name, args: sample.args, expects: EXPECTS[sample.kind] };
 }

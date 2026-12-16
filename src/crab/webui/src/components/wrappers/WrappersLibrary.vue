@@ -3,7 +3,8 @@
 // summary on the right. The selection is the route's `wrapper`, so a link can open one.
 import { computed, watch } from "vue";
 import type { WrapperTarget, WrappersError } from "@/api/types";
-import { firstWrapper, librarySections } from "@/lib/wrapperTree";
+import ProgressLine from "@/components/ProgressLine.vue";
+import { filterRegistered, firstWrapper, librarySections } from "@/lib/wrapperTree";
 import { useWrappersStore } from "@/stores/wrappers";
 import WrapperSummary from "./WrapperSummary.vue";
 import WrapperTree from "./WrapperTree.vue";
@@ -28,7 +29,15 @@ watch(
 );
 
 const sections = computed(() => (list.value ? librarySections(list.value) : []));
-const current = computed(() => props.wrapper || firstWrapper(sections.value));
+// With Registered only on, the page opens on a wrapper that is registered, not on the first one.
+const current = computed(
+  () =>
+    props.wrapper ||
+    firstWrapper(
+      store.registeredOnly ? filterRegistered(sections.value, "") : sections.value,
+      store.registeredOnly,
+    ),
+);
 const entry = computed(() => list.value?.wrappers.find((w) => w.relpath === current.value));
 const local = computed(() => !!entry.value && entry.value.folder === list.value?.search_path[0]);
 
@@ -41,8 +50,11 @@ function errorText(e: WrappersError): string {
 </script>
 
 <template>
-  <p v-if="error && !list" class="error">{{ errorText(error) }}</p>
-  <p v-else-if="!list" class="quiet">Loading wrappers from {{ target.label }}…</p>
+  <p v-if="error && !list" class="error" role="alert">{{ errorText(error) }}</p>
+  <template v-else-if="!list">
+    <p class="quiet">Loading wrappers from {{ target.label }}…</p>
+    <ProgressLine :cluster="target.id" />
+  </template>
   <p v-else-if="!list.wrappers.length" class="quiet">
     No wrappers found on {{ target.label }}. The Status tab can clone or pull them.
   </p>
@@ -51,6 +63,7 @@ function errorText(e: WrappersError): string {
       :key="target.id"
       :sections="sections"
       :current="current"
+      :registered-only="store.registeredOnly"
       @select="emit('select', $event)"
     />
     <WrapperSummary

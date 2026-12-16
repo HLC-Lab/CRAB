@@ -353,3 +353,148 @@ def test_show_human_output(root, monkeypatch, capsys) -> None:
     assert f"binary path: {root / 'bin' / 'onpath'}" in out
     with pytest.raises(json.JSONDecodeError):
         json.loads(out)
+
+
+# ---- samples, local and --source ---------------------------------------------------------------
+
+
+def _case(app_dir: Path, name: str, wrapper: str, args: str | None = None, error: bool = False):
+    d = app_dir / "samples" / name
+    d.mkdir(parents=True)
+    case = {"wrapper": wrapper}
+    if args is not None:
+        case["args"] = args
+    (d / "case.json").write_text(json.dumps(case))
+    (d / "stdout.txt").write_text("1")
+    (d / ("expected_error.txt" if error else "expected.json")).write_text("x" if error else "[]")
+    return d
+
+
+def test_show_lists_the_samples_of_this_wrapper_only(root, monkeypatch, capsys) -> None:
+    _wrapper(root, "app/w.py")
+    _wrapper(root, "app/other.py")
+    app = root / "wrappers" / "app"
+    _case(app, "b-rows", "w.py", args="-n 4")
+    _case(app, "a-error", "./w.py", error=True)
+    _case(app, "c-other", "other.py")
+    bad = _case(app, "d-both", "w.py")
+    (bad / "expected_error.txt").write_text("x")
+    broken = app / "samples" / "e-broken"
+    broken.mkdir()
+    (broken / "case.json").write_text("{")
+    data = _show(monkeypatch, capsys, "app/w.py")
+    assert data["samples"] == [
+        {"name": "a-error", "args": "", "kind": "error"},
+        {"name": "b-rows", "args": "-n 4", "kind": "rows"},
+        {"name": "d-both", "args": "", "kind": "invalid"},
+    ]
+
+
+def test_show_samples_of_a_wrapper_in_a_nested_group_folder(root, monkeypatch, capsys) -> None:
+    _wrapper(root, "suite/group/w.py")
+    _case(root / "wrappers" / "suite", "one", "group/w.py")
+    assert _show(monkeypatch, capsys, "suite/group/w.py")["samples"] == [
+        {"name": "one", "args": "", "kind": "rows"}
+    ]
+
+
+def test_show_without_samples_or_at_the_top_level_lists_none(root, monkeypatch, capsys) -> None:
+    _wrapper(root, "app/w.py")
+    _wrapper(root, "top.py")
+    assert _show(monkeypatch, capsys, "app/w.py")["samples"] == []
+    assert _show(monkeypatch, capsys, "top.py")["samples"] == []
+
+
+def test_show_says_whether_the_wrapper_is_in_the_local_folder(root, monkeypatch, capsys) -> None:
+    _wrapper(root, "app/shared.py")
+    _wrapper(root, "app/mine.py", folder="local/wrappers")
+    assert _show(monkeypatch, capsys, "app/shared.py")["local"] is False
+    assert _show(monkeypatch, capsys, "app/mine.py")["local"] is True
+
+
+def test_show_local_stays_false_for_a_folder_of_crab_path_wrappers(
+    root, monkeypatch, capsys
+) -> None:
+    _wrapper(root, "app/w.py", folder="extra")
+    monkeypatch.setenv("CRAB_PATH_WRAPPERS", str(root / "extra"))
+    assert _show(monkeypatch, capsys, "app/w.py")["local"] is False
+
+
+def test_show_without_source_leaves_the_output_without_code(root, monkeypatch, capsys) -> None:
+    _wrapper(root, "app/w.py")
+    assert "code" not in _show(monkeypatch, capsys, "app/w.py")
+
+
+def _show_source(monkeypatch, capsys, rel: str):
+    return _crab(monkeypatch, capsys, "wrappers", "show", rel, "--json", "--source")
+
+
+def test_show_source_returns_the_file_text(root, monkeypatch, capsys) -> None:
+    path = _wrapper(root, "app/w.py", doc=DOC)
+    code, out, err = _show_source(monkeypatch, capsys, "app/w.py")
+    assert code == 0, err
+    assert json.loads(out)["code"] == {"text": path.read_text(), "truncated": False}
+
+
+def test_show_source_cuts_a_300_kib_file_at_256_kib(root, monkeypatch, capsys) -> None:
+    path = _wrapper(root, "app/w.py")
+    path.write_text(BODY + "#" + "x" * (300 * 1024) + "\n")
+    code, out, err = _show_source(monkeypatch, capsys, "app/w.py")
+    assert code == 0, err
+    got = json.loads(out)["code"]
+    assert got["truncated"] is True
+    assert len(got["text"].encode()) == 256 * 1024
+    assert got["text"] == path.read_text()[: 256 * 1024]
+
+
+def test_show_source_of_a_file_of_exactly_the_cap_is_not_truncated(
+    root, monkeypatch, capsys
+) -> None:
+    path = _wrapper(root, "app/w.py")
+    path.write_text(BODY + "#" * (256 * 1024 - len(BODY)))
+    assert path.stat().st_size == 256 * 1024
+    code, out, _ = _show_source(monkeypatch, capsys, "app/w.py")
+    assert code == 0 and json.loads(out)["code"]["truncated"] is False
+
+
+def test_show_source_refuses_a_file_that_is_a_symlink_out_of_the_folder(
+    root, monkeypatch, capsys
+) -> None:
+    secret = root / "secret.py"
+    secret.write_text(BODY.replace("onpath", "x") + "# TOP SECRET\n")
+    link = root / "wrappers" / "app" / "link.py"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(secret)
+    code, out, err = _show_source(monkeypatch, capsys, "app/link.py")
+    assert code == 2 and out == ""
+    assert err.startswith("crab: show takes a path relative to the wrappers folders")
+    assert "TOP SECRET" not in err
+    # Without --source the entry is still described, as `list` lists it.
+    assert _show(monkeypatch, capsys, "app/link.py")["relpath"] == "app/link.py"
+
+
+def test_show_source_follows_a_symlink_that_stays_in_the_folder(root, monkeypatch, capsys) -> None:
+    real = _wrapper(root, "app/real.py", doc=DOC)
+    (root / "wrappers" / "app" / "alias.py").symlink_to(real)
+    code, out, _ = _show_source(monkeypatch, capsys, "app/alias.py")
+    assert code == 0 and json.loads(out)["code"]["text"] == real.read_text()
+
+
+@pytest.mark.parametrize("bad", ["/abs/path.py", "../x.py", "app/../../x.py"])
+def test_show_source_keeps_rejecting_paths_outside_the_folders(
+    root, monkeypatch, capsys, bad
+) -> None:
+    code, out, err = _show_source(monkeypatch, capsys, bad)
+    assert code == 2 and out == ""
+    assert err.startswith("crab: show takes a path relative to the wrappers folders")
+
+
+def test_show_source_of_an_unknown_wrapper_fails(root, monkeypatch, capsys) -> None:
+    code, _, err = _show_source(monkeypatch, capsys, "nope/x.py")
+    assert code == 2 and err.startswith("crab: wrapper not found: nope/x.py")
+
+
+def test_show_source_prints_the_text_in_human_mode(root, monkeypatch, capsys) -> None:
+    path = _wrapper(root, "app/w.py", doc=DOC)
+    code, out, _ = _crab(monkeypatch, capsys, "wrappers", "show", "app/w.py", "--source")
+    assert code == 0 and path.read_text() in out

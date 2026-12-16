@@ -10,7 +10,8 @@ from crab.core.data.parse import collect_run, setup_containers
 from crab.core.data.utils import log_data
 from crab.core.execution.bind_resolve import RESOLVER_VERSION
 from crab.core.execution.node_check_run import AppDevices, run_node_check
-from crab.core.execution.placement import Placement, parse_ppn, place_experiment
+from crab.core.execution.placement import Placement, place_experiment
+from crab.core.execution.placement_parse import app_ppn, gpu_count_of
 from crab.core.execution.settings import (
     SLURM_DEFAULT,
     ExecutionSettings,
@@ -24,6 +25,7 @@ from crab.log import CrabLogger
 from ..allocation import NodeAllocator
 from ..data import check_CI
 from ..process import cancel_leftover_steps, stop_processes
+from .app_output import save_app_output
 from .apps import load_apps
 from .artifacts import copy_artifacts
 from .registry import write_registry_row
@@ -45,6 +47,7 @@ class ExperimentRunner:
         output_dir: str,
         logger: CrabLogger,
         settings: ExecutionSettings | None = None,
+        layout_groups: dict[str, list[str]] | None = None,
     ):
         self.name = exp_name
         self.config = config
@@ -53,6 +56,8 @@ class ExperimentRunner:
         self.log = logger.enter(exp_name)
         # A worker with no preset launches through Slurm's srun.
         self.settings = settings if settings is not None else SLURM_DEFAULT
+        # The job's one layout placement (group -> hosts), shared by every experiment.
+        self.layout_groups = layout_groups
 
         # Paths
         self.exp_dir = os.path.join(output_dir, self.name)
@@ -70,7 +75,7 @@ class ExperimentRunner:
         # What allocate_experiment returned at setup: mode, seed(s) and each app's nodes.
         self.allocation_record: dict[str, Any] = {}
         # The experiment's ranks per node, which the registry records; an app may set its own.
-        self.ppn = parse_ppn(self.exp_opts.get("ppn", 1))
+        self.ppn = app_ppn({}, self.exp_opts, gpu_count_of(self.settings))
         # Epoch seconds when execute began; the registry timestamps a job folder with none by it.
         self.started_at: float | None = None
 
@@ -81,7 +86,12 @@ class ExperimentRunner:
         # 1. Load Applications
         self.apps = []
         loaded = load_apps(
-            self.config.get("apps", {}), self.exp_opts, self.global_opts, self.log, self.apps
+            self.config.get("apps", {}),
+            self.exp_opts,
+            self.global_opts,
+            self.log,
+            self.apps,
+            settings=self.settings,
         )
         wrapper_paths = loaded.wrapper_paths
         placed_keys = loaded.placed_keys
@@ -92,7 +102,12 @@ class ExperimentRunner:
         for app, wrapper_path in zip(self.apps, wrapper_paths, strict=True):
             try:
                 launchers.append(
-                    resolve_launcher(self.settings, self.exp_opts, app.get_launcher_override())
+                    resolve_launcher(
+                        self.settings,
+                        self.exp_opts,
+                        app.get_launcher_override(),
+                        app.launcher_hint,
+                    )
                 )
             except ValueError as error:
                 raise ValueError(f"app {app.id_num} ({wrapper_path}): {error}") from error
@@ -100,7 +115,9 @@ class ExperimentRunner:
 
         # 2. Allocate Nodes
         allocation = self.exp_opts.get("allocation", {})
-        record = NodeAllocator.allocate_experiment(self.apps, self.node_list, allocation)
+        record = NodeAllocator.allocate_experiment(
+            self.apps, self.node_list, allocation, placement=self.layout_groups
+        )
         self.allocation_record, lines = record_experiment_allocation(
             os.path.dirname(self.exp_dir), self.name, self.apps, record
         )
@@ -277,13 +294,17 @@ class ExperimentRunner:
                 # step that outlived its app would block the next run's sruns on its nodes.
                 cancel_leftover_steps(run_log)
 
-                #! Lorenzo's ping: it is better to collect the data while we are polling, or we need to print some [INFO] logs to understand it is running or not
+                #! It is better to collect the data while we are polling, or we need to print some [INFO] logs to understand it is running or not
                 #! read_data is defined from the wrapper, we need to make it clear
                 # Collect Data: a parse failure fails the run like a non-zero exit.
                 if not collect_run(self.apps, self.data_containers, run_log, run_id=runs + 1):
                     run_successful = False
                     if experiment_status != "TIMEOUT":
                         experiment_status = "FAILED"
+
+                # Failed and successful runs alike, before any cleanup below.
+                if parse_bool(self.exp_opts.get("save_app_output", True), "save_app_output"):
+                    save_app_output(self.apps, self.exp_dir, runs + 1, run_log)
 
                 # Before any cleanup below can remove the run directory.
                 copy_artifacts(self.apps, self.exp_dir, runs + 1, run_log)

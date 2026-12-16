@@ -1,12 +1,26 @@
 import argparse
 import importlib
 import importlib.util
+import math
 import os
 import subprocess
 import sys
 
 import argcomplete
 from argcomplete.completers import FilesCompleter
+
+
+def _minutes_arg(value: str) -> float:
+    """A duration in minutes on the command line: a finite number >= 0."""
+    try:
+        minutes = float(value)
+    except ValueError:
+        minutes = math.nan
+    if not math.isfinite(minutes) or minutes < 0:
+        raise argparse.ArgumentTypeError(
+            f"invalid idle wait {value!r}: must be a number of minutes >= 0"
+        )
+    return minutes
 
 
 def _preset_completer(prefix, parsed_args, **kwargs):
@@ -34,6 +48,7 @@ def handle_run(args):
         args.log_level,
         as_json=getattr(args, "json", False),
         only=only,
+        idle_wait=getattr(args, "idle_wait", None),
     )
 
 
@@ -182,9 +197,11 @@ def handle_logs(args):
 
 def handle_setup(args):
     from crab.cli import wrappers_clone
+    from crab.cli.progress_render import reporting
     from crab.setup.wizard import run as run_wizard
 
-    wrappers_clone.ensure_wrappers_clone(print)
+    with reporting(args):
+        wrappers_clone.ensure_wrappers_clone(print)
     run_wizard()
 
 
@@ -276,7 +293,10 @@ def handle_export(args):
 
 
 def cli_router():
+    from crab import __version__
+
     parser = argparse.ArgumentParser(prog="crab", description="CRAB Benchmarking Framework")
+    parser.add_argument("--version", action="version", version=f"crab {__version__}")
     # 'metavar' is used to hide the "worker" entry
     subparsers = parser.add_subparsers(
         title="commands",
@@ -306,6 +326,13 @@ def cli_router():
         default=None,
         help="Comma-separated experiment key(s) to run, skipping the rest of the config.",
     )
+    parser_run.add_argument(
+        "--idle-wait",
+        type=_minutes_arg,
+        default=None,
+        metavar="MIN",
+        help="Wait up to MIN minutes for the layout's picked nodes to be idle before submitting.",
+    )
     parser_run.set_defaults(func=handle_run)
 
     from crab.cli import validate
@@ -319,7 +346,7 @@ def cli_router():
     # 3. Web Command
     parser_web = subparsers.add_parser("web", help="Launch the local web dashboard")
     parser_web.add_argument("--host", default=None, help="Bind host (default: 127.0.0.1).")
-    parser_web.add_argument("--port", type=int, default=None, help="Bind port (default: 8765).")
+    parser_web.add_argument("--port", type=int, default=None, help="Bind port (default: 8899).")
     parser_web.add_argument(
         "--no-browser", action="store_true", help="Do not open a browser on start."
     )

@@ -5,7 +5,9 @@
 import { computed } from "vue";
 import type { PullResult, WrapperTarget, WrappersError } from "@/api/types";
 import ModifiedFiles from "@/components/wrappers/ModifiedFiles.vue";
+import ProgressLine from "@/components/ProgressLine.vue";
 import { attentionCount, drift, driftLines, relativeTime, shortSha } from "@/lib/wrappers";
+import { useProgressStore } from "@/stores/progress";
 import { useRemotesStore } from "@/stores/remotes";
 import { useWrappersStore } from "@/stores/wrappers";
 
@@ -21,6 +23,7 @@ const emit = defineEmits<{ select: [id: string]; check: []; connect: [name: stri
 
 const remotes = useRemotesStore();
 const store = useWrappersStore();
+const progress = useProgressStore();
 
 const checking = computed(() => props.targets.some((t) => store.statusLoading[t.id]));
 const laptopOnly = computed(() => props.targets.length === 1);
@@ -124,7 +127,10 @@ function select(t: WrapperTarget) {
 
             <template v-else-if="!store.statuses[t.id]">
               <td colspan="3" :class="store.statusError[t.id] ? 'error' : 'muted'">
-                {{ store.statusError[t.id] ? errorText(t, store.statusError[t.id]!) : "Loading…" }}
+                <span v-if="store.statusError[t.id]" role="alert">{{
+                  errorText(t, store.statusError[t.id]!)
+                }}</span>
+                <template v-else>Loading…</template>
               </td>
               <td></td>
             </template>
@@ -147,12 +153,9 @@ function select(t: WrapperTarget) {
               <td class="nowrap">
                 <template v-if="store.lists[t.id]">
                   {{ wrapperCount(t)
-                  }}<span v-if="attention(t)" class="warn"
-                    >, {{ attention(t) }}
-                    {{ attention(t) === 1 ? "needs" : "need" }} attention</span
-                  >
+                  }}<span v-if="attention(t)" class="bad">, {{ attention(t) }} cannot load</span>
                 </template>
-                <span v-else-if="store.listError[t.id]" class="error">{{
+                <span v-else-if="store.listError[t.id]" class="error" role="alert">{{
                   errorText(t, store.listError[t.id]!)
                 }}</span>
                 <span v-else class="muted">Loading…</span>
@@ -180,14 +183,19 @@ function select(t: WrapperTarget) {
 
           <tr v-if="hasNote(t)" class="extra">
             <td colspan="5">
-              <span v-if="store.pulling[t.id]" class="muted">Pulling on {{ t.label }}…</span>
-              <span v-else-if="store.pullError[t.id]" class="error">{{
+              <template v-if="store.pulling[t.id]">
+                <span v-if="!progress.current[t.id]?.stages.length" class="muted"
+                  >Pulling on {{ t.label }}…</span
+                >
+                <ProgressLine :cluster="t.id" />
+              </template>
+              <span v-else-if="store.pullError[t.id]" class="error" role="alert">{{
                 pullErrorText(t, store.pullError[t.id]!)
               }}</span>
               <span v-else-if="store.lastPull[t.id]" class="muted">{{
                 pullNote(store.lastPull[t.id])
               }}</span>
-              <span v-else-if="remotes.connectError[t.id]" class="error">{{
+              <span v-else-if="remotes.connectError[t.id]" class="error" role="alert">{{
                 remotes.connectError[t.id]
               }}</span>
             </td>
@@ -285,6 +293,9 @@ td.nowrap {
 }
 .tone-ok {
   color: var(--text2);
+}
+.bad {
+  color: var(--danger);
 }
 .tone-warn,
 .warn {

@@ -22,6 +22,7 @@ import type {
   LibraryEntry,
   NodesResult,
   Profile,
+  ProgressResponse,
   PullResult,
   ReceiptImport,
   ReceiptImportResult,
@@ -33,7 +34,11 @@ import type {
   SubmissionAccepted,
   SubmissionStatus,
   UseCaseReport,
+  WrapperSource,
+  WrapperSourceEdit,
+  WrapperSourceSaved,
   WrapperSummary,
+  WrapperTestResult,
   WrappersResult,
 } from "./types";
 
@@ -131,6 +136,10 @@ export const api = {
       request<BenchmarksResult>(`/api/remotes/${encodeURIComponent(name)}/benchmarks`),
     nodes: (name: string) => request<NodesResult>(`/api/remotes/${encodeURIComponent(name)}/nodes`),
 
+    // The slow steps running now for this remote (or `local`), polled while a call is busy.
+    progress: (name: string) =>
+      request<ProgressResponse>(`/api/remotes/${encodeURIComponent(name)}/progress`),
+
     bootstrap: {
       plan: (name: string) =>
         request<BootstrapPlan>(`/api/remotes/${encodeURIComponent(name)}/bootstrap/plan`, {
@@ -207,6 +216,21 @@ export const api = {
       request<WrapperSummary>(
         `/api/wrappers/${encodeURIComponent(target)}/show?${new URLSearchParams({ relpath })}`,
       ),
+    source: (target: string, relpath: string) =>
+      request<WrapperSource>(
+        `/api/wrappers/${encodeURIComponent(target)}/source?${new URLSearchParams({ relpath })}`,
+      ),
+    /** Saves a local wrapper's text (this laptop only; `sha` is the sha256 of the text replaced). */
+    saveSource: (body: WrapperSourceEdit) =>
+      request<WrapperSourceSaved>("/api/wrappers/local/source", {
+        method: "PUT",
+        body: JSON.stringify(body),
+      }),
+    test: (target: string, app: string) =>
+      request<WrapperTestResult>(`/api/wrappers/${encodeURIComponent(target)}/test`, {
+        method: "POST",
+        body: JSON.stringify({ app }),
+      }),
     status: (target: string) =>
       request<CloneStatus>(`/api/wrappers/${encodeURIComponent(target)}/status`),
     pull: (target: string) =>

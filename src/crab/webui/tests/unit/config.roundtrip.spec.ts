@@ -40,6 +40,7 @@ const OPTION_KEYS = [
   "beta",
   "outformat",
   "retain_files",
+  "save_app_output",
   "tags",
   "extrainfo",
   "walltime",
@@ -302,6 +303,7 @@ const fixtures: { name: string; config: AnyObj }[] = [
         beta: "0.1",
         outformat: "csv",
         retain_files: false,
+        save_app_output: false,
         tags: "study",
         extrainfo: "noise_study",
         walltime: "00:20:00",
@@ -314,6 +316,20 @@ const fixtures: { name: string; config: AnyObj }[] = [
     name: "convergeall:false / retain_files:true are explicit (not dropped)",
     config: {
       global_options: { numnodes: "8", ppn: "1", convergeall: false, retain_files: true },
+      ...baseExp,
+    },
+  },
+  {
+    name: "save_app_output:true is explicit (not dropped)",
+    config: {
+      global_options: { numnodes: "8", ppn: "1", save_app_output: true },
+      ...baseExp,
+    },
+  },
+  {
+    name: "save_app_output:false is explicit (not dropped)",
+    config: {
+      global_options: { numnodes: "8", ppn: "1", save_app_output: false },
       ...baseExp,
     },
   },

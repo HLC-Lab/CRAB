@@ -49,3 +49,36 @@ def test_run_only_flag_parses(monkeypatch: pytest.MonkeyPatch):
     )
     assert args.app_config_file == "config.json"
     assert args.only == "01_a,02_b"
+
+
+def test_run_idle_wait_flag_parses(monkeypatch: pytest.MonkeyPatch):
+    args = _run_cli(
+        monkeypatch,
+        ["run", "config.json", "-p", "preset1", "--idle-wait", "2.5"],
+        "handle_run",
+    )
+    assert args.idle_wait == 2.5
+
+
+@pytest.mark.parametrize("value", ["-1", "soon"])
+def test_run_idle_wait_rejects_an_invalid_value(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str
+):
+    monkeypatch.setattr(main, "handle_run", lambda args: None)
+    monkeypatch.setattr(sys, "argv", ["crab", "run", "config.json", "--idle-wait", value])
+    with pytest.raises(SystemExit) as excinfo:
+        main.cli_router()
+    assert excinfo.value.code == 2
+    assert "must be a number of minutes >= 0" in capsys.readouterr().err
+
+
+def test_version_flag_prints_version_without_subcommand(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    import crab
+
+    monkeypatch.setattr(sys, "argv", ["crab", "--version"])
+    with pytest.raises(SystemExit) as excinfo:
+        main.cli_router()
+    assert excinfo.value.code == 0
+    assert capsys.readouterr().out == f"crab {crab.__version__}\n"

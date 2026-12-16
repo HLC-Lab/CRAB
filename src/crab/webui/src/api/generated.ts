@@ -79,6 +79,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/remotes/{name}/progress": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Remote Progress
+     * @description The slow steps running now for this remote, and the server clock to read them against.
+     *
+     *     An unknown name or an idle remote answers an empty list. The UI polls this while a connect,
+     *     install or other slow call is in flight.
+     */
+    get: operations["remote_progress_api_remotes__name__progress_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/remotes/{name}/disconnect": {
     parameters: {
       query?: never;
@@ -226,6 +249,76 @@ export interface paths {
     get: operations["wrappers_show_api_wrappers__target__show_get"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/wrappers/{target}/source": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Wrappers Source
+     * @description The wrapper's source text: `crab wrappers show <relpath> --json --source` on the target.
+     *
+     *     The engine reads the file and guards the path (inside the wrappers folders, 256 KiB cap), so a
+     *     cluster target works the same way. An older crab that does not know `--source` is outdated.
+     */
+    get: operations["wrappers_source_api_wrappers__target__source_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/wrappers/local/source": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Wrappers Save Source
+     * @description Save a new text for a wrapper in this laptop's `local/wrappers` (never a cluster, never shipped).
+     *
+     *     Refused with the file untouched when the path leaves `local/wrappers`, the file is missing
+     *     (nothing is created), the text is over the engine's source cap or does not parse as Python,
+     *     or the file no longer matches `sha` (the sha256 the source route returned; 409).
+     */
+    put: operations["wrappers_save_source_api_wrappers_local_source_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/wrappers/{target}/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Wrappers Test
+     * @description `crab wrappers test <app> --json` on the target: the sample cases of one app folder.
+     *
+     *     Running the cases runs the wrappers' own code there (as listing them does). A failing case is
+     *     data in the answer (`failed`), not an HTTP error.
+     */
+    post: operations["wrappers_test_api_wrappers__target__test_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -977,6 +1070,13 @@ export interface components {
       /** Preset */
       preset?: string | null;
     };
+    /** ProgressResponse */
+    ProgressResponse: {
+      /** Now */
+      now: number;
+      /** Stages */
+      stages: components["schemas"]["StageOut"][];
+    };
     /** ReceiptImport */
     ReceiptImport: {
       /** Id */
@@ -1174,6 +1274,22 @@ export interface components {
       warnings: string[];
     };
     /**
+     * StageOut
+     * @description One slow step of an operation: elapsed time is `now - started_at`, never sent.
+     */
+    StageOut: {
+      /** Stage */
+      stage: string;
+      /** Label */
+      label: string;
+      /** Waiting For */
+      waiting_for: string;
+      /** Started At */
+      started_at: number;
+      /** Timeout S */
+      timeout_s?: number | null;
+    };
+    /**
      * StaleCluster
      * @description One cluster whose history in this report came from the local cache, not live.
      */
@@ -1255,6 +1371,23 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /**
+     * WrapperSourceEdit
+     * @description A new text for a wrapper in `local/wrappers`, with the sha256 of the text it replaces.
+     */
+    WrapperSourceEdit: {
+      /** Relpath */
+      relpath: string;
+      /** Text */
+      text: string;
+      /** Sha */
+      sha: string;
+    };
+    /** WrapperTest */
+    WrapperTest: {
+      /** App */
+      app: string;
     };
   };
   responses: never;
@@ -1428,6 +1561,37 @@ export interface operations {
           "application/json": {
             [key: string]: unknown;
           };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_progress_api_remotes__name__progress_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProgressResponse"];
         };
       };
       /** @description Validation Error */
@@ -1678,6 +1842,113 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  wrappers_source_api_wrappers__target__source_get: {
+    parameters: {
+      query: {
+        relpath: string;
+      };
+      header?: never;
+      path: {
+        target: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  wrappers_save_source_api_wrappers_local_source_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WrapperSourceEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  wrappers_test_api_wrappers__target__test_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        target: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WrapperTest"];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {

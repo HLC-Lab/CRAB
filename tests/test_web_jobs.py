@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("fastapi", reason="web extra not installed")
 
 from conftest import auth_client  # noqa: E402
+from crab.cli.contract import CONTRACT_SCHEMA  # noqa: E402
 from crab.web.api.jobs import worst_status  # noqa: E402
 from crab.web.api.jobs_submit import _run_submission  # noqa: E402
 from crab.web.connections.manager import ConnectionManager  # noqa: E402
@@ -21,10 +22,11 @@ from crab.web.settings import Settings  # noqa: E402
 from crab.web.store.jobs import JobsStore  # noqa: E402
 from crab.web.store.profiles import ProfileStore  # noqa: E402
 
+_SCHEMA = str(CONTRACT_SCHEMA)
 _SNAPSHOT = {"global_options": {"name": "demo"}, "experiments": []}
 _INFO_JSON = json.dumps(
     {
-        "schema": 1,
+        "schema": CONTRACT_SCHEMA,
         "crab_version": "0.1.0",
         "crab_root": "/home/u/CRAB",
         "presets": [{"name": "leonardo", "description": "Leonardo @ CINECA"}],
@@ -177,15 +179,15 @@ class ScriptedTransport(Transport):
 
     def __init__(
         self,
-        status_json: str = '{"schema":1,"jobs":[]}',
-        history_json: str = '{"schema":1,"experiments":[]}',
-        cancel_json: str = '{"schema":1,"job_id":"1","cancelled":true,"detail":null}',
+        status_json: str = '{"schema":' + _SCHEMA + ',"jobs":[]}',
+        history_json: str = '{"schema":' + _SCHEMA + ',"experiments":[]}',
+        cancel_json: str = '{"schema":' + _SCHEMA + ',"job_id":"1","cancelled":true,"detail":null}',
         logs_json: str = (
-            '{"schema":1,"data_dir":"/d","'
+            '{"schema":' + _SCHEMA + ',"data_dir":"/d","'
             'stdout":{"path":"/d/slurm_output.log","exists":true,"content":"out","truncated":false},'
             '"stderr":{"path":"/d/slurm_error.log","exists":false,"content":"","truncated":false}}'
         ),
-        experiment_logs_json: str = '{"schema":1,"data_dir":"/d/e1","files":[]}',
+        experiment_logs_json: str = '{"schema":' + _SCHEMA + ',"data_dir":"/d/e1","files":[]}',
         experiment_logs_rc: int = 0,
     ):
         self._alive = True
@@ -376,6 +378,28 @@ async def test_run_submission_without_only_has_no_only_flag(tmp_path: Path):
     assert "--only" not in run_calls[0]
 
 
+async def test_run_submission_passes_idle_wait_zero(tmp_path: Path):
+    """The dashboard must never wait for idle nodes: it always submits with --idle-wait 0."""
+    profile = _profile(tmp_path)
+    transport = ScriptedTransport()
+    tracker: dict = {}
+
+    await _run_submission(
+        tracker,
+        "sub-1",
+        transport,
+        profile,
+        _SNAPSHOT,
+        "My Run",
+        "leonardo",
+        None,
+        _settings(tmp_path),
+    )
+
+    run_calls = [c for c in transport.calls if "crab run" in c]
+    assert "--idle-wait 0" in run_calls[0]
+
+
 async def test_run_submission_failure_preserves_message_and_detail(tmp_path: Path):
     """A failed `crab run` must keep its stderr/traceback `detail` (commit 0d17605's fix),
     not just the top-line message, once it travels through the tracker instead of an HTTP
@@ -556,7 +580,7 @@ def test_list_jobs_batches_status_per_cluster(tmp_path: Path):
     _seed_job(tmp_path, job_id="2")
     status_json = json.dumps(
         {
-            "schema": 1,
+            "schema": CONTRACT_SCHEMA,
             "jobs": [
                 {"job_id": "1", "state": "RUNNING", "source": "squeue"},
                 {"job_id": "2", "state": "COMPLETED", "source": "sacct"},
@@ -586,10 +610,12 @@ def test_list_jobs_batches_status_per_cluster(tmp_path: Path):
 
 def test_list_jobs_sacct_purge_resolves_via_history(tmp_path: Path):
     _seed_job(tmp_path, job_id="99", data_dir="/data/leonardo/demo_2026-01-01")
-    status_json = json.dumps({"schema": 1, "jobs": [{"job_id": "99", "state": "UNKNOWN"}]})
+    status_json = json.dumps(
+        {"schema": CONTRACT_SCHEMA, "jobs": [{"job_id": "99", "state": "UNKNOWN"}]}
+    )
     history_json = json.dumps(
         {
-            "schema": 1,
+            "schema": CONTRACT_SCHEMA,
             "experiments": [
                 {"relative_path": "./demo_2026-01-01/exp_a", "status": "COMPLETED"},
                 {"relative_path": "./demo_2026-01-01/exp_b", "status": "FAILED"},
@@ -617,10 +643,12 @@ def test_list_jobs_completed_with_failed_experiment_downgrades_to_failed(tmp_pat
     first time squeue reports COMPLETED, same as it already does for a
     purged/UNKNOWN job."""
     _seed_job(tmp_path, job_id="1", data_dir="/data/leonardo/demo_2026-01-01")
-    status_json = json.dumps({"schema": 1, "jobs": [{"job_id": "1", "state": "COMPLETED"}]})
+    status_json = json.dumps(
+        {"schema": CONTRACT_SCHEMA, "jobs": [{"job_id": "1", "state": "COMPLETED"}]}
+    )
     history_json = json.dumps(
         {
-            "schema": 1,
+            "schema": CONTRACT_SCHEMA,
             "experiments": [
                 {"relative_path": "./demo_2026-01-01/exp_a", "status": "COMPLETED"},
                 {"relative_path": "./demo_2026-01-01/exp_b", "status": "FAILED"},
@@ -646,8 +674,10 @@ def test_list_jobs_completed_with_no_history_match_stays_completed(tmp_path: Pat
     """No matching history rows (e.g. metadata not written yet) must not
     downgrade a clean COMPLETED to anything else — never guess."""
     _seed_job(tmp_path, job_id="1", data_dir="/data/leonardo/demo_2026-01-01")
-    status_json = json.dumps({"schema": 1, "jobs": [{"job_id": "1", "state": "COMPLETED"}]})
-    history_json = json.dumps({"schema": 1, "experiments": []})
+    status_json = json.dumps(
+        {"schema": CONTRACT_SCHEMA, "jobs": [{"job_id": "1", "state": "COMPLETED"}]}
+    )
+    history_json = json.dumps({"schema": CONTRACT_SCHEMA, "experiments": []})
 
     def factory():
         return ScriptedTransport(status_json=status_json, history_json=history_json)
@@ -687,8 +717,10 @@ def test_list_jobs_already_completed_job_is_never_repolled(tmp_path: Path):
 
 def test_list_jobs_sacct_purge_no_match_stays_unknown(tmp_path: Path):
     _seed_job(tmp_path, job_id="99", data_dir="/data/leonardo/demo_2026-01-01")
-    status_json = json.dumps({"schema": 1, "jobs": [{"job_id": "99", "state": "UNKNOWN"}]})
-    history_json = json.dumps({"schema": 1, "experiments": []})
+    status_json = json.dumps(
+        {"schema": CONTRACT_SCHEMA, "jobs": [{"job_id": "99", "state": "UNKNOWN"}]}
+    )
+    history_json = json.dumps({"schema": CONTRACT_SCHEMA, "experiments": []})
 
     def factory():
         return ScriptedTransport(status_json=status_json, history_json=history_json)
@@ -752,14 +784,18 @@ def test_list_jobs_one_failing_cluster_does_not_break_the_others(
     _seed_job(tmp_path, job_id="1", last_known_state="RUNNING")
     _seed_job(tmp_path, cluster="alps", system="alps", job_id="7", last_known_state="RUNNING")
     healthy = ScriptedTransport(
-        status_json=json.dumps({"schema": 1, "jobs": [{"job_id": "1", "state": "RUNNING"}]})
+        status_json=json.dumps(
+            {"schema": CONTRACT_SCHEMA, "jobs": [{"job_id": "1", "state": "RUNNING"}]}
+        )
     )
     broken = _FailingTransport(
         mode,
         fail_on=fail_on,
         # Reaching `crab history` needs a COMPLETED status first; the history
         # failure must not let that unverified COMPLETED be recorded either.
-        status_json=json.dumps({"schema": 1, "jobs": [{"job_id": "7", "state": "COMPLETED"}]}),
+        status_json=json.dumps(
+            {"schema": CONTRACT_SCHEMA, "jobs": [{"job_id": "7", "state": "COMPLETED"}]}
+        ),
     )
 
     with _two_cluster_client(tmp_path, broken, healthy) as client:
@@ -849,7 +885,7 @@ def test_list_jobs_skips_lost_jobs(tmp_path: Path):
 # --------------------------------------------------------------------------- #
 def test_cancel_job_updates_state(tmp_path: Path):
     _seed_job(tmp_path, job_id="1")
-    cancel_json = '{"schema":1,"job_id":"1","cancelled":true,"detail":null}'
+    cancel_json = '{"schema":' + _SCHEMA + ',"job_id":"1","cancelled":true,"detail":null}'
 
     def factory():
         return ScriptedTransport(cancel_json=cancel_json)
@@ -870,7 +906,9 @@ def test_cancel_job_updates_state(tmp_path: Path):
 
 def test_cancel_already_gone_job_leaves_state_unchanged(tmp_path: Path):
     _seed_job(tmp_path, job_id="1", last_known_state="RUNNING")
-    cancel_json = '{"schema":1,"job_id":"1","cancelled":false,"detail":"already gone"}'
+    cancel_json = (
+        '{"schema":' + _SCHEMA + ',"job_id":"1","cancelled":false,"detail":"already gone"}'
+    )
 
     def factory():
         return ScriptedTransport(cancel_json=cancel_json)
@@ -926,7 +964,7 @@ def test_job_logs_with_experiment_returns_per_app_files(tmp_path: Path):
     def transport_factory():
         return ScriptedTransport(
             experiment_logs_json=(
-                '{"schema":1,"data_dir":"/data/leonardo/demo_2026/01_exp","files":['
+                '{"schema":' + _SCHEMA + ',"data_dir":"/data/leonardo/demo_2026/01_exp","files":['
                 '{"app_id":"0","path":"/x/error_app_0.log","exists":true,'
                 '"content":"boom","truncated":false}]}'
             )
@@ -1028,7 +1066,7 @@ def test_job_experiments_returns_only_rows_for_this_exact_submission(tmp_path: P
     )
     history_json = json.dumps(
         {
-            "schema": 1,
+            "schema": CONTRACT_SCHEMA,
             "experiments": [
                 _history_row(),  # belongs to this job's data_dir
                 _history_row(
@@ -1072,7 +1110,7 @@ def test_job_experiments_reports_run_failure_counts(tmp_path: Path):
     )
     history_json = json.dumps(
         {
-            "schema": 1,
+            "schema": CONTRACT_SCHEMA,
             "experiments": [_history_row(status="FAILED", total_runs="10", failed_runs="3")],
         }
     )
@@ -1101,7 +1139,7 @@ def test_job_experiments_reports_the_allocation_seed(tmp_path: Path):
     )
     history_json = json.dumps(
         {
-            "schema": 1,
+            "schema": CONTRACT_SCHEMA,
             "experiments": [
                 _history_row(seed="123"),
                 _history_row(experiment_name="02_old_registry"),  # no "seed" key at all
@@ -1133,7 +1171,7 @@ def test_job_experiments_reports_rerun_lineage(tmp_path: Path):
         rerun_of="leonardo:1",
         rerun_experiments=["01_baseline"],
     )
-    history_json = json.dumps({"schema": 1, "experiments": []})
+    history_json = json.dumps({"schema": CONTRACT_SCHEMA, "experiments": []})
 
     def factory():
         return ScriptedTransport(history_json=history_json)
@@ -1168,7 +1206,7 @@ def test_job_experiments_disconnected_with_prior_cache_returns_stale_copy(tmp_pa
         data_dir="/leonardo/data/msgsize_scaling_study_2026-07-04_20-03-37-168111",
         system="leonardo",
     )
-    history_json = json.dumps({"schema": 1, "experiments": [_history_row()]})
+    history_json = json.dumps({"schema": CONTRACT_SCHEMA, "experiments": [_history_row()]})
 
     def factory():
         return ScriptedTransport(history_json=history_json)
@@ -1196,12 +1234,18 @@ def test_job_experiments_same_system_name_on_two_clusters_keeps_both_caches(tmp_
     _seed_job(tmp_path, cluster="alps", job_id="1", data_dir=f"/b/{basename}", system="shared")
     leonardo = ScriptedTransport(
         history_json=json.dumps(
-            {"schema": 1, "experiments": [_history_row(system="shared", status="COMPLETED")]}
+            {
+                "schema": CONTRACT_SCHEMA,
+                "experiments": [_history_row(system="shared", status="COMPLETED")],
+            }
         )
     )
     alps = ScriptedTransport(
         history_json=json.dumps(
-            {"schema": 1, "experiments": [_history_row(system="shared", status="FAILED")]}
+            {
+                "schema": CONTRACT_SCHEMA,
+                "experiments": [_history_row(system="shared", status="FAILED")],
+            }
         )
     )
 
@@ -1251,7 +1295,7 @@ def test_use_case_report_filters_by_config_name_and_joins_registry(tmp_path: Pat
     )
     history_json = json.dumps(
         {
-            "schema": 1,
+            "schema": CONTRACT_SCHEMA,
             "experiments": [
                 _history_row(),  # matches config_name + a known job record
                 _history_row(
@@ -1297,7 +1341,7 @@ def test_use_case_report_filters_by_config_name_and_joins_registry(tmp_path: Pat
 def test_use_case_report_reports_run_failure_counts(tmp_path: Path):
     history_json = json.dumps(
         {
-            "schema": 1,
+            "schema": CONTRACT_SCHEMA,
             "experiments": [
                 _history_row(status="FAILED", total_runs="10", failed_runs="3"),
             ],
@@ -1331,7 +1375,7 @@ def test_use_case_report_matches_registry_config_name_over_internal_job_name(tmp
         data_dir="/leonardo/data/msgsize_scaling_study_2026-07-04_20-03-37-168111",
         config_name="Message-size scaling study: 1 KiB to 4 MiB across 16 points",
     )
-    history_json = json.dumps({"schema": 1, "experiments": [_history_row()]})
+    history_json = json.dumps({"schema": CONTRACT_SCHEMA, "experiments": [_history_row()]})
 
     def factory():
         return ScriptedTransport(history_json=history_json)
@@ -1369,7 +1413,7 @@ def test_use_case_report_disconnected_cluster_is_listed_as_skipped(tmp_path: Pat
 def test_use_case_report_disconnected_cluster_with_prior_cache_is_stale_not_skipped(
     tmp_path: Path,
 ):
-    history_json = json.dumps({"schema": 1, "experiments": [_history_row()]})
+    history_json = json.dumps({"schema": CONTRACT_SCHEMA, "experiments": [_history_row()]})
 
     def factory():
         return ScriptedTransport(history_json=history_json)
@@ -1391,10 +1435,12 @@ def test_use_case_report_disconnected_cluster_with_prior_cache_is_stale_not_skip
 
 
 def test_use_case_report_spans_multiple_connected_clusters(tmp_path: Path):
-    leonardo_history = json.dumps({"schema": 1, "experiments": [_history_row(system="leonardo")]})
+    leonardo_history = json.dumps(
+        {"schema": CONTRACT_SCHEMA, "experiments": [_history_row(system="leonardo")]}
+    )
     alps_history = json.dumps(
         {
-            "schema": 1,
+            "schema": CONTRACT_SCHEMA,
             "experiments": [_history_row(system="alps", status="TIMEOUT")],
         }
     )
@@ -1437,3 +1483,80 @@ def test_worst_status_empty_is_none():
 
 def test_worst_status_falls_back_to_the_only_status_present():
     assert worst_status(["UNKNOWN"]) == "UNKNOWN"
+
+
+# --- progress: staging and `crab run` report their stages ---
+
+
+class _RunFails(ScriptedTransport):
+    async def run(self, command: str, timeout: float | None = 30.0) -> CmdResult:
+        if "crab run" in command:
+            return CmdResult(1, "", "boom")
+        return await super().run(command, timeout)
+
+
+async def _submit_with_board(tmp_path: Path, transport: Transport):
+    from conftest import RecordingBoard
+    from crab.cli.progress import use_reporter
+
+    board = RecordingBoard()
+    with use_reporter(board.reporter("leonardo")):
+        await _run_submission(
+            {},
+            "sub-1",
+            transport,
+            _profile(tmp_path),
+            _SNAPSHOT,
+            "My Run",
+            "leonardo",
+            None,
+            _settings(tmp_path),
+        )
+    return board
+
+
+async def test_run_submission_reports_staging_then_the_run(tmp_path: Path):
+    board = await _submit_with_board(tmp_path, ScriptedTransport())
+    assert board.events == [
+        ("leonardo", "begin", "stage-config"),
+        ("leonardo", "end", "stage-config", True),
+        ("leonardo", "begin", "crab-run"),
+        ("leonardo", "end", "crab-run", True),
+    ]
+    assert [s.timeout_s for s in board.begun] == [30, 60]
+    assert board.snapshot("leonardo") == []
+
+
+async def test_a_failing_crab_run_ends_its_stage_not_ok(tmp_path: Path):
+    board = await _submit_with_board(tmp_path, _RunFails())
+    assert board.events[-2:] == [
+        ("leonardo", "begin", "crab-run"),
+        ("leonardo", "end", "crab-run", False),
+    ]
+    assert board.snapshot("leonardo") == []
+
+
+def test_the_reporter_set_in_the_handler_reaches_the_background_task(tmp_path: Path):
+    import time
+
+    from conftest import RecordingBoard
+
+    with _client(tmp_path) as client:
+        client.post("/api/remotes", json=_leonardo_profile())
+        client.post("/api/remotes/leonardo/connect")
+        entry = client.post("/api/experiments", json={"name": "My Run", "config": _SNAPSHOT}).json()
+        board = client.app.state.progress = RecordingBoard()
+
+        resp = client.post(
+            "/api/jobs/submit", json={"profile_name": "leonardo", "config_id": entry["id"]}
+        )
+        assert resp.status_code == 202
+        sid = resp.json()["submission_id"]
+        for _ in range(100):
+            if client.get(f"/api/jobs/submissions/{sid}").json()["status"] != "pending":
+                break
+            time.sleep(0.01)
+
+    assert [e[2] for e in board.events if e[1] == "begin"] == ["stage-config", "crab-run"]
+    assert all(e[3] for e in board.events if e[1] == "end")
+    assert board.snapshot("leonardo") == []

@@ -13,11 +13,13 @@ import {
   driftLines,
   filterTree,
   hasProblem,
+  isRegistered,
   missingReason,
   modifiedPreview,
   needsAttention,
   relativeTime,
   shortSha,
+  usedUnregistered,
   wrapperTargets,
 } from "@/lib/wrappers";
 
@@ -62,21 +64,25 @@ describe("buildTree", () => {
   it("nests folders from the relpaths, with counts and problems", () => {
     const tree = buildTree(wrappers);
     expect(tree.count).toBe(5);
-    expect(tree.problems).toBe(2);
+    expect(tree.problems).toBe(1);
+    // Registered: the receipt, the PATH and the config ones; not the missing or the unloadable.
+    expect(tree.registered).toBe(3);
     expect(tree.wrappers.map((w) => w.relpath)).toEqual(["top.py"]);
     expect(tree.folders.map((f) => f.name)).toEqual(["blink", "g500"]);
 
     const blink = tree.folders[0];
     expect(blink.path).toBe("blink");
     expect(blink.count).toBe(3);
-    expect(blink.problems).toBe(2);
+    expect(blink.problems).toBe(1);
     expect(blink.wrappers.map((w) => w.relpath)).toEqual(["blink/pingpong.py"]);
 
     const alltoall = blink.folders[0];
     expect(alltoall.name).toBe("alltoall");
     expect(alltoall.path).toBe("blink/alltoall");
     expect(alltoall.count).toBe(2);
-    expect(alltoall.problems).toBe(1);
+    // A wrapper with no registered binary is not a problem; only one that cannot load is.
+    expect(alltoall.problems).toBe(0);
+    expect(alltoall.registered).toBe(1);
     // Direct files keep the catalog order.
     expect(alltoall.wrappers.map((w) => w.relpath)).toEqual([
       "blink/alltoall/b.py",
@@ -110,7 +116,7 @@ describe("filterTree", () => {
   it("keeps matching wrappers and their ancestor folders, case-insensitively", () => {
     const out = filterTree(tree, "ALLTOALL/B");
     expect(out.count).toBe(1);
-    expect(out.problems).toBe(1);
+    expect(out.problems).toBe(0);
     expect(out.folders.map((f) => f.path)).toEqual(["blink"]);
     expect(out.folders[0].count).toBe(1);
     expect(out.folders[0].wrappers).toEqual([]);
@@ -235,18 +241,27 @@ describe("drift", () => {
 });
 
 describe("binary helpers", () => {
-  it("flags wrappers that cannot load or have no binary", () => {
+  it("flags only wrappers that cannot load: no binary is not a problem", () => {
     expect(
       ["receipt", "path", "config", "missing", "error", "unknown"].map((s) =>
         hasProblem(entry("a/1.py", s)),
       ),
-    ).toEqual([false, false, false, true, true, true]);
+    ).toEqual([false, false, false, false, false, true]);
+  });
+
+  it("calls a wrapper registered when its binary is set in the config, a receipt or on PATH", () => {
+    expect(
+      ["receipt", "path", "config", "missing", "error", "unknown"].map((s) =>
+        isRegistered(entry("a/1.py", s)),
+      ),
+    ).toEqual([true, true, true, false, false, false]);
   });
 
   it("labels binary sources in plain words", () => {
     expect(binaryLabel(entry("a/1.py", "path"))).toBe("found on PATH");
     expect(binaryLabel(entry("a/1.py", "receipt"))).toBe("receipt");
-    expect(binaryLabel(entry("a/1.py", "missing"))).toBe("missing");
+    expect(binaryLabel(entry("a/1.py", "missing"))).toBe("not registered on this machine");
+    expect(binaryLabel(entry("a/1.py", "error"))).toBe("lookup failed");
     expect(binaryLabel(entry("a/1.py", "unknown"))).toBe("cannot load");
   });
 
@@ -271,40 +286,67 @@ describe("needsAttention", () => {
     entry("a/6.py", "path"),
   ];
 
-  it("splits the problem wrappers into broken, missing and lookup failed, in catalog order", () => {
+  it("splits the wrappers into broken, unregistered and lookup failed, in catalog order", () => {
     const out = needsAttention(wrappers);
     expect(out.broken.map((w) => w.relpath)).toEqual(["a/3.py"]);
     expect(out.missing.map((w) => w.relpath)).toEqual(["a/2.py", "a/5.py"]);
     expect(out.lookupFailed.map((w) => w.relpath)).toEqual(["a/4.py"]);
   });
 
-  it("counts only broken and missing wrappers, not failed lookups", () => {
-    expect(attentionCount(wrappers)).toBe(3);
-    expect(attentionCount([entry("a/4.py", "error"), entry("a/6.py", "path")])).toBe(0);
+  it("counts only the wrappers that cannot load", () => {
+    expect(attentionCount(wrappers)).toBe(1);
+    expect(attentionCount([entry("a/2.py", "missing"), entry("a/4.py", "error")])).toBe(0);
     expect(attentionCount([])).toBe(0);
   });
 });
 
+describe("usedUnregistered", () => {
+  const wrappers = [
+    entry("a/1.py", "receipt"),
+    entry("a/2.py", "missing"),
+    entry("a/3.py", "unknown"),
+    entry("a/4.py", "error"),
+    entry("a/5.py", "missing"),
+  ];
+
+  it("lists the unregistered wrappers a jobs file uses, in catalog order", () => {
+    expect(
+      usedUnregistered(wrappers, ["a/5.py", "a/2.py", "a/1.py"]).map((w) => w.relpath),
+    ).toEqual(["a/2.py", "a/5.py"]);
+  });
+
+  it("ignores unregistered wrappers nothing uses, and wrappers that are not unregistered", () => {
+    expect(usedUnregistered(wrappers, [])).toEqual([]);
+    expect(usedUnregistered(wrappers, ["a/1.py", "a/3.py", "a/4.py", "x/none.py"])).toEqual([]);
+  });
+});
+
 describe("missingReason", () => {
+  const looked = "not built with crab setup, not imported, not set in the config, not on PATH";
+
   it("names the executable the lookup was for", () => {
     expect(missingReason(entry("a/1.py", "missing", { executable: "amg" }))).toBe(
-      "no receipt, config entry or PATH match for amg",
+      `program amg not found (${looked})`,
     );
   });
 
   it("falls back to the benchmark id when there is no executable", () => {
     const noExe = entry("a/1.py", "missing", { executable: null, benchmark_id: "amg2" });
-    expect(missingReason(noExe)).toBe("no receipt, config entry or PATH match for amg2");
+    expect(missingReason(noExe)).toBe(`program amg2 not found (${looked})`);
   });
 
-  it("says how to fix a wrapper that has no receipt id (Import binary is not possible)", () => {
-    const fix = "no receipt id in this wrapper: set the app's binary in the experiment config";
+  it("says how to fix a wrapper that has no benchmark id (Import binary is not possible)", () => {
+    const fix =
+      "this wrapper has no benchmark id, so set the app's binary in the experiment config";
     const withExe = entry("a/1.py", "missing", { executable: "ib_send_lat", benchmark_id: null });
-    expect(missingReason(withExe)).toBe(
-      `no receipt, config entry or PATH match for ib_send_lat; ${fix}`,
-    );
+    expect(missingReason(withExe)).toBe(`program ib_send_lat not found (${looked}); ${fix}`);
     const neither = entry("a/1.py", "missing", { executable: null, benchmark_id: null });
-    expect(missingReason(neither)).toBe(`no receipt, config entry or PATH match; ${fix}`);
+    expect(missingReason(neither)).toBe(`program not found (${looked}); ${fix}`);
+  });
+
+  it("does not use the word receipt, which a newcomer has not met", () => {
+    const w = entry("a/1.py", "missing", { executable: null, benchmark_id: null });
+    expect(missingReason(w)).not.toMatch(/receipt/i);
   });
 });
 

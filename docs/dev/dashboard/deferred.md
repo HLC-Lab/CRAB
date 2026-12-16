@@ -7,7 +7,7 @@ into the [project roadmap](../roadmap.md) (or a work plan) with a date and reaso
 
 ADR-021 deferred overlaying the same use case across clusters and said it would be tracked here
 as a deferred feature — it never actually landed as a row below. Noted here only to close that
-loop, not because anything is still outstanding: plan 077 built the cross-cluster/cross-job
+loop, not because anything is still outstanding: the Compare work built the cross-cluster/cross-job
 Compare workbench (ADR-022), so this item is done, not deferred.
 
 ## Closed: per-run (not just per-experiment) failure status
@@ -29,7 +29,7 @@ succeeded. See ADR-023. Noted here only to close the loop the entry below origin
 | Remote `crab setup` from the UI (build/register benchmarks) | Interactive builds and module systems are risky remotely; v1 uses what is installed; the Wrappers section does not run `crab setup` | A later release ([roadmap 1.1](../roadmap.md)) |
 | Pre-submit validation against installed receipts, plus install-from-UI (recipes) and a manual "point at this binary" fallback for apps with no recipe (mirrors `crab setup`'s manual path entry) | Found via a real submit that silently produced an empty `srun` command for an uninstalled app (base class swallows the missing-binary case instead of erroring clearly) — a real gap. The Wrappers section shows where each binary is found and can save a receipt for a path you give it, but it does not check a run before submit and installs nothing | A later release ([roadmap 1.1](../roadmap.md)) |
 | Engine-side stopgap: `crab.wrappers.base.run_app()` raises a clear "benchmark not installed" error instead of silently returning `""` (which currently surfaces as Slurm's opaque `srun: fatal: No command given to execute.`) | Real fix is the pre-submit validation above (catches it before burning cluster allocation at all); this would only improve the error for whoever hits it before that lands. Also not a drop-in change: the launch call at `runner.py:280` has no local try/except, so raising here would abort the whole experiment immediately instead of the current per-run retry-and-log behavior — needs a deliberate look at that flow, not just a one-line fix | Worth doing, owner flagged it explicitly (2026-07-04) — pick up whenever the receipt validation work is being scoped, even as a smaller lead-in step |
-| Wrapper authoring/editing/upload in the browser | The Wrappers section summarises wrappers and shows the command that creates one; writing stays in the user's editor ([Wrappers in the web dashboard](../../using/dashboard-wrappers.md), [Writing a wrapper](../../extending/wrappers.md)) | Not planned |
+| Wrapper authoring/editing/upload in the browser | Editing a file in this laptop's `local/wrappers` is done (a plain text box; see [Wrappers in the web dashboard](../../using/dashboard-wrappers.md#editing-a-local-wrapper) and [ADR-047](decisions/adr-047-unregistered-wrappers-are-not-a-problem.md)). Creating a wrapper and uploading one are not: the Wrappers section shows the command that creates one, and a new file is written in the user's editor ([Writing a wrapper](../../extending/wrappers.md)) | Creating and uploading: not planned |
 | Background monitoring / notifications while the laptop is closed | Needs a persistent process the HPC will not host; against the no-daemon design | Low priority |
 | Editable presets from the UI | v1 reads presets; editing is a nice-to-have | Post-v1 |
 | Parameter sweeps / experiment matrices | Live in the SbatchMan campaign editor on the `sbatchman` partner branch, which is never merged back into this line ([ADR-028](decisions/adr-028-branch-model.md)); the product line has no sweeps | Not planned here |
@@ -68,7 +68,7 @@ succeeded. See ADR-023. Noted here only to close the loop the entry below origin
   for job logs/history (ADR-018) has the same unbounded-growth trade-off, for the same reason.
 - A real bug in `Transport.fetch_tree()` (asyncssh not creating the local destination's missing
   parent directories) shipped past unit tests because `SSHTransport`'s asyncssh boundary only
-  ever had fake-sftp-client coverage, only surfacing on a real cluster fetch (plan 065). Fixed,
+  ever had fake-sftp-client coverage, only surfacing on a real cluster fetch. Fixed,
   and a reusable real local loopback SSH+SFTP server (`tests/ssh_server.py`) now backs
   `SSHTransport.run()`/`write_file()`/`fetch_tree()`/`connect_ssh()` with genuine-connection
   tests instead of only fakes. Not yet retrofitted onto the higher `remoteops/` layer

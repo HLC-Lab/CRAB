@@ -1,8 +1,10 @@
 <script setup lang="ts">
-// The wrappers of one target that need attention: cannot load (red), binary missing (yellow,
-// with the Import binary form), and the grey, uncounted "lookup failed" line.
+// The wrappers of one target worth a look: the ones that cannot load (red, the only problem), a
+// quiet line about the ones that are not registered on this machine (normal; it expands to the
+// Import binary form) and the grey "lookup failed" line.
 import { computed, ref, watch } from "vue";
 import type { WrapperEntry, WrapperTarget, WrappersError } from "@/api/types";
+import ProgressLine from "@/components/ProgressLine.vue";
 import { canImport, missingReason, needsAttention } from "@/lib/wrappers";
 import ImportBinaryForm from "./ImportBinaryForm.vue";
 
@@ -15,15 +17,22 @@ const props = defineProps<{
 }>();
 
 const groups = computed(() => needsAttention(props.wrappers ?? []));
-const total = computed(() => groups.value.broken.length + groups.value.missing.length);
+const where = computed(() => (props.target.local ? "this machine" : props.target.label));
+const unregisteredLead = computed(() => {
+  const n = groups.value.missing.length;
+  const who = n === 1 ? "1 wrapper is" : `${n} wrappers are`;
+  return `${who} not registered on ${where.value}. That is normal.`;
+});
 
-// One Import binary form open at a time; the lookup-failed list is folded away.
+// One Import binary form open at a time; the unregistered and lookup-failed lists are folded away.
 const openRelpath = ref("");
+const showUnregistered = ref(false);
 const showLookup = ref(false);
 watch(
   () => props.target.id,
   () => {
     openRelpath.value = "";
+    showUnregistered.value = false;
     showLookup.value = false;
   },
 );
@@ -64,14 +73,16 @@ function firstLine(text: string | null): string {
 
 <template>
   <section class="attn">
-    <p v-if="error && !wrappers" class="error">{{ errorText(error) }}</p>
-    <p v-else-if="loading && !wrappers" class="quiet">Loading wrappers from {{ target.label }}…</p>
+    <p v-if="error && !wrappers" class="error" role="alert">{{ errorText(error) }}</p>
+    <template v-else-if="loading && !wrappers">
+      <p class="quiet">Loading wrappers from {{ target.label }}…</p>
+      <ProgressLine :cluster="target.id" />
+    </template>
 
     <template v-else-if="wrappers">
-      <h2 v-if="total">Needs attention on {{ target.label }}</h2>
+      <h2 v-if="groups.broken.length">Cannot load on {{ target.label }}</h2>
       <template v-else>
-        <h2>Nothing needs attention on {{ target.label }}</h2>
-        <p class="plain">Every wrapper loads and finds its binary.</p>
+        <h2>Every wrapper loads on {{ target.label }}</h2>
       </template>
 
       <div v-if="groups.broken.length" class="group">
@@ -90,29 +101,37 @@ function firstLine(text: string | null): string {
         </div>
       </div>
 
-      <div v-if="groups.missing.length" class="group">
-        <h3 class="warn">Binary missing</h3>
-        <template v-for="w in groups.missing" :key="w.relpath">
-          <div class="row">
-            <code class="rel">{{ w.relpath }}</code>
-            <span class="why">{{ missingReason(w) }}</span>
-            <button
-              v-if="canImport(w) && openRelpath !== w.relpath"
-              class="btn"
-              @click="openRelpath = w.relpath"
-            >
-              Import binary
-            </button>
-          </div>
-          <ImportBinaryForm
-            v-if="openRelpath === w.relpath"
-            :target="target.id"
-            :target-label="target.label"
-            :wrapper="w"
-            @done="openRelpath = ''"
-            @cancel="openRelpath = ''"
-          />
-        </template>
+      <div v-if="groups.missing.length" class="lookup">
+        <p>
+          {{ unregisteredLead }}
+          <button class="link" @click="showUnregistered = !showUnregistered">
+            {{ showUnregistered ? "Hide them" : "Show them" }}
+          </button>
+        </p>
+        <div v-if="showUnregistered" class="group">
+          <template v-for="w in groups.missing" :key="w.relpath">
+            <div class="row">
+              <code class="rel">{{ w.relpath }}</code>
+              <span class="why">{{ missingReason(w) }}</span>
+              <button
+                v-if="canImport(w) && openRelpath !== w.relpath"
+                class="btn"
+                :title="`Tell CRAB where this app's program is on ${target.label}`"
+                @click="openRelpath = w.relpath"
+              >
+                Import binary
+              </button>
+            </div>
+            <ImportBinaryForm
+              v-if="openRelpath === w.relpath"
+              :target="target.id"
+              :target-label="target.label"
+              :wrapper="w"
+              @done="openRelpath = ''"
+              @cancel="openRelpath = ''"
+            />
+          </template>
+        </div>
       </div>
 
       <div v-if="groups.lookupFailed.length" class="lookup">
@@ -143,9 +162,6 @@ h2 {
   font-size: var(--t-lg);
   margin-bottom: 0.75rem;
 }
-.plain {
-  color: var(--text2);
-}
 .quiet {
   color: var(--text3);
 }
@@ -160,9 +176,6 @@ h3 {
   font-size: 1em;
   font-weight: 700;
   margin-bottom: 0.25rem;
-}
-h3.warn {
-  color: var(--warn);
 }
 h3.bad {
   color: var(--danger);

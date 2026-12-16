@@ -1,7 +1,7 @@
 """Stage an authored config on the target machine before submitting it.
 
 The config JSON is written to a per-profile staging directory so
-``crab run <staged> -p <preset> --json`` can read it without
+``crab run <staged>`` can read it without
 inventing a separate upload mechanism. For an SSH profile that is
 ``<crab_dir>/.web_staging`` inside the existing CRAB checkout (``<remote_crab>/.crab_web_staging``
 when the profile names its own crab command, which has no checkout); for the
@@ -61,7 +61,10 @@ async def stage_config(
     """
     remote_dir = staging_dir(profile, settings)
     quoted_dir = remote_path_expr(remote_dir)
-    resolve_cmd = f"mkdir -p {quoted_dir} && cd {quoted_dir} && pwd"
+    # 700: the staged files hold the user's campaign, so no other account may read them.
+    # Best effort: in a shared checkout another account may own the folder, and chmod
+    # then fails; staging must still work, so only pwd decides the exit code.
+    resolve_cmd = f"mkdir -p {quoted_dir} && cd {quoted_dir} && (chmod 700 . ; pwd)"
     result = await transport.run(resolve_cmd, timeout=timeout)
     if not result.ok:
         raise RemoteCommandError(

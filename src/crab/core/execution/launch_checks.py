@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from crab.core.execution.placement import app_ppn, parse_ppn
+from crab.core.execution.placement import app_ppn
+from crab.core.execution.placement_parse import check_ppn_value, gpu_count_of, resolve_ppn
 from crab.core.execution.settings import LAUNCHER_KINDS, ExecutionSettings
 from crab.core.execution.tokens import has_token
 
@@ -65,22 +66,34 @@ def check_managed_directives(global_opts: dict[str, Any]) -> None:
                 )
 
 
-def check_ppn(options: dict[str, Any], where: str) -> None:
+def check_ppn(
+    options: dict[str, Any], where: str, settings: ExecutionSettings | None = None
+) -> None:
     """The `ppn` (ranks per node) of the global options, `local_options` or an app: a positive
-    integer or a `{var}` token. A missing one is fine."""
+    integer, a `gpus` or `gpus/N` form, or a `{var}` token. A missing one is fine.
+
+    With `settings`, the `gpus` forms are resolved against the preset topology's GPUs; without
+    one they are only syntax-checked.
+    """
     if "ppn" in options and not has_token(options["ppn"]):
         try:
-            parse_ppn(options["ppn"])
+            if settings is None:
+                check_ppn_value(options["ppn"])
+            else:
+                resolve_ppn(options["ppn"], gpu_count_of(settings))
         except ValueError as error:
             raise ValueError(f"{where}: {error}") from None
 
 
-def _app_ppns(apps: dict[str, Any], opts: dict[str, Any]) -> list[int]:
+def _app_ppns(
+    apps: dict[str, Any], opts: dict[str, Any], settings: ExecutionSettings | None = None
+) -> list[int]:
     """The effective ppn of each app; an app whose ppn is a `{var}` token is left out."""
+    gpus = gpu_count_of(settings) if settings is not None else None
     ppns = []
     for app in apps.values():
         try:
-            ppns.append(app_ppn(app, opts))
+            ppns.append(app_ppn(app, opts, gpus))
         except ValueError:
             continue
     return ppns
@@ -114,7 +127,9 @@ def check_preset_fit(
     problems = []
     if launcher == "srun" and local:
         problems.append("the srun launcher needs a Slurm preset")
-    if launcher == "direct" and ((numnodes or 1) > 1 or any(p > 1 for p in _app_ppns(apps, opts))):
+    if launcher == "direct" and (
+        (numnodes or 1) > 1 or any(p > 1 for p in _app_ppns(apps, opts, settings))
+    ):
         problems.append(
             "the direct launcher runs a single process; use ppn 1 and numnodes 1, "
             "or the mpirun launcher"

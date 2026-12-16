@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
+from crab.core.allocation.hostlist import expand_hostlist
 from crab.core.execution.scheduler.base import CancelResult, JobStatus, worker_command
 from crab.log import CrabLogger
 
@@ -16,6 +19,14 @@ from crab.log import CrabLogger
 # binary is absent and subprocess.CalledProcessError on a non-zero exit: both
 # are caught by the scheduler methods for graceful degradation. Injectable for tests.
 CommandRunner = Callable[[list[str]], str]
+
+# sinfo marks a node state with a trailing flag: `*` not responding, `~` power save,
+# `#` powering up, `!` pending, `%` reboot, `$` powered down, `@` powering down,
+# `^` powered up, `-` not responding for another reason. They do not change the state.
+_STATE_FLAGS = "*~#!%$@^-"
+# States (and their longer forms) whose nodes cannot host work. Compared on a lower-case
+# state with `_` and `-` removed, so `pow_dn`, `power_down` and `powered-down` all match `pow`.
+_UNUSABLE_PREFIXES = ("down", "drain", "drng", "fail", "maint", "resv", "unk", "boot", "pow")
 
 
 def _default_runner(cmd: list[str]) -> str:
@@ -177,6 +188,10 @@ class SlurmScheduler:
             # D. Apply (last write wins for user defaults, except protected)
             directives_map[key] = directive
 
+        # A job-level `exclusive: true` asks for the whole node; a user directive already has it.
+        if global_opts.get("exclusive") is True and "exclusive" not in directives_map:
+            directives_map["exclusive"] = "--exclusive"
+
         # 4. Rendering: the complete directive strings
         return [f"#SBATCH {v}" for v in directives_map.values()]
 
@@ -266,6 +281,47 @@ class SlurmScheduler:
         if not nodes:
             raise RuntimeError(f"`scontrol show hostnames {nodelist}` printed no hostname")
         return nodes
+
+    def topology_text(self) -> str | None:
+        """The cluster's switch tree from `scontrol show topology`, or None when unreadable.
+
+        A missing `scontrol`, a non-zero exit or empty output gives None: the engine then
+        falls back to the preset's `switches` map.
+        """
+        try:
+            text = self._run(["scontrol", "show", "topology"])
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return text if text.strip() else None
+
+    def node_free_times(self) -> dict[str, float]:
+        """The latest end time of the running jobs on each node, as POSIX timestamps.
+
+        Reads `squeue` for every user's running and completing jobs, expands each job's node
+        list and keeps the latest end time per host. Slurm prints `%e` as
+        `YYYY-MM-DDTHH:MM:SS` in local time, or `N/A`/`Unknown` when the job has no end yet:
+        those count as +infinity, so such a node is never the earliest free. A missing or
+        failing `squeue` gives an empty map, and the pre-submit pick keeps its old choice.
+        """
+        try:
+            output = self._run(["squeue", "-h", "-t", "R,CG", "-o", "%N|%e"])
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        free: dict[str, float] = {}
+        for line in output.splitlines():
+            hostlist, _, raw_end = line.partition("|")
+            hostlist = hostlist.strip()
+            if not hostlist:
+                continue
+            try:
+                hosts = expand_hostlist(hostlist)
+            except ValueError:
+                continue
+            end = _end_time(raw_end)
+            for host in hosts:
+                if host not in free or end > free[host]:
+                    free[host] = end
+        return free
 
     def status(self, ids: list[str]) -> list[JobStatus]:
         """The state of each job id, in input order.
@@ -375,3 +431,75 @@ class SlurmScheduler:
             pass  # partitions still useful without the node breakdown
 
         return result
+
+    def usable_nodes(self, partition: str | None = None) -> list[tuple[str, str]]:
+        """The nodes `sinfo` reports usable, with their states, idle first then mix.
+
+        Hostlists are expanded into their single nodes; a node `sinfo` lists twice keeps its
+        first row. Nodes in a down, drain, drng, fail, maint, resv, unk, boot or powered-down
+        state are left out. The rest keep their `sinfo` order within each state rank: idle
+        nodes first, then mix (some cores busy), then allocated and the other states.
+
+        Args:
+            partition: limits the listing to one partition; None asks every partition.
+
+        Raises:
+            OSError, subprocess.SubprocessError: `sinfo` is missing or exits non-zero; the caller
+                decides whether that is fatal (the pre-submit pick falls back to a note).
+        """
+        command = ["sinfo", "-h", "-N", "-o", "%N|%t"]
+        if partition:
+            command += ["-p", partition]
+        output = self._run(command)
+
+        seen: set[str] = set()
+        ranked: list[tuple[int, int, str, str]] = []
+        position = 0
+        for line in output.splitlines():
+            hostlist, _, raw_state = line.partition("|")
+            hostlist = hostlist.strip()
+            state = _clean_state(raw_state)
+            if not hostlist or not state:
+                continue
+            for host in expand_hostlist(hostlist):
+                if host in seen:
+                    continue
+                seen.add(host)
+                if not _is_usable_state(state):
+                    continue
+                ranked.append((_state_rank(state), position, host, state))
+                position += 1
+        ranked.sort()
+        return [(host, state) for _, _, host, state in ranked]
+
+
+def _end_time(raw: str) -> float:
+    """A squeue `%e` end time as a POSIX timestamp; an unknown end is +infinity."""
+    text = raw.strip()
+    if text.lower() in ("", "n/a", "unknown"):
+        return math.inf
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return math.inf
+
+
+def _clean_state(raw: str) -> str:
+    """A sinfo state without its trailing flag characters."""
+    return raw.strip().rstrip(_STATE_FLAGS).strip()
+
+
+def _is_usable_state(state: str) -> bool:
+    """Whether a node in this state can host a job (allocated can, run out later)."""
+    key = state.lower().replace("_", "").replace("-", "")
+    return not key.startswith(_UNUSABLE_PREFIXES)
+
+
+def _state_rank(state: str) -> int:
+    """Sort rank for a usable state: idle first, then mix, then everything else."""
+    key = state.lower()
+    if key == "idle":
+        return 0
+    if key == "mix":
+        return 1
+    return 2

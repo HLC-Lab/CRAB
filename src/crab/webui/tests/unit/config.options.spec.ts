@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  checkedToTri,
   cloneExperiment,
   emptyApp,
   emptyDraft,
@@ -11,6 +12,7 @@ import {
   hasLocalOverrides,
   optionsAreSet,
   toConfig,
+  triChecked,
   validateDraft,
 } from "@/lib/config";
 
@@ -256,5 +258,46 @@ describe("optionsAreSet", () => {
     const o = emptyOptions();
     o.launcherFlagsRaw = ["--bind-to", "core"];
     expect(optionsAreSet(o)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Global-pane checkboxes for retain_files and save_app_output: checked = the
+// default (key omitted) or an explicit true; unchecked = an explicit false.
+// ---------------------------------------------------------------------------
+describe("global checkbox mapping for the tri-state options", () => {
+  it("a fresh draft shows both checkboxes checked", () => {
+    const o = emptyOptions();
+    expect(triChecked(o.retainFiles)).toBe(true);
+    expect(triChecked(o.saveAppOutput)).toBe(true);
+  });
+
+  it("an explicit loaded true shows checked and an explicit false shows unchecked", () => {
+    const d = fromConfig({
+      global_options: { numnodes: "2", retain_files: true, save_app_output: false },
+      experiments: {},
+    });
+    expect(d.options.retainFiles).toBe("true");
+    expect(triChecked(d.options.retainFiles)).toBe(true);
+    expect(d.options.saveAppOutput).toBe("false");
+    expect(triChecked(d.options.saveAppOutput)).toBe(false);
+  });
+
+  it("unchecking writes false, re-checking restores the omitted default", () => {
+    const d = emptyDraft();
+    d.options.saveAppOutput = checkedToTri(false);
+    expect(d.options.saveAppOutput).toBe("false");
+    expect(toConfig(d).global_options.save_app_output).toBe(false);
+    d.options.saveAppOutput = checkedToTri(true);
+    expect(d.options.saveAppOutput).toBe("");
+    expect("save_app_output" in toConfig(d).global_options).toBe(false);
+  });
+
+  it("a loaded explicit true survives untouched as true", () => {
+    const d = fromConfig({
+      global_options: { numnodes: "2", save_app_output: true },
+      experiments: {},
+    });
+    expect(toConfig(d).global_options.save_app_output).toBe(true);
   });
 });

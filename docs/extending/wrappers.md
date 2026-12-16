@@ -3,7 +3,7 @@
 A wrapper is a Python file that tells CRAB how to launch one application and how to turn its
 output into measurements. It is the only piece strictly required to support a new application.
 Wrappers are shared: one wrapper per application means everyone who runs it parses its output the
-same way. This page describes version 1 of the wrapper contract
+same way. The wrapper contract described here is version 1
 ([ADR-031](../dev/dashboard/decisions/adr-031-wrapper-contract-v1.md)).
 
 ## Start from the scaffold
@@ -17,6 +17,11 @@ The wrapper is created in the shared wrappers folder (the first folder of `CRAB_
 `wrappers/` in the checkout). Use `--local` to create it in `local/wrappers/` instead, which is
 git-ignored and meant for private or in-progress wrappers, or `--dir <folder>` for any other
 folder.
+
+To have a language model draft the wrapper, give it the file
+[WRAPPER-SKILL.md](https://raw.githubusercontent.com/HLC-Lab/crab-wrappers/main/WRAPPER-SKILL.md)
+of crab-wrappers and a real output of the application. The file walks the model through these
+same steps, from the output to a wrapper that passes `crab wrappers test --strict`.
 
 The web dashboard lists the wrappers of this laptop and of each connected cluster, and its New
 wrapper button shows this command: see [Wrappers in the web
@@ -75,6 +80,7 @@ class app(base):
 | `read_data()` | Returns a list of rows, one dict per sample, holding every key and every metric and nothing else. The application's output is in `self.stdout` and `self.stderr`. |
 | `executable` | Program name found on `PATH` when neither the config nor a receipt gives a binary. |
 | `benchmark_id` | Name of the [receipt](receipts.md) that records where the binary lives. |
+| `launcher_hint` | Optional: `"srun"` or `"mpirun"`, for a program that only works with that launcher (for example an MPI build that dies in `MPI_Init` under `srun`). Default `""`: the preset's launcher. The launcher is the first of: the receipt's `launcher_override`, the experiment's `launcher` option, this hint, the preset's `launcher`. An `srun` hint is ignored under a local preset. Any other value makes the experiment fail at setup with an error naming the app. |
 | `get_extra_artifacts()` | Optional: paths or glob patterns, relative to `self.run_dir`, of files to keep with the results. |
 
 When the output is not what you expect, raise an exception. CRAB checks every result against
@@ -88,6 +94,8 @@ real measurements.
 With `keys`, convergence is computed separately for every key value: in the example, the latency
 of each message size has to converge on its own. In the CSV, the key columns come right after
 `run_id` and `msg_size`, followed by one `<app>_<metric>_<unit>` column per metric.
+A key cannot be named `run_id`, `msg_size`, `_group` or `_sample`: those columns are written by
+CRAB, and a wrapper that declares one fails every run with a message naming the reserved names.
 
 ### Correctness checks
 
@@ -153,10 +161,11 @@ that names neither is not checked. An empty command from `run_app()` fails the e
 ## Files the application writes
 
 Each app runs in its own working directory, `<experiment>/run_<n>/app_<id>/`, available to the
-wrapper as `self.run_dir`, so co-running apps never overwrite each other's files. `read_data()` may
+wrapper as `self.run_dir`, so co-running apps never overwrite each other's files. `read_data()` can
 read files there as well as stdout. Files listed by `get_extra_artifacts()` are copied to
 `<experiment>/artifacts/run_<n>/app_<id>/` after every run, including failed ones, so they survive
-`retain_files: false`.
+`retain_files: false`. CRAB also saves each app's stdout and stderr, separately, as
+`<experiment>/logs/run_<n>/app_<id>.out` and `.err`.
 
 ## Testing with real samples
 
@@ -178,7 +187,7 @@ crab parse myapp/myapp.py output.txt --args "-n 4" --json
 crab parse myapp/myapp.py samples/<case>/stdout.txt --check samples/<case>/expected.json
 ```
 
-`case.json`'s `set` holds extra config keys for the wrapper (see below); `crab parse` takes them as
+`case.json`'s `set` holds extra config keys for the wrapper (see [Custom configuration keys](#custom-configuration-keys)); `crab parse` takes them as
 `--set key=value`.
 
 ## Custom configuration keys

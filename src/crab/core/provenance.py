@@ -86,7 +86,10 @@ def _execution_block(settings: ExecutionSettings, nodes: list[str]) -> dict[str,
 
 
 def build_provenance(
-    config: dict[str, Any], nodes: list[str], settings: ExecutionSettings | None = None
+    config: dict[str, Any],
+    nodes: list[str],
+    settings: ExecutionSettings | None = None,
+    layout: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     wrappers_dir = _wrappers_dir()
     commit = _git(wrappers_dir, "rev-parse", "HEAD")
@@ -118,6 +121,8 @@ def build_provenance(
     }
     if settings is not None:
         provenance["execution"] = _execution_block(settings, nodes)
+    if layout is not None:
+        provenance["layout"] = layout
     return provenance
 
 
@@ -126,10 +131,16 @@ def write_provenance(
     config: dict[str, Any],
     nodes: list[str],
     settings: ExecutionSettings | None = None,
+    layout: dict[str, Any] | None = None,
 ) -> None:
-    """Write `<job_dir>/crab_run.json` for this job (with its `execution` block given settings)."""
+    """Write `<job_dir>/crab_run.json` for this job (with its `execution` block given settings).
+
+    `layout` is the job's node layout record (requested groups, placed hosts, verdict and
+    switch facts); it is written as the top-level `layout` block when given.
+    """
+    data = build_provenance(config, nodes, settings, layout)
     with open(os.path.join(job_dir, "crab_run.json"), "w") as f:
-        json.dump(build_provenance(config, nodes, settings), f, indent=2)
+        json.dump(data, f, indent=2)
 
 
 def _update_run_json(job_dir: str, mutate: Callable[[dict[str, Any]], bool]) -> None:

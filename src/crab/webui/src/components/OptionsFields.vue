@@ -3,7 +3,13 @@
 // the passed OptionsDraft in place. Reused for global_options and, later, for an
 // experiment's local_options overrides. Blank/("default") fields are not emitted.
 import { computed } from "vue";
-import { LAUNCHER_KINDS, type OptionsDraft, type TriBool } from "@/lib/config";
+import {
+  LAUNCHER_KINDS,
+  checkedToTri,
+  triChecked,
+  type OptionsDraft,
+  type TriBool,
+} from "@/lib/config";
 
 type Group = "convergence" | "output" | "advanced";
 const props = defineProps<{
@@ -46,10 +52,18 @@ const outformatDisplay = computed({
     o.value.outformat = v;
   },
 });
-const retainFilesDisplay = computed({
-  get: () => (isGlobal.value && o.value.retainFiles === "true" ? "" : o.value.retainFiles),
-  set: (v: TriBool) => {
-    o.value.retainFiles = v;
+// Global pane: both options default to on, so each is a checkbox (see triChecked).
+// Per-experiment pane: the tri-state selects below stay.
+const keepRunFiles = computed({
+  get: () => triChecked(o.value.retainFiles),
+  set: (v: boolean) => {
+    o.value.retainFiles = checkedToTri(v);
+  },
+});
+const saveAppOutput = computed({
+  get: () => triChecked(o.value.saveAppOutput),
+  set: (v: boolean) => {
+    o.value.saveAppOutput = checkedToTri(v);
   },
 });
 
@@ -92,13 +106,11 @@ const flagsText = computed({
             <option v-if="!isGlobal" value="false">no, only flagged metrics</option>
           </select>
         </label>
-        <label
+        <label title="Confidence-interval significance level."
           >Alpha <input v-model="o.alpha" placeholder="0.05" />
-          <small>Confidence-interval significance level.</small>
         </label>
-        <label
+        <label title="CI width must fall below beta times the mean."
           >Beta <input v-model="o.beta" placeholder="0.05" />
-          <small>CI width must fall below beta times the mean.</small>
         </label>
       </div>
     </section>
@@ -113,14 +125,37 @@ const flagsText = computed({
             <option v-if="!isGlobal" value="csv">csv</option>
           </select>
         </label>
-        <label
-          >Retain files
-          <select v-model="retainFilesDisplay">
-            <option value="">{{ isGlobal ? "yes" : "(inherit)" }}</option>
-            <option value="false">no, delete scratch files</option>
-            <option v-if="!isGlobal" value="true">yes</option>
-          </select>
-        </label>
+        <template v-if="isGlobal">
+          <div class="wide checks">
+            <label class="check">
+              <input v-model="keepRunFiles" type="checkbox" />
+              Keep run files
+            </label>
+            <label class="check">
+              <input v-model="saveAppOutput" type="checkbox" />
+              Save app output
+            </label>
+            <small>Check one run's size before a large job.</small>
+          </div>
+        </template>
+        <template v-else>
+          <label
+            >Keep run files
+            <select v-model="o.retainFiles">
+              <option value="">(inherit)</option>
+              <option value="true">yes</option>
+              <option value="false">no, delete scratch files</option>
+            </select>
+          </label>
+          <label
+            >Save app output
+            <select v-model="o.saveAppOutput">
+              <option value="">(inherit)</option>
+              <option value="true">yes</option>
+              <option value="false">no, do not save</option>
+            </select>
+          </label>
+        </template>
         <label class="wide">Tags <input v-model="o.tags" placeholder="none" /></label>
       </div>
     </section>
@@ -152,7 +187,7 @@ const flagsText = computed({
             :placeholder="flagsKept ? '(kept as loaded)' : 'none'"
             aria-label="Launcher flags"
           />
-          <small>Replaces the preset's flags for this launcher; leave empty for none.</small>
+          <small>Replaces the preset's flags for this launcher.</small>
         </div>
       </div>
     </section>
@@ -189,7 +224,8 @@ label.wide,
 .wide {
   grid-column: 1 / -1;
 }
-.flags {
+.flags,
+.checks {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
