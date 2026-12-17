@@ -17,7 +17,8 @@
         "topology": {
             "gpu_vendor": "nvidia",
             "nic_env": "UCX_NET_DEVICES",
-            "numa": { "0": "0-39", "1": "40-79" },
+            "numa": { "0": "0-39,80-119", "1": "40-79,120-159" },
+            "physical": { "0": "0-39", "1": "40-79" },
             "gpus": [
                 { "numa": 0 },
                 { "numa": 0 },

@@ -148,7 +148,11 @@ def test_the_gpu_topology_has_8_gpus_and_16_ports() -> None:
     assert len(topology.gpus) == 8
     assert [gpu.numa for gpu in topology.gpus] == [0, 0, 0, 0, 1, 1, 1, 1]
     assert len(topology.nics) == 16
-    assert topology.numa == {0: tuple(range(40)), 1: tuple(range(40, 80))}
+    assert topology.numa == {
+        0: tuple(range(40)) + tuple(range(80, 120)),
+        1: tuple(range(40, 80)) + tuple(range(120, 160)),
+    }
+    assert topology.physical == {0: tuple(range(40)), 1: tuple(range(40, 80))}
 
 
 def test_each_gpus_nearest_ports_are_its_f0_f1_pair() -> None:
