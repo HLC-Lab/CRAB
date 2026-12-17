@@ -302,3 +302,15 @@ def test_the_layout_meets_the_lab_pods_without_slurm(config: dict[str, Any], set
     leaf = {name: switches[resolution.groups[name][0]] for name in resolution.groups}
     assert leaf["B"] == leaf["C"]
     assert leaf["A"] != leaf["B"]
+
+
+def test_the_pinned_variant_differs_only_in_its_layout(config: dict[str, Any], settings: Any) -> None:
+    pinned = json.loads((NPLB / "nplb-3node-110-114-116.json").read_text())
+    assert pinned["experiments"] == config["experiments"]
+    rest = {k: v for k, v in pinned["global_options"].items() if k != "layout"}
+    assert rest == {k: v for k, v in config["global_options"].items() if k != "layout"}
+    errors, _warnings = check_config_problems(pinned, settings)
+    assert errors == []
+    layout = parse_layout(pinned["global_options"]["layout"], "global_options")
+    hosts = {name: group.hosts for name, group in layout.groups.items()}
+    assert hosts == {"A": ("node110",), "B": ("node114",), "C": ("node116",)}
