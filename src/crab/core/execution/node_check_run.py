@@ -144,7 +144,9 @@ def run_node_check(
     command = (
         f"{shlex.quote(sys.executable)} -m crab.core.execution.node_check {shlex.quote(spec_path)}"
     )
-    line = launch_line(launcher_for(launcher_spec), Placement(nodes, 1), command)
+    # bind_none: without it mpirun binds a lone task per node to one core (Open MPI 4 binds np <= 2 to a
+    # core), and the check would then report the apps' other cores as not allowed to the job.
+    line = launch_line(launcher_for(launcher_spec), Placement(nodes, 1, bind_none=True), command)
     argv = ["bash", "-c", f"timeout {CHECK_TIMEOUT_S} {line}"]
     log: list[str] = []
     for attempt in range(1, attempts + 1):

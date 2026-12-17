@@ -480,3 +480,12 @@ def test_a_note_that_is_not_text_is_kept_as_its_text(tmp_path: Path) -> None:
         topology, apps("n1", "n2"), SRUN, str(tmp_path), fake, notes=sink, sleep=fake.pauses.append
     )
     assert sink == ["n1: 3"]
+
+
+def test_under_mpirun_the_check_task_is_not_bound_so_it_sees_every_core_of_the_job(
+    tmp_path: Path,
+) -> None:
+    fake = FakeLauncher(answer("n1") + "\n" + answer("n2") + "\n")
+    mpirun = LauncherSpec("mpirun", ("mpirun",), "openmpi4", (), ())
+    check(fake, mpirun, tmp=tmp_path)
+    assert " --bind-to none " in fake.argv[2]
