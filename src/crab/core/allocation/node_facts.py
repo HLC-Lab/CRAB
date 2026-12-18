@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 
 from crab.core.allocation.fabric import NodeProfile
-from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
+from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist, natural_key
 
 # State buckets in display order.
 STATE_BUCKETS = ("idle", "mixed", "allocated", "reserved", "drained", "down", "off", "other")
@@ -20,7 +20,6 @@ STATE_BUCKETS = ("idle", "mixed", "allocated", "reserved", "drained", "down", "o
 SINFO_FIELDS = 7
 
 _FLAG_CHARS = "*~#!%$@^-+"
-_DIGITS = re.compile(r"(\d+)")
 _PAREN = re.compile(r"\([^)]*\)")
 
 _BUCKET_BY_NAME = {
@@ -160,7 +159,7 @@ def _build_profiles(
     groups: dict[tuple[_Hardware, tuple[str, ...]], list[str]] = {}
     for host, record in hardware.items():
         groups.setdefault((record, tuple(sorted(partitions[host]))), []).append(host)
-    ordered = sorted(groups.items(), key=lambda item: _natural_key(min(item[1], key=_natural_key)))
+    ordered = sorted(groups.items(), key=lambda item: natural_key(min(item[1], key=natural_key)))
     profiles: list[NodeProfile] = []
     for index, ((record, parts), hosts) in enumerate(ordered):
         profiles.append(
@@ -232,13 +231,3 @@ def _split_gres(raw: str) -> list[str]:
             start = i + 1
     items.append(raw[start:])
     return [item.strip() for item in items if item.strip()]
-
-
-def _natural_key(text: str) -> tuple[tuple[int, int | str], ...]:
-    """Sort key that orders digit runs by value, so ``node2`` precedes ``node10``."""
-    parts: list[tuple[int, int | str]] = []
-    for piece in _DIGITS.split(text):
-        if not piece:
-            continue
-        parts.append((1, int(piece)) if piece.isdigit() else (0, piece))
-    return tuple(parts)

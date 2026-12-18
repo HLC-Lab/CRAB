@@ -8,17 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
+from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist, natural_key
 from crab.core.allocation.topology import TopologyFacts
 
 FABRIC_VERSION = 1
-
-_DIGITS = re.compile(r"(\d+)")
 
 
 @dataclass(frozen=True)
@@ -131,7 +128,7 @@ def fabric_from_facts(
     switch_places: dict[str, set[int]] = {}
     switch_parent: dict[str, str | None] = {}
     switch_hosts: dict[str, list[str]] = {}
-    ordered_hosts = sorted(chain_map, key=_natural_key)
+    ordered_hosts = sorted(chain_map, key=natural_key)
     for host in ordered_hosts:
         chain = chain_map[host]
         for position, switch in enumerate(chain):
@@ -164,7 +161,7 @@ def fabric_from_facts(
             )
         )
     # switch_hosts lists are in natural host order, so [0] is each switch's first host.
-    raw_groups.sort(key=lambda group: (group.level, _natural_key(switch_hosts[group.id][0])))
+    raw_groups.sort(key=lambda group: (group.level, natural_key(switch_hosts[group.id][0])))
 
     placed = set(chain_map)
     profile_hosts = _profile_hosts(profiles)
@@ -311,15 +308,6 @@ def _profile_hosts(profiles: Sequence[NodeProfile]) -> list[str]:
 
 def _unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(items))
-
-
-def _natural_key(text: str) -> tuple[tuple[int, int | str], ...]:
-    parts: list[tuple[int, int | str]] = []
-    for piece in _DIGITS.split(text):
-        if not piece:
-            continue
-        parts.append((1, int(piece)) if piece.isdigit() else (0, piece))
-    return tuple(parts)
 
 
 def _require(d: dict[str, Any], key: str, where: str) -> Any:

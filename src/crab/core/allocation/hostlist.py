@@ -16,6 +16,8 @@ _BRACKET = re.compile(r"^(.*?)\[([^\[\]]+)\](.*)$", re.DOTALL)
 _RANGE = re.compile(r"^(\d+)-(\d+)(?::(\d+))?$")
 # A host name: its prefix, last run of digits, and suffix (no digits after the run).
 _HOST = re.compile(r"^(.*?)(\d+)(\D*)$")
+# Digit runs, kept by split() so natural_key can compare them as numbers.
+_DIGIT_RUNS = re.compile(r"(\d+)")
 
 
 def expand_hostlist(s: str) -> list[str]:
@@ -165,3 +167,13 @@ def _format_run(start: int, first: str, end: int, width: int) -> str:
     if start == end:
         return first
     return f"{first}-{end:0{width}d}"
+
+
+def natural_key(text: str) -> tuple[tuple[int, int | str], ...]:
+    """Sort key that orders digit runs by value, so ``node2`` precedes ``node10``."""
+    parts: list[tuple[int, int | str]] = []
+    for piece in _DIGIT_RUNS.split(text):
+        if not piece:
+            continue
+        parts.append((1, int(piece)) if piece.isdigit() else (0, piece))
+    return tuple(parts)
