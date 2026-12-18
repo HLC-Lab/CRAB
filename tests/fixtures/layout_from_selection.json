@@ -1,0 +1,716 @@
+{
+  "cases": [
+    {
+      "name": "cells23: one leaf is a switch label",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004]",
+          "form": "leaf"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 4,
+            "switch": "switch1"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: two leaves of one cell are near",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004]",
+          "form": "leaf"
+        },
+        {
+          "name": "B",
+          "hostlist": "node[0011-0014]",
+          "form": "leaf"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 4,
+            "switch": "switch1"
+          },
+          "B": {
+            "nodes": 4,
+            "switch": "switch2"
+          }
+        },
+        "switches": {
+          "switch2": {
+            "from": "switch1",
+            "distance": "near"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: two cells are far",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004]",
+          "form": "leaf"
+        },
+        {
+          "name": "B",
+          "hostlist": "node[0181-0184]",
+          "form": "leaf"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 4,
+            "switch": "switch1"
+          },
+          "B": {
+            "nodes": 4,
+            "switch": "switch2"
+          }
+        },
+        "switches": {
+          "switch2": {
+            "from": "switch1",
+            "distance": "far"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: three leaves get a near and a far rule from the first label",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004]",
+          "form": "leaf"
+        },
+        {
+          "name": "B",
+          "hostlist": "node[0011-0014]",
+          "form": "leaf"
+        },
+        {
+          "name": "C",
+          "hostlist": "node[0181-0184]",
+          "form": "leaf"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 4,
+            "switch": "switch1"
+          },
+          "B": {
+            "nodes": 4,
+            "switch": "switch2"
+          },
+          "C": {
+            "nodes": 4,
+            "switch": "switch3"
+          }
+        },
+        "switches": {
+          "switch2": {
+            "from": "switch1",
+            "distance": "near"
+          },
+          "switch3": {
+            "from": "switch1",
+            "distance": "far"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: two sets on one leaf share a label",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0002]",
+          "form": "leaf"
+        },
+        {
+          "name": "B",
+          "hostlist": "node[0005-0006]",
+          "form": "leaf"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 2,
+            "switch": "switch1"
+          },
+          "B": {
+            "nodes": 2,
+            "switch": "switch1"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: a shared label and a second leaf",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0002]",
+          "form": "leaf"
+        },
+        {
+          "name": "B",
+          "hostlist": "node[0005-0006]",
+          "form": "leaf"
+        },
+        {
+          "name": "C",
+          "hostlist": "node[0011-0012]",
+          "form": "leaf"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 2,
+            "switch": "switch1"
+          },
+          "B": {
+            "nodes": 2,
+            "switch": "switch1"
+          },
+          "C": {
+            "nodes": 2,
+            "switch": "switch2"
+          }
+        },
+        "switches": {
+          "switch2": {
+            "from": "switch1",
+            "distance": "near"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: a whole cell is within near",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0180]",
+          "form": "within"
+        }
+      ],
+      "forms": [
+        [
+          "within",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 180,
+            "within": "near"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: two leaves of one cell are within near",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004,0011-0014]",
+          "form": "within"
+        }
+      ],
+      "forms": [
+        [
+          "within",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 8,
+            "within": "near"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: two sets in two cells, each within near",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004,0011-0014]",
+          "form": "within"
+        },
+        {
+          "name": "B",
+          "hostlist": "node[0191-0194,0201-0204]",
+          "form": "within"
+        }
+      ],
+      "forms": [
+        [
+          "within",
+          "pin",
+          "count"
+        ],
+        [
+          "within",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 8,
+            "within": "near"
+          },
+          "B": {
+            "nodes": 8,
+            "within": "near"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: a set across two cells can only be pinned",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004,0181-0184]",
+          "form": "pin"
+        }
+      ],
+      "forms": [
+        [
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 8,
+            "hosts": [
+              "node0001",
+              "node0002",
+              "node0003",
+              "node0004",
+              "node0181",
+              "node0182",
+              "node0183",
+              "node0184"
+            ]
+          }
+        }
+      },
+      "notes": [
+        "Group \"A\" pins these hosts, so the file only works on this cluster."
+      ]
+    },
+    {
+      "name": "cells23: a set across two cells can be counted",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004,0181-0184]",
+          "form": "count"
+        }
+      ],
+      "forms": [
+        [
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 8
+          }
+        }
+      },
+      "notes": [
+        "Group \"A\" keeps only the node count: its placement is dropped."
+      ]
+    },
+    {
+      "name": "cells23: one leaf can still be pinned",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004]",
+          "form": "pin"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 4,
+            "hosts": [
+              "node0001",
+              "node0002",
+              "node0003",
+              "node0004"
+            ]
+          }
+        }
+      },
+      "notes": [
+        "Group \"A\" pins these hosts, so the file only works on this cluster."
+      ]
+    },
+    {
+      "name": "cells23: a leaf set and a within set",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004]",
+          "form": "leaf"
+        },
+        {
+          "name": "B",
+          "hostlist": "node[0191-0194,0201-0204]",
+          "form": "within"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "within",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 4,
+            "switch": "switch1"
+          },
+          "B": {
+            "nodes": 8,
+            "within": "near"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "cells23: a within set, a pinned set and a counted set",
+      "fabric": "cells23",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "node[0001-0004,0011-0014]",
+          "form": "within"
+        },
+        {
+          "name": "B",
+          "hostlist": "node[0181-0182]",
+          "form": "pin"
+        },
+        {
+          "name": "C",
+          "hostlist": "node[0361-0364]",
+          "form": "count"
+        }
+      ],
+      "forms": [
+        [
+          "within",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 8,
+            "within": "near"
+          },
+          "B": {
+            "nodes": 2,
+            "hosts": [
+              "node0181",
+              "node0182"
+            ]
+          },
+          "C": {
+            "nodes": 4
+          }
+        }
+      },
+      "notes": [
+        "Group \"B\" pins these hosts, so the file only works on this cluster.",
+        "Group \"C\" keeps only the node count: its placement is dropped."
+      ]
+    },
+    {
+      "name": "lab4: a flat fabric allows a label, a pin and a count",
+      "fabric": "lab4",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "lab[01-02]",
+          "form": "leaf"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 2,
+            "switch": "switch1"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "lab4: two sets on the one leaf share a label",
+      "fabric": "lab4",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "lab[01-02]",
+          "form": "leaf"
+        },
+        {
+          "name": "B",
+          "hostlist": "lab[03-04]",
+          "form": "leaf"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ],
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 2,
+            "switch": "switch1"
+          },
+          "B": {
+            "nodes": 2,
+            "switch": "switch1"
+          }
+        }
+      },
+      "notes": []
+    },
+    {
+      "name": "lab4: all four nodes pinned",
+      "fabric": "lab4",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "lab[01-04]",
+          "form": "pin"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 4,
+            "hosts": [
+              "lab01",
+              "lab02",
+              "lab03",
+              "lab04"
+            ]
+          }
+        }
+      },
+      "notes": [
+        "Group \"A\" pins these hosts, so the file only works on this cluster."
+      ]
+    },
+    {
+      "name": "lab4: counted",
+      "fabric": "lab4",
+      "sets": [
+        {
+          "name": "A",
+          "hostlist": "lab[01-03]",
+          "form": "count"
+        }
+      ],
+      "forms": [
+        [
+          "leaf",
+          "pin",
+          "count"
+        ]
+      ],
+      "layout": {
+        "groups": {
+          "A": {
+            "nodes": 3
+          }
+        }
+      },
+      "notes": [
+        "Group \"A\" keeps only the node count: its placement is dropped."
+      ]
+    }
+  ]
+}
