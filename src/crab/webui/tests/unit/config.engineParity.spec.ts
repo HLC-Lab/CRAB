@@ -5,10 +5,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cloneLayout,
   fromConfig,
   fromLayout,
   fromSbatch,
   toConfig,
+  toLayout,
   toSbatch,
   validateDraft,
   validateLayout,
@@ -283,6 +285,37 @@ describe("layout rules (core/allocation/layout.py parse_layout, core/config_chec
     expect(layoutIssues({ groups: { a: { nodes: 1 } }, order: "interleaved", stride: 0 })).toEqual([
       "layout.stride must be an integer of at least 1.",
     ]);
+  });
+
+  it("keeps a group's within key and writes it back", () => {
+    const raw = { groups: { a: { nodes: 4, within: "near" } } };
+    expect(fromLayout(raw).groups[0].within).toBe("near");
+    expect(fromLayout(raw).groups[0].rest).toEqual({});
+    expect(toLayout(fromLayout(raw))).toEqual(raw);
+  });
+
+  it("checks within like parse_layout: it must be near and stands alone", () => {
+    expect(layoutIssues({ groups: { a: { nodes: 2, within: "near" } } })).toEqual([]);
+    expect(layoutIssues({ groups: { a: { nodes: 2, within: "far" } } })).toEqual([
+      "layout.groups.a.within must be near.",
+    ]);
+    expect(layoutIssues({ groups: { a: { nodes: 2, within: "near", switch: "s1" } } })).toEqual([
+      "layout.groups.a.within cannot be combined with switch: a switch label already keeps the group on one leaf.",
+    ]);
+    expect(layoutIssues({ groups: { a: { nodes: 1, within: "near", hosts: ["n1"] } } })).toEqual([
+      "layout.groups.a.within cannot be combined with hosts.",
+    ]);
+  });
+
+  it("refuses within in an experiment layout", () => {
+    expect(layoutIssues({ groups: { a: { nodes: 2, within: "near" } } }, true)).toEqual([
+      "layout.groups.a.within is only allowed in global_options; nodes are picked before submit.",
+    ]);
+  });
+
+  it("drops within from a layout copied into an experiment", () => {
+    const copy = cloneLayout(fromLayout({ groups: { a: { nodes: 2, within: "near" } } }), true);
+    expect(toLayout(copy)).toEqual({ groups: { a: { nodes: 2 } } });
   });
 
   it("refuses a cores value outside disjoint and shared", () => {

@@ -118,6 +118,10 @@ export function validateLayout(
         issues.push(
           `${at}${path}.switch is only allowed in global_options; nodes are picked before submit.`,
         );
+      if (g.within.trim())
+        issues.push(
+          `${at}${path}.within is only allowed in global_options; nodes are picked before submit.`,
+        );
       if (g.hosts.trim())
         issues.push(
           `${at}${path}.hosts is only allowed in global_options; an experiment layout re-splits the job's nodes.`,
@@ -144,6 +148,15 @@ export function validateLayout(
       if (g.switch !== "" && !g.switch.trim())
         issues.push(`${at}${path}.switch must be a non-empty switch label.`);
       const hosts = hostsList(g.hosts);
+      const within = g.within.trim();
+      if (within) {
+        if (within !== "near") issues.push(`${at}${path}.within must be near.`);
+        else if (g.switch.trim())
+          issues.push(
+            `${at}${path}.within cannot be combined with switch: a switch label already keeps the group on one leaf.`,
+          );
+        else if (hosts.length) issues.push(`${at}${path}.within cannot be combined with hosts.`);
+      }
       if (hosts.length) {
         if (share) issues.push(`${at}${path}.hosts cannot be combined with share.`);
         const dup = hosts.find((host, index) => hosts.indexOf(host) !== index);

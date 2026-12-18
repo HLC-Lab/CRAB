@@ -111,6 +111,7 @@ export interface LayoutGroupDraft {
   nodes: string;
   share: string;
   switch: string; // job only; switch label for the group
+  within: string; // job only; "near" keeps the group in one cell; "" = absent
   hosts: string; // job only; comma or whitespace separated host names
   rest: Record<string, unknown>; // unknown group keys, preserved untouched
 }
@@ -128,7 +129,16 @@ export interface LayoutDraft {
 }
 
 export function emptyLayoutGroup(name = ""): LayoutGroupDraft {
-  return { name, measure: "nodes", nodes: "", share: "", switch: "", hosts: "", rest: {} };
+  return {
+    name,
+    measure: "nodes",
+    nodes: "",
+    share: "",
+    switch: "",
+    within: "",
+    hosts: "",
+    rest: {},
+  };
 }
 
 export function emptyLayout(): LayoutDraft {
@@ -156,6 +166,7 @@ export function cloneLayout(l: LayoutDraft, stripJobOnly = false): LayoutDraft {
       nodes: g.nodes,
       share: g.share,
       switch: stripJobOnly ? "" : g.switch,
+      within: stripJobOnly ? "" : g.within,
       hosts: stripJobOnly ? "" : g.hosts,
       rest: { ...g.rest },
     })),
@@ -213,6 +224,7 @@ function layoutGroupEntry(g: LayoutGroupDraft): Record<string, unknown> {
   if (g.nodes.trim()) entry.nodes = numOrToken(g.nodes);
   if (g.share.trim()) entry.share = numOrToken(g.share);
   if (g.switch.trim()) entry.switch = g.switch.trim();
+  if (g.within.trim()) entry.within = g.within.trim();
   const hosts = hostsList(g.hosts);
   if (hosts.length) entry.hosts = hosts;
   return entry;
@@ -257,10 +269,11 @@ export function fromLayout(raw: unknown): LayoutDraft {
       if (v.share != null) g.share = String(v.share);
       if (v.nodes == null && v.share != null) g.measure = "share";
       if (v.switch != null) g.switch = String(v.switch);
+      if (v.within != null) g.within = String(v.within);
       if (Array.isArray(v.hosts)) g.hosts = v.hosts.map((h) => String(h)).join(", ");
       else if (v.hosts != null) g.hosts = String(v.hosts);
       for (const [k, val] of Object.entries(v)) {
-        if (!["nodes", "share", "switch", "hosts"].includes(k)) g.rest[k] = val;
+        if (!["nodes", "share", "switch", "within", "hosts"].includes(k)) g.rest[k] = val;
       }
       return g;
     });
