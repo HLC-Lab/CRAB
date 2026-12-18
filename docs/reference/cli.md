@@ -34,7 +34,7 @@ crab run [-p PRESET] [--log-level LEVEL] [--json] [--only KEYS] [--idle-wait MIN
 | `--log-level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. Any other value counts as `INFO`. | `INFO` |
 | `--json` | Print the submit result as JSON on stdout: `job_id`, `data_dir` and `system`. Logs go to stderr. | off |
 | `--only` | Comma-separated experiment keys of the config to run. The other experiments are skipped. A key the config does not have is an error. | the whole config |
-| `--idle-wait` | Minutes to wait for every node picked by a switch layout to be idle before submitting. `0` submits at once. When the wait runs out, CRAB submits on the nodes that free first; a waited-on job still pending after two minutes is cancelled and picked again. | the layout's `idle_wait` (60 minutes when the layout uses switch labels, 0 otherwise) |
+| `--idle-wait` | Minutes to wait for the nodes picked by a job-level `layout` with switch labels to be idle before submitting. `0` submits at once. Only Slurm layouts with switch labels wait; a layout with no switch labels submits at once. When the wait runs out, CRAB submits on the nodes that free first; a job still `PENDING` two minutes after submit is cancelled and picked again within the same wait. | the layout's `idle_wait` (60 minutes when the layout uses switch labels, 0 otherwise) |
 
 ```bash
 crab run examples/local/sequential_barrier.json -p local
@@ -49,10 +49,11 @@ See [Running an experiment](../using/running.md).
 
 ## `crab validate`
 
-Runs the checks `crab run` makes before it submits, without submitting and without touching the
-scheduler: the config's `schema_version` and the engine's config checks (option values, allocation,
-ppn, launcher, wrapper paths). With `-p`, the config is also checked against what that preset can
-run (the scheduler, the launcher and the number of hosts).
+Runs the checks `crab run` makes before it submits, without submitting: the config's
+`schema_version` and the engine's config checks (option values, `layout`, `ppn`, launcher,
+wrapper paths). With `-p`, the config is also checked against what that preset can run (the
+scheduler, the launcher and the number of hosts), and under a Slurm preset a `layout` with switch
+labels reports the nodes it would pick, or why it cannot meet them.
 
 ```bash
 crab validate [-p PRESET] [--json] <config.json>

@@ -9,7 +9,7 @@ the framework (presets, receipts, wrappers, the orchestrator/worker dance) falls
 | | System-independent | System-dependent |
 |---|---|---|
 | Question it answers | *What do I want to run and measure?* | *How does this cluster build and launch it?* |
-| Examples | which applications, their arguments, node allocation, scheduling, how many runs, what to collect | binary locations, module loads, launcher (`srun`/`mpirun`), CPU pinning, Slurm account/partition, environment variables |
+| Examples | which applications, their arguments, node layout, scheduling, how many runs, what to collect | binary locations, module loads, launcher (`srun`/`mpirun`), CPU pinning, Slurm account/partition, environment variables |
 | Where it lives | the experiment config (`*.json`) and the parsing logic inside a wrapper | presets (the shared files in the crab-wrappers clone, patched per machine by your own override files) and receipts (`local/receipts/*.json`) |
 | Travels between machines? | Yes: commit it, share it, reproduce it anywhere | No: it describes one specific system |
 | Who provides it | the person designing the benchmark study | configured once per cluster (and per build) |
@@ -17,9 +17,9 @@ the framework (presets, receipts, wrappers, the orchestrator/worker dance) falls
 ## Why the split exists
 
 Because the two halves change for completely different reasons. Your *experiment* ("run an
-all-to-all victim against a Graph500 aggressor on 8 nodes, 50/50 partitioned, until the bandwidth
-converges") is a scientific question. It does not change when you move from one supercomputer to
-another. But *how* that experiment is realized (`srun` vs `mpirun`, which modules to load, where
+all-to-all victim against a Graph500 aggressor on 8 nodes, split 50/50 between two groups, until
+the bandwidth converges") is a scientific question. It does not change when you move from one
+supercomputer to another. But *how* that experiment is realized (`srun` vs `mpirun`, which modules to load, where
 the compiled binary sits, how to pin ranks to cores) changes completely between machines.
 
 Keeping them separate buys you two things:
@@ -58,7 +58,7 @@ When you bring CRAB to a new cluster, you adapt three things, and only these thr
 
 ## The system-independent pieces
 
-1. The experiment config (`*.json`): applications, arguments, node allocation, scheduling
+1. The experiment config (`*.json`): applications, arguments, node layout, scheduling
    (victims and aggressors), convergence targets, and what data to collect. This is the file you
    write for each study. See the [Configuration schema](../reference/configuration.md).
 2. Wrappers (`wrappers/*.py`): the per-application adapters. A wrapper's *parsing logic*

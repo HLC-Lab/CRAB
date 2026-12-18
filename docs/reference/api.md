@@ -45,7 +45,7 @@ override are marked override.
 | `get_launcher_override` | `(self) -> str` | Returns the receipt's `launcher_override`. |
 | `run_app` | `(self) -> str` | The launch command: `resolve_binary() + " " + self.args`. Override it to build the whole command yourself. |
 | `set_output` | `(self, stdout, stderr)` | Called by CRAB; decodes streams into `self.stdout` / `self.stderr`. |
-| `set_nodes` | `(self, node_list)` | Called by CRAB after allocation. |
+| `set_nodes` | `(self, node_list)` | Called by CRAB after the node layout is assigned. |
 | `get_bench_name` | `(self) -> str` | override (optional): a display name. |
 | `get_bench_input` | `(self) -> str` | override (optional): a human label for the input (e.g. message size). Not read by the engine. |
 

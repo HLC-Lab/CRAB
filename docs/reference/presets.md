@@ -56,6 +56,7 @@ shares, which is now an engine default (see [Special tokens](#special-tokens)).
 | `extends` | string | The name of a preset to start from: this preset is that preset's resolved form, changed by the fields written here. See [`extends`](#extends). |
 | `notes` | array of strings | Short remarks about the cluster, printed by `crab presets show` and carried by `crab info --json`. The crab-wrappers guide asks for at most 3 one-line entries in a shared preset. |
 | `topology` | object | The GPUs, NICs and NUMA domains of one node type. See [`topology`](#topology). |
+| `switches` | object | Host name to leaf switch label, such as `"node001": "switch1"`. Used for `layout` switch labels when the scheduler gives no switch tree. See [`switches`](#switches). |
 
 The execution fields, which say how this machine schedules and launches work, are listed next. A
 key that appears in neither table stops CRAB with an error that lists the allowed keys. The resolved
@@ -160,6 +161,30 @@ before the first run of such an experiment, and `crab probe --check`, compare a 
 Keep hostnames out of a shared preset. A variant for another node type (a GPU partition next to a
 CPU one) is a preset of its own that `extends` the base and writes its own `topology`.
 
+## `switches`
+
+`switches` maps a host name to the leaf switch label it sits under:
+
+```json
+"switches": {
+  "node001": "switch1",
+  "node002": "switch1",
+  "node003": "switch2",
+  "node004": "switch2"
+}
+```
+
+A `layout` group's `switch` key uses these labels (see [Switch labels](configuration.md#switch-labels)).
+Under Slurm, CRAB reads the switch tree from the scheduler first and falls back to this map when
+the scheduler has no tree or the tree does not list every job node. Under a local preset the map
+is the only source. Hosts with the same label share a leaf switch; hosts with different labels are
+on different leaves. The map is flat, so it supports a `near` rule between different labels but no
+`far` rule: `far` needs the scheduler's switch tree. Without a source, a layout with switch labels
+is refused with a message naming what is missing; plain counts and orders still work.
+
+The map is recorded in the job's `execution.json`. A map with an empty host, an empty label or a
+value that is not a string is refused when the preset loads.
+
 ## The srun launcher
 
 `<ranks>` is the app's `ppn` times the number of hosts. `<flags>` are the preset's
@@ -219,7 +244,7 @@ in the app's standard output.
 An application with neither `cpus` nor shared cores gets no binding flag, and `mpirun` uses its
 own default. `<flags>` are the preset's `launchers.mpirun.flags`, or the config's
 `launcher_flags` when it sets them, and come last. Inside a Slurm job the host list stays within
-the allocation.
+the job's nodes.
 
 Forwarded variables. Open MPI only sends the variables it is told to. For each launch CRAB
 names, as far as they are set in the environment the application starts in:

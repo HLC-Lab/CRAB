@@ -1,7 +1,7 @@
 # ADR-007 · The editor standardizes allocations on named partitions
 
 - **Date:** 2026-07-02
-- **Status:** superseded in part by ADR-050
+- **Status:** superseded by [ADR-050](adr-050-node-layout-groups-and-switch-labels.md) (2026-12-18): the editor now edits `layout` groups and per-app `on`, which replace `allocation` and `partition`.
 
 ## Context
 

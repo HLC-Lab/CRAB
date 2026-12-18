@@ -10,7 +10,7 @@ the file names point to where.
 
 A [job](../glossary.md#job) is one `crab run`. It holds one or more
 [experiments](../glossary.md#experiment), and the worker executes them one after the other, in
-sorted key order. An experiment is a fixed set of applications with a fixed allocation, repeated.
+sorted key order. An experiment is a fixed set of applications with a fixed node layout, repeated.
 One repetition is a [run](../glossary.md#run): every app of the experiment starts once, the run
 lasts until its apps are done, and CRAB then collects the output of the apps that have
 `collect: true`.
@@ -124,12 +124,14 @@ exited non-zero, so a collected app with a timed or `f` end produces no samples.
 combination before the run starts.
 
 Placement and sharing. CRAB gives each app a list of nodes before the job starts, from the
-`allocation` block: contiguous blocks (`linear`), round-robin (`interleaved`), a shuffled list
-(`random`, with a `seed` you give or one CRAB draws and records), named partitions, or `shared`, where every app gets
-all the nodes and the apps compete inside each node. An app with `start: "sN"` runs on the nodes
-of the app it waits for, unless it names another partition. Each app has its own `ppn`, and can
-have its own core list (`cpus`). With `shared`, `cores` says whether apps keep to disjoint cores or
-can overlap. The launcher binds ranks as the [configuration
+`layout` block: named groups with `nodes` or `share`, placed linearly, interleaved (with
+`stride`), randomly (with a `seed` you give or one CRAB draws and records), or by switch label
+with `near` or `far` rules. Apps pick groups with `on`; an app without `on` gets every group. Apps
+whose groups overlap share those nodes and compete inside each node; `layout.cores` says whether
+they keep to disjoint cores or can overlap. An app with `start: "sN"` runs on the nodes of the app
+it waits for, transitively, and cannot set `on`. Without a layout, each chain head gets an even,
+disjoint, linear block of the job's nodes. Each app has its own `ppn`, and can have its own core
+list (`cpus`). The launcher binds ranks as the [configuration
 reference](../reference/configuration.md#shared-nodes) describes. Under `srun` and `mpirun` the hosts of each app are in
 its launch line in `crab_run.json`.
 
@@ -176,10 +178,11 @@ Every job folder holds the inputs and the identity of the code that produced the
   file's path and SHA-256. Its `execution` block holds the scheduler, hosts and launcher, and with
   `mpirun` in dialect `auto` the dialect found and the first line of `mpirun --version`. Its
   `launches` block holds each app's first launch line, `ppn`, `env` and `nics`. Its `allocations`
-  block holds each experiment's allocation mode, its seed when the layout was random, and each
-  app's nodes.
+  block holds each experiment's layout mode, its seed when the layout was random, and each
+  app's nodes. A job-level layout also writes a top-level `layout` block with the requested and
+  achieved placement.
 - `bindings_app_<i>.log` holds the launcher's report of how it bound the ranks.
-- `metadata.csv` holds the run counts and status of each experiment, and the allocation seed when
+- `metadata.csv` holds the run counts and status of each experiment, and the layout seed when
   there is one.
 
 With these a reader can tell which CRAB and which wrappers ran, on which nodes, with which launch
@@ -201,9 +204,9 @@ lines. To rerun a study, keep the job folder or its `config.json`.
 - No application-side record. `crab_run.json` identifies CRAB and the wrapper files. It does
   not store the application's binary checksum or build, the loaded modules (under Slurm they are
   in `crab_job.sh`), or what other jobs sent over the network during the run.
-- Placement varies between jobs. Slurm decides which nodes a job gets, and a `random` allocation
-  without a `seed` draws a new one for each experiment. CRAB records the seed, so you can repeat
-  a layout by setting that `seed` and running on the same node list. Compare experiments of the
-  same job when you can, because they share one node list.
+- Placement varies between jobs. Slurm decides which nodes a job gets, and a `layout` with
+  `order: "random"` and no `seed` draws a new one for each experiment. CRAB records the seed, so
+  you can repeat a layout by setting that `seed` and running on the same node list. Compare
+  experiments of the same job when you can, because they share one node list.
 - Experiments are sequential. Differences between experiments include any drift of the system
   over the job's duration.

@@ -54,7 +54,7 @@ Both derive from the selected [preset](#preset).
 ### Experiment
 
 A named unit of work within a [job](#job): a set of [applications](#application) launched together
-under one node allocation and schedule, repeated across [runs](#run) until
+under one node [layout](#layout) and schedule, repeated across [runs](#run) until
 [convergence](#convergence). A single config can define multiple experiments (the `experiments`
 block), executed one after another by the [worker](#worker).
 
@@ -75,6 +75,13 @@ from a `hostfile`) as `"name"` or `"name:cores"`. A job uses the first `numnodes
 order. Under Slurm there is no host list: Slurm picks the nodes. See
 [Running without Slurm](using/running-without-slurm.md).
 
+### Group
+
+A named set of nodes in a [layout](#layout), under `layout.groups`. Each group gives `nodes` (a
+count) or `share` (a percentage of the nodes left after fixed groups), and can add a
+[switch label](#switch-label) or literal `hosts`. Apps name groups in `on`; apps naming the same
+group run on its nodes. Chained apps inherit their head's groups.
+
 ### Job
 
 The top-level container: a single `crab run` invocation: one config file, submitted as one
@@ -91,6 +98,14 @@ kind, and `launchers.srun` and `launchers.mpirun` hold its command and flags. A
 `launcher_hint`, for a benchmark that needs a different launcher than the preset's. The receipt beats
 the experiment's `launcher` option, which beats the hint.
 
+### Layout
+
+The optional `layout` block in `global_options` (or an experiment's `local_options`) that maps
+the job's nodes to apps: named [groups](#group) with a count or share, optional switch labels and
+fixed hosts, an `order` (`linear`, `interleaved` or `random`), `cores`, `strict` and `idle_wait`.
+An app picks groups with `on`. Without a layout, each chain head gets an even, disjoint, linear
+block of the job's nodes. See [Layout](reference/configuration.md#layout).
+
 ### Orchestrator
 
 The first execution phase (`Engine._run_orchestrator`), running on the login node. It prepares the
@@ -99,16 +114,9 @@ benchmarks itself. It hands off to the [worker](#worker). See [Architecture](con
 
 ### Partition
 
-**Two unrelated meanings.** Do not confuse them:
-
-1. CRAB allocation partition: a named group of nodes defined in `allocation.partitions`, such as
-   `"victim"` and `"aggressor"`. Each app references its partition by name via the `partition` field
-   (→ `partition_id`).
-2. Slurm partition: a queue/resource pool on the cluster, requested via an `sbatch` directive
-   like `--partition=boost_usr_prod`.
-
-When this documentation says "partition" unqualified in a CRAB allocation context, it means the
-first. In `sbatch_directives` or preset Slurm flags, it means the second.
+A Slurm queue or resource pool on the cluster, requested with `--partition=<name>` in
+`sbatch_directives` or the preset's `sbatch`. CRAB's own node groups were once called partitions;
+they are [groups](#group) in a [layout](#layout) now.
 
 ### ppn
 
@@ -164,13 +172,21 @@ What runs the [job](#job) itself, chosen by the preset's `scheduler` field. `slu
 (no Slurm needed). It is separate from the [launcher](#launcher), which starts each application
 inside the job.
 
-### Shared mode
+### Shared nodes
 
-An [allocation](reference/configuration.md#shared-nodes) with `mode: "shared"`, in which every
-[application](#application) of a scope gets all of its nodes, so the apps run at the same time on
-the same hosts. Its `cores` key, `"disjoint"` (the default) or `"shared"`, says whether they run
-on separate cores or can compete for the same ones. Apps that run this way are said to
-co-run.
+When two or more [apps](#application) of one experiment run at the same time on the same nodes,
+because their `on` groups overlap (or they set no `on`, so each gets every group), they co-run
+there. The layout's `cores` key, `"disjoint"` (the default) or `"shared"`, says whether they run
+on separate cores or compete for the same ones. See
+[Shared nodes](reference/configuration.md#shared-nodes).
+
+### Switch label
+
+A string in a group's `switch` key, such as `"switch1"`, that stands for a leaf switch, not a
+device name. The same label means one leaf, different labels mean different leaves, and no label
+means anywhere. Optional `layout.switches` rules set `near` or `far` between two labels. CRAB
+reads switch facts from the scheduler's switch tree, else from a preset's `switches` map (host to
+leaf label). See [Switch labels](reference/configuration.md#switch-labels).
 
 ### Target
 

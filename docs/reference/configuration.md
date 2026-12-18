@@ -59,11 +59,11 @@ is refused before anything runs, with a hint to run `crab update`.
 !!! note "Checked before anything runs"
     Values CRAB would otherwise misread are errors before the job starts: `convergeall`,
     `retain_files`, `save_app_output` and `collect` must be `true` or `false` (the strings `"true"` and `"false"` are
-    accepted too), `outformat` must be `csv`, allocation `mode`s must be one of `linear`,
-    `interleaved`, `random` or `shared`, and every app needs a `path`. The allocation keys used before
-    the nested `allocation` block (`allocationmode`, `partitionsplit`, `partitionlayout`,
-    `allocationsplit`) are refused with the equivalent form; see
-    [Allocation fields](#allocation-fields).
+    accepted too), `outformat` must be `csv`, `layout` must be a valid block with its `groups`,
+    `order`, `cores` and other keys (see [Layout](#layout)), and every app needs a `path`.
+    `allocation` in `global_options` or an experiment's `local_options`, the app key `partition`,
+    and the old flat allocation keys (`allocationmode`, `partitionsplit`, `partitionlayout`,
+    `allocationsplit`) are refused with the equivalent `layout` form; see [Layout](#layout).
 
     The launcher options and the preset are checked too. These are errors:
 
@@ -79,7 +79,7 @@ is refused before anything runs, with a hint to run `crab update`.
 
     `sbatch_directives` on a `local` preset only log a warning: the local scheduler ignores them.
 
-    Some other patterns only get a warning in the log: an allocation split that sums to less than
+    Some other patterns only get a warning in the log: layout group shares that sum to less than
     100, an app with `collect: true` and an `end` of `"f"` or a number (see
     [`end`](#the-apps-block)), `numnodes`, `walltime` or `sbatch_directives` inside an
     experiment's `local_options`, and any experiment key other than `description`,
@@ -97,11 +97,11 @@ Settings applied to the whole run. An experiment can override most of these in i
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `numnodes` | int | required | Total nodes: allocated for the Slurm job, or the first `numnodes` hosts of a local preset. |
+| `numnodes` | int | required; sum of `layout.groups` when every group gives `nodes` | Total nodes: allocated for the Slurm job, or the first `numnodes` hosts of a local preset. When every group in `global_options.layout` gives `nodes`, it is optional and defaults to their sum; with a `share` group it is required. |
 | `ppn` | int | `1` | Ranks per node, for every app that does not set its own. Drives the launcher's total task count. See [Ranks per node](#ranks-per-node-ppn). |
 | `name` | string | `""` | Human-readable run name; prefixes the output directory (`<name>_<timestamp>`). |
 | `datapath` | string | `<CRAB_ROOT>/data` | Root directory for results. `~` and `$VAR` are expanded; a relative path is relative to CRAB's home (the repository root in a checkout), not to the folder you run `crab` from. |
-| `allocation` | object | `{"mode":"linear"}` | Node-to-app mapping strategy. See [Allocation](#allocation-fields). |
+| `layout` | object | none | Named node groups and where their hosts sit, plus `order`, `cores` and switch rules. Without any layout, each chain head gets an even, disjoint, linear block of nodes. See [Layout](#layout). |
 | `minruns` | int | `10` | Minimum successful runs before convergence is checked. A failed run does not count. |
 | `maxruns` | int | `20` | Hard cap on runs, failed ones included. |
 | `timeout` | float | `1200.0` | Wall-clock budget for the experiment, in seconds. |
@@ -143,7 +143,7 @@ be set in three places; the most specific one wins, and without any the app gets
 So a victim with one rank per node can share its nodes with an aggressor that runs several:
 
 ```json
-"global_options": { "numnodes": "4", "ppn": "1", "allocation": { "mode": "shared" } },
+"global_options": { "numnodes": "4", "ppn": "1", "layout": { "groups": { "all": { "nodes": 4 } } } },
 "experiments": {
   "pair": {
     "apps": {
@@ -169,113 +169,206 @@ What is recorded. The `ppn` column of `metadata.csv` holds the experiment's valu
 the job's `crab_run.json`, under `launches`, so the results show what each app ran with; see
 [What a run records about its launches](../using/running-without-slurm.md#what-a-run-records-about-its-launches).
 
-### Allocation fields
+### Layout
 
-All allocation config lives under a single `allocation` key. The minimal form is:
+A `layout` block in `global_options` names node groups, places their hosts and maps apps to them.
+Without a `layout` anywhere, each chain head gets an even, disjoint, linear block of the job's
+nodes, in app order: with 4 nodes and three apps where app 1 starts after app 0, apps 0 and 1 get
+the first 2 nodes and app 2 gets the last 2. An app that would get 0 nodes is refused.
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `groups` | object | required | Named node sets, group name to group object. Each group gives exactly one of `nodes` or `share`, and optionally `switch` or `hosts`. |
+| `switches` | object | `{}` | Distance rules between switch labels, label to `{ "from": "<label>", "distance": "near" | "far" }`. See [Switch labels](#switch-labels). |
+| `order` | string | `"linear"` | How groups get hosts when no group has a switch label: `"linear"` (contiguous blocks in group order), `"interleaved"` (round-robin), or `"random"` (shuffled node list, then linear). |
+| `seed` | int | none | Integer seed for the shuffle with `order: "random"`; allowed only there. Without it CRAB draws one for each experiment and records it. See [Repeating a random layout](#repeating-a-random-layout). |
+| `stride` | int | `1` | Nodes per turn with `order: "interleaved"`, at least 1; allowed only there. |
+| `cores` | string | `"disjoint"` | How co-running apps on shared nodes use cores: `"disjoint"` or `"shared"`. See [Shared nodes](#shared-nodes). |
+| `strict` | bool | `true` | When a switch label, distance rule or fixed host is not met: `true` refuses the job before any experiment runs; `false` runs on the best placement and records the gap. |
+| `idle_wait` | number | `60` with switch labels, `0` otherwise | Minutes to wait for the nodes picked by a switch layout to be idle before submitting. `crab run --idle-wait` overrides it for one run. Only a Slurm job whose layout uses switch labels waits. |
+
+A group object has these keys:
+
+| Key | Meaning |
+|-----|---------|
+| `nodes` | Positive integer number of nodes for the group. |
+| `share` | Percentage greater than 0 and at most 100. Groups with `nodes` are taken first; `share` groups split the nodes left by the largest-remainder method. Shares sum to at most 100; a sum under 100 logs a warning and leaves the remaining nodes idle. Give exactly one of `nodes` or `share`, not both. |
+| `switch` | Switch label of the group, a non-empty string such as `"switch1"`; see [Switch labels](#switch-labels). |
+| `hosts` | List of literal host names for the group. Use with `nodes` (its length must equal `nodes`), not with `share`. The group gets those hosts, and a host the job does not have is an unmet rule; this ties the config to those host names. |
+
+When every group uses `nodes`, `numnodes` is optional and defaults to their sum; when given it
+must equal the sum. When any group uses `share`, `numnodes` is required and the shares split it
+after the fixed groups.
+
+Apps pick groups with `on`, a non-empty list of group names from the layout, without repeats. The
+app gets the hosts of its groups in the order it names them, without duplicates. An app without
+`on` gets every group. Apps whose groups overlap share those nodes, and CRAB treats them as
+co-running on them. `on` without a layout is refused, as is `on` on an app that starts after
+another (`start: "sN"`): a chained app inherits the nodes and groups of its head, transitively.
+
+Two apps on disjoint halves:
 
 ```json
-"allocation": { "mode": "linear" }
-```
-
-`mode` sets how nodes are distributed:
-
-| Value | Behaviour |
-|-------|-----------|
-| `"linear"` (default) | Each app (or partition) gets a contiguous block of nodes. |
-| `"interleaved"` | Nodes are dealt round-robin; supports an optional `stride` (default `1`). |
-| `"random"` | Node list is shuffled (with `seed`, or a seed CRAB draws), then split linearly. |
-| `"shared"` | Every app gets all the nodes, so the apps run together on the same hosts. See [Shared nodes](#shared-nodes). |
-
-`split` is the percentage share per app (omit for an equal split). An app that runs on another
-app's nodes (a chained app, see [Scheduling](#scheduling-start-and-end)) takes no share: give one
-value per remaining app, in app order.
-
-```json
-"allocation": { "mode": "linear", "split": [60, 40] }
-```
-
-Partitioned allocation: add a `partitions` key to split nodes into named groups. Each app then declares which group it belongs to via its `partition` field:
-
-```json
-"allocation": {
-  "mode": "interleaved",
-  "partitions": {
-    "victim":    { "share": 50 },
-    "aggressor": { "share": 50 }
+{
+  "global_options": {
+    "numnodes": "8",
+    "layout": {
+      "groups": { "victim": { "share": 60 }, "aggressor": { "share": 40 } }
+    }
+  },
+  "experiments": {
+    "pair": {
+      "apps": {
+        "0": { "path": "blink/alltoall/alltoall_comm_only.py", "on": ["victim"] },
+        "1": { "path": "blink/alltoall/alltoall_man.py", "on": ["aggressor"] }
+      }
+    }
   }
 }
 ```
 
-- `share` is a percentage. Either all partitions specify `share` (values must not sum to more than 100; a smaller sum leaves the other nodes idle) or none do (equal split).
-- The top-level `mode` controls how the partition node-blocks are laid out relative to each other.
-- If a partition contains multiple apps, an inner `mode` and `split` can be added inside the partition entry for intra-partition placement.
-- A chained app with no `partition`, or with the same one as the app it waits for, runs on that app's nodes and is not counted as a member of the partition.
+Two apps sharing all nodes, each with its own cores (set `cores: "shared"` to let them overlap):
 
-Mode extras:
+```json
+{
+  "global_options": {
+    "numnodes": "4",
+    "layout": {
+      "groups": { "all": { "nodes": 4 } },
+      "cores": "disjoint"
+    }
+  },
+  "experiments": {
+    "co_run": {
+      "apps": {
+        "0": { "path": "blink/alltoall/alltoall_comm_only.py", "collect": true, "end": "" },
+        "1": { "path": "blink/alltoall/alltoall_man.py", "end": "f", "ppn": 7 }
+      }
+    }
+  }
+}
+```
 
-| Extra key | Used with | Meaning |
-|-----------|-----------|---------|
-| `stride` | `"interleaved"` | Nodes assigned per turn (default `1`). |
-| `seed` | `"random"` | Integer seed for the shuffle. Omit it and CRAB draws a new seed for each experiment and records it; see [Repeating a random layout](#repeating-a-random-layout). |
+Both apps omit `on`, so both get the `all` group.
+
+A victim and an aggressor sharing one node across two switches: group A sits on `switch1`, groups
+B and C on `switch2`, and each app takes A plus one of the others.
+
+```json
+{
+  "global_options": {
+    "numnodes": "3",
+    "layout": {
+      "groups": {
+        "A": { "nodes": 1, "switch": "switch1" },
+        "B": { "nodes": 1, "switch": "switch2" },
+        "C": { "nodes": 1, "switch": "switch2" }
+      },
+      "switches": { "switch2": { "from": "switch1", "distance": "near" } },
+      "strict": true
+    }
+  },
+  "experiments": {
+    "shared_node": {
+      "apps": {
+        "0": { "path": "blink/alltoall/alltoall_comm_only.py", "on": ["A", "B"] },
+        "1": { "path": "blink/alltoall/alltoall_man.py", "end": "f", "on": ["A", "C"] }
+      }
+    }
+  }
+}
+```
+
+App 0 gets the A and B hosts, app 1 gets the A and C hosts, so they co-run on the one node of A.
+Both apps get two nodes, and the distance rule places `switch2` next to `switch1`; see
+[Switch labels](#switch-labels).
+
+### Experiment-level layout
+
+An experiment can set `local_options.layout` to re-split the job's nodes for that experiment. That
+layout replaces `global_options.layout` when there is one (the merge is shallow) and sizes its
+groups from the job's `numnodes`. It takes `groups` with `nodes` or `share`, `order`, `seed`,
+`stride`, `cores` and `strict`. It refuses `switches`, `idle_wait`, a group's `switch` and a
+group's `hosts`, with a message that says they are only allowed in `global_options`: those pick
+which cluster hosts the job gets, and nodes are picked once before submit. App `on` names groups
+of the experiment's own layout.
+
+### Switch labels
+
+A group's `switch` is an abstract label, not a device name. The same label means one leaf switch,
+different labels mean different leaves, and a group with no label can sit anywhere. A group with
+`hosts` names fixed hosts instead; they must be in the job's node list. Among placements that
+satisfy the rules, CRAB picks the most compact: leaves under the lowest shared switch first.
+Groups with no label take the remaining hosts, nearest to the labelled leaves.
+
+`switches` holds optional distance rules between two labels:
+
+| Key | Values |
+|-----|--------|
+| `from` | A label used by a group. |
+| `distance` | `"near"` asks for two leaves one switch apart; `"far"` asks for the fabric's largest distance, at least 2. |
+
+Every label named in a rule must be used by some group, and the two labels of a rule must differ.
+Without a rule, CRAB still prefers the nearest valid placement. A distance the fabric cannot
+offer is refused with `strict: true` (the default), or accepted with `strict: false`, which runs on
+the best placement and records why the request was not met.
+
+Switch facts come from the scheduler's switch tree (`scontrol show topology` under Slurm), when it
+lists every job node, else from the preset's [`switches` map](presets.md#switches). Without either,
+a layout with switch labels is refused with a message naming the missing source; counts and
+orders still work. A preset map holds only leaf labels, so different labels are one switch apart:
+it supports `near`, not `far`.
+
+Under Slurm, a job-level layout with switch labels picks its hosts before submit from the usable
+nodes, idle ones first and otherwise the hosts that free first, and submits an explicit
+`--nodelist`. A `--nodelist` or `--switches` written in `sbatch_directives` leaves the choice to
+Slurm. At job start CRAB maps the hosts the job got back to groups by the same rule and checks
+the labels. A group with `hosts` gets those hosts when the job has them; a host the job lacks is
+an unmet rule.
 
 ### Repeating a random layout
 
 Without a `seed`, CRAB draws one for each experiment when it sets the experiment up, uses it for
 the shuffle, and records it. A `seed` you give is used as given. All the runs of an experiment use
-the same layout: the allocation is computed once per experiment, not once per run.
-
-With `partitions`, the top-level seed shuffles the partition blocks when the top-level `mode` is
-`"random"`. A partition whose own `mode` is `"random"` takes its own `seed`, or a drawn one when it
-has none.
+the same layout: it is computed once per experiment, not once per run.
 
 The seed and each app's nodes are in the job's `crab_run.json`, under `allocations`, and the run
 log prints them (`Allocation: random, seed 123456`, then one `App <id>: <nodes>` line per app); see
 [`crab_run.json`](../using/results.md#crab_runjson). The `seed` column of `metadata.csv` holds the
-top-level seed. To repeat a layout, put the recorded seed into the config and run on the same node
-list:
+experiment's random-layout seed. To repeat a layout, put the recorded seed into the experiment's
+`layout` and run on the same node list:
 
 ```json
-"allocation": { "mode": "random", "seed": 123456 }
+"layout": { "groups": { "a": { "share": 50 }, "b": { "share": 50 } }, "order": "random", "seed": 123456 }
 ```
 
-For a partition's seed, copy it from `partition_seeds` into that partition's entry.
+What `crab_run.json` records. Each experiment's entry under `allocations` holds `mode` (the
+layout's `order`, or `"layout"` when a job-level switch layout placed its hosts), `seed` when the
+mode is `random`, and each app's `nodes` under `apps`, keyed like `launches`. A job-level `layout`
+also writes a top-level `layout` block once: `requested` (the block as written), `groups` (group
+name to hosts), `met`, `reasons`, `achieved` (each host with its leaf switch and the next switch
+up, and the distance between each pair of labels), `facts` (`"slurm"`, `"preset"` or `null`,
+where the switch facts came from) and `seed` when a random order ran. A strict layout whose
+placement is not met writes this block to `crab_run.json` before the job stops.
 
 ### Shared nodes
 
-By default each app gets nodes of its own. With `mode: "shared"` every app gets all the nodes
-of its scope instead, so the apps run at the same time on the same hosts. That measures
-interference inside a node: the apps compete for memory bandwidth, caches and the network card.
-The `cores` key says how they share the cores:
-
-```json
-"allocation": { "mode": "shared", "cores": "disjoint" }
-```
+Apps share nodes when their groups overlap: they name the same group in `on`, or they omit `on`
+so each gets every group. Apps whose nodes overlap run on the same hosts, which measures
+interference inside a node: they compete for memory bandwidth, caches and the network card.
+`layout.cores` says how they share the cores:
 
 | `cores` | Behaviour |
 |---------|-----------|
 | `"disjoint"` (default) | Apps on the same nodes run on different cores. |
 | `"shared"` | Apps can run on the same cores, so the result measures how the operating system schedules them as much as the hardware. CRAB warns about it. |
 
-Where it applies. `mode: "shared"` goes at the top level of `allocation` when there are no
-`partitions`, or inside one partition, which then holds two or more apps (a partition with one
-app gives it all of its nodes whatever its `mode`). `cores` sits next to it, in the same scope. A
-chained app (`start: "sN"`) already runs on its head's nodes and its cores.
-
-An app with `start: "sN"` cannot start until application N has finished. If application N has
-`end: "f"`, it is stopped only once every other app is done, so the run waits for the experiment
-`timeout` unless application N exits on its own. CRAB warns about this before the run starts: give
-application N a numeric `end` instead.
-
-These are errors, reported before anything is submitted:
-
-- `split`, `stride` or `seed` next to `mode: "shared"` (every app gets all the nodes);
-- `mode: "shared"` at the top level together with `partitions` (the top-level mode lays out the
-  partition blocks); put `mode: "shared"` inside a partition instead;
-- `cores` with any `mode` other than `"shared"`;
-- a `cores` value other than `"disjoint"` or `"shared"`.
+`cores` is one key for the whole layout, whether it is in `global_options` or an experiment's
+`local_options`. A chained app (`start: "sN"`) runs on its head's nodes and cores. The allowed
+values are `"disjoint"` and `"shared"`; any other value is refused before submit.
 
 Which cores each app gets. CRAB decides this before the job starts, from the apps' [`cpus`
-lists](#core-lists-and-environment-per-app-cpus-and-env) and the allocation's `cores`:
+lists](#core-lists-and-environment-per-app-cpus-and-env) and the layout's `cores`:
 
 - An app with `cpus` is bound to exactly those cores, on every host it runs on.
 - With `cores: "disjoint"` on a local preset, apps that have no `cpus` are split
@@ -351,7 +444,12 @@ sorted key order.
 
 Any `global_options` key can be repeated in an experiment's `local_options`; the experiment's
 value wins for that experiment (the framework merges `{**global, **local}`). Use this to vary,
-say, `allocation` or `timeout` between experiments in the same run.
+say, `layout`, `ppn` or `timeout` between experiments in the same run.
+
+An experiment's `layout` replaces the job's layout and re-splits the job's nodes for that
+experiment. It takes groups with `nodes` or `share`, `order`, `seed`, `stride`, `cores` and
+`strict`; it refuses the job-level `switches`, `idle_wait`, group `switch` and `hosts`; see
+[Experiment-level layout](#experiment-level-layout).
 
 !!! warning "`numnodes`, `walltime` and `sbatch_directives` are job-level"
     They are written once into the batch script when the job is submitted, so putting them in
@@ -374,7 +472,7 @@ application:
 | `collect` | bool | `false` | Whether to parse and store this app's metrics. |
 | `start` | string | `"0"` | When to start the app. See [Scheduling](#scheduling-start-and-end). |
 | `end` | string | `""` | When to stop the app. See [Scheduling](#scheduling-start-and-end). |
-| `partition` | string | none | (partitioned allocation) The named partition this app belongs to, e.g. `"victim"` or `"aggressor"`. Must match a key in `allocation.partitions`. |
+| `on` | list of strings | every group of the layout | The layout groups this app runs on, by name. Needs a layout; refused on an app with `start: "sN"`, which inherits its head's nodes and groups. See [Layout](#layout). |
 | `ppn` | int | the experiment's, else the global one | Ranks per node for this app. See [Ranks per node](#ranks-per-node-ppn). |
 | `cpus` | string | none | The cores this app's ranks are bound to, such as `"0-15,32"`: one core per rank. See [Core lists and environment per app](#core-lists-and-environment-per-app-cpus-and-env). |
 | `env` | object | `{}` | Environment variables set for this app's ranks only. See [Core lists and environment per app](#core-lists-and-environment-per-app-cpus-and-env). |
@@ -384,9 +482,9 @@ application:
 
 !!! tip "Extra keys become wrapper attributes"
     Any key in an app entry that is **not** one of `path`, `args`, `collect`, `start`, `end`,
-    `partition`, `cpus`, `env`, `nics`, `gpus`, `bind` or `ppn` (including `binary`) is injected as an attribute
-    onto the wrapper instance. This lets a wrapper accept custom configuration straight from the
-    JSON without framework changes.
+    `cpus`, `env`, `ppn`, `nics`, `gpus`, `bind` or `on` is injected as an attribute onto the
+    wrapper instance (this includes `binary`). This lets a wrapper accept custom configuration
+    straight from the JSON without framework changes.
 
 ### Core lists and environment per app (`cpus` and `env`)
 
@@ -394,8 +492,8 @@ application:
 `A` at most `B`: `"0-15,32"`, `"4"`, `"0-3, 8-11"`. The cores are sorted, and a core listed
 twice is an error. It must list at least the app's own `ppn` cores (one per rank), and the same
 list is used on every host the app runs on. The `mpirun` and `srun` launchers bind the ranks to
-it; see [Shared nodes](#shared-nodes) for how it combines with `allocation`, for the automatic
-split of apps without one, and for the flags `srun` gets. The `direct` launcher does not bind.
+it; see [Shared nodes](#shared-nodes) for `cores`, the automatic split of apps without `cpus`,
+and the flags `srun` gets. The `direct` launcher does not bind.
 Other errors:
 
 - `cpus` on an app with `start: "sN"`: it runs on the cores of the app it waits for, so set
@@ -524,7 +622,7 @@ the same node` and `app 1: bind.nic exclusive: NIC nic0:1 is also used by app 0 
 checks apps that name NICs, that is a `bind.nic` pick other than `"default"` or a literal `nics`: an app with
 `"nic": "default"` lets UCX choose, and it can still use a port an exclusive app holds.
 
-None of this depends on `allocation.cores`. GPUs and NICs are placed the same whether co-running apps share
+None of this depends on `layout.cores`. GPUs and NICs are placed the same whether co-running apps share
 cores (`"cores": "shared"`) or not, and `bind.cores: "nearest"` still avoids the cores earlier apps hold.
 
 `bind` and a literal key on the same axis are refused: `bind.cores` with `cpus`, `bind.nic` with `nics` or the
@@ -587,15 +685,19 @@ run; CRAB warns about this combination before the run starts.
 
 Which nodes a chained app uses. An app with `start: "sN"` runs on the nodes of application N,
 which application N has released. This carries along a chain: in `0` → `s0` → `s1` all three apps
-run on app 0's nodes, and only app 0 gets a share of the allocation. A chained app that names a
-different `partition` than the app it waits for instead gets a share of its own partition:
-use this to start an app when another one ends, but on other nodes.
+run on app 0's nodes, and only app 0 gets a share of the job's nodes. Under a layout, a chained
+app also inherits its head's groups, and `on` on it is refused.
+
+An app with `start: "sN"` cannot start until application N has finished. If application N has
+`end: "f"`, it is stopped only once every other app is done, so the run waits for the experiment
+`timeout` unless application N exits on its own. CRAB warns about this before the run starts: give
+application N a numeric `end` instead.
 
 These are errors, reported before anything is submitted:
 
 - two apps that would both run on the same app's nodes after it (for example two apps with
-  `start: "s0"` and no partition change): they would run at the same time on the same nodes;
-  give one of them a different partition;
+  `start: "s0"`): they would run at the same time on those nodes; give one of them a different
+  `start`;
 - `"sN"` naming an application that does not exist;
 - start values that wait on each other in a cycle.
 
@@ -624,7 +726,7 @@ A legacy dict form is also accepted (`true` → bare flag, `false` → omitted, 
     standard logs. Directives containing newlines are rejected. System-level directives from the
     preset are merged in with lower priority than your config's directives.
 
-## Worked example: partitioned victim vs aggressor
+## Worked example: victim vs aggressor on interleaved halves
 
 ```json
 {
@@ -632,12 +734,12 @@ A legacy dict form is also accepted (`true` → bare flag, `false` → omitted, 
     "name": "congestion_study",
     "numnodes": "8",
     "ppn": "1",
-    "allocation": {
-      "mode": "interleaved",
-      "partitions": {
+    "layout": {
+      "groups": {
         "victim":    { "share": 50 },
         "aggressor": { "share": 50 }
-      }
+      },
+      "order": "interleaved"
     },
     "minruns": "10",
     "maxruns": "30",
@@ -655,7 +757,7 @@ A legacy dict form is also accepted (`true` → bare flag, `false` → omitted, 
           "collect": true,
           "start": "0",
           "end": "",
-          "partition": "victim"
+          "on": ["victim"]
         },
         "1": {
           "path": "graph500/g500_wrapper.py",
@@ -663,7 +765,7 @@ A legacy dict form is also accepted (`true` → bare flag, `false` → omitted, 
           "collect": false,
           "start": "0",
           "end": "f",
-          "partition": "aggressor"
+          "on": ["aggressor"]
         }
       }
     }
@@ -671,9 +773,9 @@ A legacy dict form is also accepted (`true` → bare flag, `false` → omitted, 
 }
 ```
 
-This allocates 8 nodes, splits them 50/50 into two interleaved partitions, runs an all-to-all
-*victim* (collected) on the `"victim"` partition against a Graph500 *aggressor* (force-killed when
-the victim finishes) on the `"aggressor"` partition, and repeats between 10 and 30 runs until the
-victim's convergence-target metric stabilizes.
+This allocates 8 nodes and splits them 50/50 into two groups, placed interleaved. It runs an
+all-to-all *victim* (collected) on the `"victim"` group against a Graph500 *aggressor*
+(force-killed when the victim finishes) on the `"aggressor"` group, and repeats between 10 and 30
+runs until the victim's convergence-target metric stabilizes.
 
 For where the resulting files land, see [Architecture → Output layout](../concepts/architecture.md#output-layout).

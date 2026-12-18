@@ -15,7 +15,7 @@ deleted.
 | [004](adr-004-committed-frontend-build.md) | Commit the built frontend and ship it in the wheel | accepted |
 | [005](adr-005-emit-on-set.md) | Authored configs emit only what the user set | accepted |
 | [006](adr-006-collect-vs-role.md) | Roles derive from `end`; `collect` is a separate flag | accepted |
-| [007](adr-007-split-normalizes-to-partitions.md) | The editor standardizes allocations on named partitions | accepted; superseded in part by 050 |
+| [007](adr-007-split-normalizes-to-partitions.md) | The editor standardizes allocations on named partitions | superseded by 050 |
 | [008](adr-008-generic-slices-ui.md) | Allocation UI: generic node slices, no scenario taxonomy | accepted |
 | [009](adr-009-laptop-local-library.md) | Experiment library stored on the laptop | superseded by 014 |
 | [010](adr-010-preset-at-submit-time.md) | Presets are chosen at submit time, not stored in configs | accepted |

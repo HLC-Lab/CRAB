@@ -15,6 +15,10 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+### Changed
+
+- **`allocation` and the app `partition` key are replaced by `layout`.** Name groups in `layout.groups` (`nodes` or `share`), place them with `order`/`stride`/`seed` or switch labels, set `layout.cores`, and map each app to groups with `on`; a config still using `allocation`, `partition` or the old flat allocation keys is refused with the `layout` form. See [Layout](https://hlc-crab.readthedocs.io/en/latest/reference/configuration/#layout).
+
 ## [1.7.1] - 2026-12-02
 
 ### Added

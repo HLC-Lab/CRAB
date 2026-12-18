@@ -155,13 +155,20 @@ The fields:
       `passed`. A failed check is recorded with its `problems` before the experiment stops. `notes`
       lists what a node could not verify, such as an `nvidia-smi` that gave no GPU count. A note does
       not fail the check.
-- `allocations`: for each experiment, the allocation `mode` and each app's nodes under `apps`,
+- `layout`: present when `global_options` has a `layout`. Its `requested` is the block as
+  written; `groups` maps each group name to the hosts it got; `met` says whether every rule was
+  met; `reasons` lists the unmet ones; `achieved` gives each host with its leaf switch and the
+  next switch up, and the distance between each pair of labels; `facts` is `"slurm"`, `"preset"`
+  or `null`, where the switch facts came from; and `seed` is present when a random order ran. A
+  strict layout whose placement is not met writes this record to `crab_run.json` before the job
+  stops.
+- `allocations`: for each experiment, the layout `mode` (`linear`, `interleaved`, `random`, or
+  `"layout"` when a job-level switch layout placed the hosts) and each app's nodes under `apps`,
   keyed like `launches`. A random layout also has `seed`, the one in the config or the one CRAB
-  drew. With `partitions`, the entry has `"partitioned": true`, `mode` is the top-level mode, and
-  `partition_seeds` holds the seed of each partition that shuffled. CRAB writes it once per
-  experiment, when it sets the experiment up, and every run uses this layout. To repeat the layout,
-  set the recorded `seed` in the config's `allocation` and run on the same node list. The run log
-  prints the same as `Allocation: random, seed N` and one `App <id>: <nodes>` line per app.
+  drew. CRAB writes it once per experiment, when it sets the experiment up, and every run uses
+  this layout. To repeat the layout, set the recorded `seed` in the config's `layout` and run on
+  the same node list. The run log prints the same as `Allocation: random, seed N` and one
+  `App <id>: <nodes>` line per app.
 
 ### The registry, `metadata.csv`
 
@@ -177,7 +184,7 @@ interference,a2a_vs_g500,2026-06-09_14-30-05,4,16,alltoall_b graph500,COMPLETED,
 `status` is `COMPLETED`, `FAILED` or `TIMEOUT`. `total_runs` counts the runs that started and
 `failed_runs` those that failed. A run cut by the experiment `timeout` is in `total_runs` only.
 `apps_list` holds the unique benchmark names, sorted.
-`seed` is the seed of the experiment's random layout (the top-level one, see
+`seed` is the seed of the experiment's random layout (see
 [`allocations`](#crab_runjson)), and is empty when the layout was not random.
 
 A file written by an older CRAB keeps its old header. New rows are added under it, cut to its

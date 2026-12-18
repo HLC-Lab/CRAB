@@ -192,9 +192,10 @@ crab parse myapp/myapp.py samples/<case>/stdout.txt --check samples/<case>/expec
 
 ## Custom configuration keys
 
-Any key in an app's config entry other than the reserved `path`, `args`, `collect`, `start`, `end`
-and `partition` becomes an attribute on the wrapper instance, so a wrapper can take its own
-settings from the JSON (for example an input file name).
+Any key in an app's config entry other than the reserved `path`, `args`, `collect`, `start`, `end`,
+`cpus`, `env`, `ppn`, `nics`, `gpus`, `bind` and `on` becomes an attribute on the wrapper
+instance, so a wrapper can take its own settings from the JSON (for example an input file name
+or `binary`).
 
 ## Suite pattern: one helper, many thin wrappers
 

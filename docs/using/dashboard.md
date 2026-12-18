@@ -223,17 +223,21 @@ The left rail has two groups. **Setup** holds the settings of the whole use case
   nodes to allocate. `Processes per node` is the ppn. The `cluster nodes` link opens a read-only
   list of the Slurm partitions of the cluster you picked under `Wrappers from`, to help size
   `Nodes`.
-- `Node allocation`: by default all nodes run one workload. `+ divide the nodes` splits them into
-  named slices. Drag a divider or type a percentage to size them, and `+ add a slice` adds more.
-  Then pick how the slices are placed:
-    - `linear` (a block each) or `interleaved` (with `every N node(s)`).
-    - `random`, with a `seed`. The field starts blank, with the hint `blank: a new seed for each
-      experiment, saved with the results`. Type a number to pin the seed.
-    - `shared`: every app on all nodes, with `cores` `disjoint` or `shared`. It is available only
-      while there are no slices.
+- `Layout`: the [node layout](../glossary.md#layout). With no group, each app gets an even block
+  of the nodes. `+ Add group` adds a named group of nodes. Each group has:
+    - a size: `nodes` (a count) or `%` (a share of `Nodes`).
+    - `Switch`: an optional switch label. Groups with the same label sit under one leaf switch.
+    - `Hosts`: optional literal node names. They tie the file to one cluster.
 
-  The strip under the bar is an illustration. The exact assignment happens at run time. For what
-  each mode means, see the [configuration reference](../reference/configuration.md#allocation-fields).
+  Under the groups:
+    - `Order`: `linear` (a block each), `interleaved` (with a stride) or `random` (with a seed;
+      blank draws a new one, saved with the results).
+    - `Cores`: `disjoint` or `shared`, for apps that share a node.
+    - `Strict`: refuse the run when the layout cannot be met. Off runs on the best placement and
+      records the gap.
+
+  A layout's `switches` and `idle_wait` are shown read-only; edit them in `{} JSON`. For what each
+  key means, see the [configuration reference](../reference/configuration.md#layout).
 - `Run settings`: `Convergence` has `Min runs`, `Max runs`, `Timeout (s)`, `Converge all`,
   `Alpha` and `Beta` (see [Convergence](../glossary.md#convergence)). `Output` has `Format`,
   `Retain files` and `Tags`. `Advanced` has `Extra info`, `Walltime`, `Data path`, `Launcher` and
@@ -241,15 +245,17 @@ The left rail has two groups. **Setup** holds the settings of the whole use case
   the node and task counts itself, so `--nodes`, `--ntasks-per-node` and `--ntasks` are refused.
   A blank field is left out of the config, and the placeholder shows the default CRAB then uses.
 
-A dot next to `Node allocation` or `Run settings` in the rail means something is set there.
+A dot next to `Layout` or `Run settings` in the rail means something is set there.
 
 ### An experiment
 
 Click an experiment in the rail. It has:
 
 - `Experiment name` and `Description`.
-- `Placement`: the experiment uses the global allocation. `Override for this experiment` gives it
-  its own, and `Use global allocation` goes back. The badge says `inherited` or `override`.
+- `Advanced`, `Placement`: the experiment uses the global layout. `Customize layout` gives it its
+  own, which splits the same nodes again: groups, order and cores, with no switch labels or hosts
+  (nodes are picked once for the whole job). `Reset layout` goes back. The badge says `inherited`
+  or `override`.
 - `Override run settings`: change convergence, output and advanced settings for this experiment
   only. A field left on `inherit` or blank uses the global value.
 - The flow diagram: apps that start together sit in a column, and an arrow runs from an app to
@@ -274,7 +280,7 @@ there. `About this wrapper` opens the [Wrappers page](dashboard-wrappers.md) on 
 | Field | Meaning |
 |---|---|
 | `args` | The arguments passed to the app. |
-| node group | When the allocation has slices, the slice this app runs on. An app that starts after another and names no group runs on that app's nodes. |
+| `On` | The layout groups this app runs on. None checked means every group. Apps that name the same group share its nodes. An app that starts after another runs on that app's nodes. |
 | `collect metrics` | Parse and store this app's metrics. Turn it off for an app that only generates load. |
 | `Starts` | `at start`, `after a delay` (`Delay (s)`) or `after another app` (`After`). |
 | `Ends` | `runs to completion`, `stops when the others finish` or `stops after N seconds` (`Seconds`). |
@@ -293,7 +299,7 @@ example:
 - `Duplicate experiment name "<name>".`
 - `<experiment> · app #0: wrapper path is required.`
 - `<experiment> · app #1: "after" must reference another app.`
-- `<experiment> · app #0: partition "<name>" is not a defined node group.`
+- `<experiment> · app #0: on names group "<name>", which is not in the layout's groups.`
 - `<experiment> · app #0: wrapper <path> is not on <cluster>.` (once the chosen cluster's wrapper
   list has loaded; absolute paths and `{name}` placeholders are not checked)
 
@@ -363,7 +369,7 @@ ppn, and the apps it ran. A line such as `3/10 runs failed` means the experiment
 [convergence](../glossary.md#convergence) loop going and collected data from the runs that worked.
 
 **Logs** on an experiment shows the error log of each app that failed, and says so when nothing
-failed. The line of an experiment with a random allocation ends with `· random · seed N`, the seed
+failed. The line of an experiment with a random layout order ends with `· random · seed N`, the seed
 that laid out its nodes. Put that number in the `seed` field to repeat the layout on the same nodes.
 
 To run only part of the job again:

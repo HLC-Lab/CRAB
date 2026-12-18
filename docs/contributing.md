@@ -51,7 +51,7 @@ src/crab/
 ├── core/         # the engine and execution machinery
 │   ├── engine.py         # orchestrator/worker control core
 │   ├── experiment/       # ExperimentRunner: per-experiment lifecycle
-│   ├── allocation/       # node-to-app mapping strategies
+│   ├── allocation/       # node layout and mapping strategies
 │   ├── data/             # DataContainer, convergence (check_CI), CSV output
 │   ├── process/          # launching/terminating app processes
 │   └── execution/        # scheduler/ (job submission) and launcher/ (srun, mpirun, direct)

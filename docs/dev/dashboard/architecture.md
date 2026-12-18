@@ -9,7 +9,7 @@ UI. It never runs on the HPC system itself.
 
 The CRAB worker runs *inside the Slurm allocation*, on the cluster. The dashboard is a control
 plane and viewer only: the cluster's own `crab` CLI/engine stays authoritative for everything
-(sbatch header merging, security checks, allocation semantics). **Never re-implement engine
+(sbatch header merging, security checks, node layout semantics). **Never re-implement engine
 logic in the backend or the frontend.**
 
 ```
@@ -149,11 +149,12 @@ is Remotes · Author · Wrappers · Jobs · Results (`App.vue`); `/` redirects t
 
 Config-mapping rules that must not regress (enforced by the round-trip suite): options are
 emitted only when set (untouched editors emit no key); tri-state booleans distinguish unset
-from explicit false; numeric *options* are emitted as strings but allocation numbers
-(`split`/`share`/`stride`/`seed`) as numbers; unknown app keys are wrapper attributes and are
-preserved; a per-experiment `local_options.allocation` is force-emitted because omitting it
-means "inherit the global"; legacy `applications` configs and top-level `split` allocations
-are normalized on import (split becomes named partitions — semantic, not byte, equivalence).
+from explicit false; numeric *options* are emitted as strings but layout numbers
+(`nodes`/`share`/`stride`/`seed`) as numbers; unknown app keys are wrapper attributes and are
+preserved; a per-experiment `local_options.layout` is force-emitted when the experiment overrides
+the layout, because omitting it means "inherit the global"; legacy `applications` configs are
+normalized on import. The editor reads and writes `layout` with per-app `on`; the removed
+`allocation` and `partition` keys are not emitted.
 
 ## Build and serving model
 

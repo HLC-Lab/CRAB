@@ -255,6 +255,6 @@ files produced the results. Three of its sections describe the launches:
 - `launches`: for each experiment and application, the first launch line that was run (`line`),
   the launcher `kind`, the `dialect` (`null` unless it was `mpirun`), the path of its
   `binding_report` (`null` unless it was `mpirun` or `srun`), the application's `ppn` and its `env`.
-- `allocations`: for each experiment, the allocation `mode`, the `seed` of a random layout (the one
+- `allocations`: for each experiment, the layout `mode`, the `seed` of a random layout (the one
   you set or the one CRAB drew) and each application's nodes. See
   [Repeating a random layout](../reference/configuration.md#repeating-a-random-layout).

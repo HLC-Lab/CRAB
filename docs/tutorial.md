@@ -52,9 +52,8 @@ comparison is like for like.
     "name": "tutorial_a2a",
     "numnodes": "8",
     "ppn": "1",
-    "allocation": {
-      "mode": "linear",
-      "partitions": {
+    "layout": {
+      "groups": {
         "victim":    { "share": 50 },
         "aggressor": { "share": 50 }
       }
@@ -70,16 +69,16 @@ comparison is like for like.
       "description": "All-to-all victim alone on half the nodes, the reference.",
       "apps": {
         "0": { "path": "blink/alltoall/alltoall_comm_only.py", "args": "-msgsize 64 -iter 2000",
-               "collect": true, "start": "0", "end": "", "partition": "victim" }
+               "collect": true, "start": "0", "end": "", "on": ["victim"] }
       }
     },
     "with_noise": {
       "description": "Same victim, now with a bursty all-to-all aggressor on the other half.",
       "apps": {
         "0": { "path": "blink/alltoall/alltoall_comm_only.py", "args": "-msgsize 64 -iter 2000",
-               "collect": true, "start": "0", "end": "", "partition": "victim" },
+               "collect": true, "start": "0", "end": "", "on": ["victim"] },
         "1": { "path": "blink/alltoall/alltoall_man.py", "args": "-endl -msgsize 2097152 -blength 0.01 -bpause 0.001",
-               "collect": false, "start": "0", "end": "f", "partition": "aggressor" }
+               "collect": false, "start": "0", "end": "f", "on": ["aggressor"] }
       }
     }
   }
@@ -88,9 +87,9 @@ comparison is like for like.
 
 The key fields (the [Configuration schema](reference/configuration.md) lists all of them):
 
-- `numnodes: 8` and the `allocation` block: 8 nodes, split into two equal
-  [partitions](glossary.md#partition) named `"victim"` and `"aggressor"`, with 4 dedicated nodes
-  each. `mode: "linear"` gives each partition a contiguous block. On a smaller cluster, lower
+- `numnodes: 8` and the `layout` block: 8 nodes, split into two equal
+  [groups](glossary.md#group) named `"victim"` and `"aggressor"`, with 4 dedicated nodes
+  each. The default `order: "linear"` gives each group a contiguous block. On a smaller cluster, lower
   `numnodes`: with 4 nodes the 50/50 split gives 2 and 2.
 - App `0`, the [victim](glossary.md#victim): `collect: true` records its metrics and `end: ""` makes
   CRAB wait for it to finish. In `baseline` it is the only app and the other half stays idle. The
@@ -187,8 +186,8 @@ you measured.
   `examples/leonardo/congestion/layout_effect.json` isolates the effect of node placement. The
   [examples guide](https://github.com/HLC-Lab/CRAB/tree/master/examples) lists every example in
   reading order.
-- Vary placement. Try `mode: "interleaved"` in the `allocation` block to make victim and
-  aggressor share the fabric more aggressively. See
-  [Writing experiment configs](using/writing-configs.md#choosing-an-allocation-mode).
+- Vary placement. Try `"order": "interleaved"` in the `layout` block to make victim and
+  aggressor share the fabric more aggressively, or add switch labels to place groups on leaf
+  switches. See [Writing experiment configs](using/writing-configs.md#choosing-a-layout).
 - Benchmark your own application. [Extending CRAB](extending/overview.md) shows how to teach CRAB to
   run something new.

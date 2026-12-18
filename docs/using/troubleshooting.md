@@ -12,7 +12,7 @@ crab validate -p <preset> config.json
 ```
 
 It runs the checks `crab run` makes before it submits, without submitting: the config's
-`schema_version`, the option values, the allocation, `ppn`, the launcher, and with `-p` the
+`schema_version`, the option values, the layout, `ppn`, the launcher, and with `-p` the
 config against the preset (scheduler, launcher, number of hosts). It exits 1 and prints each
 problem to stderr, or prints `ok: <file>` followed by the warnings. See
 [`crab validate`](../reference/cli.md#crab-validate). It checks that each app's wrapper `path`
