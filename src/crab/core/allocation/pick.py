@@ -25,6 +25,7 @@ from crab.core.allocation.layout import (
     group_counts,
     parse_layout,
     resolve,
+    uses_switch_facts,
 )
 from crab.core.allocation.topology import (
     TopologyFacts,
@@ -200,7 +201,7 @@ def pick_layout_nodes(
         return _unmet(layout, facts=None, reason=str(error))
 
     facts, source = _switch_facts(settings, scheduler, log)
-    with_labels = any(group.switch is not None for group in layout.groups.values())
+    with_labels = uses_switch_facts(layout)
 
     states: dict[str, str] = {}
     candidates: list[str] = []

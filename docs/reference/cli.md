@@ -34,7 +34,7 @@ crab run [-p PRESET] [--log-level LEVEL] [--json] [--only KEYS] [--idle-wait MIN
 | `--log-level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. Any other value counts as `INFO`. | `INFO` |
 | `--json` | Print the submit result as JSON on stdout: `job_id`, `data_dir` and `system`. Logs go to stderr. | off |
 | `--only` | Comma-separated experiment keys of the config to run. The other experiments are skipped. A key the config does not have is an error. | the whole config |
-| `--idle-wait` | Minutes to wait for the nodes picked by a job-level `layout` with switch labels to be idle before submitting. `0` submits at once. Only Slurm layouts with switch labels wait; a layout with no switch labels submits at once. When the wait runs out, CRAB submits on the nodes that free first; a job still `PENDING` two minutes after submit is cancelled and picked again within the same wait. | the layout's `idle_wait` (60 minutes when the layout uses switch labels, 0 otherwise) |
+| `--idle-wait` | Minutes to wait for the nodes picked by a job-level `layout` with switch labels or `within` to be idle before submitting. `0` submits at once. Only Slurm layouts with switch labels or `within` wait; a layout with neither submits at once. When the wait runs out, CRAB submits on the nodes that free first; a job still `PENDING` two minutes after submit is cancelled and picked again within the same wait. | the layout's `idle_wait` (60 minutes when the layout uses switch labels or `within`, 0 otherwise) |
 
 ```bash
 crab run examples/local/sequential_barrier.json -p local
@@ -65,8 +65,8 @@ crab validate [-p PRESET] [--json] <config.json>
 | `-p`, `--preset` | Also check the config against this preset. A preset with an unset `<YOUR_...>` mark is refused, as in `crab run`. | none: config-only checks |
 | `--json` | Print `{"ok": bool, "errors": [...], "warnings": [...], "layout_pick": {...} or null}` on stdout instead of text. The exit status is the same. | off |
 
-`layout_pick` is the node pick a Slurm `layout` with switch labels would make, as data, and `null`
-when no pick ran (no `-p`, a non-Slurm preset, a layout without switch labels, or errors). Its
+`layout_pick` is the node pick a Slurm `layout` with switch labels or `within` would make, as data, and `null`
+when no pick ran (no `-p`, a non-Slurm preset, a layout without switch labels or `within`, or errors). Its
 `groups` list holds, in layout order, one `{"name", "hosts", "count", "leaves", "above"}` object per
 group: `hosts` is one compressed hostlist such as `node[001-004]`, `leaves` the distinct leaf
 switches (`leaf-a1`) and `above` the distinct switches one level higher (`cell-a`), in host order.

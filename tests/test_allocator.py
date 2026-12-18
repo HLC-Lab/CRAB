@@ -376,3 +376,13 @@ def test_linear_layout_records_no_seeds():
     assert "seed" not in record
     assert "partition_seeds" not in record
     assert record["apps"] == {str(i): app.nodes for i, app in enumerate(apps)}
+
+
+def test_a_within_layout_records_mode_layout():
+    apps = _apps()
+    layout = {"groups": {"A": {"nodes": 4, "within": "near"}, "B": {"nodes": 4}}, "order": "random"}
+    placement = {"A": _NODES[:4], "B": _NODES[4:]}
+    record = NodeAllocator.allocate_experiment(apps, _NODES, layout, placement=placement)
+    assert record["mode"] == "layout"
+    assert "seed" not in record
+    assert _nodes_of(apps) == [_NODES[:4], _NODES[4:]]

@@ -39,10 +39,10 @@ def _effective_numnodes(global_opts: Mapping[str, Any]) -> int:
 
 
 def _without_labels(raw: dict[str, Any]) -> dict[str, Any]:
-    """A copy of a `layout` block with every switch label and rule removed."""
+    """A copy of a `layout` block with every switch label, `within` and rule removed."""
     stripped = {key: value for key, value in raw.items() if key != "switches"}
     stripped["groups"] = {
-        name: {key: value for key, value in group.items() if key != "switch"}
+        name: {key: value for key, value in group.items() if key not in ("switch", "within")}
         for name, group in raw["groups"].items()
     }
     return stripped

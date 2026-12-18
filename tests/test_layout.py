@@ -8,8 +8,10 @@ from crab.core.allocation.layout import (
     group_counts,
     parse_layout,
     resolve,
+    uses_switch_facts,
 )
 from crab.core.allocation.topology import (
+    TopologyFacts,
     facts_from_switch_map,
     parse_slurm_topology,
 )
@@ -273,7 +275,7 @@ def test_not_enough_hosts_on_any_leaf():
 
 def test_labels_without_facts_are_refused():
     layout = _lab_layout()
-    with pytest.raises(ValueError, match="switch labels need switch facts"):
+    with pytest.raises(ValueError, match="switch labels and within need switch facts"):
         resolve(layout, group_counts(layout, None), ["n1", "n2", "n3"], None)
 
 
@@ -473,3 +475,306 @@ def test_conflicting_distance_rules_are_unmet():
     result = resolve(layout, group_counts(layout, None), CANDIDATES[:8], facts)
     assert result.met is False
     assert result.reasons
+
+
+# -- within: a group that stays under one switch one level above the leaves ----------------------
+
+
+def _within_layout(*sizes: int, **extra) -> Layout:
+    groups = {f"W{index}": {"nodes": size, "within": "near"} for index, size in enumerate(sizes)}
+    return parse_layout({"groups": groups, **extra}, "test")
+
+
+def _cells(facts: TopologyFacts, hosts: list[str]) -> set[str]:
+    return {facts.chains[host][1] for host in hosts}
+
+
+def _leaves(facts: TopologyFacts, hosts: list[str]) -> list[str]:
+    return list(dict.fromkeys(facts.chains[host][0] for host in hosts))
+
+
+def test_parse_layout_reads_within_near():
+    layout = parse_layout({"groups": {"A": {"nodes": 6, "within": "near"}, "B": {"nodes": 1}}}, "t")
+    assert layout.groups["A"].within == "near"
+    assert layout.groups["B"].within is None
+
+
+@pytest.mark.parametrize("value", ["far", "", "NEAR", 1, True, None])
+def test_parse_layout_refuses_any_within_value_but_near(value):
+    with pytest.raises(ValueError, match=r"layout\.groups\.A\.within: must be near"):
+        parse_layout({"groups": {"A": {"nodes": 2, "within": value}}}, "test.json")
+
+
+def test_parse_layout_refuses_within_with_switch():
+    with pytest.raises(ValueError, match=r"groups\.A\.within: cannot be combined with switch"):
+        parse_layout({"groups": {"A": {"nodes": 2, "within": "near", "switch": "s1"}}}, "t")
+
+
+def test_parse_layout_refuses_within_with_hosts():
+    with pytest.raises(ValueError, match=r"groups\.A\.within: cannot be combined with hosts"):
+        parse_layout({"groups": {"A": {"nodes": 2, "within": "near", "hosts": ["n1", "n2"]}}}, "t")
+
+
+def test_parse_layout_refuses_within_in_an_experiment_layout():
+    raw = {"groups": {"A": {"nodes": 2, "within": "near"}}}
+    with pytest.raises(ValueError, match="only allowed in global_options"):
+        parse_layout(raw, "test", experiment=True)
+    assert parse_layout(raw, "test").groups["A"].within == "near"
+
+
+def test_uses_switch_facts_is_true_for_labels_and_within():
+    assert uses_switch_facts(_within_layout(4)) is True
+    assert uses_switch_facts(_lab_layout()) is True
+    assert uses_switch_facts(parse_layout({"groups": {"A": {"nodes": 1}}}, "t")) is False
+
+
+def test_within_group_lands_in_one_cell_across_whole_leaves():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(6)
+    result = resolve(layout, group_counts(layout, None), CANDIDATES, facts)
+    hosts = result.groups["W0"]
+    assert result.met is True
+    assert result.reasons == []
+    assert hosts == [f"node{number:03d}" for number in range(1, 7)]
+    assert _cells(facts, hosts) == {"cell-a"}
+    assert _leaves(facts, hosts) == ["leaf-a1", "leaf-a2"]
+
+
+def test_within_group_takes_a_whole_cell():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(12)
+    result = resolve(layout, group_counts(layout, None), CANDIDATES, facts)
+    assert result.met is True
+    assert result.groups["W0"] == CANDIDATES[:12]
+
+
+def test_within_group_skips_a_cell_that_is_too_small():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(8)
+    candidates = CANDIDATES[6:]  # node007-node024: cell-a keeps 6 hosts, cell-b all 12
+    result = resolve(layout, group_counts(layout, None), candidates, facts)
+    assert result.met is True
+    assert _cells(facts, result.groups["W0"]) == {"cell-b"}
+    assert _leaves(facts, result.groups["W0"]) == ["leaf-b1", "leaf-b2"]
+
+
+def test_within_group_larger_than_any_cell_is_unmet_but_still_filled():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(13)
+    result = resolve(layout, group_counts(layout, None), CANDIDATES, facts)
+    assert result.met is False
+    assert (
+        "group W0: no switch one level above the leaves has 13 free hosts (within near)"
+        in result.reasons
+    )
+    assert any("group W0 spans 2 switches" in reason for reason in result.reasons)
+    assert len(result.groups["W0"]) == 13
+    assert result.groups["W0"][:12] == CANDIDATES[:12]  # the largest cell first, then the nearest
+
+
+def test_two_within_groups_may_share_a_cell_or_not():
+    facts = parse_slurm_topology(TOPOLOGY)
+    small = _within_layout(6, 6)
+    shared = resolve(small, group_counts(small, None), CANDIDATES, facts)
+    assert shared.met is True
+    assert _cells(facts, shared.groups["W0"]) == _cells(facts, shared.groups["W1"]) == {"cell-a"}
+    assert not set(shared.groups["W0"]) & set(shared.groups["W1"])
+
+    big = _within_layout(12, 12)
+    apart = resolve(big, group_counts(big, None), CANDIDATES, facts)
+    assert apart.met is True
+    assert _cells(facts, apart.groups["W0"]) == {"cell-a"}
+    assert _cells(facts, apart.groups["W1"]) == {"cell-b"}
+
+
+def test_within_group_prefers_the_cell_of_a_labelled_group():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = parse_layout(
+        {
+            "groups": {
+                "L": {"nodes": 4, "switch": "s1"},
+                "W": {"nodes": 2, "within": "near"},
+            }
+        },
+        "test",
+    )
+    candidates = CANDIDATES[10:]  # cell-a keeps node011-012 on one leaf, cell-b is whole
+    result = resolve(layout, group_counts(layout, None), candidates, facts)
+    assert result.groups["L"] == ["node013", "node014", "node015", "node016"]
+    assert result.groups["W"] == ["node017", "node018"]
+    assert result.met is True
+
+
+def test_plain_groups_take_what_the_within_groups_leave():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = parse_layout({"groups": {"P": {"nodes": 2}, "W": {"nodes": 4, "within": "near"}}}, "t")
+    result = resolve(layout, group_counts(layout, None), CANDIDATES, facts)
+    assert result.groups["W"] == ["node001", "node002", "node003", "node004"]
+    assert result.groups["P"] == ["node005", "node006"]
+    assert result.met is True
+
+
+def test_within_groups_join_the_fallback_when_labels_cannot_be_placed():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = parse_layout(
+        {
+            "groups": {
+                "L": {"nodes": 5, "switch": "s1"},
+                "W": {"nodes": 2, "within": "near"},
+            }
+        },
+        "test",
+    )
+    result = resolve(layout, group_counts(layout, None), CANDIDATES, facts)
+    assert result.met is False
+    assert "no leaf switch has 5 free hosts for label s1" in result.reasons
+    assert len(result.groups["L"]) == 5
+    assert len(result.groups["W"]) == 2
+
+
+def test_within_without_facts_is_refused():
+    layout = _within_layout(2)
+    with pytest.raises(ValueError, match="switch labels and within need switch facts"):
+        resolve(layout, group_counts(layout, None), ["n1", "n2", "n3"], None)
+
+
+def test_within_is_met_on_a_two_level_fabric():
+    facts = TopologyFacts(
+        {f"node{number:03d}": (f"leaf-{(number - 1) // 4}", "top") for number in range(1, 13)}
+    )
+    layout = _within_layout(10)
+    candidates = list(facts.chains)
+    result = resolve(layout, group_counts(layout, None), candidates, facts)
+    assert result.met is True
+    assert result.groups["W0"] == candidates[:10]
+    assert check(layout, result.groups, facts).met is True
+
+
+def test_within_is_met_on_the_preset_map():
+    layout = _within_layout(3)
+    result = resolve(layout, group_counts(layout, None), ["n1", "n2", "n3"], PRESET)
+    assert result.met is True
+    assert result.groups["W0"] == ["n1", "n2", "n3"]
+    assert check(layout, result.groups, PRESET).met is True
+
+
+def test_check_flags_a_within_group_spanning_two_cells():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(2)
+    result = check(layout, {"W0": ["node001", "node013"]}, facts)
+    assert result.met is False
+    assert result.reasons == [
+        "group W0 spans 2 switches one level above the leaves (cell-a, cell-b), "
+        "expected one (within near)"
+    ]
+
+
+def test_check_accepts_a_within_group_in_one_cell():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(3)
+    result = check(layout, {"W0": ["node001", "node005", "node009"]}, facts)
+    assert result.met is True
+    assert result.reasons == []
+
+
+def test_check_flags_a_within_host_outside_the_facts():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(2)
+    result = check(layout, {"W0": ["node001", "ghost"]}, facts)
+    assert result.met is False
+    assert "group W0: host ghost is not in the switch facts" in result.reasons
+
+
+def test_check_needs_facts_for_a_within_group():
+    layout = _within_layout(2)
+    result = check(layout, {"W0": ["n1", "n2"]}, None)
+    assert result.met is False
+    assert any("switch labels and within need switch facts" in r for r in result.reasons)
+
+
+def test_placement_checks_drop_within_before_resolving():
+    from crab.core.execution.placement_checks import _without_labels, layout_placement
+
+    raw = {
+        "groups": {"A": {"nodes": 2, "within": "near"}, "B": {"nodes": 2, "switch": "s1"}},
+        "switches": {},
+    }
+    stripped = _without_labels(raw)
+    assert stripped["groups"] == {"A": {"nodes": 2}, "B": {"nodes": 2}}
+    assert "switches" not in stripped
+
+    placement = layout_placement({"numnodes": 4, "layout": raw}, ["n1", "n2", "n3", "n4"])
+    assert placement == {"A": ["n1", "n2"], "B": ["n3", "n4"]}
+
+
+def _x_y_facts() -> TopologyFacts:
+    """Cell X holds x1-x3 (two leaves), cell Y holds y1-y2."""
+    return TopologyFacts(
+        {
+            "x1": ("lx1", "X", "top"),
+            "x2": ("lx1", "X", "top"),
+            "x3": ("lx2", "X", "top"),
+            "y1": ("ly1", "Y", "top"),
+            "y2": ("ly1", "Y", "top"),
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "candidate_order", [["x1", "x2", "x3", "y1", "y2"], ["y1", "y2", "x1", "x2", "x3"]]
+)
+@pytest.mark.parametrize("a_first", [True, False])
+def test_within_groups_are_met_whatever_the_candidate_and_layout_order(candidate_order, a_first):
+    facts = _x_y_facts()
+    sizes = {"A": 2, "B": 3}
+    names = ["A", "B"] if a_first else ["B", "A"]
+    layout = parse_layout(
+        {"groups": {name: {"nodes": sizes[name], "within": "near"} for name in names}}, "test"
+    )
+    result = resolve(layout, group_counts(layout, None), candidate_order, facts)
+    assert result.met is True
+    assert result.reasons == []
+    assert sorted(result.groups["B"]) == ["x1", "x2", "x3"]
+    assert sorted(result.groups["A"]) == ["y1", "y2"]
+
+
+def test_two_within_groups_fit_only_by_sharing_one_cell():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(3, 2)
+    candidates = [*CANDIDATES[7:12], "node024"]  # cell-a keeps 5 hosts, cell-b one
+    result = resolve(layout, group_counts(layout, None), candidates, facts)
+    assert result.met is True
+    assert _cells(facts, result.groups["W0"]) == _cells(facts, result.groups["W1"]) == {"cell-a"}
+    assert not set(result.groups["W0"]) & set(result.groups["W1"])
+    assert result.groups["W0"] == CANDIDATES[7:10]
+    assert result.groups["W1"] == CANDIDATES[10:12]
+
+
+def test_an_infeasible_within_pair_reports_the_group_without_a_cell_and_fills_it():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(3, 3)
+    candidates = [*CANDIDATES[7:12], "node024"]
+    result = resolve(layout, group_counts(layout, None), candidates, facts)
+    assert result.met is False
+    assert (
+        "group W1: no switch one level above the leaves has 3 free hosts (within near)"
+        in result.reasons
+    )
+    assert not any("group W0: no switch" in reason for reason in result.reasons)
+    assert result.groups["W0"] == CANDIDATES[7:10]
+    assert result.groups["W1"] == [*CANDIDATES[10:12], "node024"]
+
+
+def test_a_within_host_missing_from_the_facts_is_reported_by_resolve():
+    facts = parse_slurm_topology(TOPOLOGY)
+    layout = _within_layout(3)
+    result = resolve(layout, group_counts(layout, None), ["node001", "node002", "ghost"], facts)
+    assert result.met is False
+    assert "group W0: host ghost is not in the switch facts" in result.reasons
+
+
+def test_check_treats_an_empty_chain_as_missing_from_the_facts():
+    facts = TopologyFacts({"h1": (), "h2": ("leaf", "top")})
+    layout = _within_layout(2)
+    result = check(layout, {"W0": ["h1", "h2"]}, facts)
+    assert result.reasons == ["group W0: host h1 is not in the switch facts"]

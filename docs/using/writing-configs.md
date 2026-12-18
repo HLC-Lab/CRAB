@@ -301,6 +301,7 @@ stops before it is submitted. To put them on the same GPUs on purpose, set `"gpu
 | Random | `order: "random"` | Shuffle the node list before splitting. Without a `seed`, CRAB draws one for each experiment and records it; set `seed` to repeat a layout. |
 | Named groups | `groups` + app `on` | You want victim and aggressor groups, each with its own `nodes` or `share`. |
 | Switch labels | `groups.<name>.switch` + `switches` | You want groups placed on leaf switches, with an optional `near` or `far` distance rule. |
+| Within one cell | `groups.<name>.within: "near"` | You want a group of many nodes kept under one switch one level up from the leaves, on any number of leaves. |
 
 Each group in `layout.groups` gives either `nodes` or `share`; each app's `on` lists the groups it
 runs on, and an app without `on` gets every group. See

@@ -1,4 +1,4 @@
-"""The ``layout`` block: named groups of nodes placed by switch label.
+"""The ``layout`` block: named groups of nodes placed by switch label or within one cell.
 
 `parse_layout` validates the block, `group_counts` turns node counts and shares into whole
 nodes, `resolve` picks hosts for a run, and `check` verifies the hosts a job actually got.
@@ -16,20 +16,29 @@ from crab.core.allocation.topology import TopologyFacts
 _ORDERS = ("linear", "interleaved", "random")
 _CORES = ("disjoint", "shared")
 _LAYOUT_KEYS = {"groups", "switches", "order", "seed", "stride", "cores", "strict", "idle_wait"}
-_GROUP_KEYS = {"nodes", "share", "switch", "hosts"}
+_GROUP_KEYS = {"nodes", "share", "switch", "hosts", "within"}
 _RULE_KEYS = {"from", "distance"}
 _DISTANCES = ("near", "far")
+_NEED_FACTS = (
+    "switch labels and within need switch facts (the scheduler's topology or the preset's "
+    "switches map)"
+)
 
 
 @dataclass(frozen=True)
 class Group:
-    """One named node group: a count or a share, an optional label, optional fixed hosts."""
+    """One named node group: a count or a share, an optional label, optional fixed hosts.
+
+    ``within`` is "near" when every host of the group must sit under one switch one level
+    above the leaves, or None for no such constraint.
+    """
 
     name: str
     nodes: int | None
     share: float | None
     switch: str | None
     hosts: tuple[str, ...] | None
+    within: str | None = None
 
 
 @dataclass(frozen=True)
@@ -80,7 +89,8 @@ def parse_layout(raw: dict[str, Any], where: str, *, experiment: bool = False) -
         raw: the parsed object under ``layout``.
         where: the config file or section, used to prefix every error message.
         experiment: when true, refuse the job-only parts (switches, idle_wait, group
-            switch labels and literal hosts); an experiment layout only re-splits the job.
+            switch labels, within and literal hosts); an experiment layout only re-splits
+            the job.
 
     Raises:
         ValueError: for an unknown key, a missing required key, or any ill-typed or
@@ -116,6 +126,12 @@ def parse_layout(raw: dict[str, Any], where: str, *, experiment: bool = False) -
                 raise _error(
                     where,
                     f"groups.{name}.switch",
+                    "is only allowed in global_options; nodes are picked before submit",
+                )
+            if "within" in group_raw:
+                raise _error(
+                    where,
+                    f"groups.{name}.within",
                     "is only allowed in global_options; nodes are picked before submit",
                 )
             if "hosts" in group_raw:
@@ -242,6 +258,13 @@ def group_counts(layout: Layout, numnodes: int | None) -> dict[str, int]:
     return {name: counts[name] for name in layout.groups}
 
 
+def uses_switch_facts(layout: Layout) -> bool:
+    """Whether any group is placed by a switch label or by ``within`` (so facts are needed)."""
+    return any(
+        group.switch is not None or group.within is not None for group in layout.groups.values()
+    )
+
+
 def resolve(
     layout: Layout,
     counts: dict[str, int],
@@ -251,9 +274,10 @@ def resolve(
     """Pick hosts for every group from the job's candidate hosts.
 
     Literal ``hosts`` groups keep their hosts. Groups with a switch label get distinct
-    leaves, most compact first, honouring the ``switches`` distance rules. Groups without
-    a label take the remaining candidates in the layout's order, or, once labels fixed
-    some leaves, the candidates nearest to those leaves.
+    leaves, most compact first, honouring the ``switches`` distance rules. Groups with
+    ``within`` take the hosts of one switch one level above the leaves, leaf by leaf. Groups
+    without either take the remaining candidates in the layout's order, or, once labels
+    fixed some leaves, the candidates nearest to those leaves.
 
     Args:
         layout: the parsed layout.
@@ -262,7 +286,7 @@ def resolve(
         facts: the switch facts, or None when only the preset can supply them.
 
     Raises:
-        ValueError: if the layout uses switch labels and ``facts`` is None.
+        ValueError: if the layout uses switch labels or ``within`` and ``facts`` is None.
 
     Returns:
         The placement. ``met`` is False when a rule could not be met; ``reasons`` names
@@ -285,20 +309,23 @@ def resolve(
         used.update(chosen)
     free = [host for host in available if host not in used]
 
-    if any(group.switch is not None for group in layout.groups.values()) and facts is None:
-        raise ValueError(
-            "switch labels need switch facts (the scheduler's topology or the preset's switches map)"
-        )
+    if uses_switch_facts(layout) and facts is None:
+        raise ValueError(_NEED_FACTS)
 
     labelled = [
         (name, group)
         for name, group in layout.groups.items()
         if group.switch is not None and group.hosts is None
     ]
+    within = [
+        (name, group)
+        for name, group in layout.groups.items()
+        if group.within is not None and group.hosts is None
+    ]
     unlabelled = [
         (name, group)
         for name, group in layout.groups.items()
-        if group.switch is None and group.hosts is None
+        if group.switch is None and group.within is None and group.hosts is None
     ]
     seed: int | None = None
 
@@ -314,17 +341,31 @@ def resolve(
                     placed[name] = _take(pool, counts[name])
         else:
             _assign_labels(labelled, counts, leaves, buckets, placed)
+            preferred = {
+                _cell_key(chain)
+                for name, _ in labelled
+                for host in placed[name]
+                if (chain := facts.chains.get(host))
+            }
+            _place_within(within, counts, free, placed, facts, preferred, reasons)
             consumed = {host for hosts in placed.values() for host in hosts}
             pool = _sorted_by_distance(
                 free, consumed, list(dict.fromkeys(leaves.values())), buckets, facts
             )
             for name, _ in unlabelled:
                 placed[name] = _take(pool, counts[name])
-    elif unlabelled:
-        seed = _place_ordered(layout, unlabelled, counts, free, placed)
+    else:
+        if within:
+            assert facts is not None
+            _place_within(within, counts, free, placed, facts, set(), reasons)
+        if unlabelled:
+            taken = {host for hosts in placed.values() for host in hosts}
+            rest = [host for host in free if host not in taken]
+            seed = _place_ordered(layout, unlabelled, counts, rest, placed)
 
-    if facts is not None and any(group.switch is not None for group in layout.groups.values()):
-        for reason in _label_reasons(layout, placed, facts):
+    if facts is not None and uses_switch_facts(layout):
+        found = [*_label_reasons(layout, placed, facts), *_within_reasons(layout, placed, facts)]
+        for reason in found:
             if reason not in reasons:
                 reasons.append(reason)
     missing = [name for name in layout.groups if len(placed[name]) < counts[name]]
@@ -378,13 +419,12 @@ def check(
             if len(placed[name]) != count:
                 reasons.append(f"group {name} has {len(placed[name])} hosts, expected {count}")
 
-    if any(group.switch is not None for group in layout.groups.values()):
+    if uses_switch_facts(layout):
         if facts is None:
-            reasons.append(
-                "switch labels need switch facts (the scheduler's topology or the preset's switches map)"
-            )
+            reasons.append(_NEED_FACTS)
         else:
             reasons.extend(_label_reasons(layout, placed, facts))
+            reasons.extend(_within_reasons(layout, placed, facts))
     return Check(met=not reasons, reasons=reasons, achieved=_achieved(layout, placed, facts))
 
 
@@ -419,6 +459,20 @@ def _parse_group(where: str, name: str, raw: Any) -> Group:
     if switch is not None and (not isinstance(switch, str) or not switch.strip()):
         raise _error(where, f"groups.{name}.switch", "must be a non-empty switch label")
 
+    within: str | None = None
+    if "within" in raw:
+        if raw["within"] != "near" or not isinstance(raw["within"], str):
+            raise _error(where, f"groups.{name}.within", "must be near")
+        if switch is not None:
+            raise _error(
+                where,
+                f"groups.{name}.within",
+                "cannot be combined with switch: a switch label already keeps the group on one leaf",
+            )
+        if "hosts" in raw:
+            raise _error(where, f"groups.{name}.within", "cannot be combined with hosts")
+        within = "near"
+
     hosts: tuple[str, ...] | None = None
     if "hosts" in raw:
         if has_share:
@@ -440,7 +494,7 @@ def _parse_group(where: str, name: str, raw: Any) -> Group:
                 f"has {len(listed)} hosts but nodes is {nodes}",
             )
         hosts = tuple(listed)
-    return Group(name=name, nodes=nodes, share=share, switch=switch, hosts=hosts)
+    return Group(name=name, nodes=nodes, share=share, switch=switch, hosts=hosts, within=within)
 
 
 def _parse_rule(where: str, label: str, raw: Any) -> SwitchRule:
@@ -491,6 +545,143 @@ def _leaf_buckets(hosts: list[str], facts: TopologyFacts) -> dict[str, list[str]
         if chain:
             buckets.setdefault(chain[0], []).append(host)
     return buckets
+
+
+def _cell_key(chain: tuple[str, ...]) -> str:
+    """The switch one level above the leaves, or one shared key on a one-level fabric.
+
+    Two hosts are within near exactly when they share this key (their distance is at most 1).
+    A one-level fabric (a preset's switches map) has an implied common top.
+    """
+    return chain[1] if len(chain) > 1 else ""
+
+
+def _place_within(
+    within: list[tuple[str, Group]],
+    counts: dict[str, int],
+    free: list[str],
+    placed: dict[str, list[str]],
+    facts: TopologyFacts,
+    preferred: set[str],
+    reasons: list[str],
+) -> None:
+    """Give every ``within`` group the hosts of one cell, leaf by leaf.
+
+    Cells are assigned by exact backtracking, so the result does not depend on the order
+    of the candidates: groups are tried largest first (ties in layout order), and for each
+    group the cells in ``preferred`` (the ones labels already use) come first, then the
+    smallest free cell that fits, then candidate order. Two groups can share a cell when its
+    free hosts cover both. When no full assignment exists, the same order is applied
+    greedily: a group no cell can hold is reported, and is filled with the largest cell
+    first, then the nearest remaining hosts, after the groups that got a cell.
+    """
+    consumed = {host for hosts in placed.values() for host in hosts}
+    available = [host for host in free if host not in consumed]
+    cells: dict[str, list[str]] = {}
+    for host in available:
+        chain = facts.chains.get(host)
+        if chain:
+            cells.setdefault(_cell_key(chain), []).append(host)
+
+    layout_index = {name: index for index, (name, _) in enumerate(within)}
+    order = sorted((name for name, _ in within), key=lambda n: (-counts[n], layout_index[n]))
+    sizes = {key: len(hosts) for key, hosts in cells.items()}
+    assigned = _assign_cells(order, counts, sizes, preferred)
+    if assigned is None:
+        assigned = _assign_cells(order, counts, sizes, preferred, greedy=True)
+    assert assigned is not None
+
+    # Groups with a cell first, so a best-effort fill never takes a host another group needs.
+    used: set[str] = set()
+    for name in order:
+        key = assigned.get(name)
+        if key is None:
+            continue
+        pool = [host for host in cells[key] if host not in used]
+        placed[name] = _by_leaf(pool, facts)[: counts[name]]
+        used.update(placed[name])
+    for name in order:
+        if name in assigned:
+            continue
+        needed = counts[name]
+        reasons.append(
+            f"group {name}: no switch one level above the leaves has {needed} free hosts "
+            "(within near)"
+        )
+        left = [host for host in available if host not in used]
+        remaining: dict[str, list[str]] = {}
+        for host in left:
+            chain = facts.chains.get(host)
+            if chain:
+                remaining.setdefault(_cell_key(chain), []).append(host)
+        chosen: list[str] = []
+        if remaining:
+            largest = max(remaining, key=lambda key: len(remaining[key]))
+            chosen = _by_leaf(remaining[largest], facts)
+        rest = [host for host in left if host not in set(chosen)]
+        if chosen:
+            rest = _nearest_first(rest, chosen[0], facts)
+        placed[name] = (chosen + rest)[:needed]
+        used.update(placed[name])
+
+
+def _assign_cells(
+    order: list[str],
+    counts: dict[str, int],
+    sizes: dict[str, int],
+    preferred: set[str],
+    greedy: bool = False,
+) -> dict[str, str] | None:
+    """Return group -> cell, trying groups in ``order`` and cells preferred, best fit, first.
+
+    Backtracks over the cells unless ``greedy``: then every group takes its first cell that
+    still fits and a group with none is left out (the result is then always a dict).
+    """
+    remaining = dict(sizes)
+    position = {key: index for index, key in enumerate(sizes)}
+    assigned: dict[str, str] = {}
+
+    def candidates(name: str) -> list[str]:
+        fits = [key for key in remaining if remaining[key] >= counts[name]]
+        return sorted(fits, key=lambda key: (key not in preferred, remaining[key], position[key]))
+
+    def backtrack(index: int) -> bool:
+        if index == len(order):
+            return True
+        name = order[index]
+        for key in candidates(name):
+            remaining[key] -= counts[name]
+            assigned[name] = key
+            if backtrack(index + 1):
+                return True
+            remaining[key] += counts[name]
+            del assigned[name]
+        return False
+
+    if greedy:
+        for name in order:
+            fits = candidates(name)
+            if fits:
+                remaining[fits[0]] -= counts[name]
+                assigned[name] = fits[0]
+        return assigned
+    return dict(assigned) if backtrack(0) else None
+
+
+def _nearest_first(hosts: list[str], anchor: str, facts: TopologyFacts) -> list[str]:
+    """Sort hosts by distance to ``anchor`` (unknown hosts last), keeping candidate order."""
+    return sorted(
+        hosts,
+        key=lambda host: facts.distance(host, anchor) if host in facts.chains else 10**9,
+    )
+
+
+def _by_leaf(hosts: list[str], facts: TopologyFacts) -> list[str]:
+    """Order hosts leaf by leaf (leaves by first host), keeping candidate order inside a leaf."""
+    ordered: list[str] = []
+    for leaf_hosts in _leaf_buckets(hosts, facts).values():
+        ordered.extend(leaf_hosts)
+    return ordered
 
 
 def _place_labels(
@@ -802,6 +993,29 @@ def _label_reasons(layout: Layout, placed: dict[str, list[str]], facts: Topology
             reasons.append(
                 f"labels {label} and {other} are {distance} switches apart, expected "
                 f"{rule.distance} ({expected})"
+            )
+    return reasons
+
+
+def _within_reasons(
+    layout: Layout, placed: dict[str, list[str]], facts: TopologyFacts
+) -> list[str]:
+    """Check that every ``within`` group sits under one switch one level above the leaves."""
+    reasons: list[str] = []
+    for name, group in layout.groups.items():
+        if group.within is None:
+            continue
+        cells: set[str] = set()
+        for host in placed[name]:
+            chain = facts.chains.get(host)
+            if not chain:
+                reasons.append(f"group {name}: host {host} is not in the switch facts")
+                continue
+            cells.add(_cell_key(chain))
+        if len(cells) > 1:
+            reasons.append(
+                f"group {name} spans {len(cells)} switches one level above the leaves "
+                f"({', '.join(sorted(cells))}), expected one (within near)"
             )
     return reasons
 

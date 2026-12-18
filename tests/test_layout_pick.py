@@ -378,7 +378,8 @@ def test_a_pick_without_facts_refuses_the_labels() -> None:
     assert pick.met is False
     assert pick.facts is None
     assert pick.reasons == [
-        "switch labels need switch facts (the scheduler's topology or the preset's switches map)"
+        "switch labels and within need switch facts (the scheduler's topology or the preset's "
+        "switches map)"
     ]
     assert runner.calls == [["scontrol", "show", "topology"]]  # no facts: sinfo is not asked
 
@@ -832,3 +833,70 @@ def test_validate_json_has_no_pick_under_a_non_slurm_preset(
     assert report["ok"] is True
     assert report["layout_pick"] is None
     assert runner.calls == []
+
+
+# -- a `within` group alone runs the pick like a switch label ---------------------------------
+
+WITHIN_LAYOUT: dict[str, Any] = {"groups": {"A": {"nodes": 3, "within": "near"}}}
+
+# Cell-a has one idle node, cell-b three: only cell-b can hold the group.
+WITHIN_NODES = "node001|idle\nnode005|idle\nnode006|idle\nnode007|idle\n"
+
+
+def test_the_pick_runs_for_a_within_only_layout() -> None:
+    runner = _FakeSlurm(topology=CELLS_TOPOLOGY, nodes=WITHIN_NODES)
+
+    pick = pick_layout_nodes(
+        _scheduler(runner), slurm_settings(), {"numnodes": 3, "layout": WITHIN_LAYOUT}
+    )
+
+    assert pick.met is True
+    assert pick.groups == {"A": ["node005", "node006", "node007"]}
+    [line] = pick.group_lines()
+    assert line.startswith("layout: group A -> node005,node006,node007 (")
+    assert line.endswith("above cell-b)")
+
+
+def test_a_within_pick_without_facts_is_refused() -> None:
+    runner = _FakeSlurm(topology=None, nodes=WITHIN_NODES)
+
+    pick = pick_layout_nodes(
+        _scheduler(runner), slurm_settings(), {"numnodes": 3, "layout": WITHIN_LAYOUT}
+    )
+
+    assert pick.met is False
+    assert pick.facts is None
+    assert pick.reasons == [
+        "switch labels and within need switch facts (the scheduler's topology or the preset's "
+        "switches map)"
+    ]
+
+
+def test_validate_json_reports_a_pick_for_a_within_only_layout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "global_options": {"numnodes": 3, "layout": WITHIN_LAYOUT},
+                "experiments": {"e": {"apps": {}}},
+            }
+        )
+    )
+    runner = _FakeSlurm(topology=CELLS_TOPOLOGY, nodes=WITHIN_NODES)
+
+    _run_validate(monkeypatch, str(path), runner, "--json")
+
+    pick = json.loads(capsys.readouterr().out)["layout_pick"]
+    assert pick is not None
+    assert pick["met"] is True
+    assert pick["groups"] == [
+        {
+            "name": "A",
+            "hosts": "node[005-007]",
+            "count": 3,
+            "leaves": ["leaf-b1", "leaf-b2"],
+            "above": ["cell-b"],
+        }
+    ]

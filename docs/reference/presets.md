@@ -180,7 +180,7 @@ Under Slurm, CRAB reads the switch tree from the scheduler first and falls back 
 the scheduler has no tree or the tree does not list every job node. Under a local preset the map
 is the only source. Hosts with the same label share a leaf switch; hosts with different labels are
 on different leaves. The map is flat, so it supports a `near` rule between different labels but no
-`far` rule: `far` needs the scheduler's switch tree. Without a source, a layout with switch labels
+`far` rule: `far` needs the scheduler's switch tree. Without a source, a layout with switch labels or `within`
 is refused with a message naming what is missing; plain counts and orders still work.
 
 The map is recorded in the job's `execution.json`. A map with an empty host, an empty label or a

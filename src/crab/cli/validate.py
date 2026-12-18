@@ -81,12 +81,12 @@ def _slurm_scheduler() -> Any:
 
 
 def _layout_pick(config: dict[str, Any], settings: Any) -> LayoutPick | None:
-    """The node pick a Slurm layout with switch labels would make, or None when none runs.
+    """The node pick a Slurm layout with switch labels or `within` would make, or None when none runs.
 
     Read-only and best effort: a missing `sinfo` or `scontrol` is a note in the pick, never a
     validation error, because `crab validate` may run where the cluster's commands are absent.
     """
-    from crab.core.allocation.layout import parse_layout
+    from crab.core.allocation.layout import parse_layout, uses_switch_facts
     from crab.core.allocation.pick import pick_layout_nodes
 
     options = config.get("global_options")
@@ -96,7 +96,7 @@ def _layout_pick(config: dict[str, Any], settings: Any) -> LayoutPick | None:
         layout = parse_layout(options["layout"], "global_options")
     except ValueError:
         return None  # check_config_problems already reported the bad block
-    if not any(group.switch is not None for group in layout.groups.values()):
+    if not uses_switch_facts(layout):
         return None
     return pick_layout_nodes(_slurm_scheduler(), settings, options)
 
@@ -118,7 +118,7 @@ def validate_file(
     Besides `check_config_problems`, every app's wrapper path must resolve on the wrapper search
     path (the preset's `CRAB_PATH_WRAPPERS`, when it sets one, as in `crab run -p`); a known
     pre-rename Blink name gets a message saying what replaced it. Under a Slurm preset, a layout
-    with switch labels also reports the hosts the run would pick, or why it cannot meet them:
+    with switch labels or `within` also reports the hosts the run would pick, or why it cannot meet them:
     as warning lines, and as the `LayoutPick` (None when no pick ran).
     """
     config = _load_config(path)

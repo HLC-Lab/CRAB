@@ -3,6 +3,13 @@
 - **Date:** 2026-12-07
 - **Status:** accepted
 
+**Amendment (2026-12-18):** a group may set `within: "near"`: all of its hosts sit under one switch
+one level above the leaves (pairwise topology distance at most 1, the meaning of `near` in a
+`switches` rule), on any number of leaves. A selection of one whole cell had no abstract form,
+because a label is one leaf. Like a label it needs switch facts and is honoured by the pre-submit
+pick, the post-start check and `crab validate`; it cannot be combined with `switch` or `hosts`,
+and an experiment layout refuses it. The label rules are unchanged.
+
 ## Context
 
 One test file must run unchanged on clusters with different topologies and schedulers. Today it can

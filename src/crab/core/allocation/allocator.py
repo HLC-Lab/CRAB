@@ -4,7 +4,13 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from crab.core.allocation.chains import resolve_chains
-from crab.core.allocation.layout import Layout, group_counts, parse_layout, resolve
+from crab.core.allocation.layout import (
+    Layout,
+    group_counts,
+    parse_layout,
+    resolve,
+    uses_switch_facts,
+)
 
 # A shuffle seed as a config gives it: an int, a string, or None for "draw one".
 Seed = int | str | None
@@ -109,7 +115,7 @@ class NodeAllocator:
 
         if layout is None:
             mode = "layout" if placement is not None else "linear"
-        elif any(group.switch is not None for group in layout.groups.values()):
+        elif uses_switch_facts(layout):
             mode = "layout"
         else:
             mode = layout.order

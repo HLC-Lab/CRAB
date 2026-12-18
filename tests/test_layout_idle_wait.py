@@ -281,3 +281,10 @@ def test_idle_wait_is_parsed_as_float_and_absent_stays_none() -> None:
 def test_idle_wait_must_be_a_number_of_minutes(value: object) -> None:
     with pytest.raises(ValueError, match=r"layout\.idle_wait: must be a number of minutes >= 0"):
         parse_layout({"groups": {"A": {"nodes": 1}}, "idle_wait": value}, "global_options")
+
+
+def test_default_is_60_minutes_for_a_within_only_layout() -> None:
+    within = parse_layout({"groups": {"A": {"nodes": 4, "within": "near"}}}, "global_options")
+
+    assert engine._idle_wait_minutes(within, None) == 60.0
+    assert engine._switch_layout({"layout": {"groups": {"A": {"nodes": 4, "within": "near"}}}})

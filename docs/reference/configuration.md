@@ -178,14 +178,14 @@ the first 2 nodes and app 2 gets the last 2. An app that would get 0 nodes is re
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `groups` | object | required | Named node sets, group name to group object. Each group gives exactly one of `nodes` or `share`, and optionally `switch` or `hosts`. |
+| `groups` | object | required | Named node sets, group name to group object. Each group gives exactly one of `nodes` or `share`, and optionally `switch`, `within` or `hosts`. |
 | `switches` | object | `{}` | Distance rules between switch labels, label to `{ "from": "<label>", "distance": "near" | "far" }`. See [Switch labels](#switch-labels). |
-| `order` | string | `"linear"` | How groups get hosts when no group has a switch label: `"linear"` (contiguous blocks in group order), `"interleaved"` (round-robin), or `"random"` (shuffled node list, then linear). |
+| `order` | string | `"linear"` | How groups get hosts when no group has a switch label or `within`: `"linear"` (contiguous blocks in group order), `"interleaved"` (round-robin), or `"random"` (shuffled node list, then linear). |
 | `seed` | int | none | Integer seed for the shuffle with `order: "random"`; allowed only there. Without it CRAB draws one for each experiment and records it. See [Repeating a random layout](#repeating-a-random-layout). |
 | `stride` | int | `1` | Nodes per turn with `order: "interleaved"`, at least 1; allowed only there. |
 | `cores` | string | `"disjoint"` | How co-running apps on shared nodes use cores: `"disjoint"` or `"shared"`. See [Shared nodes](#shared-nodes). |
-| `strict` | bool | `true` | When a switch label, distance rule or fixed host is not met: `true` refuses the job before any experiment runs; `false` runs on the best placement and records the gap. |
-| `idle_wait` | number | `60` with switch labels, `0` otherwise | Minutes to wait for the nodes picked by a switch layout to be idle before submitting. `crab run --idle-wait` overrides it for one run. Only a Slurm job whose layout uses switch labels waits. |
+| `strict` | bool | `true` | When a switch label, `within`, distance rule or fixed host is not met: `true` refuses the job before any experiment runs; `false` runs on the best placement and records the gap. |
+| `idle_wait` | number | `60` with switch labels or `within`, `0` otherwise | Minutes to wait for the nodes picked by a switch layout to be idle before submitting. `crab run --idle-wait` overrides it for one run. Only a Slurm job whose layout uses switch labels or `within` waits. |
 
 A group object has these keys:
 
@@ -194,6 +194,7 @@ A group object has these keys:
 | `nodes` | Positive integer number of nodes for the group. |
 | `share` | Percentage greater than 0 and at most 100. Groups with `nodes` are taken first; `share` groups split the nodes left by the largest-remainder method. Shares sum to at most 100; a sum under 100 logs a warning and leaves the remaining nodes idle. Give exactly one of `nodes` or `share`, not both. |
 | `switch` | Switch label of the group, a non-empty string such as `"switch1"`; see [Switch labels](#switch-labels). |
+| `within` | `"near"`: all of the group's hosts sit under one switch one level up from the leaves, on any number of leaves; see [Switch labels](#switch-labels). Needs switch facts. Not with `switch` or `hosts`. |
 | `hosts` | List of literal host names for the group. Use with `nodes` (its length must equal `nodes`), not with `share`. The group gets those hosts, and a host the job does not have is an unmet rule; this ties the config to those host names. |
 
 When every group uses `nodes`, `numnodes` is optional and defaults to their sum; when given it
@@ -288,8 +289,8 @@ Both apps get two nodes, and the distance rule places `switch2` next to `switch1
 An experiment can set `local_options.layout` to re-split the job's nodes for that experiment. That
 layout replaces `global_options.layout` when there is one (the merge is shallow) and sizes its
 groups from the job's `numnodes`. It takes `groups` with `nodes` or `share`, `order`, `seed`,
-`stride`, `cores` and `strict`. It refuses `switches`, `idle_wait`, a group's `switch` and a
-group's `hosts`, with a message that says they are only allowed in `global_options`: those pick
+`stride`, `cores` and `strict`. It refuses `switches`, `idle_wait`, a group's `switch`, a
+group's `within` and a group's `hosts`, with a message that says they are only allowed in `global_options`: those pick
 which cluster hosts the job gets, and nodes are picked once before submit. App `on` names groups
 of the experiment's own layout.
 
@@ -300,6 +301,17 @@ different labels mean different leaves, and a group with no label can sit anywhe
 `hosts` names fixed hosts instead; they must be in the job's node list. Among placements that
 satisfy the rules, CRAB picks the most compact: leaves under the lowest shared switch first.
 Groups with no label take the remaining hosts, nearest to the labelled leaves.
+
+A group's `within: "near"` keeps its hosts under one switch one level up from the leaves (a "cell"
+on a three-level fabric) without naming a leaf: the group can have any number of leaves, and
+CRAB fills one leaf after another. It is the way to ask for a whole cell, since a label is one
+leaf. Two `within` groups can share a cell or sit apart; a group no cell can hold is unmet. It cannot
+be combined with `switch` or `hosts`, and on a two-level fabric or a preset map every placement
+meets it.
+
+```json
+"layout": { "groups": { "all": { "nodes": 8, "within": "near" } } }
+```
 
 `switches` holds optional distance rules between two labels:
 
@@ -315,15 +327,15 @@ the best placement and records why the request was not met.
 
 Switch facts come from the scheduler's switch tree (`scontrol show topology` under Slurm), when it
 lists every job node, else from the preset's [`switches` map](presets.md#switches). Without either,
-a layout with switch labels is refused with a message naming the missing source; counts and
+a layout with switch labels or `within` is refused with a message naming the missing source; counts and
 orders still work. A preset map holds only leaf labels, so different labels are one switch apart:
 it supports `near`, not `far`.
 
-Under Slurm, a job-level layout with switch labels picks its hosts before submit from the usable
+Under Slurm, a job-level layout with switch labels or `within` picks its hosts before submit from the usable
 nodes, idle ones first and otherwise the hosts that free first, and submits an explicit
 `--nodelist`. A `--nodelist` or `--switches` written in `sbatch_directives` leaves the choice to
 Slurm. At job start CRAB maps the hosts the job got back to groups by the same rule and checks
-the labels. A group with `hosts` gets those hosts when the job has them; a host the job lacks is
+the labels and `within` groups. A group with `hosts` gets those hosts when the job has them; a host the job lacks is
 an unmet rule.
 
 ### Repeating a random layout

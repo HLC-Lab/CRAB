@@ -9,7 +9,14 @@ import time
 from typing import Any
 
 from crab import paths
-from crab.core.allocation.layout import Layout, check, group_counts, parse_layout, resolve
+from crab.core.allocation.layout import (
+    Layout,
+    check,
+    group_counts,
+    parse_layout,
+    resolve,
+    uses_switch_facts,
+)
 from crab.core.allocation.pick import (
     LayoutPick,
     directive_texts,
@@ -191,12 +198,12 @@ def _write_failed_layout(job_dir: str | None, record: dict[str, Any]) -> None:
 
 
 def _switch_layout(global_opts: dict[str, Any]) -> Layout | None:
-    """The job's layout when it places at least one group by switch label, else None."""
+    """The job's layout when it places at least one group by switch label or within, else None."""
     raw = global_opts.get("layout")
     if not isinstance(raw, dict):
         return None
     layout = parse_layout(raw, "global_options")
-    if not any(group.switch is not None for group in layout.groups.values()):
+    if not uses_switch_facts(layout):
         return None
     return layout
 
@@ -228,13 +235,13 @@ _now = time.monotonic
 def _idle_wait_minutes(layout: Layout, override: float | None) -> float:
     """The effective idle wait in minutes: the CLI value, the layout key, else 60 or 0.
 
-    A layout with no switch label never waits, because no pre-submit pick runs for it.
+    A layout with no switch label and no within never waits: no pre-submit pick runs for it.
     """
     if override is not None:
         return float(override)
     if layout.idle_wait is not None:
         return layout.idle_wait
-    return 60.0 if any(group.switch is not None for group in layout.groups.values()) else 0.0
+    return 60.0 if uses_switch_facts(layout) else 0.0
 
 
 def _layout_opts_for_pick(
@@ -331,7 +338,7 @@ def _submit_layout_job(
 ) -> str | None:
     """Submit the job, choosing a switch layout's nodes first.
 
-    Only a Slurm job whose layout uses switch labels takes part, and a user `--nodelist`/`-w`
+    Only a Slurm job whose layout uses switch labels or `within` takes part, and a user `--nodelist`/`-w`
     is kept as typed. The pick is written to `layout_pick.json` before every attempt. With an
     idle wait, a met pick whose nodes are busy waits for an all-idle pick; a job still PENDING
     two minutes after submit is cancelled and picked again within the same wait budget.
