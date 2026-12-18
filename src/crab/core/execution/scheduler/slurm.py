@@ -294,6 +294,18 @@ class SlurmScheduler:
             return None
         return text if text.strip() else None
 
+    def node_facts_text(self) -> str | None:
+        """Node hardware and state from one grouped `sinfo` call, or None when unreadable.
+
+        The columns are `%N|%f|%G|%c|%m|%P|%T` (hostlist, features, GRES, CPUs, memory,
+        partition, state). A missing `sinfo`, a non-zero exit or empty output gives None.
+        """
+        try:
+            text = self._run(["sinfo", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"])
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return text if text.strip() else None
+
     def node_free_times(self) -> dict[str, float]:
         """The latest end time of the running jobs on each node, as POSIX timestamps.
 
