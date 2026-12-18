@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from crab.core.allocation.pick import LayoutPick
 
 
 def check_config_problems(config: Any, settings: Any = None) -> tuple[list[str], list[str]]:
@@ -77,25 +80,29 @@ def _slurm_scheduler() -> Any:
     return SlurmScheduler(CrabLogger(), "")
 
 
-def _layout_pick_warnings(config: dict[str, Any], settings: Any) -> list[str]:
-    """The node pick a Slurm layout with switch labels would make, as printable lines.
+def _layout_pick(config: dict[str, Any], settings: Any) -> LayoutPick | None:
+    """The node pick a Slurm layout with switch labels would make, or None when none runs.
 
-    Read-only and best effort: a missing `sinfo` or `scontrol` is a note, never a validation
-    error, because `crab validate` may run where the cluster's commands are absent.
+    Read-only and best effort: a missing `sinfo` or `scontrol` is a note in the pick, never a
+    validation error, because `crab validate` may run where the cluster's commands are absent.
     """
     from crab.core.allocation.layout import parse_layout
     from crab.core.allocation.pick import pick_layout_nodes
 
     options = config.get("global_options")
     if not isinstance(options, dict) or "layout" not in options:
-        return []
+        return None
     try:
         layout = parse_layout(options["layout"], "global_options")
     except ValueError:
-        return []  # check_config_problems already reported the bad block
+        return None  # check_config_problems already reported the bad block
     if not any(group.switch is not None for group in layout.groups.values()):
-        return []
-    pick = pick_layout_nodes(_slurm_scheduler(), settings, options)
+        return None
+    return pick_layout_nodes(_slurm_scheduler(), settings, options)
+
+
+def _layout_pick_lines(pick: LayoutPick) -> list[str]:
+    """The pick as printable warning lines."""
     if pick.unavailable is not None:
         return [f"layout: {pick.unavailable}"]
     if not pick.met:
@@ -103,41 +110,53 @@ def _layout_pick_warnings(config: dict[str, Any], settings: Any) -> list[str]:
     return [*pick.group_lines(), pick.node_note()]
 
 
-def validate_file(path: str, preset: str | None = None) -> tuple[list[str], list[str]]:
-    """(errors, warnings) for a config file, optionally against a preset.
+def validate_file(
+    path: str, preset: str | None = None
+) -> tuple[list[str], list[str], LayoutPick | None]:
+    """(errors, warnings, layout pick) for a config file, optionally against a preset.
 
     Besides `check_config_problems`, every app's wrapper path must resolve on the wrapper search
     path (the preset's `CRAB_PATH_WRAPPERS`, when it sets one, as in `crab run -p`); a known
     pre-rename Blink name gets a message saying what replaced it. Under a Slurm preset, a layout
-    with switch labels also reports the hosts the run would pick, or why it cannot meet them.
+    with switch labels also reports the hosts the run would pick, or why it cannot meet them:
+    as warning lines, and as the `LayoutPick` (None when no pick ran).
     """
     config = _load_config(path)
     if isinstance(config, str):
-        return [config], []
+        return [config], [], None
     settings = None
     execution_env: dict[str, str] = {}
     if preset:
         try:
             settings, execution_env = _preset_settings(config, preset)
         except KeyError as error:
-            return [str(error.args[0])], []
+            return [str(error.args[0])], [], None
         except ValueError as error:
-            return [str(error)], []
+            return [str(error)], [], None
     errors, warnings = check_config_problems(config, settings)
+    pick: LayoutPick | None = None
     if isinstance(config, dict):
         from crab.core.wrapper_paths import config_wrapper_path_problems
 
         errors = errors + config_wrapper_path_problems(config, env=execution_env)
         if not errors and settings is not None and settings.scheduler == "slurm":
-            warnings = warnings + _layout_pick_warnings(config, settings)
-    return errors, warnings
+            pick = _layout_pick(config, settings)
+            if pick is not None:
+                warnings = warnings + _layout_pick_lines(pick)
+    return errors, warnings, pick
 
 
 def handle_validate(args: Any) -> None:
-    errors, warnings = validate_file(args.config_file, args.preset)
+    errors, warnings, pick = validate_file(args.config_file, args.preset)
     ok = not errors
     if args.json:
-        print(json.dumps({"ok": ok, "errors": errors, "warnings": warnings}, indent=2))
+        report = {
+            "ok": ok,
+            "errors": errors,
+            "warnings": warnings,
+            "layout_pick": pick.preview_json() if pick is not None else None,
+        }
+        print(json.dumps(report, indent=2))
     elif ok:
         print(f"ok: {args.config_file}")
         for warning in warnings:
@@ -169,6 +188,6 @@ def register(subparsers: Any, preset_completer: Any = None) -> None:
     parser.add_argument(
         "--json",
         action="store_true",
-        help='Print {"ok", "errors", "warnings"} as JSON instead of text.',
+        help='Print {"ok", "errors", "warnings", "layout_pick"} as JSON instead of text.',
     )
     parser.set_defaults(func=handle_validate)

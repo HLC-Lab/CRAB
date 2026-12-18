@@ -89,7 +89,12 @@ def test_json_for_a_valid_config(
 ) -> None:
     _crab(monkeypatch, str(EXAMPLE), "--json")
 
-    assert json.loads(capsys.readouterr().out) == {"ok": True, "errors": [], "warnings": []}
+    assert json.loads(capsys.readouterr().out) == {
+        "ok": True,
+        "errors": [],
+        "warnings": [],
+        "layout_pick": None,
+    }
 
 
 def test_json_for_an_invalid_config(
@@ -106,6 +111,7 @@ def test_json_for_an_invalid_config(
         "ok": False,
         "errors": ["experiment e1: convergeall must be true or false, got 'yes'"],
         "warnings": [],
+        "layout_pick": None,
     }
 
 
@@ -175,6 +181,7 @@ def test_json_carries_the_warnings(
         "ok": True,
         "errors": [],
         "warnings": ["global_options: layout.groups shares sum to 50; 50% of the nodes stay idle"],
+        "layout_pick": None,
     }
 
 
@@ -290,11 +297,11 @@ def test_validate_file_names_the_new_home_when_it_exists_on_the_search_path(
     config = _experiment()
     config["experiments"]["e1"]["apps"] = {"0": {"path": "blink/a2a_b.py"}}
 
-    errors, warnings = validate_file(_config(tmp_path, config))
+    errors, warnings, _pick = validate_file(_config(tmp_path, config))
 
     assert len(errors) == 1 and "blink/alltoall/alltoall_b.py" in errors[0]
     assert warnings == []
-    assert validate_file(str(EXAMPLE)) == ([], [])
+    assert validate_file(str(EXAMPLE)) == ([], [], None)
 
 
 def test_a_preset_env_wrapper_folder_applies_with_the_preset_only(
@@ -315,7 +322,7 @@ def test_a_preset_env_wrapper_folder_applies_with_the_preset_only(
         with_preset = validate_file(path, "lab")
     without_preset = validate_file(path)
 
-    assert with_preset == ([], [])
+    assert with_preset == ([], [], None)
     assert len(without_preset[0]) == 1
     assert "wrapper blink/only_here.py not found" in without_preset[0][0]
 
@@ -333,7 +340,7 @@ def test_a_preset_with_an_unset_mark_is_a_validation_error(
     monkeypatch.setenv("CRAB_PATH_WRAPPERS", f"{shared}:{tmp_path / 'wrapper-folder'}")
     monkeypatch.setenv("CRAB_PATH_PRESETS", str(tmp_path / "overrides"))
 
-    errors, _ = validate_file(_config(tmp_path, _experiment()), preset="lab")
+    errors, _warnings, _pick = validate_file(_config(tmp_path, _experiment()), preset="lab")
 
     assert len(errors) == 1
     assert "Preset 'lab' needs your own value for --account." in errors[0]
@@ -349,7 +356,7 @@ def test_a_relative_folder_in_the_preset_env_is_an_error_line(
 
     presets = {"p": {"scheduler": "slurm", "env": {key: value}}}
     with patch("crab.cli.presets.load_all_presets", return_value=presets):
-        errors, warnings = validate_file(_config(tmp_path, _experiment()), "p")
+        errors, warnings, _pick = validate_file(_config(tmp_path, _experiment()), "p")
 
     assert len(errors) == 1
     assert "Preset 'p'" in errors[0]

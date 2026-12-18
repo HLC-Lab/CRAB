@@ -14,10 +14,11 @@ from __future__ import annotations
 import math
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from crab.core.allocation.hostlist import compress_hostlist
 from crab.core.allocation.layout import (
     Layout,
     Resolution,
@@ -42,7 +43,8 @@ class LayoutPick:
 
     ``facts`` names where the switch facts came from ("slurm" or "preset"), ``unavailable``
     is set when the cluster's nodes could not be read at all, and ``group_switches`` holds
-    the leaf switch and the level above it of each group's first host, for the log lines.
+    the leaf switch and the level above it of each group's first host, for the log lines,
+    and ``host_switches`` the same pair for every picked host.
     ``expected_start`` is the free-time threshold the placement waited for (a POSIX
     timestamp), or None when the pick ran at once or no end times were known.
     """
@@ -56,6 +58,7 @@ class LayoutPick:
     group_switches: dict[str, tuple[str | None, str | None]]
     unavailable: str | None = None
     expected_start: float | None = None
+    host_switches: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)
 
     def hosts(self) -> list[str]:
         """Every picked host, group by group in the layout's order."""
@@ -95,6 +98,46 @@ class LayoutPick:
             return f"layout: the job will wait for busy nodes: {busy}"
         wait = _wait_text(self.expected_start - time.time())
         return f"layout: the job will wait for busy nodes (expected free in about {wait}): {busy}"
+
+    def preview_json(self) -> dict[str, Any]:
+        """The pick as `crab validate --json` reports it: per group, hosts and switches."""
+        groups: list[dict[str, Any]] = []
+        for name in self.layout.groups:
+            hosts = self.groups.get(name, [])
+            groups.append(
+                {
+                    "name": name,
+                    "hosts": compress_hostlist(hosts),
+                    "count": len(hosts),
+                    "leaves": self._distinct_switches(hosts, 0),
+                    "above": self._distinct_switches(hosts, 1),
+                }
+            )
+        return {
+            "met": self.met,
+            "unavailable": self.unavailable,
+            "reasons": list(self.reasons),
+            "facts": self.facts,
+            # False for an unmet pick (its hosts are the best placement found, not what would
+            # run: a non-strict job submits without a nodelist) and for an empty one.
+            "all_idle": self.met and bool(self.hosts()) and self.all_idle(),
+            "busy": dict(self.busy_nodes()),
+            "expected_start": (
+                datetime.fromtimestamp(self.expected_start).isoformat()
+                if self.expected_start is not None
+                else None
+            ),
+            "groups": groups,
+        }
+
+    def _distinct_switches(self, hosts: list[str], level: int) -> list[str]:
+        """The distinct switches at `level` (0 leaf, 1 above) of `hosts`, in host order."""
+        found: dict[str, None] = {}
+        for host in hosts:
+            switch = self.host_switches.get(host, (None, None))[level]
+            if switch is not None:
+                found.setdefault(switch)
+        return list(found)
 
     def to_json(self) -> dict[str, Any]:
         """The `<job_dir>/layout_pick.json` record."""
@@ -193,6 +236,7 @@ def pick_layout_nodes(
         facts=source,
         group_switches=_group_switches(layout, resolution.groups, facts),
         expected_start=expected_start,
+        host_switches=_host_switches(picked, facts),
     )
 
 
@@ -280,6 +324,17 @@ def _group_switches(
     for name in layout.groups:
         chain = facts.chains.get(groups[name][0], ()) if facts is not None and groups[name] else ()
         switches[name] = (chain[0] if chain else None, chain[1] if len(chain) > 1 else None)
+    return switches
+
+
+def _host_switches(
+    hosts: list[str], facts: TopologyFacts | None
+) -> dict[str, tuple[str | None, str | None]]:
+    """Each host's leaf switch and the level above it."""
+    switches: dict[str, tuple[str | None, str | None]] = {}
+    for host in hosts:
+        chain = facts.chains.get(host, ()) if facts is not None else ()
+        switches[host] = (chain[0] if chain else None, chain[1] if len(chain) > 1 else None)
     return switches
 
 

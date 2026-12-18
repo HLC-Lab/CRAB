@@ -63,7 +63,20 @@ crab validate [-p PRESET] [--json] <config.json>
 |----------|-------------|---------|
 | `config.json` | Path to the [experiment config](configuration.md). Required. | none |
 | `-p`, `--preset` | Also check the config against this preset. A preset with an unset `<YOUR_...>` mark is refused, as in `crab run`. | none: config-only checks |
-| `--json` | Print `{"ok": bool, "errors": [...], "warnings": [...]}` on stdout instead of text. The exit status is the same. | off |
+| `--json` | Print `{"ok": bool, "errors": [...], "warnings": [...], "layout_pick": {...} or null}` on stdout instead of text. The exit status is the same. | off |
+
+`layout_pick` is the node pick a Slurm `layout` with switch labels would make, as data, and `null`
+when no pick ran (no `-p`, a non-Slurm preset, a layout without switch labels, or errors). Its
+`groups` list holds, in layout order, one `{"name", "hosts", "count", "leaves", "above"}` object per
+group: `hosts` is one compressed hostlist such as `node[001-004]`, `leaves` the distinct leaf
+switches (`leaf-a1`) and `above` the distinct switches one level higher (`cell-a`), in host order.
+`met` says whether the layout was met and `reasons` why not; check it first. When `met` is false,
+`groups` holds the best placement found (possibly partial or empty, not what would run) and
+`all_idle` is false. `unavailable` is set when `sinfo` could not be read, and then every group is
+empty. `facts` is where the switches came from: `"slurm"` (`scontrol show topology`), `"preset"`
+(the preset's `switches` map) or `null`. With preset facts, `leaves` holds the map's label and
+`above` is empty. `all_idle`, `busy` (host to Slurm state) and `expected_start` say whether the job
+would start at once or wait for busy nodes.
 
 Every app's wrapper `path` must name a file on this machine's wrapper search path. Otherwise the
 check is an error, and for a Blink wrapper renamed in 1.0 it names the new path. A

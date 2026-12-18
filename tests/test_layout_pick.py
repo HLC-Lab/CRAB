@@ -29,7 +29,7 @@ from crab.core.engine import Engine
 from crab.core.execution.scheduler.slurm import SlurmScheduler
 from crab.core.execution.settings import ExecutionSettings
 from crab.log import CrabLogger
-from settings_fixtures import slurm_settings
+from settings_fixtures import LOCAL_DIRECT, slurm_settings
 
 LOADER = "crab.cli.orchestrator.load_environment_config"
 
@@ -556,10 +556,16 @@ def _validate_config(tmp_path: Path) -> str:
     return str(path)
 
 
-def _run_validate(monkeypatch: pytest.MonkeyPatch, path: str, runner: _FakeSlurm) -> None:
-    loaded = {"env": {}, "sbatch": [], "header": [], "settings": slurm_settings()}
+def _run_validate(
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    runner: _FakeSlurm,
+    *flags: str,
+    settings: ExecutionSettings | None = None,
+) -> None:
+    loaded = {"env": {}, "sbatch": [], "header": [], "settings": settings or slurm_settings()}
     scheduler = SlurmScheduler(CrabLogger(), "/", runner=runner)
-    monkeypatch.setattr(sys, "argv", ["crab", "validate", "-p", "lab", path])
+    monkeypatch.setattr(sys, "argv", ["crab", "validate", "-p", "lab", path, *flags])
     with (
         patch(LOADER, return_value=loaded),
         patch("crab.cli.validate._slurm_scheduler", return_value=scheduler),
@@ -628,3 +634,201 @@ def test_a_pick_record_keeps_the_layout_order() -> None:
         group_switches={"A": ("leaf-a1", "cell-a"), "B": ("leaf-a2", "cell-a")},
     )
     assert layout_pick.to_json()["groups"] == {"A": ["node001"], "B": ["node002"]}
+
+
+def test_validate_json_reports_the_pick(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _validate_config(tmp_path)
+    runner = _FakeSlurm(nodes="node003|idle\nnode001|idle\n")
+
+    _run_validate(monkeypatch, path, runner, "--json")
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is True
+    assert "layout: group A -> node003 (leaf leaf-a2, above cell-a)" in report["warnings"]
+    assert report["layout_pick"] == {
+        "met": True,
+        "unavailable": None,
+        "reasons": [],
+        "facts": "slurm",
+        "all_idle": True,
+        "busy": {},
+        "expected_start": None,
+        "groups": [
+            {
+                "name": "A",
+                "hosts": "node003",
+                "count": 1,
+                "leaves": ["leaf-a2"],
+                "above": ["cell-a"],
+            },
+            {
+                "name": "B",
+                "hosts": "node001",
+                "count": 1,
+                "leaves": ["leaf-a1"],
+                "above": ["cell-a"],
+            },
+        ],
+    }
+
+
+def test_validate_json_compresses_hosts_and_lists_each_switch_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Group A has no switch label, so its two hosts may sit on different leaves.
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "global_options": {
+                    "numnodes": 3,
+                    "layout": {"groups": {"A": {"nodes": 2}, "B": {"nodes": 1, "switch": "s1"}}},
+                },
+                "experiments": {"e": {"apps": {}}},
+            }
+        )
+    )
+    runner = _FakeSlurm(nodes="node001|idle\nnode002|idle\nnode003|idle\nnode004|idle\n")
+
+    _run_validate(monkeypatch, str(path), runner, "--json")
+
+    pick = json.loads(capsys.readouterr().out)["layout_pick"]
+    assert pick["met"] is True
+    assert pick["groups"] == [
+        {
+            "name": "A",
+            "hosts": "node[002-003]",
+            "count": 2,
+            "leaves": ["leaf-a1", "leaf-a2"],
+            "above": ["cell-a"],
+        },
+        {
+            "name": "B",
+            "hosts": "node001",
+            "count": 1,
+            "leaves": ["leaf-a1"],
+            "above": ["cell-a"],
+        },
+    ]
+
+
+def test_validate_json_reports_busy_nodes_and_the_expected_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _validate_config(tmp_path)
+    runner = _FakeSlurm(
+        nodes="node001|alloc\nnode003|mix\n",
+        ends=f"node[001-004]|{_end(3600)}\n",
+    )
+
+    with patch("crab.core.allocation.pick.time.time", return_value=NOW):
+        _run_validate(monkeypatch, path, runner, "--json")
+
+    pick = json.loads(capsys.readouterr().out)["layout_pick"]
+    assert pick["met"] is True
+    assert pick["all_idle"] is False
+    assert pick["busy"] == {"node001": "alloc", "node003": "mix"}
+    assert pick["expected_start"] == datetime.fromtimestamp(NOW + 3600).isoformat()
+
+
+def test_validate_json_without_sinfo_lists_every_group_empty(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _validate_config(tmp_path)
+    runner = _FakeSlurm(nodes=FileNotFoundError("sinfo"))
+
+    _run_validate(monkeypatch, path, runner, "--json")
+
+    report = json.loads(capsys.readouterr().out)
+    pick = report["layout_pick"]
+    assert report["ok"] is True
+    assert pick["met"] is False
+    assert pick["unavailable"].startswith("could not read the cluster's nodes")
+    assert pick["all_idle"] is False
+    assert pick["groups"] == [
+        {"name": name, "hosts": "", "count": 0, "leaves": [], "above": []} for name in ("A", "B")
+    ]
+
+
+def test_validate_json_has_no_pick_when_none_ran(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A layout without switch labels runs no pick.
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "global_options": {"numnodes": 2, "layout": {"groups": {"A": {"share": 100}}}},
+                "experiments": {"e": {"apps": {}}},
+            }
+        )
+    )
+
+    _run_validate(monkeypatch, str(path), _FakeSlurm(), "--json")
+
+    assert json.loads(capsys.readouterr().out)["layout_pick"] is None
+
+
+def test_validate_json_names_the_preset_map_as_the_fact_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _validate_config(tmp_path)
+    settings = slurm_settings(switches={"node001": "leaf-a1", "node002": "leaf-a2"})
+    runner = _FakeSlurm(
+        topology=FileNotFoundError("scontrol"), nodes="node001|idle\nnode002|idle\n"
+    )
+
+    _run_validate(monkeypatch, path, runner, "--json", settings=settings)
+
+    pick = json.loads(capsys.readouterr().out)["layout_pick"]
+    assert pick["met"] is True
+    assert pick["facts"] == "preset"
+    assert pick["groups"] == [
+        {"name": "A", "hosts": "node001", "count": 1, "leaves": ["leaf-a1"], "above": []},
+        {"name": "B", "hosts": "node002", "count": 1, "leaves": ["leaf-a2"], "above": []},
+    ]
+
+
+def test_validate_json_lists_a_partial_pick_and_is_not_idle_when_unmet(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _validate_config(tmp_path)
+    runner = _FakeSlurm(nodes="node001|idle\n")
+
+    _run_validate(monkeypatch, path, runner, "--json")
+
+    pick = json.loads(capsys.readouterr().out)["layout_pick"]
+    assert pick["met"] is False
+    assert pick["reasons"]
+    assert pick["all_idle"] is False
+    assert [(group["name"], group["hosts"]) for group in pick["groups"]] == [
+        ("A", "node001"),
+        ("B", ""),
+    ]
+
+
+def test_validate_json_has_no_pick_under_a_non_slurm_preset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "global_options": {
+                    "numnodes": 1,
+                    "layout": {"groups": {"A": {"nodes": 1, "switch": "s1"}}},
+                },
+                "experiments": {"e": {"apps": {}}},
+            }
+        )
+    )
+    runner = _FakeSlurm(nodes="node001|idle\n")
+
+    _run_validate(monkeypatch, str(path), runner, "--json", settings=LOCAL_DIRECT)
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is True
+    assert report["layout_pick"] is None
+    assert runner.calls == []
