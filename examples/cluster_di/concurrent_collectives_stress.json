@@ -12,9 +12,6 @@
         "sbatch_directives": {
             "time": "01:00:00",
             "job-name": "crab_concurrent_stress"
-        },
-        "allocation": {
-            "mode": "linear"
         }
     },
     "experiments": {

@@ -544,7 +544,10 @@ class TestSubmittedTasksPerNode(unittest.TestCase):
             config = {
                 "global_options": {"numnodes": "2", "ppn": 1, "datapath": tmpdir},
                 "experiments": {
-                    "ex1": {"apps": apps, "local_options": {"allocation": {"mode": "shared"}}}
+                    "ex1": {
+                        "apps": apps,
+                        "local_options": {"layout": {"groups": {"all": {"share": 100}}}},
+                    }
                 },
             }
             with patch("subprocess.check_output", return_value="Submitted batch job 99999"):
@@ -580,9 +583,9 @@ class TestSubmittedTasksPerNodeFallback(unittest.TestCase):
         warning.assert_called_once()
         self.assertIn("global ppn", warning.call_args.args[0])
 
-    def test_a_shared_allocation_that_cannot_be_summed_warns(self):
+    def test_a_shared_layout_that_cannot_be_summed_warns(self):
         apps = {"0": {"path": "a.py"}, "1": {"path": "b.py"}}
-        local = {"allocation": {"mode": "shared"}, "ppn": "{p}"}
+        local = {"layout": {"groups": {"all": {"share": 100}}}, "ppn": "{p}"}
         warning = self._submit({"ex1": {"apps": apps, "local_options": local}})
         warning.assert_called_once()
 

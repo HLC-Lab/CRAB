@@ -9,8 +9,12 @@
         "timeout": "1800.0",
         "outformat": "csv",
         "extrainfo": "concurrent_collectives_stress_local",
-        "allocation": {
-            "mode": "shared"
+        "layout": {
+            "groups": {
+                "all": {
+                    "share": 100
+                }
+            }
         }
     },
     "experiments": {

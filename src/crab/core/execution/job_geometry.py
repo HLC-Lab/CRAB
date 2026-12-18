@@ -1,7 +1,7 @@
 """The batch job's `--ntasks-per-node`, computed from the config (ADR-036).
 
-Apps set their own `ppn`, and apps in `allocation.mode: "shared"` run on the same nodes at the
-same time, so one global `ppn` no longer sizes the job. The job needs the largest per-node load of
+Apps set their own `ppn`, and apps in one layout group run on the same nodes at the same
+time, so one global `ppn` no longer sizes the job. The job needs the largest per-node load of
 any experiment: on a node, chain heads that hold it add up, and an app that starts after another
 one on its nodes (ADR-032) counts once per chain, at the chain's largest `ppn`. Experiments run
 one after the other, so the job takes the maximum over them.
@@ -28,7 +28,7 @@ def _experiment_load(
 
     Raises:
         ValueError: a `ppn` that applies or `numnodes` is not a positive integer, or the
-            allocation or the starts are invalid.
+            layout or the starts are invalid.
         KeyError: `numnodes` is missing.
         TypeError: `numnodes` is not a number.
     """
@@ -41,18 +41,16 @@ def _experiment_load(
     gpus = gpu_count_of(settings) if settings is not None else None
     ppns = [app_ppn(cfg, exp_opts, gpus) for cfg in configs]
     node_list = [f"n{i}" for i in range(int(global_opts["numnodes"]))]
-    partitions = [cfg.get("partition") or None for cfg in configs]
     starts = [str(cfg.get("start", "0")) for cfg in configs]
-    placement = layout_placement(global_opts, node_list)
+    placement = layout_placement(exp_opts, node_list)
     app_nodes = allocate_on_paper(
-        exp_opts.get("allocation", {}),
-        partitions,
+        exp_opts.get("layout"),
         starts,
         node_list,
         placement=placement,
         ons=[cfg.get("on") for cfg in configs],
     )
-    reuse = resolve_chains(starts, partitions)
+    reuse = resolve_chains(starts)
     chain_ppn = {i: ppns[i] for i in range(len(configs)) if i not in reuse}
     for app, head in reuse.items():
         chain_ppn[head] = max(chain_ppn[head], ppns[app])
@@ -63,17 +61,9 @@ def _experiment_load(
     return max(load.values(), default=0)
 
 
-def _shares_nodes(allocation: Mapping[str, Any] | None) -> bool:
-    """Whether an allocation, or one of its partitions, says `mode: "shared"`."""
-    allocation = allocation or {}
-    members = allocation.get("partitions") or {}
-    scopes = [allocation, *(m for m in members.values() if isinstance(m, Mapping))]
-    return any(scope.get("mode") == "shared" for scope in scopes)
-
-
 def needs_job_geometry(config: Mapping[str, Any]) -> bool:
     """Whether one global `ppn` cannot size the job: an app or an experiment sets its own `ppn`,
-    a layout shares nodes between apps, or the global `ppn` is a `gpus` form."""
+    a layout places apps on nodes, or the global `ppn` is a `gpus` form."""
     global_opts = config.get("global_options") or {}
     if is_gpu_ppn(global_opts.get("ppn")):
         return True
@@ -82,8 +72,7 @@ def needs_job_geometry(config: Mapping[str, Any]) -> bool:
     for experiment in (config.get("experiments") or {}).values():
         local = experiment.get("local_options") or {}
         apps = (experiment.get("apps") or {}).values()
-        allocation = {**global_opts, **local}.get("allocation")
-        if "ppn" in local or any("ppn" in app for app in apps) or _shares_nodes(allocation):
+        if "ppn" in local or any("ppn" in app for app in apps) or "layout" in local:
             return True
     return False
 

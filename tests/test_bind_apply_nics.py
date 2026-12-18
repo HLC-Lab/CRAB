@@ -26,12 +26,15 @@ def settings_for(shape: str = "four-gpus-four-nics") -> ExecutionSettings:
     return dataclasses.replace(slurm_settings(), topology=SHAPES[shape]())
 
 
+_SHARED = {"groups": {"all": {"share": 100}}}
+
+
 def place(
     configs: list[dict[str, Any]],
     nodes: list[list[str]] | None = None,
     settings: ExecutionSettings | None = None,
     ppn: int = 2,
-    allocation: dict[str, Any] | None = None,
+    layout: dict[str, Any] | None = None,
 ):
     keys = [str(i) for i in range(len(configs))]
     return place_experiment(
@@ -39,8 +42,7 @@ def place(
         keys,
         configs,
         nodes or [["h0"]] * len(configs),
-        allocation if allocation is not None else {"mode": "shared"},
-        {"ppn": ppn},
+        {"ppn": ppn, "layout": layout if layout is not None else _SHARED},
         settings or settings_for(),
         [],
         EXCLUSIVE,

@@ -14,16 +14,16 @@
             "job-name": "crab_a2a_vs_a2a_16mib",
             "exclusive": true
         },
-        "allocation": {
-            "mode": "interleaved",
-            "partitions": {
+        "layout": {
+            "groups": {
                 "victim": {
                     "share": 35
                 },
                 "aggressor": {
                     "share": 65
                 }
-            }
+            },
+            "order": "interleaved"
         }
     },
     "experiments": {
@@ -36,7 +36,9 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
@@ -44,7 +46,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         }

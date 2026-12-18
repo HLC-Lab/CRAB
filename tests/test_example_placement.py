@@ -76,7 +76,6 @@ def place(config: dict[str, Any], settings: ExecutionSettings):
         ["0"],
         [app],
         [["n0", "n1"]],
-        {},
         {"ppn": int(options["ppn"])},
         settings,
         ["n0", "n1"],

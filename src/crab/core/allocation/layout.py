@@ -8,14 +8,14 @@ The module is pure: it reads no cluster and runs no command.
 from __future__ import annotations
 
 import math
-import random
 from dataclasses import dataclass
 from typing import Any
 
 from crab.core.allocation.topology import TopologyFacts
 
 _ORDERS = ("linear", "interleaved", "random")
-_LAYOUT_KEYS = {"groups", "switches", "order", "seed", "strict", "idle_wait"}
+_CORES = ("disjoint", "shared")
+_LAYOUT_KEYS = {"groups", "switches", "order", "seed", "stride", "cores", "strict", "idle_wait"}
 _GROUP_KEYS = {"nodes", "share", "switch", "hosts"}
 _RULE_KEYS = {"from", "distance"}
 _DISTANCES = ("near", "far")
@@ -50,6 +50,8 @@ class Layout:
     seed: int | None
     strict: bool
     idle_wait: float | None
+    stride: int = 1
+    cores: str = "disjoint"
 
 
 @dataclass(frozen=True)
@@ -71,12 +73,14 @@ class Check:
     achieved: dict[str, Any]
 
 
-def parse_layout(raw: dict[str, Any], where: str) -> Layout:
+def parse_layout(raw: dict[str, Any], where: str, *, experiment: bool = False) -> Layout:
     """Validate a ``layout`` block and return it as frozen dataclasses.
 
     Args:
         raw: the parsed object under ``layout``.
         where: the config file or section, used to prefix every error message.
+        experiment: when true, refuse the job-only parts (switches, idle_wait, group
+            switch labels and literal hosts); an experiment layout only re-splits the job.
 
     Raises:
         ValueError: for an unknown key, a missing required key, or any ill-typed or
@@ -87,6 +91,14 @@ def parse_layout(raw: dict[str, Any], where: str) -> Layout:
     for key in raw:
         if key not in _LAYOUT_KEYS:
             raise _error(where, str(key), "unknown key")
+    if experiment:
+        for key in ("switches", "idle_wait"):
+            if key in raw:
+                raise _error(
+                    where,
+                    key,
+                    "is only allowed in global_options; an experiment layout re-splits the job's nodes",
+                )
 
     if "groups" not in raw:
         raise _error(where, "groups", "is required")
@@ -99,7 +111,24 @@ def parse_layout(raw: dict[str, Any], where: str) -> Layout:
     for name, group_raw in groups_raw.items():
         if not isinstance(name, str) or not name:
             raise _error(where, "groups", "group names must be non-empty strings")
+        if experiment and isinstance(group_raw, dict):
+            if "switch" in group_raw:
+                raise _error(
+                    where,
+                    f"groups.{name}.switch",
+                    "is only allowed in global_options; nodes are picked before submit",
+                )
+            if "hosts" in group_raw:
+                raise _error(
+                    where,
+                    f"groups.{name}.hosts",
+                    "is only allowed in global_options; an experiment layout re-splits the job's nodes",
+                )
         groups[name] = _parse_group(where, name, group_raw)
+
+    shares = [group.share for group in groups.values() if group.share is not None]
+    if sum(shares) > 100.1:
+        raise _error(where, "groups", f"shares sum to {sum(shares):g}, must not exceed 100")
 
     order = raw.get("order", "linear")
     if not isinstance(order, str) or order not in _ORDERS:
@@ -113,6 +142,19 @@ def parse_layout(raw: dict[str, Any], where: str) -> Layout:
         if isinstance(raw_seed, bool) or not isinstance(raw_seed, int):
             raise _error(where, "seed", "must be an integer")
         seed = raw_seed
+
+    stride = 1
+    if "stride" in raw:
+        if order != "interleaved":
+            raise _error(where, "stride", "is only allowed with order interleaved")
+        raw_stride = raw["stride"]
+        if isinstance(raw_stride, bool) or not isinstance(raw_stride, int) or raw_stride < 1:
+            raise _error(where, "stride", "must be an integer of at least 1")
+        stride = raw_stride
+
+    cores = raw.get("cores", "disjoint")
+    if not isinstance(cores, str) or cores not in _CORES:
+        raise _error(where, "cores", f"must be one of {', '.join(_CORES)}")
 
     strict = raw.get("strict", True)
     if not isinstance(strict, bool):
@@ -155,6 +197,8 @@ def parse_layout(raw: dict[str, Any], where: str) -> Layout:
         seed=seed,
         strict=strict,
         idle_wait=idle_wait,
+        stride=stride,
+        cores=cores,
     )
 
 
@@ -276,21 +320,8 @@ def resolve(
             )
             for name, _ in unlabelled:
                 placed[name] = _take(pool, counts[name])
-    elif layout.order == "interleaved":
-        _fill_interleaved(unlabelled, counts, free, placed)
-    elif layout.order == "random" and unlabelled:
-        drawn = layout.seed
-        if drawn is None:
-            drawn = random.SystemRandom().randrange(2**32)
-        seed = drawn
-        pool = list(free)
-        random.Random(drawn).shuffle(pool)
-        for name, _ in unlabelled:
-            placed[name] = _take(pool, counts[name])
-    else:
-        pool = list(free)
-        for name, _ in unlabelled:
-            placed[name] = _take(pool, counts[name])
+    elif unlabelled:
+        seed = _place_ordered(layout, unlabelled, counts, free, placed)
 
     if facts is not None and any(group.switch is not None for group in layout.groups.values()):
         for reason in _label_reasons(layout, placed, facts):
@@ -591,28 +622,40 @@ def _sorted_by_distance(
     return sorted((host for host in hosts if host not in consumed), key=key)
 
 
-def _fill_interleaved(
+class _GroupSlot:
+    """A group as the allocator's linear/interleaved/random helpers see it."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.nodes: list[str] = []
+
+    def set_nodes(self, nodes: list[str]) -> None:
+        self.nodes = list(nodes)
+
+
+def _place_ordered(
+    layout: Layout,
     unlabelled: list[tuple[str, Group]],
     counts: dict[str, int],
     hosts: list[str],
     placed: dict[str, list[str]],
-) -> None:
-    """Hand one host to each group in turn until every count is met."""
-    remaining = {name: counts[name] for name, _ in unlabelled}
-    index = 0
-    while index < len(hosts):
-        progressed = False
-        for name, _ in unlabelled:
-            if remaining[name] == 0:
-                continue
-            if index >= len(hosts):
-                return
-            placed[name].append(hosts[index])
-            remaining[name] -= 1
-            index += 1
-            progressed = True
-        if not progressed:
-            return
+) -> int | None:
+    """Place unlabelled groups with the allocator's order modes; return the seed used."""
+    from crab.core.allocation.allocator import NodeAllocator
+
+    slots = [_GroupSlot(name) for name, _ in unlabelled]
+    split = [counts[name] for name, _ in unlabelled]
+    if layout.order == "interleaved":
+        NodeAllocator.allocate_interleaved(slots, hosts, split, stride=layout.stride)
+        drawn = None
+    elif layout.order == "random":
+        drawn = NodeAllocator.allocate_random(slots, hosts, split, seed=layout.seed)
+    else:
+        NodeAllocator.allocate_linear(slots, hosts, split)
+        drawn = None
+    for (name, _), slot in zip(unlabelled, slots, strict=True):
+        placed[name] = list(slot.nodes)
+    return drawn
 
 
 def _take(pool: list[str], count: int) -> list[str]:

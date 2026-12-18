@@ -20,15 +20,15 @@ def test_setup_gives_chained_apps_their_heads_nodes(tmp_path: Path, monkeypatch)
         "        return 'echo 1'\n"
     )
     apps = {
-        "0": {"path": str(wrapper), "collect": False, "partition": "victim"},
+        "0": {"path": str(wrapper), "collect": False, "on": ["victim"]},
         "1": {"path": str(wrapper), "collect": False, "start": "s0"},
-        "2": {"path": str(wrapper), "collect": False, "partition": "aggressor"},
+        "2": {"path": str(wrapper), "collect": False, "on": ["aggressor"]},
         "3": {"path": str(wrapper), "collect": False, "start": "s2"},
     }
-    allocation = {"partitions": {"victim": {"share": 75}, "aggressor": {"share": 25}}}
+    layout = {"groups": {"victim": {"share": 75}, "aggressor": {"share": 25}}}
     runner = ExperimentRunner(
         exp_name="exp",
-        config={"apps": apps, "local_options": {"allocation": allocation}},
+        config={"apps": apps, "local_options": {"layout": layout}},
         global_options={"numnodes": "4"},
         node_list=["n0", "n1", "n2", "n3"],
         output_dir=str(tmp_path / "system" / "job"),

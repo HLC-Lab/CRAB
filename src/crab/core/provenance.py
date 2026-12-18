@@ -216,7 +216,7 @@ def record_experiment_allocation(
 
     The allocator keys `record["apps"]` by app index; `launches` in `crab_run.json` keys apps
     by config key, so the recorded allocation does too. The log lines are the layout mode and
-    seeds, then each app's nodes.
+    seed, then each app's nodes.
     """
     record = {
         **record,
@@ -229,9 +229,6 @@ def record_experiment_allocation(
     line = f"Allocation: {record['mode']}"
     if "seed" in record:
         line += f", seed {record['seed']}"
-    if "partition_seeds" in record:
-        seeds = ", ".join(f"{name} {seed}" for name, seed in record["partition_seeds"].items())
-        line += f", partition seeds {seeds}"
     lines = [line]
     for app_id, nodes in record["apps"].items():
         lines.append(f"App {app_id}: {','.join(nodes)}")

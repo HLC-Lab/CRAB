@@ -63,12 +63,12 @@ def test_an_update_reports_the_engine_error_too(tmp_path: Path) -> None:
 
 
 def test_an_engine_warning_is_reported(tmp_path: Path) -> None:
-    config = _config(allocation={"mode": "linear", "split": [50]})
+    config = _config(layout={"groups": {"A": {"share": 50}}})
     with _client(tmp_path) as client:
         created = client.post("/api/experiments", json={"name": "idle", "config": config})
 
     assert created.json()["warnings"] == [
-        "experiment e1: allocation.split sums to 50; 50% of the nodes stay idle"
+        "global_options: layout.groups shares sum to 50; 50% of the nodes stay idle"
     ]
 
 

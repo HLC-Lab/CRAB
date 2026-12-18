@@ -8,7 +8,7 @@ file) the network card names fit Leonardo. To use one on your own cluster, follo
 |---|---|---|
 | [`baselines/`](baselines/README.md) | Each collective alone, for several message sizes. The reference for the other folders. | 8 |
 | [`congestion/`](congestion/README.md) | A victim next to an aggressor. Noise intensity, node placement, network cards and co-scheduling. | 2 to 8 |
-| [`scale/`](scale/README.md) | Collectives, timing patterns and interference on a large allocation. | 64 and 256 |
+| [`scale/`](scale/README.md) | Collectives, timing patterns and interference on a large job. | 64 and 256 |
 | [`gpu/`](gpu/README.md) | Blink all-to-all and allgather on GPU memory, one rank per GPU. | 2 |
 
 ## What you need

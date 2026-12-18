@@ -4,9 +4,8 @@
         "name": "layout_effect",
         "numnodes": "8",
         "ppn": "1",
-        "allocation": {
-            "mode": "linear",
-            "partitions": {
+        "layout": {
+            "groups": {
                 "victim":    { "share": 50 },
                 "aggressor": { "share": 50 }
             }
@@ -22,73 +21,73 @@
             "description": "A2A 64B on the 4 victim nodes (0-3), no noise. Reference for 02 (linear); the other layouts place the victim on other nodes.",
             "apps": {
                 "0": { "path": "blink/alltoall/alltoall_comm_only.py", "args": "-msgsize 64 -iter 2000",
-                       "collect": true, "start": "0", "end": "", "partition": "victim" }
+                       "collect": true, "start": "0", "end": "", "on": ["victim"] }
             }
         },
         "02_linear_layout": {
             "description": "Victim on nodes 0-3, aggressor on nodes 4-7 (contiguous blocks).",
             "apps": {
                 "0": { "path": "blink/alltoall/alltoall_comm_only.py",    "args": "-msgsize 64 -iter 2000",
-                       "collect": true,  "start": "3", "end": "",  "partition": "victim" },
+                       "collect": true,  "start": "3", "end": "",  "on": ["victim"] },
                 "1": { "path": "blink/alltoall/alltoall_man.py", "args": "-endl -msgsize 2097152 -blength 0.01 -bpause 0.001",
-                       "collect": false, "start": "0", "end": "f", "partition": "aggressor" }
+                       "collect": false, "start": "0", "end": "f", "on": ["aggressor"] }
             }
         },
         "03_interleaved_layout": {
             "description": "Victim and aggressor interleaved across nodes with stride 1. Same workload, different placement.",
             "local_options": {
-                "allocation": {
-                    "mode": "interleaved",
-                    "stride": 1,
-                    "partitions": {
+                "layout": {
+                    "groups": {
                         "victim":    { "share": 50 },
                         "aggressor": { "share": 50 }
-                    }
+                    },
+                    "order": "interleaved",
+                    "stride": 1
                 }
             },
             "apps": {
                 "0": { "path": "blink/alltoall/alltoall_comm_only.py",    "args": "-msgsize 64 -iter 2000",
-                       "collect": true,  "start": "3", "end": "",  "partition": "victim" },
+                       "collect": true,  "start": "3", "end": "",  "on": ["victim"] },
                 "1": { "path": "blink/alltoall/alltoall_man.py", "args": "-endl -msgsize 2097152 -blength 0.01 -bpause 0.001",
-                       "collect": false, "start": "0", "end": "f", "partition": "aggressor" }
+                       "collect": false, "start": "0", "end": "f", "on": ["aggressor"] }
             }
         },
         "04_interleaved_stride2": {
             "description": "Interleaved with stride 2: victim gets every other pair of nodes.",
             "local_options": {
-                "allocation": {
-                    "mode": "interleaved",
-                    "stride": 2,
-                    "partitions": {
+                "layout": {
+                    "groups": {
                         "victim":    { "share": 50 },
                         "aggressor": { "share": 50 }
-                    }
+                    },
+                    "order": "interleaved",
+                    "stride": 2
                 }
             },
             "apps": {
                 "0": { "path": "blink/alltoall/alltoall_comm_only.py",    "args": "-msgsize 64 -iter 2000",
-                       "collect": true,  "start": "3", "end": "",  "partition": "victim" },
+                       "collect": true,  "start": "3", "end": "",  "on": ["victim"] },
                 "1": { "path": "blink/alltoall/alltoall_man.py", "args": "-endl -msgsize 2097152 -blength 0.01 -bpause 0.001",
-                       "collect": false, "start": "0", "end": "f", "partition": "aggressor" }
+                       "collect": false, "start": "0", "end": "f", "on": ["aggressor"] }
             }
         },
         "05_random_layout": {
             "description": "Nodes randomly assigned to victim/aggressor. Seed fixed for reproducibility.",
             "local_options": {
-                "allocation": {
-                    "mode": "random",
-                    "seed": 42,
-                    "partitions": {
+                "layout": {
+                    "groups": {
                         "victim":    { "share": 50 },
                         "aggressor": { "share": 50 }
-                    }
+                    },
+                    "order": "random",
+                    "seed": 42
                 }
             },
             "apps": {
                 "0": { "path": "blink/alltoall/alltoall_comm_only.py",    "args": "-msgsize 64 -iter 2000",
-                       "collect": true,  "start": "3", "end": "",  "partition": "victim" },
+                       "collect": true,  "start": "3", "end": "",  "on": ["victim"] },
                 "1": { "path": "blink/alltoall/alltoall_man.py", "args": "-endl -msgsize 2097152 -blength 0.01 -bpause 0.001",
-                       "collect": false, "start": "0", "end": "f", "partition": "aggressor" }
+                       "collect": false, "start": "0", "end": "f", "on": ["aggressor"] }
             }
         }
     }

@@ -164,7 +164,6 @@ def test_the_crab_keywords_are_not_injected_as_attributes(tmp_path: Path) -> Non
         "args": "-n 4",
         "start": "5",
         "end": "30",
-        "partition": "part_a",
         "ppn": 2,
         "my_custom_key": 42,
     }
@@ -179,9 +178,8 @@ def test_the_crab_keywords_are_not_injected_as_attributes(tmp_path: Path) -> Non
     assert instance.collect_flag is True
     assert instance.start_string == "5"
     assert instance.config_end == "30"
-    assert instance.partition_id == "part_a"
     assert instance.ppn == 2
     # ... and not under their own.
-    for keyword in ("path", "start", "end", "partition"):
+    for keyword in ("path", "start", "end"):
         assert not hasattr(instance, keyword), keyword
     assert not hasattr(instance, "collect")

@@ -109,7 +109,6 @@ def load_apps(
             "collect",
             "start",
             "end",
-            "partition",
             "cpus",
             "env",
             "ppn",
@@ -158,10 +157,8 @@ def load_apps(
                 )
         # ------------------------------
 
-        # Timing & Partition Metadata
+        # Timing Metadata
         start_val = str(details.get("start", "0"))
-        manual_partition = details.get("partition")
-        app_instance.partition_id = manual_partition  # string name or None
         app_instance.start_string = start_val
         app_instance.config_end = details.get("end", "")
         app_instance.config_key = config_key  # the key crab_run.json uses for this app

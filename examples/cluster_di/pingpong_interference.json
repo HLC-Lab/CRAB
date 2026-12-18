@@ -15,11 +15,14 @@
             "job-name": "crab_pp_interference",
             "exclusive": true
         },
-        "allocation": {
-            "mode": "linear",
-            "partitions": {
-                "victim": {},
-                "aggressor": {}
+        "layout": {
+            "groups": {
+                "victim": {
+                    "share": 50
+                },
+                "aggressor": {
+                    "share": 50
+                }
             }
         }
     },
@@ -33,7 +36,9 @@
                     "collect": true,
                     "start": "0",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 }
             }
         },
@@ -46,7 +51,9 @@
                     "collect": true,
                     "start": "0",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 }
             }
         },
@@ -57,17 +64,21 @@
                     "path": "blink/pingpong/pingpong_b.py",
                     "args": "-msgsize 1048576 -iter 100",
                     "collect": true,
-                    "partition": "victim",
                     "start": "3",
-                    "end": ""
+                    "end": "",
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/incast/incast_b.py",
                     "args": "-endl -msgsize 65536",
                     "collect": false,
-                    "partition": "aggressor",
                     "start": "0",
-                    "end": "f"
+                    "end": "f",
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         },
@@ -81,11 +92,6 @@
                     "start": "0",
                     "end": ""
                 }
-            },
-            "local_options": {
-                "allocation": {
-                    "mode": "linear"
-                }
             }
         },
         "05_stress_a2a_vs_incast": {
@@ -95,17 +101,21 @@
                     "path": "blink/alltoall/alltoall_b.py",
                     "args": "-msgsize 2048 -iter 200",
                     "collect": true,
-                    "partition": "victim",
                     "start": "3",
-                    "end": ""
+                    "end": "",
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/incast/incast_b.py",
                     "args": "-endl -msgsize 2048",
                     "collect": false,
-                    "partition": "aggressor",
                     "start": "0",
-                    "end": "f"
+                    "end": "f",
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         }

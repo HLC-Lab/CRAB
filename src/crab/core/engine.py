@@ -161,6 +161,8 @@ def _layout_record(
         "achieved": verdict.achieved,
         "facts": source,
     }
+    if resolution.seed is not None:
+        record["seed"] = resolution.seed
     if not verdict.met:
         if layout.strict:
             _write_failed_layout(output_dir, record)
@@ -558,6 +560,7 @@ class Engine:
                     logger=self.log,
                     settings=settings,
                     layout_groups=layout_record["groups"] if layout_record else None,
+                    layout_seed=layout_record.get("seed") if layout_record else None,
                 )
                 try:
                     runner.setup()

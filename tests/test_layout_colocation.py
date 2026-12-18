@@ -34,7 +34,6 @@ class _App:
     def __init__(self, on: list[str]):
         self.on = on
         self.start_string = "0"
-        self.partition_id = None
         self.nodes: list[str] = []
 
     def set_nodes(self, nodes: list[str]) -> None:
@@ -109,14 +108,13 @@ def _place(shape: _Shape) -> _Run:
     """Allocate the layout's hosts, place both binds on them and build each app's srun line."""
     settings: ExecutionSettings = replace(slurm_settings(), topology=shape.topology)
     apps = [_App(["A", "B"]), _App(["A", "C"])]
-    NodeAllocator.allocate_experiment(apps, [], {}, placement=PLACEMENT)
+    NodeAllocator.allocate_experiment(apps, [], None, placement=PLACEMENT)
     configs = [{"ppn": "gpus/2", "bind": dict(BIND)} for _ in apps]
     placed = place_experiment(
         "e1",
         ["0", "1"],
         configs,
         [app.nodes for app in apps],
-        {},
         {},
         settings,
         PLACEMENT["A"] + PLACEMENT["B"] + PLACEMENT["C"],

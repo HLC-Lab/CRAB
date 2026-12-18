@@ -4,7 +4,6 @@
         "name": "collectives_baseline",
         "numnodes": "8",
         "ppn": "1",
-        "allocation": { "mode": "linear" },
         "minruns": "10",
         "maxruns": "30",
         "alpha": "0.05",

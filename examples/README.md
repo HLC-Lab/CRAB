@@ -69,10 +69,10 @@ examples hold no account, no partition and no module names.
 
    | Key | Where | What to set |
    |---|---|---|
-   | `numnodes` | `global_options` | The nodes you may use. A config with `partitions` splits them by `share`, so 8 nodes at 50/50 gives 4 and 4. |
+   | `numnodes` | `global_options` | The nodes you may use. A config with `layout.groups` splits them by `share`, so 8 nodes at 50/50 gives 4 and 4. |
    | `ppn` | `global_options`, or one app | Ranks per node. Keep it at 1 for network studies unless you want more ranks to compete. |
    | `sbatch_directives` | `global_options` | The time limit and job name. Add `--exclusive` if your site needs it. |
-   | `allocation` | `global_options` | How nodes are laid out: `linear`, `interleaved`, `random` or `shared`. |
+   | `layout` | `global_options` | Named node groups (`groups`) and where apps run (`on`), laid out in `linear`, `interleaved` or `random` order. |
    | `path` | each app | The wrapper file. It is relative to the wrappers folder, such as `blink/alltoall/alltoall_comm_only.py`. |
    | `cpus`, `env` | an app, optional | Core lists and environment such as `UCX_NET_DEVICES`. The values in `corun_nics.json` fit one machine. |
 

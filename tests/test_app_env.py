@@ -151,18 +151,16 @@ def test_placement_marks_the_apps_that_compete_for_shared_cores() -> None:
     from crab.core.execution.placement import place_experiment
     from settings_fixtures import slurm_settings
 
-    allocation = {
-        "partitions": {
-            "a": {"mode": "shared", "cores": "shared"},
-            "b": {"mode": "shared"},
-            "c": {"mode": "shared", "cores": "shared"},
-        },
-        "mode": "linear",
-    }
-    configs = [{"partition": p} for p in ("a", "a", "b", "b", "c")]
     nodes = [["h0"], ["h0"], ["h1"], ["h1"], ["h2"]]
     placed = place_experiment(
-        "e1", list("01234"), configs, nodes, allocation, {"ppn": 4}, slurm_settings(), [], {}
+        "e1",
+        list("01234"),
+        [{} for _ in range(5)],
+        nodes,
+        {"ppn": 4, "layout": {"groups": {"all": {"share": 100}}, "cores": "shared"}},
+        slurm_settings(),
+        [],
+        {},
     )
     # c's app runs alone on its node: nothing to compete with, so it stays bound by default.
-    assert placed.shared_cores == [True, True, False, False, False]
+    assert placed.shared_cores == [True, True, True, True, False]

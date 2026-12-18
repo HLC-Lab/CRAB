@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from crab.core.allocation.chains import resolve_chains
+from crab.core.allocation.layout import Layout, group_counts, parse_layout, resolve
 
 # A shuffle seed as a config gives it: an int, a string, or None for "draw one".
 Seed = int | str | None
@@ -19,8 +20,7 @@ def _resolve_seed(seed: Seed) -> int | str:
 class _Slot:
     """A chain head's place in the allocation; its nodes are copied to the real apps after."""
 
-    def __init__(self, partition_id: Any) -> None:
-        self.partition_id = partition_id
+    def __init__(self) -> None:
         self.nodes: list[str] = []
 
     def set_nodes(self, nodes: list[str]) -> None:
@@ -55,7 +55,7 @@ class NodeAllocator:
 
     @staticmethod
     def get_abs_split(split_val, num_apps: int, num_nodes: int) -> list[int]:
-        """Calculates absolute node counts from 'even' (or 'e') or a list of percentages."""
+        """Calculates absolute node counts from 'even' or a list of percentages."""
         if num_apps == 0:
             return []
         if split_val in ("even", "e") or split_val is None:
@@ -68,7 +68,6 @@ class NodeAllocator:
         if sum(split_list) > 100.1:
             raise ValueError("Split percentages exceed 100.")
 
-        # config_checks.check_config rejects a mismatched split before any run.
         if len(split_list) != num_apps:
             raise ValueError(f"split has {len(split_list)} entries for {num_apps} apps")
         return NodeAllocator._apply_largest_remainder(num_nodes, split_list)
@@ -77,62 +76,58 @@ class NodeAllocator:
     def allocate_experiment(
         apps: list[Any],
         node_list: list[str],
-        allocation: dict[str, Any],
+        layout: Layout | Mapping[str, Any] | None = None,
         placement: Mapping[str, Sequence[str]] | None = None,
+        seed: int | None = None,
     ) -> dict[str, Any]:
-        """Give every app of one experiment its nodes, per the experiment's `allocation`.
+        """Give every app of one experiment its nodes, per the experiment's `layout`.
 
         The single entry point used by the runner and by the pre-submit config checks. Only
         chain heads get a share; an app that reuses nodes (ADR-032) gets its head's nodes.
-        Apps are read through `start_string` (default "0") and `partition_id`.
+        Apps are read through `start_string` (default "0") and `on`.
 
-        With a `layout` placement (group name -> hosts), chain heads get the hosts of the
-        groups they name in `on` (every group when `on` is absent), in group and app order,
-        without duplicates; the allocation is ignored.
+        With a `layout`, chain heads get the hosts of the groups they name in `on` (every
+        group when `on` is absent), in group and app order, without duplicates. Without a
+        layout, chain heads split the nodes into even, disjoint, linear blocks.
 
-        Returns the allocation record: `{"mode": str, "apps": {"<index>": [nodes]}}`, plus
-        `"seed"` when a top-level random shuffle ran (the given seed as given, else a drawn
-        one) and `"partition_seeds": {name: seed}` when a partition shuffled. With partitions,
-        `"mode"` is the top-level layout mode and `"partitioned"` is True. Passing the
-        recorded seeds back reproduces the layout on the same node list.
+        Returns the allocation record: `{"mode": str, "apps": {"<index>": [nodes]}}`, with
+        `"mode"` the layout order (or "layout" when a job-level switch layout placed it) and
+        `"seed"` when order random shuffled (the given seed as given, else a drawn one).
         """
-        reuse = resolve_chains(
-            [str(getattr(app, "start_string", "0")) for app in apps],
-            [getattr(app, "partition_id", None) for app in apps],
-        )
-        heads = {
-            i: _Slot(getattr(app, "partition_id", None))
-            for i, app in enumerate(apps)
-            if i not in reuse
-        }
+        if isinstance(layout, Mapping):
+            layout = parse_layout(dict(layout), "layout")
+        if layout is not None and placement is None:
+            counts = group_counts(layout, len(node_list))
+            resolution = resolve(layout, counts, node_list, None)
+            placement = resolution.groups
+            if resolution.seed is not None:
+                seed = resolution.seed
+
+        reuse = resolve_chains([str(getattr(app, "start_string", "0")) for app in apps])
+        heads = {i: _Slot() for i in range(len(apps)) if i not in reuse}
         slots = list(heads.values())
-        record: dict[str, Any] = {"mode": allocation.get("mode", "linear")}
+
+        if layout is None:
+            mode = "layout" if placement is not None else "linear"
+        elif any(group.switch is not None for group in layout.groups.values()):
+            mode = "layout"
+        else:
+            mode = layout.order
+        record: dict[str, Any] = {"mode": mode}
+        if mode == "random":
+            if seed is None:
+                seed = layout.seed if layout and layout.seed is not None else _resolve_seed(None)
+            record["seed"] = seed
+
         if placement is not None:
-            record["mode"] = "layout"
             for index, slot in heads.items():
                 slot.set_nodes(
                     NodeAllocator._layout_nodes(getattr(apps[index], "on", None), placement)
                 )
-        elif "partitions" in allocation:
-            record["partitioned"] = True
-            record.update(NodeAllocator.allocate_partitioned(slots, node_list, allocation))
-        elif allocation.get("mode") == "shared":
-            NodeAllocator.allocate_shared(slots, node_list)
         else:
-            mode = record["mode"]
-            split = NodeAllocator.get_abs_split(
-                allocation.get("split", "even"), len(slots), len(node_list)
-            )
-            if mode == "interleaved":
-                NodeAllocator.allocate_interleaved(
-                    slots, node_list, split, stride=allocation.get("stride", 1)
-                )
-            elif mode == "random":
-                record["seed"] = NodeAllocator.allocate_random(
-                    slots, node_list, split, seed=allocation.get("seed")
-                )
-            else:  # linear (default)
-                NodeAllocator.allocate_linear(slots, node_list, split)
+            split = NodeAllocator.get_abs_split("even", len(slots), len(node_list))
+            NodeAllocator.allocate_linear(slots, node_list, split)
+
         record["apps"] = {}
         for i, app in enumerate(apps):
             nodes = list(heads[reuse.get(i, i)].nodes)
@@ -210,108 +205,3 @@ class NodeAllocator:
         random.Random(seed).shuffle(shuffled)
         NodeAllocator.allocate_linear(apps, shuffled, split_counts)
         return seed
-
-    @staticmethod
-    def allocate_partitioned(
-        apps: list[Any], node_list: list[str], allocation: dict[str, Any]
-    ) -> dict[str, Any]:
-        """
-        Divides nodes into named partitions then allocates apps within each.
-        `allocation` must contain a 'partitions' dict: {name: {share?, mode?, split?, stride?, seed?, cores?}}.
-        Top-level 'mode' controls how partition node-blocks are laid out (linear/interleaved/random).
-        Apps are matched to partitions via app.partition_id (string name).
-
-        Returns the seeds used: `"seed"` for a random top-level layout and
-        `"partition_seeds"` ({name: seed}) for partitions that shuffled; absent when none did.
-        """
-        if "partitions" not in allocation:
-            raise ValueError("allocation dict must contain a 'partitions' key.")
-        partitions_cfg = allocation["partitions"]
-        layout_mode = allocation.get("mode", "linear")
-        if layout_mode == "shared":
-            raise ValueError(
-                "allocation mode 'shared' cannot be combined with partitions: the top-level "
-                "mode lays out the partition blocks; set mode 'shared' inside a partition"
-            )
-        partition_names = list(partitions_cfg.keys())
-        seeds: dict[str, Any] = {}
-        partition_seeds: dict[str, int | str] = {}
-
-        # 1. Determine partition sizes
-        shares = [partitions_cfg[name].get("share") for name in partition_names]
-        if all(s is None for s in shares):
-            percs = [100.0 / len(partition_names)] * len(partition_names)
-        elif any(s is None for s in shares):
-            raise ValueError(
-                "Either all partitions must specify 'share' or none must. "
-                f"Got mixed: {dict(zip(partition_names, shares, strict=False))}"
-            )
-        else:
-            percs = [float(s) for s in shares]
-
-        if sum(percs) > 100.1:
-            raise ValueError(f"Partition shares sum to {sum(percs):.1f}, must not exceed 100.")
-
-        pt_counts = NodeAllocator._apply_largest_remainder(len(node_list), percs)
-
-        # 2. Assign nodes to partitions using layout_mode
-        partitions_nodes: list[list[str]] = [[] for _ in range(len(pt_counts))]
-
-        if layout_mode == "interleaved":
-            stride = allocation.get("stride", 1)
-            node_idx = 0
-            while node_idx < len(node_list):
-                advanced = False
-                for p_idx in range(len(pt_counts)):
-                    capacity = pt_counts[p_idx] - len(partitions_nodes[p_idx])
-                    for _ in range(min(stride, capacity)):
-                        if node_idx < len(node_list):
-                            partitions_nodes[p_idx].append(node_list[node_idx])
-                            node_idx += 1
-                            advanced = True
-                if not advanced:
-                    break
-        elif layout_mode == "random":
-            seed = _resolve_seed(allocation.get("seed"))
-            seeds["seed"] = seed
-            shuffled = list(node_list)
-            random.Random(seed).shuffle(shuffled)
-            idx = 0
-            for p_idx, count in enumerate(pt_counts):
-                partitions_nodes[p_idx] = shuffled[idx : idx + count]
-                idx += count
-        else:  # linear
-            idx = 0
-            for p_idx, count in enumerate(pt_counts):
-                partitions_nodes[p_idx] = node_list[idx : idx + count]
-                idx += count
-
-        # 3. Allocate apps within each partition
-        for p_name, p_nodes in zip(partition_names, partitions_nodes, strict=False):
-            p_cfg = partitions_cfg[p_name]
-            p_apps = [a for a in apps if getattr(a, "partition_id", None) == p_name]
-            if not p_apps:
-                continue
-            if len(p_apps) == 1:
-                p_apps[0].set_nodes(p_nodes)
-                continue
-            p_mode = p_cfg.get("mode", "linear")
-            if p_mode == "shared":
-                NodeAllocator.allocate_shared(p_apps, p_nodes)
-                continue
-            p_split = NodeAllocator.get_abs_split(
-                p_cfg.get("split", "even"), len(p_apps), len(p_nodes)
-            )
-            if p_mode == "interleaved":
-                NodeAllocator.allocate_interleaved(
-                    p_apps, p_nodes, p_split, stride=p_cfg.get("stride", 1)
-                )
-            elif p_mode == "random":
-                partition_seeds[p_name] = NodeAllocator.allocate_random(
-                    p_apps, p_nodes, p_split, seed=p_cfg.get("seed")
-                )
-            else:
-                NodeAllocator.allocate_linear(p_apps, p_nodes, p_split)
-        if partition_seeds:
-            seeds["partition_seeds"] = partition_seeds
-        return seeds

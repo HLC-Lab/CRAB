@@ -19,8 +19,8 @@ the flags.
 a communication-only all-to-all with 8 B, 64 B, 4 KiB or 1 MiB messages. For each size there are
 four experiments: `baseline` (no aggressor), `light` (bursts of 1 ms, pauses of 50 ms), `medium`
 (10 ms and 1 ms) and `heavy` (50 ms and 0.1 ms). That makes 16 experiments. The aggressor is
-`alltoall_man`. Plot the slowdown over the two axes to get a heatmap. The nodes are split 50/50
-into a victim and an aggressor partition, laid out in contiguous blocks.
+`alltoall_man`. Plot the slowdown over the two axes to get a heatmap. The nodes form a victim and an aggressor group of
+50% each, laid out in contiguous blocks.
 
 `victim_sweep.json` changes the victim and the kind of noise, at one intensity (10 ms bursts, 1 ms
 pauses). The victims are an all-to-all, an incast and an allgather. Each runs alone, against an
@@ -34,7 +34,7 @@ samples all come after the aggressor started. In `05_a2a_vs_noise_timed` the agg
 64 B messages) runs against an all-to-all aggressor on 4 and 4 nodes. `01_victim_alone` is the
 reference. Then the same pair runs with a linear layout (blocks), an interleaved layout with
 stride 1 and with stride 2, and a random layout with a fixed seed. Each experiment replaces the
-allocation with `local_options`. Differences between the layouts show how much placement matters.
+layout with `local_options`. Differences between the layouts show how much placement matters.
 
 `co_scheduling.json` runs two collectives at the same time on interleaved nodes, 4 each, with no
 aggressor: both are collected and both are measured. `01` and `02` are references (the

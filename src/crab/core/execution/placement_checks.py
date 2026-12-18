@@ -20,8 +20,7 @@ from crab.core.execution.settings import ExecutionSettings, resolve_launcher
 class _Slot:
     """Stands in for an app so the real allocator can be run on paper."""
 
-    def __init__(self, partition_id: Any, start: str, on: Sequence[str] | None = None) -> None:
-        self.partition_id = partition_id
+    def __init__(self, start: str, on: Sequence[str] | None = None) -> None:
         self.start_string = start
         self.on = list(on) if on is not None else None
         self.nodes: list[str] = []
@@ -52,7 +51,7 @@ def _without_labels(raw: dict[str, Any]) -> dict[str, Any]:
 def layout_placement(
     global_opts: Mapping[str, Any], node_list: Sequence[str]
 ) -> dict[str, list[str]] | None:
-    """The layout's group -> hosts on `node_list`, or None when the config has no layout.
+    """The layout's group -> hosts on `node_list`, or None when the options have no layout.
 
     Labels are dropped before resolving: the pre-submit checks only need each app's node
     count and overlap, and the real placement is checked and used at job start.
@@ -67,24 +66,22 @@ def layout_placement(
 
 
 def allocate_on_paper(
-    allocation: dict[str, Any],
-    partitions: list[Any],
+    layout: Any,
     starts: list[str],
     node_list: list[str],
     placement: Mapping[str, Sequence[str]] | None = None,
     ons: Sequence[Sequence[str] | None] | None = None,
 ) -> list[list[str]]:
     """The nodes of each app, from the same NodeAllocator call as ExperimentRunner.setup."""
-    groups = list(ons) if ons is not None else [None] * len(partitions)
-    slots = [_Slot(p, s, on) for p, s, on in zip(partitions, starts, groups, strict=True)]
-    NodeAllocator.allocate_experiment(slots, node_list, allocation, placement=placement)
+    groups = list(ons) if ons is not None else [None] * len(starts)
+    slots = [_Slot(s, on) for s, on in zip(starts, groups, strict=True)]
+    NodeAllocator.allocate_experiment(slots, node_list, layout, placement=placement)
     return [s.nodes for s in slots]
 
 
 def check_experiment(
     exp: str,
     apps: Mapping[str, Mapping[str, Any]],
-    allocation: dict[str, Any],
     global_opts: Mapping[str, Any],
     settings: ExecutionSettings,
     launcher: str | None = None,
@@ -92,13 +89,13 @@ def check_experiment(
 ) -> list[str]:
     """Run the placement of one experiment on paper; return its warnings or raise.
 
-    `apps` is the experiment's `apps` object, `allocation` its allocation as the experiment sees
-    it, `launcher` the experiment's own `launcher` option (the preset's when None; a receipt's
-    override is not known before submit), `local_options` its own options, which override
-    `global_opts` for `ppn`. An explicit `cpus` under the direct launcher, which does not bind to
-    it, is warned about once per app; under srun, a `--cpu-bind` flag that CRAB's binding replaces
-    (a co-run app or a `cpus`) is warned about once. Skipped (returns no warnings) when `numnodes` or an
-    app's `ppn` is missing or not a number, as the allocation checks skip it.
+    `apps` is the experiment's `apps` object, `launcher` the experiment's own `launcher` option
+    (the preset's when None; a receipt's override is not known before submit), `local_options`
+    its own options, which override `global_opts` for the layout and `ppn`. An explicit `cpus`
+    under the direct launcher, which does not bind to it, is warned about once per app; under
+    srun, a `--cpu-bind` flag that CRAB's binding replaces (a co-run app or a `cpus`) is warned
+    about once. Skipped (returns no warnings) when `numnodes` or an app's `ppn` is missing or
+    not a number.
 
     Raises:
         ValueError: as `place_experiment`.
@@ -108,7 +105,7 @@ def check_experiment(
     configs = [apps[k] for k in keys]
     gpus = gpu_count_of(settings)
     try:
-        numnodes = _effective_numnodes(global_opts)
+        numnodes = _effective_numnodes(exp_opts)
         for cfg in configs:
             app_ppn(cfg, exp_opts, gpus)
     except (KeyError, TypeError, ValueError):
@@ -117,17 +114,16 @@ def check_experiment(
         node_list = [host.name for host in settings.hosts][:numnodes]
     else:
         node_list = [f"n{i}" for i in range(numnodes)]
-    placement = layout_placement(global_opts, node_list)
+    placement = layout_placement(exp_opts, node_list)
     app_nodes = allocate_on_paper(
-        allocation,
-        [cfg.get("partition") or None for cfg in configs],
+        exp_opts.get("layout"),
         [str(cfg.get("start", "0")) for cfg in configs],
         node_list,
         placement=placement,
         ons=[cfg.get("on") for cfg in configs],
     )
     placed = place_experiment(
-        exp, keys, configs, app_nodes, allocation, exp_opts, settings, node_list, global_opts
+        exp, keys, configs, app_nodes, exp_opts, settings, node_list, global_opts
     )
     effective = launcher or settings.launcher
     ignored = [

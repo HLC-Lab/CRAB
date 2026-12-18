@@ -28,33 +28,32 @@ def _apps(*options: dict[str, Any]) -> dict[str, Any]:
 
 def test_only_a_global_ppn() -> None:
     config = _config({"e": {"apps": _apps({}, {})}}, ppn=4)
-    # Two apps with no partition and the default allocation split the four nodes: one per node.
     assert job_tasks_per_node(config) == 4
 
 
 def test_two_disjoint_apps_take_the_larger_ppn() -> None:
-    allocation = {"partitions": {"a": {"share": 50}, "b": {"share": 50}}}
-    apps = _apps({"partition": "a", "ppn": 1}, {"partition": "b", "ppn": 4})
-    config = _config({"e": {"apps": apps, "local_options": {"allocation": allocation}}})
+    layout = {"groups": {"a": {"share": 50}, "b": {"share": 50}}}
+    apps = _apps({"on": ["a"], "ppn": 1}, {"on": ["b"], "ppn": 4})
+    config = _config({"e": {"apps": apps, "local_options": {"layout": layout}}})
     assert job_tasks_per_node(config) == 4
 
 
-def test_two_apps_split_over_the_default_allocation_do_not_add_up() -> None:
+def test_two_apps_split_over_the_default_layout_do_not_add_up() -> None:
     config = _config({"e": {"apps": _apps({"ppn": 1}, {"ppn": 4})}})
     assert job_tasks_per_node(config) == 4
 
 
 def test_shared_apps_add_up() -> None:
     config = _config(
-        {"e": {"apps": _apps({"ppn": 1}, {"ppn": 4}), "local_options": {"allocation": SHARED}}}
+        {"e": {"apps": _apps({"ppn": 1}, {"ppn": 4}), "local_options": {"layout": SHARED}}}
     )
     assert job_tasks_per_node(config) == 5
 
 
 def test_shared_apps_with_shared_cores_add_up_too() -> None:
-    allocation = {"mode": "shared", "cores": "shared"}
+    layout = {"groups": {"all": {"share": 100}}, "cores": "shared"}
     config = _config(
-        {"e": {"apps": _apps({"ppn": 1}, {"ppn": 4}), "local_options": {"allocation": allocation}}}
+        {"e": {"apps": _apps({"ppn": 1}, {"ppn": 4}), "local_options": {"layout": layout}}}
     )
     assert job_tasks_per_node(config) == 5
 
@@ -64,7 +63,7 @@ def test_a_chain_counts_once_at_its_largest_ppn() -> None:
         {
             "e": {
                 "apps": _apps({"ppn": 1}, {"ppn": 4, "start": "s0"}),
-                "local_options": {"allocation": SHARED},
+                "local_options": {"layout": SHARED},
             }
         }
     )
@@ -76,7 +75,7 @@ def test_a_chain_adds_to_a_concurrent_head() -> None:
         {
             "e": {
                 "apps": _apps({"ppn": 1}, {"ppn": 4, "start": "s0"}, {"ppn": 2}),
-                "local_options": {"allocation": SHARED},
+                "local_options": {"layout": SHARED},
             }
         }
     )
@@ -127,12 +126,12 @@ def test_no_experiments_or_no_apps_gives_none() -> None:
     assert job_tasks_per_node(_config({"e": {"apps": {}}})) is None
 
 
-def test_an_invalid_allocation_gives_none() -> None:
+def test_an_invalid_start_gives_none() -> None:
     config = _config({"e": {"apps": _apps({"start": "s9"})}})
     assert job_tasks_per_node(config) is None
 
 
-SHARED = {"mode": "shared"}
+SHARED = {"groups": {"all": {"share": 100}}}
 
 
 def test_null_local_options_or_apps_count_as_empty() -> None:
@@ -151,10 +150,13 @@ def test_null_local_options_or_apps_count_as_empty() -> None:
     [
         {"apps": _apps({"ppn": 2})},
         {"apps": _apps({}), "local_options": {"ppn": 2}},
-        {"apps": _apps({}, {}), "local_options": {"allocation": SHARED}},
-        {"apps": _apps({}, {}), "local_options": {"allocation": {"partitions": {"a": SHARED}}}},
+        {"apps": _apps({}, {}), "local_options": {"layout": SHARED}},
+        {
+            "apps": _apps({}, {}),
+            "local_options": {"layout": {"groups": {"a": {"share": 50}, "b": {"share": 50}}}},
+        },
     ],
-    ids=["app ppn", "experiment ppn", "shared allocation", "shared partition"],
+    ids=["app ppn", "experiment ppn", "local layout", "local layout groups"],
 )
 def test_the_global_ppn_does_not_size_the_job_when(experiment: dict[str, Any]) -> None:
     assert needs_job_geometry(_config({"e": experiment}))
@@ -169,8 +171,8 @@ def test_the_global_ppn_sizes_the_job_otherwise(experiment: dict[str, Any]) -> N
     assert not needs_job_geometry(_config({"e": experiment}, ppn=4))
 
 
-def test_a_shared_global_allocation_needs_the_geometry_too() -> None:
-    config = _config({"e": {"apps": _apps({}, {})}}, allocation=SHARED)
+def test_a_global_layout_needs_the_geometry_too() -> None:
+    config = _config({"e": {"apps": _apps({}, {})}}, layout=SHARED)
     assert needs_job_geometry(config)
 
 
@@ -191,7 +193,7 @@ def test_the_job_load_matches_what_the_runner_places_on_each_node(tmp_path: Path
         str(i): {"path": str(wrapper), "collect": False, **options}
         for i, options in enumerate([{"ppn": 1}, {"ppn": 4, "start": "s0"}, {"ppn": 2}])
     }
-    experiment = {"apps": apps, "local_options": {"allocation": SHARED}}
+    experiment = {"apps": apps, "local_options": {"layout": SHARED}}
     config = _config({"e": experiment}, numnodes="2", ppn=1)
     runner = ExperimentRunner(
         exp_name="e",

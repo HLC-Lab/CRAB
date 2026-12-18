@@ -14,7 +14,7 @@ class Placement:
     `bind_none` asks the launcher not to bind at all (an app on shared cores with no list), and
     `cpus` wins when both are given. Neither means the launcher's own default.
     `co_run` is set when the app's nodes are shared with another app of the same experiment
-    running at the same time ("shared" when the allocation says `cores: "shared"`).
+    running at the same time ("shared" when the layout says `cores: "shared"`).
     `job_ranks_per_host` is the job's tasks per node from the sbatch header.
     """
 

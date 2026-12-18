@@ -13,7 +13,7 @@ partition or a GPU request: those belong to the cluster, so they live in its pre
 
 ## Run it
 
-1. **Describe one of the cluster's GPU nodes** (once per cluster, inside an allocation on that node type):
+1. **Describe one of the cluster's GPU nodes** (once per cluster, on a node of that type):
 
    ```bash
    crab probe

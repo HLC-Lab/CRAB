@@ -153,13 +153,13 @@ def test_warnings_are_printed_and_still_exit_0(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = _experiment()
-    config["global_options"]["allocation"] = {"mode": "linear", "split": [50]}
+    config["global_options"]["layout"] = {"groups": {"A": {"share": 50}}}
     path = _config(tmp_path, config)
 
     _crab(monkeypatch, path)
 
     assert capsys.readouterr().out == (
-        f"ok: {path}\nexperiment e1: allocation.split sums to 50; 50% of the nodes stay idle\n"
+        f"ok: {path}\nglobal_options: layout.groups shares sum to 50; 50% of the nodes stay idle\n"
     )
 
 
@@ -167,14 +167,14 @@ def test_json_carries_the_warnings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = _experiment()
-    config["global_options"]["allocation"] = {"mode": "linear", "split": [50]}
+    config["global_options"]["layout"] = {"groups": {"A": {"share": 50}}}
 
     _crab(monkeypatch, _config(tmp_path, config), "--json")
 
     assert json.loads(capsys.readouterr().out) == {
         "ok": True,
         "errors": [],
-        "warnings": ["experiment e1: allocation.split sums to 50; 50% of the nodes stay idle"],
+        "warnings": ["global_options: layout.groups shares sum to 50; 50% of the nodes stay idle"],
     }
 
 

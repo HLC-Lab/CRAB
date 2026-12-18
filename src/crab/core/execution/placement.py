@@ -2,9 +2,9 @@
 
 An app's reserved `cpus` key is a core list ("0-15,32", one core per rank) and `env` is an object
 of variables for its ranks; `nics`, `gpus` and `bind` set the NICs and GPUs (and, for `bind`, the
-cores). Apps whose nodes overlap run at the same time on the same hosts
-(`allocation.mode: "shared"`); `cores: "disjoint"` (the default there) keeps them on different
-cores, `cores: "shared"` lets them compete for the same ones.
+cores). Apps whose nodes overlap run at the same time on the same hosts (`layout` groups);
+`cores: "disjoint"` (the default) keeps them on different cores, `cores: "shared"` lets them
+compete for the same ones.
 
 The literal keys are read first, then each `bind` is placed after the cores that earlier apps on
 the same nodes hold. The module then checks that apps running together do not use the same cores
@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from crab.core.allocation.chains import resolve_chains
+from crab.core.allocation.layout import parse_layout
 from crab.core.execution.bind_apply import AppBind, apply_binds
 from crab.core.execution.placement_parse import (
     app_ppn,
@@ -47,10 +48,10 @@ CoRun = Literal["disjoint", "shared"]
 
 @dataclass(frozen=True)
 class Head:
-    """A chain head: one app that gets its own share of the nodes.
+    """A chain head: one app that gets its own nodes.
 
     `key` names it in messages ("app 0"), `cpus` is its parsed core list or None, `shared` is true
-    when its allocation scope says `cores: "shared"`, `ppn` is its ranks per node.
+    when the experiment's layout says `cores: "shared"`, `ppn` is its ranks per node.
     """
 
     key: str
@@ -240,22 +241,11 @@ def host_cores_of(settings: ExecutionSettings, node_list: Sequence[str]) -> int 
     return min(known) if known else None
 
 
-def _shared_cores(allocation: Mapping[str, Any], partition: str | None) -> bool:
-    """Whether the allocation scope an app lives in says `cores: "shared"`."""
-    partitions = allocation.get("partitions")
-    scope: Mapping[str, Any] = allocation
-    if partitions:
-        member = partitions.get(partition) if isinstance(partitions, dict) else None
-        scope = member if isinstance(member, dict) else {}
-    return scope.get("mode") == "shared" and scope.get("cores") == "shared"
-
-
 def place_experiment(
     exp: str,
     keys: Sequence[str],
     configs: Sequence[Mapping[str, Any]],
     nodes: Sequence[Sequence[str]],
-    allocation: Mapping[str, Any],
     exp_opts: Mapping[str, Any],
     settings: ExecutionSettings,
     node_list: Sequence[str],
@@ -275,7 +265,7 @@ def place_experiment(
             every message starts with `experiment <exp>: `.
     """
     try:
-        return _place(keys, configs, nodes, allocation, exp_opts, settings, node_list, global_opts)
+        return _place(keys, configs, nodes, exp_opts, settings, node_list, global_opts)
     except ValueError as error:
         raise ValueError(f"experiment {exp}: {error}") from error
 
@@ -284,15 +274,16 @@ def _place(
     keys: Sequence[str],
     configs: Sequence[Mapping[str, Any]],
     nodes: Sequence[Sequence[str]],
-    allocation: Mapping[str, Any],
     exp_opts: Mapping[str, Any],
     settings: ExecutionSettings,
     node_list: Sequence[str],
     global_opts: Mapping[str, Any],
 ) -> Placement:
     starts = [str(cfg.get("start", "0")) for cfg in configs]
-    partitions = [cfg.get("partition") or None for cfg in configs]
-    reuse = resolve_chains(starts, partitions)
+    reuse = resolve_chains(starts)
+    layout_raw = exp_opts.get("layout")
+    layout = parse_layout(layout_raw, "layout") if isinstance(layout_raw, dict) else layout_raw
+    shared = layout is not None and layout.cores == "shared"
     gpu_count = gpu_count_of(settings)
     ppns = []
     for key, cfg in zip(keys, configs, strict=True):
@@ -359,7 +350,7 @@ def _place(
                 f"app {key}",
                 frozenset(nodes[i]),
                 cpus,
-                _shared_cores(allocation, partitions[i]),
+                shared,
                 ppns[i],
             )
         )

@@ -4,7 +4,11 @@
         "name": "corun_nics",
         "numnodes": "2",
         "ppn": "1",
-        "allocation": { "mode": "shared" },
+        "layout": {
+            "groups": {
+                "all": { "share": 100 }
+            }
+        },
         "minruns": "3",
         "maxruns": "5",
         "timeout": "300.0",

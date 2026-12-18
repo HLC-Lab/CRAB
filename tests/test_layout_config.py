@@ -67,21 +67,19 @@ def test_a_layout_parse_error_surfaces_as_a_config_error() -> None:
 
 def test_layout_and_allocation_are_refused_together() -> None:
     config = _config({"layout": _simple_layout(), "allocation": {"mode": "linear"}})
-    with pytest.raises(ValueError, match="use layout or allocation, not both"):
+    with pytest.raises(ValueError, match="allocation was removed.*layout"):
         check_config(config)
 
 
 def test_a_local_allocation_with_a_global_layout_is_refused() -> None:
     config = _config({"layout": _simple_layout()}, local={"allocation": {"mode": "linear"}})
-    with pytest.raises(ValueError, match="use layout or allocation, not both"):
+    with pytest.raises(ValueError, match="allocation was removed.*layout"):
         check_config(config)
 
 
-@pytest.mark.parametrize("key", ["layout", "exclusive"])
-def test_layout_and_exclusive_are_job_level_options(key: str) -> None:
-    value = _simple_layout() if key == "layout" else True
-    config = _config(local={key: value})
-    with pytest.raises(ValueError, match=rf"local_options\.{key} is not allowed"):
+def test_exclusive_is_a_job_level_option() -> None:
+    config = _config(local={"exclusive": True})
+    with pytest.raises(ValueError, match=r"local_options\.exclusive is not allowed"):
         check_config(config)
 
 

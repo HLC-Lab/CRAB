@@ -19,8 +19,8 @@ None of the configs sets a partition or an account. Those belong to the preset.
 latency between two ranks, with nothing else running. It is the smallest cluster example and a
 good first job.
 
-`pingpong_interference.json` allocates 4 nodes and splits them into a victim partition and an
-aggressor partition of 2 nodes each. It has five experiments:
+`pingpong_interference.json` allocates 4 nodes into a victim group and an
+aggressor group of 2 nodes each. It has five experiments:
 
 1. `01_baseline_pingpong_small`: ping-pong with 1 KiB messages on the victim nodes, alone.
 2. `02_baseline_pingpong_large`: the same with 1 MiB messages, alone.

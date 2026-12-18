@@ -13,9 +13,6 @@
         "sbatch_directives": {
             "time": "00:10:00",
             "job-name": "crab_ping_pong"
-        },
-        "allocation": {
-            "mode": "linear"
         }
     },
     "experiments": {

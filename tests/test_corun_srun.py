@@ -52,11 +52,14 @@ def _no_slurm_job_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SLURM_NTASKS_PER_NODE", raising=False)
 
 
+_SHARED = {"groups": {"all": {"share": 100}}}
+
+
 def _lines(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     app_options: list[dict[str, Any]],
-    allocation: dict[str, Any],
+    layout: dict[str, Any],
 ) -> list[str]:
     """Each app's script launch line, written by the real run_job on the app as setup left it."""
     wrapper = tmp_path / "w.py"
@@ -67,7 +70,10 @@ def _lines(
     }
     runner = ExperimentRunner(
         exp_name="exp",
-        config={"apps": apps, "local_options": {"allocation": allocation}},
+        config={
+            "apps": apps,
+            "local_options": {"layout": layout} if layout else {},
+        },
         global_options={"numnodes": "2", "name": "job", "sbatch_directives": ["--exclusive"]},
         node_list=_NODES,
         output_dir=str(tmp_path / "system" / "job_2026-01-01_00-00-00"),
@@ -86,9 +92,6 @@ def _lines(
     return lines
 
 
-_SHARED = {"mode": "shared"}
-
-
 def test_disjoint_co_run_apps_get_exact_binding_and_their_own_ntasks_per_node(
     tmp_path, monkeypatch
 ):
@@ -104,7 +107,10 @@ def test_disjoint_co_run_apps_get_exact_binding_and_their_own_ntasks_per_node(
 
 def test_shared_cores_co_run_apps_overlap_and_are_not_bound(tmp_path, monkeypatch):
     lines = _lines(
-        tmp_path, monkeypatch, [{"ppn": 1}, {"ppn": 4}], {"mode": "shared", "cores": "shared"}
+        tmp_path,
+        monkeypatch,
+        [{"ppn": 1}, {"ppn": 4}],
+        {**_SHARED, "cores": "shared"},
     )
     assert " --overlap --cpu-bind=verbose,none --ntasks-per-node=1 -n 2 -N 2 " in lines[0]
     assert " --overlap --cpu-bind=verbose,none --ntasks-per-node=4 -n 8 -N 2 " in lines[1]

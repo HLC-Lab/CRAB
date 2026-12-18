@@ -12,9 +12,10 @@ from crab.core.experiment.runner import ExperimentRunner
 from settings_fixtures import LOCAL_DIRECT
 
 NODES = ["n0", "n1", "n2", "n3"]
+TWO_GROUPS = {"groups": {"A": {"share": 50}, "B": {"share": 50}}}
 
 
-def _setup(tmp_path: Path, allocation: dict, logger: MagicMock | None = None) -> dict:
+def _setup(tmp_path: Path, layout: dict, logger: MagicMock | None = None) -> dict:
     wrapper = tmp_path / "w.py"
     wrapper.write_text(
         "from crab.wrappers.base import base\n\n"
@@ -29,8 +30,11 @@ def _setup(tmp_path: Path, allocation: dict, logger: MagicMock | None = None) ->
         exp_name="exp",
         config={
             # Config keys "a" and "b" (not 0 and 1): launches use them, the allocator uses indexes.
-            "apps": {"a": {"path": str(wrapper)}, "b": {"path": str(wrapper)}},
-            "local_options": {"allocation": allocation},
+            "apps": {
+                "a": {"path": str(wrapper), "on": ["A"]},
+                "b": {"path": str(wrapper), "on": ["B"]},
+            },
+            "local_options": {"layout": layout},
         },
         global_options={"numnodes": "4"},
         node_list=NODES,
@@ -42,10 +46,10 @@ def _setup(tmp_path: Path, allocation: dict, logger: MagicMock | None = None) ->
     return json.loads((job_dir / "crab_run.json").read_text())
 
 
-def test_a_random_allocation_without_a_seed_records_the_drawn_seed_and_each_apps_nodes(
+def test_a_random_layout_without_a_seed_records_the_drawn_seed_and_each_apps_nodes(
     tmp_path: Path,
 ) -> None:
-    data = _setup(tmp_path, {"mode": "random"})
+    data = _setup(tmp_path, {**TWO_GROUPS, "order": "random"})
 
     entry = data["allocations"]["exp"]
     assert entry["mode"] == "random"
@@ -56,8 +60,8 @@ def test_a_random_allocation_without_a_seed_records_the_drawn_seed_and_each_apps
     assert data["nodes"] == NODES
 
 
-def test_a_linear_allocation_records_no_seed(tmp_path: Path) -> None:
-    data = _setup(tmp_path, {"mode": "linear"})
+def test_a_linear_layout_records_no_seed(tmp_path: Path) -> None:
+    data = _setup(tmp_path, TWO_GROUPS)
 
     assert data["allocations"]["exp"] == {
         "mode": "linear",
@@ -67,7 +71,7 @@ def test_a_linear_allocation_records_no_seed(tmp_path: Path) -> None:
 
 def test_setup_logs_the_mode_the_seed_and_each_apps_nodes(tmp_path: Path) -> None:
     logger = MagicMock()
-    data = _setup(tmp_path, {"mode": "random", "seed": 123456}, logger)
+    data = _setup(tmp_path, {**TWO_GROUPS, "order": "random", "seed": 123456}, logger)
 
     assert data["allocations"]["exp"]["seed"] == 123456
     lines = [call.args[0] for call in logger.enter.return_value.info.call_args_list]

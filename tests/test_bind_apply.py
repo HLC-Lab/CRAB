@@ -26,12 +26,15 @@ def settings_for(shape: str = "four-gpus-four-nics") -> ExecutionSettings:
     return dataclasses.replace(slurm_settings(), topology=SHAPES[shape]())
 
 
+_SHARED = {"groups": {"all": {"share": 100}}}
+
+
 def place(
     configs: list[dict[str, Any]],
     nodes: list[list[str]] | None = None,
     settings: ExecutionSettings | None = None,
     ppn: int = 4,
-    allocation: dict[str, Any] | None = None,
+    layout: dict[str, Any] | None = None,
 ):
     keys = [str(i) for i in range(len(configs))]
     return place_experiment(
@@ -39,8 +42,7 @@ def place(
         keys,
         configs,
         nodes or [["h0"]] * len(configs),
-        allocation if allocation is not None else {"mode": "shared"},
-        {"ppn": ppn},
+        {"ppn": ppn, "layout": layout if layout is not None else _SHARED},
         settings or settings_for(),
         [],
         EXCLUSIVE,
@@ -166,7 +168,6 @@ def test_slurm_gpu_binding_options_are_refused_with_a_gpu_bind() -> None:
                 ["0"],
                 [{"bind": {"gpu": "per-rank"}}],
                 [["h0"]],
-                {},
                 {"ppn": 2},
                 settings_for(),
                 [],
@@ -180,7 +181,6 @@ def test_slurm_gpu_binding_options_are_refused_with_a_gpu_bind() -> None:
         ["0"],
         [{"bind": {"gpu": "all"}}],
         [["h0"]],
-        {},
         {"ppn": 2},
         settings_for(),
         [],
@@ -222,7 +222,6 @@ def test_cores_from_bind_still_need_exclusive_under_slurm() -> None:
             keys,
             [{"bind": {"cores": "nearest"}}],
             [["h0"]],
-            {},
             {"ppn": 2},
             settings_for(),
             [],
@@ -235,17 +234,15 @@ CHECK_OPTS = {"numnodes": 1, "ppn": 2, **EXCLUSIVE}
 
 def test_the_check_before_submit_reports_a_bind_error_without_running_anything() -> None:
     with pytest.raises(ValueError, match="nothing places the rank"):
-        check_experiment("e1", {"0": {"bind": {"nic": "nearest"}}}, {}, CHECK_OPTS, settings_for())
-    ok = check_experiment(
-        "e1", {"0": {"bind": {"cores": "nearest"}}}, {}, CHECK_OPTS, settings_for()
-    )
+        check_experiment("e1", {"0": {"bind": {"nic": "nearest"}}}, CHECK_OPTS, settings_for())
+    ok = check_experiment("e1", {"0": {"bind": {"cores": "nearest"}}}, CHECK_OPTS, settings_for())
     assert any("no physical core list" in w for w in ok)
 
 
 def test_bind_cores_is_warned_about_under_the_direct_launcher_like_cpus() -> None:
     apps = {"0": {"bind": {"cores": "nearest"}}}
     direct = dataclasses.replace(settings_for(), launcher="direct")
-    warnings = check_experiment("e1", apps, {}, CHECK_OPTS, direct)
+    warnings = check_experiment("e1", apps, CHECK_OPTS, direct)
     assert (
         "experiment e1: app 0: bind.cores has no effect with the direct launcher; "
         "only mpirun binds to an explicit core list"
@@ -253,8 +250,8 @@ def test_bind_cores_is_warned_about_under_the_direct_launcher_like_cpus() -> Non
     srun = dataclasses.replace(
         settings_for(), srun=dataclasses.replace(settings_for().srun, flags=("--cpu-bind=socket",))
     )
-    assert any("--cpu-bind" in w for w in check_experiment("e1", apps, {}, CHECK_OPTS, srun))
-    quiet = check_experiment("e1", {"0": {"bind": {"nic": "spread"}}}, {}, CHECK_OPTS, direct)
+    assert any("--cpu-bind" in w for w in check_experiment("e1", apps, CHECK_OPTS, srun))
+    quiet = check_experiment("e1", {"0": {"bind": {"nic": "spread"}}}, CHECK_OPTS, direct)
     assert not any("has no effect" in w for w in quiet)
 
 

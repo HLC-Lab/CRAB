@@ -9,10 +9,7 @@
         "timeout": "600.0",
         "convergeall": true,
         "outformat": "csv",
-        "extrainfo": "sequential_barrier_chain",
-        "allocation": {
-            "mode": "linear"
-        }
+        "extrainfo": "sequential_barrier_chain"
     },
     "experiments": {
         "01_sequential_barrier_chain": {

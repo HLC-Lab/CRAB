@@ -14,16 +14,16 @@
             "job-name": "crab_incast_burst_grid",
             "exclusive": true
         },
-        "allocation": {
-            "mode": "interleaved",
-            "partitions": {
+        "layout": {
+            "groups": {
                 "victim": {
                     "share": 50
                 },
                 "aggressor": {
                     "share": 50
                 }
-            }
+            },
+            "order": "interleaved"
         }
     },
     "experiments": {
@@ -36,63 +36,58 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 64 -iter 1000",
                     "collect": true,
                     "start": "s0",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "2": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 512 -iter 1000",
                     "collect": true,
                     "start": "s1",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "3": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 4096 -iter 1000",
                     "collect": true,
                     "start": "s2",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "4": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 32768 -iter 1000",
                     "collect": true,
                     "start": "s3",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "5": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 262144 -iter 1000",
                     "collect": true,
                     "start": "s4",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "6": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 2097152 -iter 1000",
                     "collect": true,
                     "start": "s5",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "7": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 16777216 -iter 1000",
                     "collect": true,
                     "start": "s6",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "8": {
                     "path": "blink/incast/incast_nb.py",
@@ -100,7 +95,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         },
@@ -113,63 +110,58 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 64 -iter 1000",
                     "collect": true,
                     "start": "s0",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "2": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 512 -iter 1000",
                     "collect": true,
                     "start": "s1",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "3": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 4096 -iter 1000",
                     "collect": true,
                     "start": "s2",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "4": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 32768 -iter 1000",
                     "collect": true,
                     "start": "s3",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "5": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 262144 -iter 1000",
                     "collect": true,
                     "start": "s4",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "6": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 2097152 -iter 1000",
                     "collect": true,
                     "start": "s5",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "7": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 16777216 -iter 1000",
                     "collect": true,
                     "start": "s6",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "8": {
                     "path": "blink/incast/incast_nb.py",
@@ -177,7 +169,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         },
@@ -190,63 +184,58 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 64 -iter 1000",
                     "collect": true,
                     "start": "s0",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "2": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 512 -iter 1000",
                     "collect": true,
                     "start": "s1",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "3": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 4096 -iter 1000",
                     "collect": true,
                     "start": "s2",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "4": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 32768 -iter 1000",
                     "collect": true,
                     "start": "s3",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "5": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 262144 -iter 1000",
                     "collect": true,
                     "start": "s4",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "6": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 2097152 -iter 1000",
                     "collect": true,
                     "start": "s5",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "7": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 16777216 -iter 1000",
                     "collect": true,
                     "start": "s6",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "8": {
                     "path": "blink/incast/incast_nb.py",
@@ -254,7 +243,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         },
@@ -267,63 +258,58 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 64 -iter 1000",
                     "collect": true,
                     "start": "s0",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "2": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 512 -iter 1000",
                     "collect": true,
                     "start": "s1",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "3": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 4096 -iter 1000",
                     "collect": true,
                     "start": "s2",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "4": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 32768 -iter 1000",
                     "collect": true,
                     "start": "s3",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "5": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 262144 -iter 1000",
                     "collect": true,
                     "start": "s4",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "6": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 2097152 -iter 1000",
                     "collect": true,
                     "start": "s5",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "7": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 16777216 -iter 1000",
                     "collect": true,
                     "start": "s6",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "8": {
                     "path": "blink/incast/incast_nb.py",
@@ -331,7 +317,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         },
@@ -344,63 +332,58 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 64 -iter 1000",
                     "collect": true,
                     "start": "s0",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "2": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 512 -iter 1000",
                     "collect": true,
                     "start": "s1",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "3": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 4096 -iter 1000",
                     "collect": true,
                     "start": "s2",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "4": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 32768 -iter 1000",
                     "collect": true,
                     "start": "s3",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "5": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 262144 -iter 1000",
                     "collect": true,
                     "start": "s4",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "6": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 2097152 -iter 1000",
                     "collect": true,
                     "start": "s5",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "7": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 16777216 -iter 1000",
                     "collect": true,
                     "start": "s6",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "8": {
                     "path": "blink/incast/incast_nb.py",
@@ -408,7 +391,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         },
@@ -421,63 +406,58 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 64 -iter 1000",
                     "collect": true,
                     "start": "s0",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "2": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 512 -iter 1000",
                     "collect": true,
                     "start": "s1",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "3": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 4096 -iter 1000",
                     "collect": true,
                     "start": "s2",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "4": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 32768 -iter 1000",
                     "collect": true,
                     "start": "s3",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "5": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 262144 -iter 1000",
                     "collect": true,
                     "start": "s4",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "6": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 2097152 -iter 1000",
                     "collect": true,
                     "start": "s5",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "7": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 16777216 -iter 1000",
                     "collect": true,
                     "start": "s6",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "8": {
                     "path": "blink/incast/incast_nb.py",
@@ -485,7 +465,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         },
@@ -498,63 +480,58 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 64 -iter 1000",
                     "collect": true,
                     "start": "s0",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "2": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 512 -iter 1000",
                     "collect": true,
                     "start": "s1",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "3": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 4096 -iter 1000",
                     "collect": true,
                     "start": "s2",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "4": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 32768 -iter 1000",
                     "collect": true,
                     "start": "s3",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "5": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 262144 -iter 1000",
                     "collect": true,
                     "start": "s4",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "6": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 2097152 -iter 1000",
                     "collect": true,
                     "start": "s5",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "7": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 16777216 -iter 1000",
                     "collect": true,
                     "start": "s6",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "8": {
                     "path": "blink/incast/incast_nb.py",
@@ -562,7 +539,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         },
@@ -575,63 +554,58 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 64 -iter 1000",
                     "collect": true,
                     "start": "s0",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "2": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 512 -iter 1000",
                     "collect": true,
                     "start": "s1",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "3": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 4096 -iter 1000",
                     "collect": true,
                     "start": "s2",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "4": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 32768 -iter 1000",
                     "collect": true,
                     "start": "s3",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "5": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 262144 -iter 1000",
                     "collect": true,
                     "start": "s4",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "6": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 2097152 -iter 1000",
                     "collect": true,
                     "start": "s5",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "7": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 16777216 -iter 1000",
                     "collect": true,
                     "start": "s6",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "8": {
                     "path": "blink/incast/incast_nb.py",
@@ -639,7 +613,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         },
@@ -652,63 +628,58 @@
                     "collect": true,
                     "start": "3",
                     "end": "",
-                    "partition": "victim"
+                    "on": [
+                        "victim"
+                    ]
                 },
                 "1": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 64 -iter 1000",
                     "collect": true,
                     "start": "s0",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "2": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 512 -iter 1000",
                     "collect": true,
                     "start": "s1",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "3": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 4096 -iter 1000",
                     "collect": true,
                     "start": "s2",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "4": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 32768 -iter 1000",
                     "collect": true,
                     "start": "s3",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "5": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 262144 -iter 1000",
                     "collect": true,
                     "start": "s4",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "6": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 2097152 -iter 1000",
                     "collect": true,
                     "start": "s5",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "7": {
                     "path": "blink/alltoall/alltoall_comm_only.py",
                     "args": "-msgsize 16777216 -iter 1000",
                     "collect": true,
                     "start": "s6",
-                    "end": "",
-                    "partition": "victim"
+                    "end": ""
                 },
                 "8": {
                     "path": "blink/incast/incast_nb.py",
@@ -716,7 +687,9 @@
                     "collect": false,
                     "start": "0",
                     "end": "f",
-                    "partition": "aggressor"
+                    "on": [
+                        "aggressor"
+                    ]
                 }
             }
         }

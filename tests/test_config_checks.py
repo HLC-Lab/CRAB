@@ -1,8 +1,8 @@
 """Config values the engine used to ignore or misread are errors before anything runs.
 
 Before: `"convergeall": "false"` was truthy (runner.py `bool(...)`), an unknown `outformat`
-wrote no data (data/utils.py only handled csv/hdf), a typo in `allocation.mode` fell back to
-linear (runner.py/allocator.py `else` branches), and an app without `path` was skipped.
+wrote no data (data/utils.py only handled csv/hdf), a typo in a layout `order` fell back to
+linear (layout.py `else` branches), and an app without `path` was skipped.
 """
 
 from __future__ import annotations
@@ -64,17 +64,32 @@ def test_only_csv_output_is_accepted(fmt: str) -> None:
         _run(local={"outformat": fmt})
 
 
-def test_unknown_allocation_mode_is_refused() -> None:
+def test_unknown_layout_order_is_refused() -> None:
+    layout = {"groups": {"A": {"nodes": 1}}, "order": "interleave"}
+    with pytest.raises(ValueError, match=r"layout\.order.*linear, interleaved, random"):
+        _run(global_options={"layout": layout})
+
+
+def test_allocation_block_is_refused_in_global_options() -> None:
+    with pytest.raises(ValueError, match=r"global_options: allocation was removed") as info:
+        _run(global_options={"allocation": {"mode": "shared"}})
+    message = str(info.value)
+    for term in ("layout", "groups", "on", "share", "order", "cores", "interleaved"):
+        assert term in message
+
+
+def test_allocation_block_is_refused_in_local_options() -> None:
     with pytest.raises(
-        ValueError, match=r"allocation\.mode 'interleave'.*linear, interleaved, random"
-    ):
-        _run(global_options={"allocation": {"mode": "interleave"}})
+        ValueError, match=r"experiment e1: local_options: allocation was removed"
+    ) as info:
+        _run(local={"allocation": {"mode": "interleaved"}})
+    assert "layout" in str(info.value)
 
 
-def test_unknown_partition_mode_is_refused() -> None:
-    alloc = {"partitions": {"left": {"share": 50, "mode": "rnd"}, "right": {"share": 50}}}
-    with pytest.raises(ValueError, match=r"partition 'left'.*'rnd'"):
-        _run(global_options={"allocation": alloc})
+def test_app_partition_key_is_refused_with_the_on_form() -> None:
+    with pytest.raises(ValueError, match=r"experiment e1: app 0: .*partition.*on") as info:
+        _run(apps={"0": {"path": "a.py", "partition": "X"}})
+    assert "layout" in str(info.value)
 
 
 @pytest.mark.parametrize("app", [{"args": "-x"}, {"path": ""}, {"path": "  "}])
@@ -131,113 +146,106 @@ def test_local_examples_fit_the_local_preset(path: Path, monkeypatch: pytest.Mon
     check_config(json.loads(path.read_text()), _local_preset_settings())
 
 
-# --- Allocations --------------------------------------------------------------------------
-# Before: a split over 100 failed only at setup (allocator.py get_abs_split), one under 100
-# left nodes idle, a split of the wrong length was padded/truncated, a zero-node app aborted
-# the experiment at launch (process/manager.py run_job), and an unknown partition name gave
-# its app no nodes (allocator.py allocate_partitioned matches apps by name).
+# --- Layout groups and node counts ---------------------------------------------------------
 
 
 def _alloc_config(
-    allocation: dict | None,
+    layout: dict | None,
     apps: list[dict] | int,
     numnodes: object = "8",
     local: dict | None = None,
 ) -> dict:
     app_list = [{"path": "a.py"} for _ in range(apps)] if isinstance(apps, int) else apps
     g: dict = {"numnodes": numnodes}
-    if allocation is not None:
-        g["allocation"] = allocation
+    if layout is not None:
+        g["layout"] = layout
     exp: dict = {"apps": {str(i): a for i, a in enumerate(app_list)}}
     if local is not None:
         exp["local_options"] = local
     return {"global_options": g, "experiments": {"e1": exp}}
 
 
-@pytest.mark.parametrize("split", [[60, 50], [70, 50], ["50", "60"]])
-def test_split_over_100_is_refused(split: list) -> None:
+@pytest.mark.parametrize("shares", [(60, 50), (70, 50), (40, 40, 30)])
+def test_layout_shares_over_100_are_refused(shares: tuple[int, ...]) -> None:
     from crab.core.config_checks import check_config
 
-    with pytest.raises(ValueError, match=r"experiment e1: allocation\.split sums to \d+.*100"):
-        check_config(_alloc_config({"mode": "linear", "split": split}, 2))
+    groups = {f"g{i}": {"share": share} for i, share in enumerate(shares)}
+    with pytest.raises(ValueError, match=r"shares sum to \d+.*100"):
+        check_config(_alloc_config({"groups": groups}, 2))
 
 
-def test_partition_split_over_100_is_refused() -> None:
+def test_layout_shares_under_100_are_a_warning_not_an_error() -> None:
     from crab.core.config_checks import check_config
 
-    alloc = {"partitions": {"grp": {"split": [60, 60]}}}
-    apps = [{"path": "a.py", "partition": "grp"}, {"path": "a.py", "partition": "grp"}]
-    with pytest.raises(ValueError, match=r"e1: allocation\.partitions\.grp\.split sums to 120"):
-        check_config(_alloc_config(alloc, apps))
+    warnings = check_config(_alloc_config({"groups": {"A": {"share": 50}}}, 1))
+    assert warnings == [
+        "global_options: layout.groups shares sum to 50; 50% of the nodes stay idle"
+    ]
 
 
-def test_split_under_100_is_a_warning_not_an_error() -> None:
-    """A solo baseline on half the nodes is legitimate (co_scheduling.json, experiment 02)."""
+def test_layout_group_shares_under_100_are_a_warning() -> None:
     from crab.core.config_checks import check_config
 
-    warnings = check_config(_alloc_config({"mode": "linear", "split": [50]}, 1))
-    assert warnings == ["experiment e1: allocation.split sums to 50; 50% of the nodes stay idle"]
-
-
-def test_partition_split_under_100_is_a_warning() -> None:
-    from crab.core.config_checks import check_config
-
-    alloc = {"partitions": {"grp": {"split": [40, 40]}}}
-    apps = [{"path": "a.py", "partition": "grp"}, {"path": "a.py", "partition": "grp"}]
-    assert check_config(_alloc_config(alloc, apps)) == [
-        "experiment e1: allocation.partitions.grp.split sums to 80; 20% of the nodes stay idle"
+    layout = {"groups": {"a": {"share": 40}, "b": {"share": 40}}}
+    apps = [{"path": "a.py", "on": ["a"]}, {"path": "a.py", "on": ["b"]}]
+    assert check_config(_alloc_config(layout, apps)) == [
+        "global_options: layout.groups shares sum to 80; 20% of the nodes stay idle"
     ]
 
 
 def test_engine_logs_config_warnings_and_goes_on() -> None:
+    from unittest.mock import patch
+
     logger = MagicMock()
-    config = _alloc_config({"mode": "linear", "split": [50]}, 1, numnodes=None)
-    with pytest.raises(ValueError, match="numnodes is required"):
-        Engine(logger=logger).run(config=config, environment={}, is_worker=False)
+    layout = {"groups": {"A": {"share": 50}}}
+    config = _alloc_config(layout, 1, numnodes="8")
+    with patch.object(Engine, "_run_orchestrator", side_effect=ValueError("stop here")):
+        with pytest.raises(ValueError, match="stop here"):
+            Engine(logger=logger).run(config=config, environment={}, is_worker=False)
     logger.warning.assert_any_call(
-        "experiment e1: allocation.split sums to 50; 50% of the nodes stay idle"
+        "global_options: layout.groups shares sum to 50; 50% of the nodes stay idle"
     )
 
 
-@pytest.mark.parametrize("split", [[100], [50, 25, 25]])
-def test_split_length_must_match_the_apps(split: list) -> None:
+def test_layout_group_counts_must_add_up_to_numnodes() -> None:
     from crab.core.config_checks import check_config
 
-    with pytest.raises(
-        ValueError, match=rf"e1: allocation\.split has {len(split)} entries for 2 apps"
-    ):
-        check_config(_alloc_config({"mode": "linear", "split": split}, 2))
+    layout = {"groups": {"A": {"nodes": 5}, "B": {"nodes": 5}}}
+    with pytest.raises(ValueError, match=r"numnodes is 8 but the groups add up to 10"):
+        check_config(_alloc_config(layout, 2))
 
 
-def test_local_split_length_is_checked_against_that_experiment() -> None:
+def test_local_layout_group_counts_are_checked_against_that_experiment() -> None:
     from crab.core.config_checks import check_config
 
-    local = {"allocation": {"mode": "linear", "split": [50, 50]}}
-    with pytest.raises(ValueError, match=r"e1: allocation\.split has 2 entries for 1 apps"):
-        check_config(_alloc_config({"mode": "linear"}, 1, local=local))
+    layout = {"groups": {"A": {"nodes": 5}, "B": {"nodes": 5}}}
+    with pytest.raises(ValueError, match=r"experiment e1: local_options: .*add up to 10"):
+        check_config(_alloc_config(None, 1, local={"layout": layout}))
 
 
 @pytest.mark.parametrize(
-    ("allocation", "apps", "numnodes", "app"),
+    ("layout", "apps", "numnodes", "app"),
     [
-        ({"mode": "linear"}, 3, "2", "2"),
-        ({"mode": "interleaved", "split": [95, 5]}, 2, 8, "1"),
-        (
-            {"partitions": {"v": {"share": 50}, "a": {"share": 50}}},
-            [{"path": "a.py", "partition": "v"}] * 3,
-            "4",
-            "2",
-        ),
-        ({"partitions": {"v": {}, "a": {}}}, [{"path": "a.py"}], "4", "0"),
+        (None, 3, "2", "2"),
+        (None, 2, "1", "1"),
     ],
 )
 def test_an_app_with_zero_nodes_is_refused(
-    allocation: dict, apps: object, numnodes: object, app: str
+    layout: dict | None, apps: object, numnodes: object, app: str
 ) -> None:
     from crab.core.config_checks import check_config
 
     with pytest.raises(ValueError, match=rf"experiment e1: app {app} would get 0 of"):
-        check_config(_alloc_config(allocation, apps, numnodes=numnodes))
+        check_config(_alloc_config(layout, apps, numnodes=numnodes))
+
+
+def test_a_share_group_that_gets_no_node_is_refused() -> None:
+    from crab.core.config_checks import check_config
+
+    layout = {"groups": {"v": {"share": 95}, "a": {"share": 5}}}
+    apps = [{"path": "a.py", "on": ["v"]}, {"path": "a.py", "on": ["a"]}]
+    with pytest.raises(ValueError, match=r"share.*gives no node"):
+        check_config(_alloc_config(layout, apps))
 
 
 def test_chained_apps_reuse_their_heads_node() -> None:
@@ -245,105 +253,97 @@ def test_chained_apps_reuse_their_heads_node() -> None:
     from crab.core.config_checks import check_config
 
     apps = [{"path": "a.py", "start": "0"}, {"path": "a.py", "start": "s0"}]
-    assert check_config(_alloc_config({"mode": "linear"}, apps, numnodes="1")) == []
+    assert check_config(_alloc_config(None, apps, numnodes="1")) == []
 
 
-def test_unknown_partition_name_is_refused() -> None:
+def test_app_partition_key_is_refused_even_with_layout_groups() -> None:
     from crab.core.config_checks import check_config
 
-    alloc = {"partitions": {"victim": {}, "aggressor": {}}}
-    apps = [{"path": "a.py", "partition": "victim"}, {"path": "a.py", "partition": "agressor"}]
-    with pytest.raises(ValueError, match=r"e1: app 1: partition 'agressor'.*victim, aggressor"):
-        check_config(_alloc_config(alloc, apps))
-
-
-def test_partition_without_partitioned_allocation_is_refused() -> None:
-    """A local allocation replaces the global one, partitions included (shallow merge)."""
-    from crab.core.config_checks import check_config
-
-    alloc = {"partitions": {"victim": {}, "aggressor": {}}}
+    layout = {"groups": {"victim": {"share": 50}, "aggressor": {"share": 50}}}
     apps = [{"path": "a.py", "partition": "victim"}]
-    with pytest.raises(ValueError, match=r"e1: app 0: partition 'victim'.*defines no partitions"):
-        check_config(_alloc_config(alloc, apps, local={"allocation": {"mode": "linear"}}))
+    with pytest.raises(ValueError, match=r"e1: app 0: .*partition.*on"):
+        check_config(_alloc_config(layout, apps))
+
+
+def test_app_partition_key_without_any_layout_is_refused() -> None:
+    from crab.core.config_checks import check_config
+
+    apps = [{"path": "a.py", "partition": "victim"}]
+    with pytest.raises(ValueError, match=r"e1: app 0: .*partition.*on"):
+        check_config(_alloc_config(None, apps, numnodes="4"))
 
 
 @pytest.mark.parametrize(
-    ("allocation", "apps", "numnodes", "local"),
+    ("layout", "apps", "numnodes", "local"),
     [
-        # No allocation, or the dashboard's bare linear override.
         (None, 2, "8", None),
-        ({"mode": "linear"}, 1, "8", {"allocation": {"mode": "linear"}}),
-        # By-app splits, numbers and numeric strings, within the allocator's tolerance.
-        ({"mode": "interleaved", "stride": 2, "split": [60, 40]}, 2, "10", None),
-        ({"mode": "random", "seed": 7, "split": ["33.3", "33.3", "33.4"]}, 3, 3, None),
-        ({"mode": "linear", "split": "even"}, 2, "2", None),
-        # {var} tokens are substituted later by SbatchMan: no numeric checks on them.
-        ({"mode": "linear", "split": ["{left}", 50]}, 2, "8", None),
-        ({"mode": "linear", "split": "{split}"}, 2, "8", None),
-        ({"mode": "linear"}, 4, "{nodes}", None),
-        # Named groups as the dashboard emits them (split normalized to partitions).
         (
-            {"mode": "linear", "partitions": {"group_1": {}, "group_2": {}}},
-            [{"path": "a.py", "partition": "group_1"}, {"path": "a.py", "partition": "group_2"}],
+            {"groups": {"all": {"share": 100}}},
+            1,
+            "8",
+            {"layout": {"groups": {"all": {"nodes": 8}}}},
+        ),
+        (
+            {"groups": {"a": {"share": 60}, "b": {"share": 40}, "c": {"nodes": 2}}},
+            3,
+            "10",
+            None,
+        ),
+        (
+            {"groups": {"a": {"share": 33.3}, "b": {"share": 33.3}, "c": {"share": 33.4}}},
+            3,
+            "3",
+            None,
+        ),
+        ({"groups": {"A": {"nodes": 1}, "B": {"nodes": 1}}}, 2, "2", None),
+        (
+            {"groups": {"group_1": {"share": 50}, "group_2": {"share": 50}}},
+            [
+                {"path": "a.py", "on": ["group_1"]},
+                {"path": "a.py", "on": ["group_2"]},
+            ],
             "8",
             None,
         ),
         (
-            {"mode": "interleaved", "partitions": {"v": {"share": 35}, "a": {"share": "{s}"}}},
-            [{"path": "a.py", "partition": "v"}, {"path": "a.py", "partition": "a"}],
-            "16",
-            None,
-        ),
-        (
-            {"partitions": {"grp": {"share": 100, "mode": "interleaved", "split": [50, 50]}}},
-            [{"path": "a.py", "partition": "grp"}, {"path": "a.py", "partition": "grp"}],
-            "8",
-            None,
-        ),
-        # A partition with no apps leaves its nodes idle on purpose (a solo baseline).
-        (
-            {"partitions": {"victim": {"share": 50}, "aggressor": {"share": 50}}},
-            [{"path": "a.py", "partition": "victim"}],
+            {"groups": {"victim": {"share": 50}, "aggressor": {"share": 50}}},
+            [{"path": "a.py", "on": ["victim"]}],
             "8",
             None,
         ),
     ],
 )
-def test_legitimate_allocations_pass(
-    allocation: dict | None, apps: object, numnodes: object, local: dict | None
+def test_legitimate_layouts_pass(
+    layout: dict | None, apps: object, numnodes: object, local: dict | None
 ) -> None:
     from crab.core.config_checks import check_config
 
-    assert check_config(_alloc_config(allocation, apps, numnodes=numnodes, local=local)) == []
+    assert check_config(_alloc_config(layout, apps, numnodes=numnodes, local=local)) == []
 
 
-def test_split_counts_only_apps_that_get_a_share() -> None:
-    """ADR-032: an app that reuses its predecessor's nodes takes no share of the split."""
+def test_layout_groups_ignore_chained_apps_for_placement() -> None:
+    """ADR-032: an app that reuses its predecessor's nodes takes no group of its own."""
     from crab.core.config_checks import check_config
 
-    apps = [{"path": "a.py"}, {"path": "a.py", "start": "s0"}, {"path": "a.py"}]
-    assert check_config(_alloc_config({"split": [75, 25]}, apps, numnodes="4")) == []
-
-
-def test_split_listing_a_chained_app_names_it() -> None:
-    from crab.core.config_checks import check_config
-
-    apps = [{"path": "a.py"}, {"path": "a.py", "start": "s0"}]
-    with pytest.raises(ValueError, match=r"2 entries for 1 apps.*app 1 runs on another app's"):
-        check_config(_alloc_config({"split": [50, 50]}, apps, numnodes="4"))
-
-
-def test_partition_split_counts_only_members_that_get_a_share() -> None:
-    from crab.core.config_checks import check_config
-
-    alloc = {"partitions": {"victim": {"split": [60, 40]}, "aggressor": {}}}
+    layout = {"groups": {"A": {"share": 50}, "B": {"share": 50}}}
     apps = [
-        {"path": "a.py", "partition": "victim"},
-        {"path": "a.py", "partition": "victim", "start": "s0"},
-        {"path": "a.py", "partition": "victim"},
-        {"path": "a.py", "partition": "aggressor"},
+        {"path": "a.py", "on": ["A"]},
+        {"path": "a.py", "start": "s0"},
+        {"path": "a.py", "on": ["B"]},
     ]
-    assert check_config(_alloc_config(alloc, apps, numnodes="10")) == []
+    assert check_config(_alloc_config(layout, apps, numnodes="4")) == []
+
+
+def test_layout_on_a_chained_app_is_refused() -> None:
+    from crab.core.config_checks import check_config
+
+    layout = {"groups": {"A": {"share": 50}, "B": {"share": 50}}}
+    apps = [
+        {"path": "a.py", "on": ["A"]},
+        {"path": "a.py", "start": "s0", "on": ["B"]},
+    ]
+    with pytest.raises(ValueError, match=r"on cannot be set on an app that starts after another"):
+        check_config(_alloc_config(layout, apps, numnodes="4"))
 
 
 @pytest.mark.parametrize(
@@ -359,16 +359,15 @@ def test_chain_errors_name_the_experiment(starts: list[str], message: str) -> No
 
     apps = [{"path": "a.py", "start": s} for s in starts]
     with pytest.raises(ValueError, match=message):
-        check_config(_alloc_config({"mode": "linear"}, apps, numnodes="4"))
+        check_config(_alloc_config(None, apps, numnodes="4"))
 
 
 def test_zero_node_message_no_longer_blames_chains() -> None:
     from crab.core.config_checks import check_config
 
-    alloc = {"partitions": {"victim": {}, "aggressor": {}}}
     apps = [{"path": "a.py"}]
-    with pytest.raises(ValueError, match=r"app 0 would get 0 of 4 nodes") as info:
-        check_config(_alloc_config(alloc, apps, numnodes="4"))
+    with pytest.raises(ValueError, match=r"app 0 would get 0 of 0 nodes") as info:
+        check_config(_alloc_config(None, apps, numnodes="0"))
     assert "does not reuse" not in str(info.value)
 
 
@@ -515,92 +514,86 @@ def test_token_or_missing_numnodes_and_ppn_are_skipped(value: object) -> None:
     assert _check(_cfg(global_options), LOCAL_DIRECT) == []
 
 
-# -- allocation.mode "shared" and `cores` (ADR-033) ---------------------------------------------
+# -- layout order, cores and experiment-level rules --------------------------------------------
 
 
-def _shared_check(allocation: dict, apps: object = 2) -> list[str]:
+def _shared_check(layout: dict, apps: object = 2) -> list[str]:
     from crab.core.config_checks import check_config
 
-    return check_config(_alloc_config(allocation, apps, numnodes="4"))
+    return check_config(_alloc_config(layout, apps, numnodes="4"))
 
 
-@pytest.mark.parametrize("key,value", [("split", [50, 50]), ("stride", 2), ("seed", 7)])
-def test_shared_refuses_split_stride_and_seed(key: str, value: object) -> None:
-    with pytest.raises(ValueError, match=rf"experiment e1: allocation: {key}.*mode 'shared'"):
-        _shared_check({"mode": "shared", key: value})
+@pytest.mark.parametrize("key,value", [("stride", 2), ("seed", 7)])
+def test_order_only_keys_are_refused_under_linear(key: str, value: object) -> None:
+    layout = {"groups": {"A": {"nodes": 4}}, key: value}
+    with pytest.raises(ValueError, match=rf"layout\.{key}.*only allowed with order"):
+        _shared_check(layout)
 
 
-@pytest.mark.parametrize("key,value", [("split", [50, 50]), ("stride", 2), ("seed", 7)])
-def test_shared_partition_refuses_split_stride_and_seed(key: str, value: object) -> None:
-    alloc = {"partitions": {"victim": {"mode": "shared", key: value}, "aggressor": {}}}
-    apps = [{"path": "a.py", "partition": "victim"}, {"path": "a.py", "partition": "aggressor"}]
-    with pytest.raises(ValueError, match=rf"experiment e1: partition 'victim': {key}.*'shared'"):
-        _shared_check(alloc, apps)
+@pytest.mark.parametrize("value", [0, -1, "2", True, 1.5])
+def test_stride_must_be_a_positive_integer(value: object) -> None:
+    layout = {"groups": {"A": {"nodes": 4}}, "order": "interleaved", "stride": value}
+    with pytest.raises(ValueError, match=r"layout\.stride: must be an integer of at least 1"):
+        _shared_check(layout)
 
 
-def test_cores_without_shared_is_refused() -> None:
-    with pytest.raises(ValueError, match=r"experiment e1: allocation: cores.*mode 'shared'"):
-        _shared_check({"mode": "linear", "cores": "shared"})
-    with pytest.raises(ValueError, match=r"experiment e1: allocation: cores.*mode 'shared'"):
-        _shared_check({"cores": "disjoint"})
-
-
-def test_cores_in_a_partition_without_shared_is_refused() -> None:
-    alloc = {"partitions": {"victim": {"cores": "shared"}, "aggressor": {}}}
-    apps = [{"path": "a.py", "partition": "victim"}, {"path": "a.py", "partition": "aggressor"}]
-    with pytest.raises(ValueError, match=r"experiment e1: partition 'victim': cores.*'shared'"):
-        _shared_check(alloc, apps)
-
-
-@pytest.mark.parametrize("cores", ["exclusive", "", 1, True])
-def test_cores_must_be_disjoint_or_shared(cores: object) -> None:
-    with pytest.raises(ValueError, match=r"experiment e1: allocation: cores .*disjoint, shared"):
-        _shared_check({"mode": "shared", "cores": cores})
-
-
-def test_top_level_shared_with_partitions_is_refused() -> None:
-    alloc = {"mode": "shared", "partitions": {"victim": {}, "aggressor": {}}}
-    apps = [{"path": "a.py", "partition": "victim"}, {"path": "a.py", "partition": "aggressor"}]
-    with pytest.raises(ValueError, match=r"experiment e1: allocation\.mode 'shared'.*partitions"):
-        _shared_check(alloc, apps)
+@pytest.mark.parametrize("value", ["exclusive", "", 1, True])
+def test_cores_must_be_disjoint_or_shared(value: object) -> None:
+    layout = {"groups": {"A": {"nodes": 4}}, "cores": value}
+    with pytest.raises(ValueError, match=r"layout\.cores: must be one of disjoint, shared"):
+        _shared_check(layout)
 
 
 @pytest.mark.parametrize(
-    "allocation",
+    "layout",
     [
-        {"mode": "shared"},
-        {"mode": "shared", "cores": "shared"},
-        {"mode": "shared", "cores": "disjoint"},
+        {"groups": {"A": {"share": 100}}},
+        {"groups": {"A": {"share": 50}, "B": {"share": 50}}, "cores": "disjoint"},
+        {"groups": {"A": {"share": 50}, "B": {"share": 50}}, "cores": "shared"},
     ],
 )
-def test_valid_shared_allocations_pass(allocation: dict) -> None:
-    assert _shared_check(allocation) == []
+def test_valid_layout_cores_pass(layout: dict) -> None:
+    apps = 1 if len(layout["groups"]) == 1 else 2
+    assert _shared_check(layout, apps) == []
 
 
-def test_valid_shared_partition_passes() -> None:
-    alloc = {
-        "partitions": {
-            "victim": {"share": 50, "mode": "shared", "cores": "disjoint"},
-            "aggressor": {"share": 50},
-        }
-    }
-    apps = [{"path": "a.py", "partition": "victim"}, {"path": "a.py", "partition": "aggressor"}]
-    assert _shared_check(alloc, apps) == []
+def test_valid_layout_shared_group_passes() -> None:
+    layout = {"groups": {"victim": {"share": 50}, "aggressor": {"share": 50}}, "cores": "shared"}
+    apps = [
+        {"path": "a.py", "on": ["victim"]},
+        {"path": "a.py", "on": ["aggressor"]},
+    ]
+    assert _shared_check(layout, apps) == []
 
 
 @pytest.mark.parametrize(
-    "allocation",
+    ("layout", "key"),
     [
-        {"mode": "shared", "cores": "{c}"},
-        {"mode": "shared", "split": "{s}"},
-        {"mode": "shared", "stride": "{k}"},
-        {"mode": "shared", "seed": "{seed}"},
-        {"mode": "{m}", "cores": "shared"},
-        {"mode": "linear", "cores": "{c}"},
+        ({"groups": {"A": {"nodes": 1}}, "switches": {}}, "switches"),
+        ({"groups": {"A": {"nodes": 1}}, "idle_wait": 1}, "idle_wait"),
+        ({"groups": {"A": {"nodes": 1, "switch": "s1"}}}, "groups.A.switch"),
+        ({"groups": {"A": {"nodes": 1, "hosts": ["n1"]}}}, "groups.A.hosts"),
     ],
 )
-def test_tokens_in_shared_fields_are_skipped(allocation: dict) -> None:
-    assert _shared_check(allocation) == []
+def test_an_experiment_layout_refuses_job_only_parts(layout: dict, key: str) -> None:
+    from crab.core.config_checks import check_config
+
+    config = _alloc_config(None, 1, numnodes="1", local={"layout": layout})
+    with pytest.raises(ValueError, match=rf"experiment e1: local_options: layout\.{key}"):
+        check_config(config)
+
+
+def test_an_experiment_layout_may_replace_the_global_layout() -> None:
+    from crab.core.config_checks import check_config
+
+    global_layout = {"groups": {"A": {"nodes": 2}, "B": {"nodes": 2}}}
+    local_layout = {"groups": {"X": {"share": 50}, "Y": {"share": 50}}}
+    apps = [
+        {"path": "a.py", "on": ["X"]},
+        {"path": "a.py", "on": ["Y"]},
+    ]
+    config = _alloc_config(global_layout, apps, numnodes="4", local={"layout": local_layout})
+    assert check_config(config) == []
 
 
 # -- app `cpus` and `env`: placement of co-located apps (ADR-033) -----------------------------------
@@ -608,10 +601,10 @@ def test_tokens_in_shared_fields_are_skipped(allocation: dict) -> None:
 # one node could pin the same cores and an invalid env surfaced as a launch failure.
 
 
-def _placed_config(apps: list[dict], allocation: dict | None = None, ppn: int = 4) -> dict:
+def _placed_config(apps: list[dict], layout: dict | None = None, ppn: int = 4) -> dict:
     exp = {
         "apps": {str(i): {"path": "a.py", **app} for i, app in enumerate(apps)},
-        "local_options": {"allocation": allocation or {"mode": "shared"}},
+        "local_options": {"layout": layout or {"groups": {"all": {"share": 100}}}},
     }
     return {"global_options": {"numnodes": 1, "ppn": ppn}, "experiments": {"e1": exp}}
 
@@ -693,10 +686,8 @@ def test_legacy_allocation_keys_are_refused_with_the_new_form() -> None:
     message = str(exc.value)
     for key in _LEGACY_ALLOCATION:
         assert key in message
-    assert "allocation" in message
-    assert "interleaved" in message
-    assert "partitions" in message
-    assert "partition" in message
+    for term in ("layout", "groups", "on", "share", "order", "cores", "interleaved"):
+        assert term in message
 
 
 def test_legacy_allocation_key_in_local_options_names_the_experiment() -> None:
@@ -704,8 +695,11 @@ def test_legacy_allocation_key_in_local_options_names_the_experiment() -> None:
         _run(local={"partitionsplit": "50:50"})
 
 
-def test_modern_allocation_block_passes_without_legacy_keys() -> None:
-    _passes_checks(global_options={"allocation": {"mode": "interleaved"}})
+def test_a_layout_block_passes_without_legacy_keys() -> None:
+    from crab.core.config_checks import check_config
+
+    config = _alloc_config({"groups": {"A": {"share": 50}, "B": {"share": 50}}}, 2, numnodes="4")
+    assert check_config(config) == []
 
 
 # --- Silent data loss and ignored keys ----------------------------------------------------
@@ -873,7 +867,7 @@ def test_check_config_warns_about_a_cpu_bind_inside_a_multi_word_launcher_flag(
         "experiments": {
             "e1": {
                 "apps": {"0": {"path": "a.py"}, "1": {"path": "b.py"}},
-                "local_options": {"allocation": {"mode": "shared"}},
+                "local_options": {"layout": {"groups": {"all": {"share": 100}}}},
             }
         },
     }
@@ -988,7 +982,7 @@ def test_app_keys_that_are_not_numeric_strings_are_a_clear_error(bad_key: str) -
     """Before: a numeric and a non-numeric key made the sort raise a bare TypeError."""
     from crab.core.config_checks import check_config
 
-    config = _alloc_config({"mode": "linear"}, 1)
+    config = _alloc_config(None, 1)
     config["experiments"]["e1"]["apps"][bad_key] = {"path": "a.py"}
     with pytest.raises(ValueError, match=r"experiment e1: app keys must be numeric strings"):
         check_config(config)

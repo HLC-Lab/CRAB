@@ -64,7 +64,13 @@ def _runner(
         global_options["ppn"] = global_ppn
     return ExperimentRunner(
         exp_name="exp",
-        config={"apps": apps, "local_options": {"allocation": {"mode": "shared"}, **(local or {})}},
+        config={
+            "apps": apps,
+            "local_options": {
+                "layout": {"groups": {"all": {"share": 100}}},
+                **(local or {}),
+            },
+        },
         global_options=global_options,
         node_list=["n0"],
         output_dir=str(tmp_path / "system" / "job_2026-01-01_00-00-00"),

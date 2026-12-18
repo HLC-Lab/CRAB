@@ -4,6 +4,8 @@ import time
 from dataclasses import asdict
 from typing import Any
 
+from crab.core.allocation.allocator import NodeAllocator
+from crab.core.allocation.layout import Layout, group_counts, parse_layout, resolve
 from crab.core.config_checks import parse_bool
 from crab.core.data.msg_size import msg_size_of
 from crab.core.data.parse import collect_run, setup_containers
@@ -22,7 +24,6 @@ from crab.core.execution.topology import device_env, topology_sha256
 from crab.core.provenance import record_experiment_allocation, record_placement
 from crab.log import CrabLogger
 
-from ..allocation import NodeAllocator
 from ..data import check_CI
 from ..process import cancel_leftover_steps, stop_processes
 from .app_output import save_app_output
@@ -48,6 +49,7 @@ class ExperimentRunner:
         logger: CrabLogger,
         settings: ExecutionSettings | None = None,
         layout_groups: dict[str, list[str]] | None = None,
+        layout_seed: int | None = None,
     ):
         self.name = exp_name
         self.config = config
@@ -58,14 +60,14 @@ class ExperimentRunner:
         self.settings = settings if settings is not None else SLURM_DEFAULT
         # The job's one layout placement (group -> hosts), shared by every experiment.
         self.layout_groups = layout_groups
+        self.layout_seed = layout_seed
 
         # Paths
         self.exp_dir = os.path.join(output_dir, self.name)
         os.makedirs(self.exp_dir, exist_ok=True)
 
-        # Configuration merge (shallow): a local 'allocation' key replaces the global one entirely.
-        # A partial local override (e.g. just {mode: "random"}) will drop global partitions.
-        local_opts = self.config.get("local_options", {})
+        # Configuration merge (shallow): a local `layout` key replaces the global one entirely.
+        local_opts = self.config.get("local_options") or {}
         self.exp_opts = {**self.global_opts, **local_opts}
 
         # State
@@ -114,9 +116,9 @@ class ExperimentRunner:
         self.launchers = launchers
 
         # 2. Allocate Nodes
-        allocation = self.exp_opts.get("allocation", {})
+        layout, placement, seed = self._effective_layout()
         record = NodeAllocator.allocate_experiment(
-            self.apps, self.node_list, allocation, placement=self.layout_groups
+            self.apps, self.node_list, layout, placement=placement, seed=seed
         )
         self.allocation_record, lines = record_experiment_allocation(
             os.path.dirname(self.exp_dir), self.name, self.apps, record
@@ -130,7 +132,6 @@ class ExperimentRunner:
             placed_keys,
             placed_configs,
             [app.node_list for app in self.apps],
-            allocation,
             self.exp_opts,
             self.settings,
             self.node_list,
@@ -163,6 +164,53 @@ class ExperimentRunner:
             if app.collect_flag:
                 app.msg_size = msg_size_of(app.args, app.default_msg_size)
                 self.data_containers.extend(setup_containers(app))
+
+    def _job_numnodes(self) -> int | None:
+        """The job's node count: `numnodes`, else the sum when the global layout gives counts."""
+        raw = self.global_opts.get("numnodes")
+        if raw is not None:
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                pass
+        raw_layout = self.global_opts.get("layout")
+        if raw_layout is not None:
+            layout = parse_layout(raw_layout, "global_options")
+            try:
+                return sum(group_counts(layout, None).values())
+            except ValueError:
+                return None
+        return None
+
+    def _effective_layout(
+        self,
+    ) -> tuple[Layout | None, dict[str, list[str]] | None, int | None]:
+        """The layout that places this experiment's apps, its group hosts, and its seed.
+
+        A local `layout` replaces the job's layout and re-splits the job's nodes; otherwise
+        the job's resolved placement is used (or resolved here if no placement was passed).
+        """
+        local = self.config.get("local_options") or {}
+        if "layout" in local:
+            layout = parse_layout(
+                local["layout"], f"experiment {self.name}: local_options", experiment=True
+            )
+            numnodes = self._job_numnodes()
+            resolution = resolve(layout, group_counts(layout, numnodes), self.node_list, None)
+            return layout, resolution.groups, resolution.seed
+        raw = self.exp_opts.get("layout")
+        if raw is None:
+            return None, None, None
+        layout = parse_layout(raw, "global_options")
+        placement = self.layout_groups
+        seed = self.layout_seed
+        if placement is None:
+            numnodes = self._job_numnodes()
+            resolution = resolve(layout, group_counts(layout, numnodes), self.node_list, None)
+            placement = resolution.groups
+            if seed is None:
+                seed = resolution.seed
+        return layout, placement, seed
 
     def _check_nodes(self, placed: Placement, keys: list[str], configs: list[Any]) -> None:
         """Record the `bind` placement, check the nodes of those apps against the preset's topology and

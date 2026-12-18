@@ -233,7 +233,7 @@ def test_env_refuses_a_key_that_is_not_a_shell_name(key: str) -> None:
 def test_place_experiment_names_the_experiment_and_app_of_a_bad_env_key() -> None:
     with pytest.raises(ValueError, match=r"experiment e1: app 0: env: key 'A B' is not a valid"):
         place_experiment(
-            "e1", ["0"], [{"env": {"A B": "1"}}], [["localhost"]], {}, {"ppn": 4}, LOCAL_DIRECT,
+            "e1", ["0"], [{"env": {"A B": "1"}}], [["localhost"]], {"ppn": 4}, LOCAL_DIRECT,
             ["localhost"], {},
         )  # fmt: skip
 
@@ -263,15 +263,16 @@ def test_nics_refuses_an_item_that_is_not_a_device_name(item: object) -> None:
 
 # -- place_experiment ----------------------------------------------------------------------------
 
-_SHARED = {"mode": "shared"}
-_SHARED_CORES = {"mode": "shared", "cores": "shared"}
+_SHARED = {"groups": {"all": {"share": 100}}}
+_SHARED_CORES = {"groups": {"all": {"share": 100}}, "cores": "shared"}
 
 
-def _place(configs: list[dict], nodes: list[list[str]], allocation: dict, settings=LOCAL_DIRECT):
+def _place(configs: list[dict], nodes: list[list[str]], layout: dict | None, settings=LOCAL_DIRECT):
     keys = [str(i) for i in range(len(configs))]
-    return place_experiment(
-        "e1", keys, configs, nodes, allocation, {"ppn": 4}, settings, ["localhost"], {}
-    )
+    exp_opts: dict = {"ppn": 4}
+    if layout is not None:
+        exp_opts["layout"] = layout
+    return place_experiment("e1", keys, configs, nodes, exp_opts, settings, ["localhost"], {})
 
 
 def test_a_chained_successor_inherits_its_heads_list() -> None:
@@ -286,19 +287,23 @@ def test_a_chained_successor_inherits_its_heads_list() -> None:
 def test_a_chained_app_with_its_own_cpus_is_refused() -> None:
     configs = [{}, {"start": "s0", "cpus": "0-3"}]
     with pytest.raises(ValueError, match="experiment e1: app 1: cpus cannot be set"):
-        _place(configs, [["localhost"], ["localhost"]], {})
+        _place(configs, [["localhost"], ["localhost"]], None)
 
 
-def test_place_experiment_reads_cores_shared_per_partition() -> None:
-    allocation = {
-        "partitions": {"a": _SHARED_CORES, "b": {"mode": "shared"}},
-        "mode": "linear",
-    }
-    configs = [{"partition": "a"}, {"partition": "a"}, {"partition": "b"}, {"partition": "b"}]
+def test_place_experiment_reads_cores_shared_from_the_layout() -> None:
+    layout = {**_SHARED_CORES}
+    configs = [{}, {}, {}, {}]
     nodes = [["h0"], ["h0"], ["h1"], ["h1"]]
     settings = slurm_settings()
     placed = place_experiment(
-        "e1", list("0123"), configs, nodes, allocation, {"ppn": 4}, settings, [], {}
+        "e1",
+        list("0123"),
+        configs,
+        nodes,
+        {"ppn": 4, "layout": layout},
+        settings,
+        [],
+        {},
     )
     assert placed.cpu_lists == [None] * 4
     assert placed.warnings == [SHARED_CORES_WARNING]
@@ -306,13 +311,13 @@ def test_place_experiment_reads_cores_shared_per_partition() -> None:
 
 def test_place_experiment_collects_each_apps_env_in_order() -> None:
     configs = [{"env": {"A": "1"}}, {}]
-    placed = _place(configs, [["localhost"], ["localhost"]], {})
+    placed = _place(configs, [["localhost"], ["localhost"]], None)
     assert placed.envs == [{"A": "1"}, {}]
 
 
 def test_place_experiment_errors_name_the_experiment_and_app() -> None:
     with pytest.raises(ValueError, match="experiment e1: app 1: env: must be an object"):
-        _place([{}, {"env": "A=1"}], [["localhost"], ["localhost"]], {})
+        _place([{}, {"env": "A=1"}], [["localhost"], ["localhost"]], None)
 
 
 def test_place_experiment_returns_each_apps_nics_in_order() -> None:
@@ -323,7 +328,7 @@ def test_place_experiment_returns_each_apps_nics_in_order() -> None:
 
 def test_place_experiment_refuses_a_bad_nics_naming_the_experiment_and_app() -> None:
     with pytest.raises(ValueError, match="experiment e1: app 1: nics: must be a non-empty list"):
-        _place([{}, {"nics": []}], [["localhost"], ["localhost"]], {})
+        _place([{}, {"nics": []}], [["localhost"], ["localhost"]], None)
 
 
 def test_place_experiment_refuses_nics_together_with_ucx_net_devices() -> None:
@@ -332,11 +337,11 @@ def test_place_experiment_refuses_nics_together_with_ucx_net_devices() -> None:
         ValueError,
         match="experiment e1: app 0: nics and env UCX_NET_DEVICES both set the NIC; keep one",
     ):
-        _place(configs, [["localhost"]], {})
+        _place(configs, [["localhost"]], None)
 
 
 def test_nics_with_other_env_keys_is_allowed() -> None:
-    placed = _place([{"nics": ["mlx5_0:1"], "env": {"A": "1"}}], [["localhost"]], {})
+    placed = _place([{"nics": ["mlx5_0:1"], "env": {"A": "1"}}], [["localhost"]], None)
     assert placed.nics == [("mlx5_0:1",)]
 
 
@@ -356,7 +361,7 @@ _CPUS_NOTE = (
 
 def _check(apps: dict, settings, launcher: str | None = None, opts: dict | None = None):
     options = {"numnodes": 1, "ppn": 1, **(opts or {})}
-    return check_experiment("e1", apps, {}, options, settings, launcher)
+    return check_experiment("e1", apps, options, settings, launcher)
 
 
 def test_slurm_srun_with_cpus_does_not_warn_that_cpus_has_no_effect() -> None:
@@ -411,7 +416,7 @@ def test_app_ppn_refuses_what_is_not_a_positive_integer(value: object) -> None:
 def test_place_experiment_names_the_app_of_a_bad_ppn() -> None:
     with pytest.raises(ValueError, match=r"experiment e1: app 0: ppn must be a positive integer"):
         place_experiment(
-            "e1", ["0"], [{"ppn": "x"}], [["localhost"]], {}, {}, LOCAL_DIRECT, ["localhost"], {}
+            "e1", ["0"], [{"ppn": "x"}], [["localhost"]], {}, LOCAL_DIRECT, ["localhost"], {}
         )
 
 
@@ -439,7 +444,7 @@ def test_place_experiment_gives_each_app_its_own_ppn_over_the_experiments() -> N
 def test_a_chained_app_with_a_ppn_beyond_its_heads_cores_is_refused() -> None:
     configs = [{"cpus": "0-1", "ppn": 2}, {"start": "s0", "ppn": 4}]
     with pytest.raises(ValueError, match=r"experiment e1: app 1: ppn 4 .*app 0.* 2 core"):
-        _place(configs, [["localhost"], ["localhost"]], {})
+        _place(configs, [["localhost"], ["localhost"]], None)
     # The heads' automatic blocks count too, not only an explicit cpus.
     configs = [{"ppn": 2}, {"ppn": 2}, {"start": "s0", "ppn": 4}]
     with pytest.raises(ValueError, match=r"experiment e1: app 2: ppn 4 .*app 0.* 2 core"):
@@ -448,7 +453,7 @@ def test_a_chained_app_with_a_ppn_beyond_its_heads_cores_is_refused() -> None:
 
 def test_a_chained_app_within_its_heads_cores_is_placed_on_them() -> None:
     configs = [{"cpus": "0-3", "ppn": 4}, {"start": "s0", "ppn": 2}]
-    placed = _place(configs, [["localhost"], ["localhost"]], {})
+    placed = _place(configs, [["localhost"], ["localhost"]], None)
     assert placed.cpu_lists == [(0, 1, 2, 3), (0, 1, 2, 3)]
 
 
@@ -456,15 +461,15 @@ def test_check_experiment_takes_the_experiments_ppn_from_its_local_options() -> 
     apps = {"0": {"cpus": "0-1"}}
     options = {"numnodes": 1, "ppn": 4}
     with pytest.raises(ValueError, match="experiment e1: app 0: cpus lists 2 core"):
-        check_experiment("e1", apps, {}, options, LOCAL_DIRECT)
+        check_experiment("e1", apps, options, LOCAL_DIRECT)
     note = [_CPUS_NOTE.format("direct")]
-    assert check_experiment("e1", apps, {}, options, LOCAL_DIRECT, None, {"ppn": 2}) == note
+    assert check_experiment("e1", apps, options, LOCAL_DIRECT, None, {"ppn": 2}) == note
     apps = {"0": {"cpus": "0-1", "ppn": 2}}
-    assert check_experiment("e1", apps, {}, options, LOCAL_DIRECT) == note
+    assert check_experiment("e1", apps, options, LOCAL_DIRECT) == note
 
 
 def test_check_experiment_skips_a_ppn_token_on_an_app() -> None:
-    assert check_experiment("e1", {"0": {"ppn": "{p}"}}, {}, {"numnodes": 1}, LOCAL_DIRECT) == []
+    assert check_experiment("e1", {"0": {"ppn": "{p}"}}, {"numnodes": 1}, LOCAL_DIRECT) == []
 
 
 # -- co_run: which apps share nodes with another app of the experiment ---------------------------
@@ -481,7 +486,7 @@ def test_two_overlapping_heads_with_shared_cores_are_both_shared() -> None:
 
 
 def test_a_lone_head_has_no_co_run() -> None:
-    assert _place([{}], [["localhost"]], {}).co_run == [None]
+    assert _place([{}], [["localhost"]], None).co_run == [None]
 
 
 def test_a_chained_app_takes_the_co_run_of_its_head() -> None:
@@ -493,19 +498,17 @@ def test_a_chained_app_takes_the_co_run_of_its_head() -> None:
 
 def test_a_chained_app_of_a_lone_head_has_no_co_run() -> None:
     configs = [{"start": "0"}, {"start": "s0"}]
-    assert _place(configs, [["localhost"], ["localhost"]], {}).co_run == [None, None]
+    assert _place(configs, [["localhost"], ["localhost"]], None).co_run == [None, None]
 
 
 def test_apps_on_disjoint_nodes_have_no_co_run() -> None:
-    allocation = {"partitions": {"a": _SHARED_CORES, "b": _SHARED}, "mode": "linear"}
-    configs = [{"partition": "a"}, {"partition": "b"}]
+    configs = [{}, {}]
     placed = place_experiment(
         "e1",
         ["0", "1"],
         configs,
         [["h0"], ["h1"]],
-        allocation,
-        {"ppn": 4},
+        {"ppn": 4, "layout": _SHARED_CORES},
         slurm_settings(),
         [],
         {},
@@ -513,15 +516,33 @@ def test_apps_on_disjoint_nodes_have_no_co_run() -> None:
     assert placed.co_run == [None, None]
 
 
-def test_co_run_follows_the_cores_setting_of_each_partition() -> None:
-    allocation = {"partitions": {"a": _SHARED_CORES, "b": _SHARED}, "mode": "linear"}
-    configs = [{"partition": "a"}, {"partition": "a"}, {"partition": "b"}, {"partition": "b"}]
+def test_co_run_follows_the_layout_cores_setting() -> None:
+    configs = [{}, {}, {}, {}]
     nodes = [["h0"], ["h0"], ["h1"], ["h1"]]
     placed = place_experiment(
-        "e1", list("0123"), configs, nodes, allocation, {"ppn": 4}, slurm_settings(), [], {}
+        "e1",
+        list("0123"),
+        configs,
+        nodes,
+        {"ppn": 4, "layout": _SHARED_CORES},
+        slurm_settings(),
+        [],
+        {},
     )
-    assert placed.co_run == ["shared", "shared", "disjoint", "disjoint"]
-    assert placed.shared_cores == [True, True, False, False]
+    assert placed.co_run == ["shared", "shared", "shared", "shared"]
+    assert placed.shared_cores == [True, True, True, True]
+    disjoint = place_experiment(
+        "e1",
+        list("0123"),
+        configs,
+        nodes,
+        {"ppn": 4, "layout": _SHARED},
+        slurm_settings(),
+        [],
+        {},
+    )
+    assert disjoint.co_run == ["disjoint", "disjoint", "disjoint", "disjoint"]
+    assert disjoint.shared_cores == [False, False, False, False]
 
 
 # -- check_experiment under srun: the core binding replaces a --cpu-bind flag ----------------------
@@ -540,7 +561,7 @@ def _bind_note(flag: str) -> str:
 
 def _shared_check(apps: dict, settings, opts: dict | None = None):
     options = {"numnodes": 1, "ppn": 1, **(opts or {})}
-    return check_experiment("e1", apps, _SHARED, options, settings)
+    return check_experiment("e1", apps, options, settings, None, {"layout": _SHARED})
 
 
 def _bind_notes(warnings: list[str]) -> list[str]:
@@ -608,7 +629,7 @@ def test_gpus_refuses_an_item_that_is_not_a_gpu_index(item: object) -> None:
 
 
 def test_a_literal_gpus_reaches_the_placement_per_app() -> None:
-    placed = _place([{"gpus": [1, 0]}, {}], [["localhost"], ["localhost"]], {})
+    placed = _place([{"gpus": [1, 0]}, {}], [["localhost"], ["localhost"]], None)
     assert placed.gpus == [(1, 0), None]
 
 
@@ -617,7 +638,7 @@ def test_gpus_and_the_vendor_variable_in_env_both_set_the_gpu() -> None:
     with pytest.raises(
         ValueError, match="app 0: gpus and env CUDA_VISIBLE_DEVICES both set the GPU"
     ):
-        _place(configs, [["localhost"]], {})
+        _place(configs, [["localhost"]], None)
 
 
 def test_has_sbatch_option_reads_both_forms_and_ignores_false() -> None:
