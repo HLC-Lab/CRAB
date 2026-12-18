@@ -114,6 +114,7 @@ files = [
     "src/crab/web",
     "src/crab/cli/contract.py",
     "src/crab/cli/export.py",
+    "src/crab/core/allocation/fabric.py",
     "src/crab/core/wrapper_paths.py",
     "src/crab/paths.py",
     "src/crab/core/execution",

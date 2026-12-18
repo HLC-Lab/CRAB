@@ -1,0 +1,380 @@
+"""Pure switch-tree model ("fabric") above a cluster's nodes.
+
+The fabric is built from parsed topology facts and node profiles, with no IO and no
+Slurm calls. It is printed as canonical JSON for the web dashboard.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
+from crab.core.allocation.topology import TopologyFacts
+
+FABRIC_VERSION = 1
+
+_DIGITS = re.compile(r"(\d+)")
+
+
+@dataclass(frozen=True)
+class Level:
+    """One depth of the switch tree; index 0 is the leaf switches."""
+
+    index: int
+    name: str
+
+
+@dataclass(frozen=True)
+class Group:
+    """One switch: its level, its parent switch (if any) and every host below it."""
+
+    id: str
+    level: int
+    parent: str | None
+    hosts: str
+    count: int
+
+
+@dataclass(frozen=True)
+class NodeProfile:
+    """Per-node facts known from Slurm or a preset."""
+
+    id: str
+    hosts: str
+    cpus: int | None
+    memory_mb: int | None
+    gpus: int
+    gpu_type: str | None
+    features: tuple[str, ...]
+    partitions: tuple[str, ...]
+    source: str
+
+
+@dataclass(frozen=True)
+class Fabric:
+    """The cluster's switch tree, its node profiles and any nodes left unplaced."""
+
+    levels: tuple[Level, ...]
+    groups: tuple[Group, ...]
+    profiles: tuple[NodeProfile, ...]
+    hosts: str
+    unplaced: str
+    source: str
+    notes: tuple[str, ...]
+
+
+def flat_fabric(
+    hosts: Sequence[str],
+    profiles: Sequence[NodeProfile] = (),
+    notes: Sequence[str] = (),
+) -> Fabric:
+    """Build a flat fabric for a plain host list, with one ``all`` group."""
+    known = _unique(list(hosts) + _profile_hosts(profiles))
+    group = Group(
+        id="all",
+        level=0,
+        parent=None,
+        hosts=compress_hostlist(known),
+        count=len(known),
+    )
+    return Fabric(
+        levels=(Level(index=0, name="all"),),
+        groups=(group,),
+        profiles=tuple(profiles),
+        hosts=group.hosts,
+        unplaced="",
+        source="flat",
+        notes=tuple(notes),
+    )
+
+
+def fabric_from_facts(
+    facts: TopologyFacts | None,
+    profiles: Sequence[NodeProfile] = (),
+    level_names: Sequence[str] | None = None,
+    source: str = "slurm-topology",
+    notes: Sequence[str] = (),
+) -> Fabric:
+    """Build the fabric from switch chains and node profiles.
+
+    Args:
+        facts: parsed switch chains, or None for a flat fabric.
+        profiles: node profiles to attach.
+        level_names: optional names, leaf first; missing names use the defaults.
+        source: provenance label for the fabric.
+        notes: free-form notes to keep on the fabric.
+    """
+    chain_map = facts.chains if facts is not None else {}
+    if not any(chain_map.values()):
+        return flat_fabric([], profiles, notes)
+
+    out_notes = list(notes)
+    depth = max(len(chain) for chain in chain_map.values())
+    levels = tuple(
+        Level(
+            index=index,
+            name=(
+                level_names[index]
+                if level_names is not None and index < len(level_names)
+                else _default_level_name(index)
+            ),
+        )
+        for index in range(depth)
+    )
+
+    switch_level: dict[str, int] = {}
+    switch_places: dict[str, set[int]] = {}
+    switch_parent: dict[str, str | None] = {}
+    switch_hosts: dict[str, list[str]] = {}
+    ordered_hosts = sorted(chain_map, key=_natural_key)
+    for host in ordered_hosts:
+        chain = chain_map[host]
+        for position, switch in enumerate(chain):
+            switch_places.setdefault(switch, set()).add(position)
+            switch_hosts.setdefault(switch, []).append(host)
+    for switch, places in switch_places.items():
+        level = min(places)
+        switch_level[switch] = level
+        if len(places) > 1:
+            listed = ", ".join(str(item) for item in sorted(places))
+            out_notes.append(f"switch {switch!r} appears at levels {listed}; kept at level {level}")
+    # A switch's parent comes from the first chain that holds it at its kept level.
+    for host in ordered_hosts:
+        chain = chain_map[host]
+        for position, switch in enumerate(chain):
+            if switch_level[switch] != position or switch in switch_parent:
+                continue
+            switch_parent[switch] = chain[position + 1] if position + 1 < len(chain) else None
+
+    raw_groups: list[Group] = []
+    for switch, level in switch_level.items():
+        hosts_here = _unique(switch_hosts[switch])
+        raw_groups.append(
+            Group(
+                id=switch,
+                level=level,
+                parent=switch_parent.get(switch),
+                hosts=compress_hostlist(hosts_here),
+                count=len(hosts_here),
+            )
+        )
+    # switch_hosts lists are in natural host order, so [0] is each switch's first host.
+    raw_groups.sort(key=lambda group: (group.level, _natural_key(switch_hosts[group.id][0])))
+
+    placed = set(chain_map)
+    profile_hosts = _profile_hosts(profiles)
+    unplaced = [host for host in profile_hosts if host not in placed]
+    known = _unique(list(ordered_hosts) + profile_hosts)
+    return Fabric(
+        levels=levels,
+        groups=tuple(raw_groups),
+        profiles=tuple(profiles),
+        hosts=compress_hostlist(known),
+        unplaced=compress_hostlist(unplaced),
+        source=source,
+        notes=tuple(out_notes),
+    )
+
+
+def fabric_hash(f: Fabric) -> str:
+    """Return the first 16 hex chars of the sha256 over the canonical JSON."""
+    body = _fabric_body(f)
+    text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def fabric_to_json(f: Fabric) -> dict[str, Any]:
+    """Return the JSON-ready dict for a fabric, including its hash."""
+    body = _fabric_body(f)
+    body["hash"] = fabric_hash(f)
+    return body
+
+
+def fabric_from_json(d: dict[str, Any]) -> Fabric:
+    """Rebuild a fabric from :func:`fabric_to_json` output.
+
+    Raises:
+        ValueError: if a required key is missing or the fabric version is not supported.
+    """
+    if not isinstance(d, dict):
+        raise ValueError("fabric JSON must be an object")
+    version = _require(d, "fabric_version", "fabric")
+    if version != FABRIC_VERSION:
+        raise ValueError(f"unsupported fabric_version {version!r}")
+    source = _require(d, "source", "fabric")
+    hosts = _require(d, "hosts", "fabric")
+    unplaced = _require(d, "unplaced", "fabric")
+    notes = _require(d, "notes", "fabric")
+    raw_levels = _require(d, "levels", "fabric")
+    raw_groups = _require(d, "groups", "fabric")
+    raw_profiles = _require(d, "profiles", "fabric")
+
+    levels = tuple(
+        Level(index=_require_int(item, "index", "level"), name=_require_str(item, "name", "level"))
+        for item in _require_list(raw_levels, "levels")
+    )
+    groups = tuple(
+        Group(
+            id=_require_str(item, "id", "group"),
+            level=_require_int(item, "level", "group"),
+            parent=_optional_str(item, "parent", "group"),
+            hosts=_require_str(item, "hosts", "group"),
+            count=_require_int(item, "count", "group"),
+        )
+        for item in _require_list(raw_groups, "groups")
+    )
+    profiles = tuple(
+        NodeProfile(
+            id=_require_str(item, "id", "profile"),
+            hosts=_require_str(item, "hosts", "profile"),
+            cpus=_optional_int(item, "cpus", "profile"),
+            memory_mb=_optional_int(item, "memory_mb", "profile"),
+            gpus=_require_int(item, "gpus", "profile"),
+            gpu_type=_optional_str(item, "gpu_type", "profile"),
+            features=tuple(_require_str_seq(item, "features", "profile")),
+            partitions=tuple(_require_str_seq(item, "partitions", "profile")),
+            source=_require_str(item, "source", "profile"),
+        )
+        for item in _require_list(raw_profiles, "profiles")
+    )
+    return Fabric(
+        levels=levels,
+        groups=groups,
+        profiles=profiles,
+        hosts=hosts,
+        unplaced=unplaced,
+        source=source,
+        notes=tuple(_require_str_seq({"notes": notes}, "notes", "fabric")),
+    )
+
+
+def group_counts(f: Fabric) -> dict[int, int]:
+    """Return how many groups exist at each level."""
+    counts: dict[int, int] = {}
+    for group in f.groups:
+        counts[group.level] = counts.get(group.level, 0) + 1
+    return counts
+
+
+def _fabric_body(f: Fabric) -> dict[str, Any]:
+    """Return the JSON dict of a fabric without its derived hash."""
+    return {
+        "fabric_version": FABRIC_VERSION,
+        "source": f.source,
+        "levels": [{"index": level.index, "name": level.name} for level in f.levels],
+        "groups": [
+            {
+                "id": group.id,
+                "level": group.level,
+                "parent": group.parent,
+                "hosts": group.hosts,
+                "count": group.count,
+            }
+            for group in f.groups
+        ],
+        "profiles": [
+            {
+                "id": profile.id,
+                "hosts": profile.hosts,
+                "cpus": profile.cpus,
+                "memory_mb": profile.memory_mb,
+                "gpus": profile.gpus,
+                "gpu_type": profile.gpu_type,
+                "features": list(profile.features),
+                "partitions": list(profile.partitions),
+                "source": profile.source,
+            }
+            for profile in f.profiles
+        ],
+        "hosts": f.hosts,
+        "unplaced": f.unplaced,
+        "notes": list(f.notes),
+    }
+
+
+def _default_level_name(index: int) -> str:
+    return "leaf" if index == 0 else f"level{index}"
+
+
+def _profile_hosts(profiles: Sequence[NodeProfile]) -> list[str]:
+    """Return every host named in the profiles' host lists, in order."""
+    names: list[str] = []
+    for profile in profiles:
+        names.extend(expand_hostlist(profile.hosts))
+    return names
+
+
+def _unique(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(items))
+
+
+def _natural_key(text: str) -> tuple[tuple[int, int | str], ...]:
+    parts: list[tuple[int, int | str]] = []
+    for piece in _DIGITS.split(text):
+        if not piece:
+            continue
+        parts.append((1, int(piece)) if piece.isdigit() else (0, piece))
+    return tuple(parts)
+
+
+def _require(d: dict[str, Any], key: str, where: str) -> Any:
+    if key not in d:
+        raise ValueError(f"{where} is missing key {key!r}")
+    return d[key]
+
+
+def _require_list(value: Any, where: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ValueError(f"{where} must be a list")
+    return value
+
+
+def _require_item(item: Any, where: str) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise ValueError(f"{where} entries must be objects")
+    return item
+
+
+def _require_str(item: Any, key: str, where: str) -> str:
+    obj = _require_item(item, where)
+    value = _require(obj, key, where)
+    if not isinstance(value, str):
+        raise ValueError(f"{where}.{key} must be a string")
+    return value
+
+
+def _optional_str(item: Any, key: str, where: str) -> str | None:
+    obj = _require_item(item, where)
+    value = _require(obj, key, where)
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{where}.{key} must be a string or null")
+    return value
+
+
+def _require_int(item: Any, key: str, where: str) -> int:
+    obj = _require_item(item, where)
+    value = _require(obj, key, where)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{where}.{key} must be an integer")
+    return value
+
+
+def _optional_int(item: Any, key: str, where: str) -> int | None:
+    obj = _require_item(item, where)
+    value = _require(obj, key, where)
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+        raise ValueError(f"{where}.{key} must be an integer or null")
+    return value
+
+
+def _require_str_seq(item: Any, key: str, where: str) -> list[str]:
+    obj = _require_item(item, where)
+    value = _require(obj, key, where)
+    if not isinstance(value, list) or not all(isinstance(part, str) for part in value):
+        raise ValueError(f"{where}.{key} must be a list of strings")
+    return value
