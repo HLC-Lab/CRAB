@@ -78,9 +78,9 @@ class FabricTransport(Transport):
         return [c for c in self.calls if "fabric" in c and ("--state" in c) is state]
 
 
-def _profile(preset: str | None = "leonardo") -> Profile:
+def _profile(preset: str | None = "cluster-a") -> Profile:
     return Profile(
-        name="leonardo",
+        name="cluster-a",
         host="login.cluster.example.org",
         user="researcher",
         auth="agent",
@@ -98,15 +98,15 @@ def _client(tmp_path: Path, transport: FabricTransport) -> TestClient:
     return auth_client(app)
 
 
-def _connected(client: TestClient, preset: str | None = "leonardo") -> None:
+def _connected(client: TestClient, preset: str | None = "cluster-a") -> None:
     client.post("/api/remotes", json=_profile(preset).model_dump())
-    assert client.post("/api/remotes/leonardo/connect").status_code == 200
+    assert client.post("/api/remotes/cluster-a/connect").status_code == 200
 
 
 def test_fabric_routes_require_connection(tmp_path: Path):
     with _client(tmp_path, FabricTransport()) as client:
         client.post("/api/remotes", json=_profile().model_dump())
-        for path in ("/api/remotes/leonardo/fabric", "/api/remotes/leonardo/fabric/state"):
+        for path in ("/api/remotes/cluster-a/fabric", "/api/remotes/cluster-a/fabric/state"):
             resp = client.get(path)
             assert resp.status_code == 502
             assert resp.json()["code"] == "connection_error"
@@ -122,7 +122,7 @@ def test_fabric_runs_command_with_preset_and_returns_payload(tmp_path: Path):
     transport = FabricTransport()
     with _client(tmp_path, transport) as client:
         _connected(client)
-        resp = client.get("/api/remotes/leonardo/fabric")
+        resp = client.get("/api/remotes/cluster-a/fabric")
 
     assert resp.status_code == 200
     body = resp.json()
@@ -134,7 +134,7 @@ def test_fabric_runs_command_with_preset_and_returns_payload(tmp_path: Path):
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\+00:00|Z)", body["cached_at"])
     calls = transport.fabric_calls(state=False)
     assert len(calls) == 1
-    assert "crab fabric --json --preset leonardo" in calls[0]
+    assert "crab fabric --json --preset cluster-a" in calls[0]
     assert "--state" not in calls[0]
 
 
@@ -142,7 +142,7 @@ def test_fabric_without_preset_omits_the_flag(tmp_path: Path):
     transport = FabricTransport()
     with _client(tmp_path, transport) as client:
         _connected(client, preset=None)
-        assert client.get("/api/remotes/leonardo/fabric").status_code == 200
+        assert client.get("/api/remotes/cluster-a/fabric").status_code == 200
     (call,) = transport.fabric_calls(state=False)
     assert "crab fabric --json" in call
     assert "--preset" not in call
@@ -152,19 +152,19 @@ def test_fabric_second_call_is_served_from_cache_and_refresh_reruns(tmp_path: Pa
     transport = FabricTransport()
     with _client(tmp_path, transport) as client:
         _connected(client)
-        first = client.get("/api/remotes/leonardo/fabric").json()
-        second = client.get("/api/remotes/leonardo/fabric").json()
+        first = client.get("/api/remotes/cluster-a/fabric").json()
+        second = client.get("/api/remotes/cluster-a/fabric").json()
         assert len(transport.fabric_calls(state=False)) == 1
         assert second["from_cache"] is True
         assert second["cached_at"] == first["cached_at"]
         assert second["fabric"] == first["fabric"]
 
-        refreshed = client.get("/api/remotes/leonardo/fabric?refresh=1").json()
+        refreshed = client.get("/api/remotes/cluster-a/fabric?refresh=1").json()
         assert len(transport.fabric_calls(state=False)) == 2
         assert refreshed["from_cache"] is False
 
         # The refresh rewrote the cache: the next plain call is a hit again, with no new command.
-        again = client.get("/api/remotes/leonardo/fabric").json()
+        again = client.get("/api/remotes/cluster-a/fabric").json()
         assert again["from_cache"] is True
         assert again["cached_at"] == refreshed["cached_at"]
         assert len(transport.fabric_calls(state=False)) == 2
@@ -173,14 +173,14 @@ def test_fabric_second_call_is_served_from_cache_and_refresh_reruns(tmp_path: Pa
 def test_fabric_cache_key_includes_the_preset(tmp_path: Path):
     transport = FabricTransport()
     with _client(tmp_path, transport) as client:
-        _connected(client, preset="leonardo")
-        assert client.get("/api/remotes/leonardo/fabric").json()["from_cache"] is False
-        assert client.get("/api/remotes/leonardo/fabric").json()["from_cache"] is True
+        _connected(client, preset="cluster-a")
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is False
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is True
 
         changed = _profile(preset="other")
-        assert client.put("/api/remotes/leonardo", json=changed.model_dump()).status_code == 200
-        client.post("/api/remotes/leonardo/connect")
-        resp = client.get("/api/remotes/leonardo/fabric").json()
+        assert client.put("/api/remotes/cluster-a", json=changed.model_dump()).status_code == 200
+        client.post("/api/remotes/cluster-a/connect")
+        resp = client.get("/api/remotes/cluster-a/fabric").json()
         assert resp["from_cache"] is False
     calls = transport.fabric_calls(state=False)
     assert len(calls) == 2
@@ -191,7 +191,7 @@ def test_fabric_static_call_uses_a_60_second_timeout(tmp_path: Path):
     transport = FabricTransport()
     with _client(tmp_path, transport) as client:
         _connected(client)
-        client.get("/api/remotes/leonardo/fabric")
+        client.get("/api/remotes/cluster-a/fabric")
     idx = next(i for i, c in enumerate(transport.calls) if "fabric" in c)
     assert transport.timeouts[idx] == 60.0
 
@@ -200,8 +200,8 @@ def test_fabric_state_runs_every_call_and_is_never_cached(tmp_path: Path):
     transport = FabricTransport()
     with _client(tmp_path, transport) as client:
         _connected(client)
-        first = client.get("/api/remotes/leonardo/fabric/state")
-        second = client.get("/api/remotes/leonardo/fabric/state")
+        first = client.get("/api/remotes/cluster-a/fabric/state")
+        second = client.get("/api/remotes/cluster-a/fabric/state")
 
     assert first.status_code == 200 and second.status_code == 200
     expected = json.loads(_STATE)
@@ -213,10 +213,10 @@ def test_fabric_state_runs_every_call_and_is_never_cached(tmp_path: Path):
     assert "from_cache" not in body
     calls = transport.fabric_calls(state=True)
     assert len(calls) == 2
-    assert all("crab fabric --state --json --preset leonardo" in c for c in calls)
+    assert all("crab fabric --state --json --preset cluster-a" in c for c in calls)
 
 
-def _async_request(tmp_path: Path, transport: FabricTransport, preset: str | None = "leonardo"):
+def _async_request(tmp_path: Path, transport: FabricTransport, preset: str | None = "cluster-a"):
     """A request-like object over a real app, plus the connected profile, for async route calls."""
     app = create_app(_settings(tmp_path))
     profile = _profile(preset)
@@ -245,9 +245,9 @@ def test_fabric_state_one_in_flight_request_per_remote(tmp_path: Path):
 
     async def scenario():
         transport.state_started, transport.state_gate = asyncio.Event(), asyncio.Event()
-        first = asyncio.create_task(remote_fabric_state("leonardo", request))
+        first = asyncio.create_task(remote_fabric_state("cluster-a", request))
         await transport.state_started.wait()
-        second = asyncio.create_task(remote_fabric_state("leonardo", request))
+        second = asyncio.create_task(remote_fabric_state("cluster-a", request))
         await _settle()  # the second caller is now waiting on the shared request
         assert len(transport.fabric_calls(state=True)) == 1
         transport.state_gate.set()
@@ -267,16 +267,16 @@ def test_fabric_state_shared_request_failure_reaches_both_callers_then_recovers(
 
     async def scenario():
         transport.state_started, transport.state_gate = asyncio.Event(), asyncio.Event()
-        first = asyncio.create_task(remote_fabric_state("leonardo", request))
+        first = asyncio.create_task(remote_fabric_state("cluster-a", request))
         await transport.state_started.wait()
-        second = asyncio.create_task(remote_fabric_state("leonardo", request))
+        second = asyncio.create_task(remote_fabric_state("cluster-a", request))
         await _settle()
         transport.state_gate.set()
         failed = await asyncio.gather(first, second, return_exceptions=True)
         await _settle()
         assert app.state.fabric_state_inflight == {}
         transport.state = CmdResult(0, _STATE, "")
-        recovered = await remote_fabric_state("leonardo", request)
+        recovered = await remote_fabric_state("cluster-a", request)
         return failed, recovered
 
     failed, recovered = asyncio.run(scenario())
@@ -292,9 +292,9 @@ def test_fabric_state_cancelled_first_caller_does_not_stop_the_second(tmp_path: 
 
     async def scenario():
         transport.state_started, transport.state_gate = asyncio.Event(), asyncio.Event()
-        first = asyncio.create_task(remote_fabric_state("leonardo", request))
+        first = asyncio.create_task(remote_fabric_state("cluster-a", request))
         await transport.state_started.wait()
-        second = asyncio.create_task(remote_fabric_state("leonardo", request))
+        second = asyncio.create_task(remote_fabric_state("cluster-a", request))
         await _settle()
         first.cancel()
         await _settle()
@@ -317,11 +317,11 @@ def test_fabric_state_in_flight_key_includes_the_preset(tmp_path: Path):
 
     async def scenario():
         transport.state_started, transport.state_gate = asyncio.Event(), asyncio.Event()
-        first = asyncio.create_task(remote_fabric_state("leonardo", request))
+        first = asyncio.create_task(remote_fabric_state("cluster-a", request))
         await transport.state_started.wait()
         # The profile's preset changes while the first request runs: a different request.
-        ProfileStore(app.state.settings).update("leonardo", _profile("other"))
-        second = asyncio.create_task(remote_fabric_state("leonardo", request))
+        ProfileStore(app.state.settings).update("cluster-a", _profile("other"))
+        second = asyncio.create_task(remote_fabric_state("cluster-a", request))
         await _settle()
         assert len(transport.fabric_calls(state=True)) == 2
         transport.state_gate.set()
@@ -329,7 +329,7 @@ def test_fabric_state_in_flight_key_includes_the_preset(tmp_path: Path):
 
     asyncio.run(scenario())
     first_call, second_call = transport.fabric_calls(state=True)
-    assert "--preset leonardo" in first_call
+    assert "--preset cluster-a" in first_call
     assert "--preset other" in second_call
 
 
@@ -339,8 +339,8 @@ def test_fabric_unavailable_passes_through_as_200(tmp_path: Path):
     transport.state = CmdResult(0, _UNAVAILABLE, "")
     with _client(tmp_path, transport) as client:
         _connected(client)
-        static = client.get("/api/remotes/leonardo/fabric")
-        state = client.get("/api/remotes/leonardo/fabric/state")
+        static = client.get("/api/remotes/cluster-a/fabric")
+        state = client.get("/api/remotes/cluster-a/fabric/state")
 
     assert static.status_code == 200
     assert static.json()["available"] is False
@@ -357,9 +357,9 @@ def test_fabric_unavailable_is_not_cached(tmp_path: Path):
     transport.static = CmdResult(0, _UNAVAILABLE, "")
     with _client(tmp_path, transport) as client:
         _connected(client)
-        client.get("/api/remotes/leonardo/fabric")
+        client.get("/api/remotes/cluster-a/fabric")
         transport.static = CmdResult(0, _STATIC, "")
-        again = client.get("/api/remotes/leonardo/fabric").json()
+        again = client.get("/api/remotes/cluster-a/fabric").json()
     assert again["from_cache"] is False
     assert again["fabric"] is not None
     assert len(transport.fabric_calls(state=False)) == 2
@@ -372,7 +372,7 @@ def test_fabric_error_answer_becomes_the_remote_error_envelope(tmp_path: Path):
     transport.state = CmdResult(0, error, "")
     with _client(tmp_path, transport) as client:
         _connected(client)
-        for path in ("/api/remotes/leonardo/fabric", "/api/remotes/leonardo/fabric/state"):
+        for path in ("/api/remotes/cluster-a/fabric", "/api/remotes/cluster-a/fabric/state"):
             resp = client.get(path)
             assert resp.status_code == 502
             body = resp.json()
@@ -387,7 +387,7 @@ def test_fabric_old_cluster_crab_gets_the_outdated_answer(tmp_path: Path):
     transport.state = old
     with _client(tmp_path, transport) as client:
         _connected(client)
-        for path in ("/api/remotes/leonardo/fabric", "/api/remotes/leonardo/fabric/state"):
+        for path in ("/api/remotes/cluster-a/fabric", "/api/remotes/cluster-a/fabric/state"):
             resp = client.get(path)
             assert resp.status_code == 409
             body = resp.json()
@@ -402,7 +402,7 @@ def test_fabric_other_command_failure_stays_a_remote_command_error(tmp_path: Pat
     transport.static = CmdResult(1, "", "Traceback: boom")
     with _client(tmp_path, transport) as client:
         _connected(client)
-        resp = client.get("/api/remotes/leonardo/fabric")
+        resp = client.get("/api/remotes/cluster-a/fabric")
     assert resp.status_code == 502
     assert resp.json()["code"] == "remote_command_error"
 
@@ -411,8 +411,8 @@ _GOOD = json.loads(_STATIC)
 
 
 def _write_cache_entry(tmp_path: Path, content: str) -> Path:
-    """Put raw text where the fabric cache of remote `leonardo` / preset `leonardo` lives."""
-    path = LocalCache(_settings(tmp_path))._path("fabric", "leonardo@leonardo")
+    """Put raw text where the fabric cache of remote `cluster-a` / preset `cluster-a` lives."""
+    path = LocalCache(_settings(tmp_path))._path("fabric", "cluster-a@cluster-a")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content)
     return path
@@ -447,7 +447,7 @@ def test_fabric_unusable_cache_entry_is_a_miss_and_is_rewritten(tmp_path: Path):
         path = _write_cache_entry(folder, content)
         with _client(folder, transport) as client:
             _connected(client)
-            resp = client.get("/api/remotes/leonardo/fabric")
+            resp = client.get("/api/remotes/cluster-a/fabric")
         assert resp.status_code == 200, label
         assert resp.json()["from_cache"] is False, label
         assert resp.json()["fabric"] == _GOOD["fabric"], label
@@ -462,7 +462,7 @@ def test_fabric_good_cache_entry_written_by_hand_is_served(tmp_path: Path):
     _write_cache_entry(tmp_path, _entry(_GOOD))
     with _client(tmp_path, transport) as client:
         _connected(client)
-        body = client.get("/api/remotes/leonardo/fabric").json()
+        body = client.get("/api/remotes/cluster-a/fabric").json()
     assert body["from_cache"] is True
     assert body["cached_at"] == "2020-01-01T00:00:00+00:00"
     assert transport.fabric_calls(state=False) == []
@@ -472,9 +472,9 @@ def test_fabric_unavailable_live_keeps_the_cached_tree_with_the_live_note(tmp_pa
     transport = FabricTransport()
     with _client(tmp_path, transport) as client:
         _connected(client)
-        first = client.get("/api/remotes/leonardo/fabric").json()
+        first = client.get("/api/remotes/cluster-a/fabric").json()
         transport.static = CmdResult(0, _UNAVAILABLE, "")
-        again = client.get("/api/remotes/leonardo/fabric?refresh=1")
+        again = client.get("/api/remotes/cluster-a/fabric?refresh=1")
 
     assert again.status_code == 200
     body = again.json()
@@ -484,7 +484,7 @@ def test_fabric_unavailable_live_keeps_the_cached_tree_with_the_live_note(tmp_pa
     assert body["fabric"] == first["fabric"]
     assert body["note"] == "sinfo is unavailable or printed no nodes."
     # The cache still holds the good fabric.
-    entry = LocalCache(_settings(tmp_path)).read("fabric", "leonardo@leonardo")
+    entry = LocalCache(_settings(tmp_path)).read("fabric", "cluster-a@cluster-a")
     assert entry is not None and entry["data"]["fabric"] == first["fabric"]
 
 
@@ -493,7 +493,7 @@ def test_fabric_unavailable_live_without_a_cached_fabric_passes_through(tmp_path
     transport.static = CmdResult(0, _UNAVAILABLE, "")
     with _client(tmp_path, transport) as client:
         _connected(client)
-        body = client.get("/api/remotes/leonardo/fabric?refresh=1").json()
+        body = client.get("/api/remotes/cluster-a/fabric?refresh=1").json()
     assert body["from_cache"] is False
     assert body["available"] is False
     assert body["fabric"] is None
