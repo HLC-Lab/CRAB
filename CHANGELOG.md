@@ -15,9 +15,43 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
-### Changed
+## [1.8.0] - 2026-12-18
 
-- **`allocation` and the app `partition` key are replaced by `layout`.** Name groups in `layout.groups` (`nodes` or `share`), place them with `order`/`stride`/`seed` or switch labels, set `layout.cores`, and map each app to groups with `on`; a config still using `allocation`, `partition` or the old flat allocation keys is refused with the `layout` form. See [Layout](https://hlc-crab.readthedocs.io/en/latest/reference/configuration/#layout).
+### Read before upgrading
+
+- **Breaking: `allocation` and the app `partition` key are gone; use `layout`.** A config that
+  still has `allocation` (in `global_options` or an experiment's `local_options`), an app
+  `partition`, or the old flat allocation keys is refused, and the message shows the `layout`
+  form. The mapping: mode `shared` is one group with no `on`; `split [60, 40]` is two groups with
+  `share` 60 and 40, one per app through `on`; `partitions` become `layout.groups` and
+  `"partition": "X"` becomes `"on": ["X"]`; the mode becomes `layout.order`; `cores` becomes
+  `layout.cores`. A config with no `allocation` and no `layout` places apps as before: each app
+  gets an even block of its own nodes. See
+  [Layout](https://hlc-crab.readthedocs.io/en/latest/reference/configuration/#layout).
+
+### Added
+
+- **Node layout by groups and switch labels** (`global_options.layout`, ADR-050). Name groups of
+  nodes by count (`nodes`) or percentage (`share`), and give a group an abstract `switch` label:
+  the same label means the same leaf switch, a different one a different leaf. Each app names
+  its groups with `on`; apps that name the same group share its nodes.
+- **CRAB picks the nodes before it submits** when a layout uses switch labels: from the
+  scheduler's switch tree, else a preset `switches` map, and passes them as a node list. At job
+  start it checks the nodes again. `strict` (default true) refuses a layout that cannot be met;
+  false runs on the best placement. `crab_run.json` records the requested and the achieved layout.
+  `crab validate` shows the pick.
+- **Idle wait.** A switch layout waits until every picked node is idle before it submits
+  (`layout.idle_wait`, minutes, default 60; `crab run --idle-wait MIN` for one run).
+- **A layout per experiment.** An experiment's `local_options.layout` splits the job's nodes again
+  for that experiment: groups, `order` (`linear`, `interleaved` with `stride`, `random` with
+  `seed`) and `cores`.
+- **Dashboard: a Layout pane** replaces the allocation editor, with groups, order, cores and
+  strict, a per-experiment `Customize layout`, and an `On` row of group checkboxes on each app.
+
+### Fixed
+
+- **A global `exclusive: true` counts as `--exclusive`** in the core binding checks.
+- **The dashboard's top bar scrolls sideways** on a narrow screen instead of overflowing.
 
 ## [1.7.1] - 2026-12-02
 
