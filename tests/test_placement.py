@@ -649,3 +649,16 @@ def test_has_sbatch_option_reads_both_forms_and_ignores_false() -> None:
     assert not has_sbatch_option([{"gpu-bind": False}], names)
     assert not has_sbatch_option([["--exclusive"], None], names)
     assert not has_sbatch_option([], names)
+
+
+def test_an_experiment_share_layout_is_checked_on_the_jobs_node_count() -> None:
+    # numnodes comes from the job's groups; the experiment layout only re-splits those nodes.
+    options = {
+        "exclusive": True,
+        "layout": {"groups": {"a": {"nodes": 2}, "b": {"nodes": 2}}},
+    }
+    local = {"layout": {"groups": {"x": {"share": 50}, "y": {"share": 50}}}}
+    apps = {"0": {"on": ["x"], "cpus": "0-3"}, "1": {"on": ["x"], "cpus": "0-3"}}
+    settings = slurm_settings()
+    with pytest.raises(ValueError, match=r"both use core\(s\) 0,1,2,3"):
+        check_experiment("e1", apps, options, settings, None, local)

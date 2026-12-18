@@ -118,7 +118,7 @@ def _check_app_on(apps: dict[str, Any], exp: str, layout: Layout | None) -> None
             continue
         where = f"experiment {exp}: app {key}"
         if layout is None:
-            raise ValueError(f"{where}: on needs a layout in global_options")
+            raise ValueError(f"{where}: on needs a layout (global or in this experiment)")
         if index in reuse:
             raise ValueError(
                 f"{where}: on cannot be set on an app that starts after another "

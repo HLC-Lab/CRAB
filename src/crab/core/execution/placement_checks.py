@@ -105,11 +105,13 @@ def check_experiment(
     configs = [apps[k] for k in keys]
     gpus = gpu_count_of(settings)
     try:
-        numnodes = _effective_numnodes(exp_opts)
+        # The job's node count: an experiment layout only re-splits the job's nodes.
+        numnodes = _effective_numnodes(global_opts)
         for cfg in configs:
             app_ppn(cfg, exp_opts, gpus)
     except (KeyError, TypeError, ValueError):
         return []
+    exp_opts["numnodes"] = numnodes
     if settings.scheduler == "local":
         node_list = [host.name for host in settings.hosts][:numnodes]
     else:
