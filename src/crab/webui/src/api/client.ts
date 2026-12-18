@@ -13,6 +13,8 @@ import type {
   ErrorEnvelope,
   ExperimentLogs,
   ExperimentRunStatusList,
+  FabricAnswer,
+  FabricStateAnswer,
   FetchAccepted,
   FetchStatus,
   Health,
@@ -135,6 +137,14 @@ export const api = {
     benchmarks: (name: string) =>
       request<BenchmarksResult>(`/api/remotes/${encodeURIComponent(name)}/benchmarks`),
     nodes: (name: string) => request<NodesResult>(`/api/remotes/${encodeURIComponent(name)}/nodes`),
+    // The cluster's switch tree and node profiles (cached on the laptop; `refresh` asks the cluster again).
+    fabric: (name: string, opts?: { refresh?: boolean }) =>
+      request<FabricAnswer>(
+        `/api/remotes/${encodeURIComponent(name)}/fabric${opts?.refresh ? "?refresh=1" : ""}`,
+      ),
+    // Live node states, a hostlist per state (never cached).
+    fabricState: (name: string) =>
+      request<FabricStateAnswer>(`/api/remotes/${encodeURIComponent(name)}/fabric/state`),
 
     // The slow steps running now for this remote (or `local`), polled while a call is busy.
     progress: (name: string) =>

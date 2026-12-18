@@ -178,6 +178,15 @@ export interface NodesResult {
   note?: string;
 }
 
+/** GET /api/remotes/{name}/fabric: the switch tree and node profiles (static, cached on the laptop). */
+export type FabricAnswer = components["schemas"]["FabricAnswer"];
+export type Fabric = components["schemas"]["Fabric"];
+export type FabricGroup = components["schemas"]["FabricGroup"];
+export type FabricLevel = components["schemas"]["FabricLevel"];
+export type FabricProfile = components["schemas"]["FabricProfile"];
+/** GET /api/remotes/{name}/fabric/state: a compressed hostlist per node state (live). */
+export type FabricStateAnswer = components["schemas"]["FabricStateAnswer"];
+
 // -- Jobs (submit & monitor) ---------------------------------------
 
 export type JobRecord = components["schemas"]["JobRecord"];
