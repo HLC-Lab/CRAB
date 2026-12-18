@@ -1,7 +1,7 @@
 /** The "Advanced" section of the Experiment card opens on load only when it holds something. */
 import { describe, expect, it } from "vitest";
 
-import { emptyExperiment } from "@/lib/config";
+import { emptyExperiment, emptyLayoutGroup } from "@/lib/config";
 import { advancedOpenOnLoad } from "@/lib/experimentAdvanced";
 
 describe("advancedOpenOnLoad", () => {
@@ -9,16 +9,16 @@ describe("advancedOpenOnLoad", () => {
     expect(advancedOpenOnLoad(emptyExperiment("exp1"))).toBe(false);
   });
 
-  it("is closed when the experiment only inherits the global allocation", () => {
+  it("is closed when the experiment only inherits the global layout", () => {
     const e = emptyExperiment("exp1");
-    e.allocation.partitions.push({ name: "victim", share: "", rest: {} });
+    e.layout.groups.push(emptyLayoutGroup("victim"));
     expect(advancedOpenOnLoad(e)).toBe(false);
   });
 
-  it("opens when the experiment has its own placement", () => {
+  it("opens when the experiment has its own layout", () => {
     const e = emptyExperiment("exp1");
-    e.overrideAlloc = true;
-    e.allocation.partitions.push({ name: "victim", share: "", rest: {} });
+    e.overrideLayout = true;
+    e.layout.groups.push(emptyLayoutGroup("victim"));
     expect(advancedOpenOnLoad(e)).toBe(true);
   });
 

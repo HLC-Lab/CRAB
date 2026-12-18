@@ -8,7 +8,7 @@ import ConfirmModal from "@/components/ConfirmModal.vue";
 import LibraryBar from "@/components/author/LibraryBar.vue";
 import AuthorRail from "@/components/author/AuthorRail.vue";
 import BasicsPane from "@/components/author/BasicsPane.vue";
-import AllocationPane from "@/components/author/AllocationPane.vue";
+import LayoutPane from "@/components/author/LayoutPane.vue";
 import RunSettingsPane from "@/components/author/RunSettingsPane.vue";
 import ExperimentPane from "@/components/author/ExperimentPane.vue";
 import JsonPanel from "@/components/author/JsonPanel.vue";
@@ -19,7 +19,7 @@ const catalog = useCatalogStore();
 const d = store.draft;
 
 // What the main pane shows: a global section or one experiment.
-type GlobalId = "job" | "alloc" | "run";
+type GlobalId = "job" | "layout" | "run";
 const view = ref<{ kind: "global" | "exp"; id: GlobalId | number }>({ kind: "global", id: "job" });
 function selectGlobal(id: GlobalId) {
   view.value = { kind: "global", id };
@@ -159,9 +159,9 @@ function duplicateExperiment(i: number): void {
           <BasicsPane :source-cluster="sourceCluster" />
         </template>
 
-        <!-- GLOBAL · Node allocation -->
-        <template v-else-if="view.kind === 'global' && view.id === 'alloc'">
-          <AllocationPane />
+        <!-- GLOBAL · Layout -->
+        <template v-else-if="view.kind === 'global' && view.id === 'layout'">
+          <LayoutPane />
         </template>
 
         <!-- GLOBAL · Run settings (convergence, output & advanced, slurm) -->
@@ -213,6 +213,17 @@ function duplicateExperiment(i: number): void {
 @media (max-width: 90rem) {
   .layout {
     grid-template-columns: 15rem minmax(0, 1fr);
+  }
+}
+@media (max-width: 56rem) {
+  .author {
+    padding: 1rem 0.75rem;
+  }
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pane {
+    padding: 1rem;
   }
 }
 .pane {

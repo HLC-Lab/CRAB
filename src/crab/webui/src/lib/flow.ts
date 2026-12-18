@@ -1,10 +1,10 @@
-// The experiment flow diagram and the per-app allocation summary behind its
+// The experiment flow diagram and the per-app layout summary behind its
 // badges. Pure (no Vue/IO). Types only are imported from config.ts, so there is no
 // runtime cycle; config.ts re-exports these names for its callers.
 
-import type { AllocationDraft, AppDraft } from "@/lib/config";
-import { hasAllocation, isNumeric as _numeric } from "@/lib/configShared";
-import { sliceColor, sliceName } from "@/lib/slices";
+import type { AppDraft, LayoutDraft } from "@/lib/config";
+import { hasLayout, isNumeric as _numeric } from "@/lib/configShared";
+import { sliceColor } from "@/lib/slices";
 
 // -- Flow diagram ------------------------------------------------------------
 // An abstract (not-to-scale) view of an experiment's apps: columns are
@@ -19,8 +19,8 @@ export interface FlowNode {
   name: string;
   measured: boolean; // the `collect` flag: metrics are parsed and stored
   note: string; // small qualifier, e.g. "+5s"
-  group?: string; // node-group name, when the effective allocation is partitioned
-  color?: string; // the group's slice color, when grouped (see lib/slices.ts)
+  group?: string; // node-group name(s), when the effective layout has groups
+  color?: string; // the group's palette color, when on one group (see lib/slices.ts)
   nodes?: number; // approximate node count for this app (sizing aid, not engine placement)
 }
 
@@ -35,54 +35,57 @@ function _wrapperName(path: string): string {
 }
 
 /**
- * Approximate per-app node allocation, for the flow-diagram badges. Returns a
- * value only when allocation is actually configured (named groups, or a split):
- * we never guess the engine's default placement. `share% × numnodes` for groups
- * (equal split when shares are unset), `split% × numnodes` for by-app. Indexed
- * by app position. Best-effort sizing aid — NOT authoritative placement.
+ * Approximate per-app node counts, for the flow-diagram badges. Returns counts
+ * only when a layout is actually configured: `nodes` × group count, or
+ * `share% × numnodes` for a share group. Indexed by app position. Best-effort
+ * sizing aid — NOT authoritative placement.
  */
-export function allocationSummary(
+export function layoutSummary(
   apps: AppDraft[],
-  alloc: AllocationDraft,
+  layout: LayoutDraft,
   numnodes: string,
 ): { group?: string; color?: string; nodes?: number }[] {
   const out = apps.map(() => ({}) as { group?: string; color?: string; nodes?: number });
-  if (!apps.length || !hasAllocation(alloc)) return out;
+  if (!apps.length || !hasLayout(layout)) return out;
   const n = parseInt(numnodes.trim(), 10);
   const total = Number.isFinite(n) && n > 0 ? n : 0;
 
-  if (alloc.by === "groups") {
-    // Keyed by the resolved display name (own name, else the positional "group
-    // N" fallback), matching how AuthorView's namedSlices/dropdown resolve group
-    // identity — otherwise an unnamed slice's apps would show correctly in the
-    // editor/dropdown but lose their color/node-count badge here.
-    const indexed = alloc.partitions.map((p, i) => ({ p, i, name: sliceName(p.name, i) }));
-    const allShared =
-      indexed.length > 0 && indexed.every(({ p }) => p.share.trim() && _numeric(p.share));
-    const groupNodes: Record<string, number> = {};
-    const groupColor: Record<string, string> = {};
-    for (const { p, i, name } of indexed) {
-      groupColor[name] = sliceColor(i);
-      if (total) {
-        groupNodes[name] = allShared
-          ? Math.round((Number(p.share) / 100) * total)
-          : Math.floor(total / indexed.length);
-      }
+  const info = new Map<string, { color: string; nodes?: number }>();
+  layout.groups.forEach((g, i) => {
+    const name = g.name.trim();
+    if (!name) return;
+    let nodes: number | undefined;
+    if (g.nodes.trim() && _numeric(g.nodes)) {
+      nodes = parseInt(g.nodes.trim(), 10);
+    } else if (g.share.trim() && _numeric(g.share) && total) {
+      nodes = Math.round((Number(g.share) / 100) * total);
     }
-    apps.forEach((a, i) => {
-      const g = a.partition.trim();
+    info.set(name, { color: sliceColor(i), nodes });
+  });
+  if (!info.size) return out;
+
+  apps.forEach((a, i) => {
+    const on = a.on.filter((name) => name.trim());
+    if (!on.length) {
+      // No `on`: the app runs on every group.
+      const counts = [...info.values()].map((g) => g.nodes);
       out[i] = {
-        group: g || undefined,
-        nodes: g && g in groupNodes ? groupNodes[g] : undefined,
-        color: g && g in groupColor ? groupColor[g] : undefined,
+        nodes: counts.every((v): v is number => v !== undefined)
+          ? counts.reduce((sum, v) => sum + v, 0)
+          : undefined,
       };
-    });
-  } else if (alloc.split.trim() && total) {
-    const split = alloc.split.split(",").map((s) => Number(s.trim()));
-    if (split.length === apps.length && split.every((x) => !Number.isNaN(x))) {
-      apps.forEach((_, i) => (out[i] = { nodes: Math.round((split[i] / 100) * total) }));
+      return;
     }
-  }
+    const chosen = on.map((name) => info.get(name));
+    const first = chosen.find((entry) => entry !== undefined);
+    out[i] = {
+      group: on.join(", "),
+      color: first?.color,
+      nodes: chosen.every((entry) => entry?.nodes !== undefined)
+        ? chosen.reduce((sum, entry) => sum + (entry?.nodes ?? 0), 0)
+        : undefined,
+    };
+  });
   return out;
 }
 
@@ -91,10 +94,10 @@ export function allocationSummary(
  * "s<index>" (startKind "after") becomes a child of that app, drawn directly off
  * it; apps that start at run start or after a delay are roots (they run together).
  * Cycles and forward/invalid references degrade gracefully to roots. Pass the
- * effective allocation + numnodes to annotate nodes with allocation badges.
+ * effective layout + numnodes to annotate nodes with group badges.
  */
-export function flowForest(apps: AppDraft[], alloc?: AllocationDraft, numnodes = ""): FlowTree[] {
-  const badges = alloc ? allocationSummary(apps, alloc, numnodes) : [];
+export function flowForest(apps: AppDraft[], layout?: LayoutDraft, numnodes = ""): FlowTree[] {
+  const badges = layout ? layoutSummary(apps, layout, numnodes) : [];
   const nodes: FlowTree[] = apps.map((a, i) => ({
     index: i,
     name: _wrapperName(a.path) || `app ${i}`,

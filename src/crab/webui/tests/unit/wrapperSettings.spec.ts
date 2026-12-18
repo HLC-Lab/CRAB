@@ -56,12 +56,12 @@ describe("wrapperSettings rows", () => {
   });
 
   it("keeps a non-string value when its row text is untouched", () => {
-    const rest = { threads: 4, flags: ["-a", "-b"], on: true };
+    const rest = { threads: 4, flags: ["-a", "-b"], warmup: true };
     const rows = restToRows(rest);
     expect(rows.map((r) => r.value)).toEqual(["4", '["-a","-b"]', "true"]);
     expect(rowsToRest(rows, rest)).toEqual(rest);
     const edited = rows.map((r) => (r.key === "threads" ? { ...r, value: "8" } : r));
-    expect(rowsToRest(edited, rest)).toEqual({ threads: "8", flags: ["-a", "-b"], on: true });
+    expect(rowsToRest(edited, rest)).toEqual({ threads: "8", flags: ["-a", "-b"], warmup: true });
   });
 });
 

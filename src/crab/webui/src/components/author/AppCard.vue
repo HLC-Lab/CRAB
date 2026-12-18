@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// One app row inside ExperimentPane's Apps list: wrapper chip, node-group
-// picker, collect-metrics toggle, remove, args, start/end timing, CPUs and
+// One app row inside ExperimentPane's Apps list: wrapper chip, layout-group
+// picker (`on`), collect-metrics toggle, remove, args, start/end timing, CPUs,
 // environment variables and wrapper attributes.
 // `app` is the reactive AppDraft owned by the store's experiment array;
 // mutating its fields here writes straight back (same pattern as
-// AllocationEditor's `props.alloc` mutation).
+// LayoutEditor's `props.layout` mutation).
 import { computed } from "vue";
 import type { AppDraft } from "@/lib/config";
 import { RouterLink } from "vue-router";
@@ -26,14 +26,28 @@ const emit = defineEmits<{
   "open-wrapper-picker": [];
 }>();
 // Local alias so the template can mutate fields (same pattern as
-// AllocationEditor's `props.alloc` wrapping) without tripping
-// vue/no-mutating-props.
+// LayoutEditor's `props.layout` wrapping) without tripping vue/no-mutating-props.
 const app = computed(() => props.app);
 function addEnv() {
   app.value.env.push({ key: "", value: "" });
 }
 function removeEnv(i: number) {
   app.value.env.splice(i, 1);
+}
+// Groups offered by the picker: the layout's groups plus any stale `on` names
+// still loaded from the config, so they can be unchecked.
+const onChoices = computed(() => {
+  const extra = props.app.on.filter((name) => !props.groupNames.includes(name));
+  return [...props.groupNames, ...extra];
+});
+function toggleOn(name: string, checked: boolean): void {
+  const current = app.value.on;
+  if (checked) {
+    if (!current.includes(name)) current.push(name);
+  } else {
+    const at = current.indexOf(name);
+    if (at >= 0) current.splice(at, 1);
+  }
 }
 // An app that starts after another one and names no group runs on that app's nodes (ADR-032).
 // Display only: the server-side config check owns the rule and its errors.
@@ -67,16 +81,6 @@ const reuseLabel = computed(() =>
         title="Open this wrapper's page: what it measures and how it runs"
         >About this wrapper</RouterLink
       >
-      <span v-if="groupNames.length" class="slicepick" title="Node group">
-        <span
-          class="sw"
-          :style="{ background: app.partition ? colorForGroup(app.partition) : 'var(--text3)' }"
-        />
-        <select v-model="app.partition">
-          <option value="">{{ reuseLabel || "no group" }}</option>
-          <option v-for="g in groupNames" :key="g" :value="g">{{ g }}</option>
-        </select>
-      </span>
       <button
         type="button"
         class="toggle"
@@ -101,6 +105,19 @@ const reuseLabel = computed(() =>
           </svg>
         </button>
       </ConfirmButton>
+    </div>
+    <div v-if="onChoices.length" class="on-pick">
+      <span class="on-title">On</span>
+      <label v-for="g in onChoices" :key="g" class="on-opt">
+        <input
+          type="checkbox"
+          :checked="app.on.includes(g)"
+          @change="toggleOn(g, ($event.target as HTMLInputElement).checked)"
+        />
+        <span class="on-dot" :style="{ background: colorForGroup(g) }" />
+        {{ g }}
+      </label>
+      <span v-if="!app.on.length" class="on-all">every group</span>
     </div>
     <label class="args"
       >Args, passed to the app's program
@@ -184,6 +201,10 @@ textarea:focus,
 select:focus {
   outline: none;
   border-color: var(--accent);
+}
+input[type="checkbox"] {
+  padding: 0;
+  accent-color: var(--accent);
 }
 .icon-btn {
   display: inline-flex;
@@ -363,32 +384,41 @@ select:focus {
   font-family: var(--mono);
 }
 
-/* Per-app slice picker — a native select dressed as a small pill with a colour dot */
-.slicepick {
+/* Per-app layout-group picker: checkboxes, none checked = every group */
+.on-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.85rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--border);
+}
+.on-title {
+  color: var(--text3);
+  font-family: var(--sans);
+  font-size: var(--t-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+}
+.on-opt {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  background: var(--bg1);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  padding: 0.25rem 0.5rem;
+  color: var(--text2);
+  font-size: var(--t-sm);
+  cursor: pointer;
 }
-.slicepick .sw {
-  width: 9px;
-  height: 9px;
+.on-dot {
+  width: 8px;
+  height: 8px;
   border-radius: 3px;
   flex-shrink: 0;
 }
-.slicepick select {
-  background: transparent;
-  border: none;
-  padding: 0;
-  font-family: var(--sans);
+.on-all {
+  color: var(--text3);
   font-size: var(--t-sm);
-  color: var(--text2);
-}
-.slicepick select:focus {
-  outline: none;
+  font-family: var(--sans);
 }
 
 /* Collect-metrics toggle switch */

@@ -2,27 +2,37 @@
 // diagram (lib/flow.ts) and the validation (lib/configValidate.ts). Kept free of Vue/IO. Types only are imported from
 // config.ts, so there is no runtime cycle.
 
-import type { AllocationDraft } from "@/lib/config";
+import type { LayoutDraft } from "@/lib/config";
 
 /**
- * Whether the user has actually configured an allocation. There is no explicit
- * on/off toggle: the `allocation` key is emitted only when there is real content,
- * so an untouched editor leaves the config at the engine's default (linear, equal
- * split) rather than writing a redundant `{"mode":"linear"}`. A non-linear mode,
- * a split, or at least one named node group all count as content. (`stride`/`seed`
- * only apply to non-linear modes, so they are covered by the mode check.)
+ * Whether the user has actually configured a layout. There is no explicit on/off
+ * toggle: the `layout` key is emitted only when there is real content, so an
+ * untouched editor leaves the config at the engine's default (each chain head gets
+ * an even linear block). A group or any non-default option counts as content.
  */
-export function hasAllocation(a: AllocationDraft): boolean {
-  if (a.mode !== "linear") return true;
-  if (a.cores.trim()) return true; // an invalid leftover, kept so validation can name it
-  if (a.by === "groups") return a.partitions.some((p) => p.name.trim());
-  return !!a.split.trim();
+export function hasLayout(l: LayoutDraft): boolean {
+  if (l.groups.length) return true;
+  if (l.orderSet || l.order !== "linear") return true;
+  if (l.seed.trim() || l.stride.trim() || l.cores.trim() || l.strict !== "") return true;
+  if (l.switches !== undefined || l.idleWait !== undefined) return true;
+  return false;
+}
+
+/** Split a plain-text hosts field ("n1, n2" or "n1 n2") into host names. */
+export function hostsList(text: string): string[] {
+  return text
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 /** A non-negative decimal number written out as digits ("4", "2.5"). */
 export const isNumeric = (s: string) => /^[0-9]+(\.[0-9]+)?$/.test(s.trim());
 
-/** Values of `cores` the engine accepts (CORES_MODES in core/config_checks.py). */
+/** Values of `order` the engine accepts (allocation/layout.py _ORDERS). */
+export const LAYOUT_ORDERS = ["linear", "interleaved", "random"];
+
+/** Values of `cores` the engine accepts (allocation/layout.py _CORES). */
 export const CORES_MODES = ["disjoint", "shared"];
 
 /** Launcher kinds the engine accepts (LAUNCHER_KINDS in core/execution/settings.py). */

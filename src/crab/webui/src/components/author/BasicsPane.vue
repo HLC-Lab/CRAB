@@ -68,9 +68,7 @@ function toggleNodes() {
               >
             </li>
           </ul>
-          <p class="hint muted">
-            Slurm partitions on the cluster, not the same as allocation node groups.
-          </p>
+          <p class="hint muted">Slurm partitions on the cluster, not the same as layout groups.</p>
         </template>
       </template>
     </div>

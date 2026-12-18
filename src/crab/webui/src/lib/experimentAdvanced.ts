@@ -6,5 +6,5 @@ import { hasLocalOverrides, type ExperimentDraft } from "@/lib/config";
  * loaded work is never hidden behind a closed section.
  */
 export function advancedOpenOnLoad(e: ExperimentDraft): boolean {
-  return e.overrideAlloc || hasLocalOverrides(e);
+  return e.overrideLayout || hasLocalOverrides(e);
 }

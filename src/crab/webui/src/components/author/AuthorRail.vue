@@ -4,9 +4,9 @@
 // component only renders the nav and asks for selection/list changes.
 import { computed } from "vue";
 import { useAuthorStore } from "@/stores/author";
-import { hasAllocation } from "@/lib/config";
+import { hasLayout } from "@/lib/config";
 
-type GlobalId = "job" | "alloc" | "run";
+type GlobalId = "job" | "layout" | "run";
 
 const props = defineProps<{
   view: { kind: "global" | "exp"; id: GlobalId | number };
@@ -33,7 +33,7 @@ const OUTPUT_KEYS = [
   "walltime",
   "datapath",
 ] as const;
-const allocActive = computed(() => hasAllocation(d.allocation));
+const layoutActive = computed(() => hasLayout(d.layout));
 const runActive = computed(
   () =>
     CONVERGE_KEYS.some((k) => d.options[k] !== "") ||
@@ -54,10 +54,10 @@ const runActive = computed(
           <span>Basics</span>
         </li>
         <li
-          :class="{ on: props.view.kind === 'global' && props.view.id === 'alloc' }"
-          @click="emit('select-global', 'alloc')"
+          :class="{ on: props.view.kind === 'global' && props.view.id === 'layout' }"
+          @click="emit('select-global', 'layout')"
         >
-          <span>Node allocation</span><span v-if="allocActive" class="dot" />
+          <span>Layout</span><span v-if="layoutActive" class="dot" />
         </li>
         <li
           :class="{ on: props.view.kind === 'global' && props.view.id === 'run' }"

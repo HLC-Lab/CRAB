@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// EXPERIMENT: name/description, placement (global allocation or a per-
-// experiment override) and run-setting overrides (both under "Advanced"), the
-// app flow diagram, and the apps editor. `expIndex` is the only piece of shared
+// EXPERIMENT: name/description, placement (global layout or a per-experiment
+// override) and run-setting overrides (both under "Advanced"), the app flow
+// diagram, and the apps editor. `expIndex` is the only piece of shared
 // selection state passed in (owned by AuthorView); `sourceCluster` is also shared
 // (Basics reads it, this pane is where it gets picked), everything else is local
 // or store-direct.
@@ -10,17 +10,11 @@ import { useAuthorStore } from "@/stores/author";
 import { useRemotesStore } from "@/stores/remotes";
 import { useCatalogStore } from "@/stores/catalog";
 import type { Wrapper } from "@/api/types";
-import {
-  cloneAllocation,
-  emptyApp,
-  flowForest,
-  hasAllocation,
-  hasLocalOverrides,
-} from "@/lib/config";
-import { equalShares, sliceColor, sliceName } from "@/lib/slices";
+import { cloneLayout, emptyApp, flowForest, hasLayout, hasLocalOverrides } from "@/lib/config";
+import { sliceColor } from "@/lib/slices";
 import { advancedOpenOnLoad } from "@/lib/experimentAdvanced";
 import { wrapperSummaryLink } from "@/lib/wrapperTree";
-import AllocationEditor from "@/components/AllocationEditor.vue";
+import LayoutEditor from "@/components/LayoutEditor.vue";
 import OptionsFields from "@/components/OptionsFields.vue";
 import FlowChain from "@/components/FlowChain.vue";
 import ConfirmButton from "@/components/ConfirmButton.vue";
@@ -51,7 +45,7 @@ const sourceClusterModel = computed({
   set: (name: string) => emit("update:sourceCluster", name),
 });
 
-// "Advanced" (placement + run-setting overrides) is closed unless the experiment
+// "Advanced" (layout + run-setting overrides) is closed unless the experiment
 // already carries something there; picking another experiment re-evaluates it.
 const advancedOpen = ref(false);
 watch(
@@ -66,57 +60,62 @@ function onAdvancedToggle(ev: Event): void {
   advancedOpen.value = (ev.target as HTMLDetailsElement).open;
 }
 
-// Node groups an app may target = the EFFECTIVE allocation for the selected
-// experiment (its local override when set, otherwise the global allocation).
-const effectiveAlloc = computed(() => {
+// Node groups an app may target = the EFFECTIVE layout for the selected
+// experiment (its local override when set, otherwise the global layout).
+const effectiveLayout = computed(() => {
   const e = sel.value;
-  return e && e.overrideAlloc ? e.allocation : d.allocation;
+  return e && e.overrideLayout ? e.layout : d.layout;
 });
 
-// Every partition of the effective allocation, paired with a colour (colour
-// index = position in the full partitions list, matching AllocationEditor) and
-// a display name that falls back to the same "group N" label AllocationEditor
-// shows for an unnamed slice, so a still-unnamed 3rd+ slice (an edge case:
-// fresh slices are auto-named on creation, see AllocationEditor.vue) is still
-// visible and selectable here instead of silently disappearing.
-const namedSlices = computed(() =>
-  effectiveAlloc.value.by === "groups"
-    ? effectiveAlloc.value.partitions.map((p, i) => ({
-        name: sliceName(p.name, i),
-        share: p.share,
-        color: sliceColor(i),
-      }))
-    : [],
+// Every named group of the effective layout, paired with a colour (colour
+// index = position in the full groups list, matching LayoutEditor).
+const layoutGroups = computed(() =>
+  effectiveLayout.value.groups
+    .map((g, i) => ({
+      name: g.name.trim(),
+      color: sliceColor(i),
+      nodes: g.nodes.trim(),
+      share: g.share.trim(),
+    }))
+    .filter((g) => g.name),
 );
-const groupNames = computed(() => namedSlices.value.map((s) => s.name));
+const groupNames = computed(() => layoutGroups.value.map((g) => g.name));
 function colorForGroup(name: string): string {
-  return namedSlices.value.find((s) => s.name === name)?.color ?? "var(--text3)";
+  return layoutGroups.value.find((g) => g.name === name)?.color ?? "var(--text3)";
 }
-// Mini placement-bar widths (%), mirroring AllocationEditor's even-split rule:
-// no explicit shares -> equal division across slices; otherwise each slice's
-// own share (a display approximation, not the exact runtime placement).
-const miniSlices = computed(() => {
-  const ps = namedSlices.value;
-  const n = ps.length;
+// Mini placement-bar widths (%), a display approximation: node counts when
+// every group has one, else shares, else an equal division.
+const miniGroups = computed(() => {
+  const gs = layoutGroups.value;
+  const n = gs.length;
   if (!n) return [{ color: "var(--text3)", width: 100 }];
-  const anySet = ps.some((p) => p.share.trim() !== "");
-  const widths = anySet
-    ? ps.map((p) => {
-        const v = parseInt(p.share.trim(), 10);
-        return Number.isFinite(v) ? v : Math.round(100 / n);
-      })
-    : equalShares(n);
-  return ps.map((p, i) => ({ color: p.color, width: widths[i] }));
+  const counts = gs.map((g) => {
+    const value = parseInt(g.nodes, 10);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  });
+  if (counts.every((value): value is number => value !== null)) {
+    const total = counts.reduce((sum, value) => sum + value, 0);
+    return gs.map((g, i) => ({ color: g.color, width: (counts[i] / total) * 100 }));
+  }
+  const shares = gs.map((g) => {
+    const value = Number(g.share);
+    return g.share && Number.isFinite(value) && value > 0 ? value : null;
+  });
+  if (shares.every((value): value is number => value !== null)) {
+    const total = shares.reduce((sum, value) => sum + value, 0);
+    return gs.map((g, i) => ({ color: g.color, width: (shares[i] / total) * 100 }));
+  }
+  return gs.map((g) => ({ color: g.color, width: 100 / n }));
 });
 
 // Says what the bar is, for a screen reader and the hover title.
 const miniLabel = computed(() =>
   groupNames.value.length
-    ? "How the job's nodes are split between the node groups, one colour per group"
-    : "No node groups: the job's nodes are not split",
+    ? "How the job's nodes are split between the layout groups, one colour per group"
+    : "No layout groups: the job's nodes are not split",
 );
 
-// "active" for the run-settings block only; the placement override has its own
+// "active" for the run-settings block only; the layout override has its own
 // inherited/override badge on the placement summary card.
 const overridesActive = computed(() => {
   const e = sel.value;
@@ -125,20 +124,19 @@ const overridesActive = computed(() => {
 });
 
 const flow = computed(() =>
-  sel.value ? flowForest(sel.value.apps, effectiveAlloc.value, d.numnodes) : [],
+  sel.value ? flowForest(sel.value.apps, effectiveLayout.value, d.numnodes) : [],
 );
 
 function toggleOverride(): void {
   const e = sel.value;
   if (!e) return;
-  if (!e.overrideAlloc && !hasAllocation(e.allocation)) {
-    // Fork from the current global allocation instead of starting blank, so
-    // the editor opens pre-filled with what the user already sees globally.
-    // This is a one-time copy, not a live binding: later edits to the global
-    // allocation never retroactively change an override that already exists.
-    e.allocation = cloneAllocation(d.allocation);
+  if (!e.overrideLayout && !hasLayout(e.layout)) {
+    // Fork from the current global layout instead of starting blank, so the
+    // editor opens pre-filled with what the user already sees globally. The
+    // job-only fields are stripped: an experiment layout cannot use them.
+    e.layout = cloneLayout(d.layout, true);
   }
-  e.overrideAlloc = !e.overrideAlloc;
+  e.overrideLayout = !e.overrideLayout;
 }
 function addApp() {
   sel.value?.apps.push(emptyApp());
@@ -234,8 +232,8 @@ function chooseWrapper(relpath: string) {
     <label>Description <input v-model="sel.description" placeholder="optional note" /></label>
   </div>
 
-  <!-- Advanced: placement (the node allocation this experiment's apps attach to,
-       inherited from the global allocation unless overridden here) and the
+  <!-- Advanced: placement (the layout this experiment's apps attach to,
+       inherited from the global layout unless overridden here) and the
        per-experiment run-setting overrides (local_options). Closed by default,
        open on load when the experiment already has something in it. -->
   <details v-if="sel" class="adv" :open="advancedOpen" @toggle="onAdvancedToggle">
@@ -251,26 +249,26 @@ function chooseWrapper(relpath: string) {
         <div class="place">
           <span class="mini" role="img" :aria-label="miniLabel" :title="miniLabel">
             <i
-              v-for="(m, mi) in miniSlices"
+              v-for="(m, mi) in miniGroups"
               :key="mi"
               :style="{ background: m.color, width: m.width + '%' }"
             />
           </span>
           <span v-if="groupNames.length" class="txt">
-            Uses {{ sel.overrideAlloc ? "its own" : "the global" }} allocation:
+            Uses {{ sel.overrideLayout ? "its own" : "the global" }} layout:
             <b>{{ groupNames.join(" / ") }}</b
-            >, laid out <b>{{ effectiveAlloc.mode }}</b>
+            >, order <b>{{ effectiveLayout.order }}</b>
           </span>
-          <span v-else class="txt">One workload, no node split.</span>
-          <span class="inh" :class="{ over: sel.overrideAlloc }">{{
-            sel.overrideAlloc ? "override" : "inherited"
+          <span v-else class="txt">No layout: even blocks.</span>
+          <span class="inh" :class="{ over: sel.overrideLayout }">{{
+            sel.overrideLayout ? "override" : "inherited"
           }}</span>
           <span class="spacer" />
           <button class="btn" @click="toggleOverride">
-            {{ sel.overrideAlloc ? "Reset placement" : "Customize placement" }}
+            {{ sel.overrideLayout ? "Reset layout" : "Customize layout" }}
           </button>
         </div>
-        <AllocationEditor v-if="sel.overrideAlloc" :alloc="sel.allocation" :numnodes="d.numnodes" />
+        <LayoutEditor v-if="sel.overrideLayout" :layout="sel.layout" scope="experiment" />
       </div>
 
       <div class="ov-block">
@@ -290,7 +288,7 @@ function chooseWrapper(relpath: string) {
   </details>
 
   <!-- App flow: a dependency tree. Roots run together; an arrow points
-       from an app to each app that starts after it. Colour = allocation group. -->
+       from an app to each app that starts after it. Colour = layout group. -->
   <div v-if="sel && sel.apps.length" class="flow">
     <div class="flow-roots">
       <FlowChain v-for="root in flow" :key="root.index" :node="root" />

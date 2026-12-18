@@ -3,12 +3,14 @@
 // Pure (no Vue/IO). Only types are imported from config.ts, so there is no runtime
 // cycle; config.ts re-exports the public names below.
 
-import type { AllocationDraft, Draft, EnvRow, OptionsDraft, SbatchDraft } from "@/lib/config";
+import type { Draft, EnvRow, LayoutDraft, OptionsDraft, SbatchDraft } from "@/lib/config";
 import {
   CORES_MODES,
+  LAYOUT_ORDERS,
   LAUNCHER_KINDS,
   PLACEHOLDER,
-  hasAllocation,
+  hasLayout,
+  hostsList,
   isNumeric as _numeric,
 } from "@/lib/configShared";
 
@@ -17,7 +19,7 @@ import {
 // well-formed enough to submit. Returns a list of human-readable issues.
 
 const _posInt = (s: string) => /^[0-9]+$/.test(s.trim()) && parseInt(s, 10) > 0;
-// A {name} placeholder, kept as text by toAllocation for SbatchMan to substitute.
+// A {name} placeholder, kept as text by toLayout for SbatchMan to substitute.
 const _token = (s: string) => PLACEHOLDER.test(s.trim());
 
 /** Validate the tunable option fields. `where` prefixes messages (e.g. an experiment name). */
@@ -67,75 +69,118 @@ function validateLauncher(o: OptionsDraft, at: string): string[] {
   return issues;
 }
 
-/** Mirrors _check_shared_scope and the shared-with-partitions check in core/config_checks.py. */
-function validateSharedScope(a: AllocationDraft, at: string): string[] {
-  const issues: string[] = [];
-  const cores = a.cores.trim();
-  if (a.mode === "shared") {
-    const set: [string, boolean][] = [
-      ["split", a.by === "app" && !!a.split.trim() && !hasBrace(a.split)],
-      ["stride", !!a.stride.trim() && !hasBrace(a.stride)],
-      ["seed", !!a.seed.trim() && !hasBrace(a.seed)],
-    ];
-    for (const [key, present] of set) {
-      if (present)
-        issues.push(
-          `${at}allocation: ${key} cannot be used with mode 'shared' (every app gets all the nodes)`,
-        );
-    }
-  } else if (cores && !hasBrace(cores)) {
-    issues.push(`${at}allocation: cores is only valid with mode 'shared'`);
-    return issues;
-  }
-  if (cores && !hasBrace(cores) && !CORES_MODES.includes(cores))
-    issues.push(`${at}allocation: cores '${cores}' is not one of: ${CORES_MODES.join(", ")}`);
-  if (a.mode === "shared" && a.by === "groups" && a.partitions.some((p) => p.name.trim()))
-    issues.push(
-      `${at}allocation.mode 'shared' cannot be used with partitions ` +
-        "(the top-level mode lays out the partition blocks); " +
-        "set mode 'shared' inside a partition instead",
-    );
-  return issues;
-}
-
-/** Validate an allocation and return its defined node-group names (for per-app checks). */
-export function validateAllocation(
-  a: AllocationDraft,
+/**
+ * Mirror of parse_layout in core/allocation/layout.py plus the experiment-layout
+ * rules in core/config_checks.py: group names unique, exactly one of nodes
+ * (integer >= 1) or share (0 < x <= 100), shares <= 100, order/seed/stride/cores
+ * consistent, and an experiment layout without the job-only fields. Returns the
+ * defined group names for the per-app `on` checks.
+ */
+export function validateLayout(
+  l: LayoutDraft,
   where = "",
+  experiment = false,
+  force = false,
 ): { issues: string[]; groups: Set<string> } {
   const issues: string[] = [];
   const groups = new Set<string>();
   const at = where ? `${where}: ` : "";
-  if (!hasAllocation(a)) return { issues, groups };
-  issues.push(...validateSharedScope(a, at));
-  if (a.mode === "interleaved" && a.stride.trim() && !_posInt(a.stride) && !_token(a.stride))
-    issues.push(`${at}allocation stride must be a positive integer.`);
-  if (a.mode === "random" && a.seed.trim() && !/^[0-9]+$/.test(a.seed.trim()) && !_token(a.seed))
-    issues.push(`${at}allocation seed must be an integer.`);
-  if (a.by === "app" && a.split.trim()) {
-    const parts = a.split.split(",").map((s) => s.trim());
-    if (!parts.every((s) => _numeric(s) || _token(s)))
-      issues.push(`${at}allocation split must be a comma-separated list of numbers.`);
+  if (!force && !hasLayout(l)) return { issues, groups };
+
+  if (experiment) {
+    if (l.switches !== undefined)
+      issues.push(
+        `${at}layout.switches is only allowed in global_options; an experiment layout re-splits the job's nodes.`,
+      );
+    if (l.idleWait !== undefined)
+      issues.push(
+        `${at}layout.idle_wait is only allowed in global_options; an experiment layout re-splits the job's nodes.`,
+      );
   }
-  if (a.by === "groups") {
-    const named = a.partitions.filter((p) => p.name.trim());
-    if (!named.length && a.mode !== "shared")
-      issues.push(`${at}add at least one node group, or allocate by app instead.`);
-    named.forEach((p) => {
-      if (groups.has(p.name.trim())) issues.push(`${at}duplicate node group "${p.name.trim()}".`);
-      else groups.add(p.name.trim());
-      if (p.share.trim() && !_numeric(p.share) && !_token(p.share))
-        issues.push(`${at}node group "${p.name.trim()}": share must be a number.`);
-    });
-    const shared = named.filter((p) => p.share.trim());
-    if (shared.length && shared.length !== named.length)
-      issues.push(`${at}set a share on every node group, or on none (for an equal split).`);
-    else if (shared.length && shared.every((p) => _numeric(p.share))) {
-      const sum = shared.reduce((t, p) => t + Number(p.share), 0);
-      if (Math.abs(sum - 100) > 0.01)
-        issues.push(`${at}node-group shares should sum to 100 (currently ${sum}).`);
+
+  const seen = new Set<string>();
+  const shares: number[] = [];
+  let named = 0;
+  l.groups.forEach((g) => {
+    const name = g.name.trim();
+    const path = name ? `layout.groups.${name}` : "layout.groups";
+    if (!name) {
+      issues.push(`${at}layout.groups: group names must be non-empty strings.`);
+    } else {
+      named += 1;
+      if (seen.has(name)) issues.push(`${at}layout.groups: duplicate group name "${name}".`);
+      else seen.add(name);
+      groups.add(name);
     }
+
+    if (experiment) {
+      if (g.switch.trim())
+        issues.push(
+          `${at}${path}.switch is only allowed in global_options; nodes are picked before submit.`,
+        );
+      if (g.hosts.trim())
+        issues.push(
+          `${at}${path}.hosts is only allowed in global_options; an experiment layout re-splits the job's nodes.`,
+        );
+    }
+
+    const nodes = g.nodes.trim();
+    const share = g.share.trim();
+    if (!!nodes === !!share) {
+      issues.push(`${at}${path}: give exactly one of nodes or share.`);
+    } else if (nodes) {
+      if (!_token(nodes) && !_posInt(nodes))
+        issues.push(`${at}${path}.nodes must be an integer of at least 1.`);
+    } else {
+      const numeric = _numeric(share);
+      const amount = Number(share);
+      const validShare = numeric && Number.isFinite(amount) && amount > 0 && amount <= 100;
+      if (!_token(share) && !validShare)
+        issues.push(`${at}${path}.share must be a number above 0 and at most 100.`);
+      if (validShare) shares.push(amount);
+    }
+
+    if (!experiment) {
+      if (g.switch !== "" && !g.switch.trim())
+        issues.push(`${at}${path}.switch must be a non-empty switch label.`);
+      const hosts = hostsList(g.hosts);
+      if (hosts.length) {
+        if (share) issues.push(`${at}${path}.hosts cannot be combined with share.`);
+        const dup = hosts.find((host, index) => hosts.indexOf(host) !== index);
+        if (dup) issues.push(`${at}${path}.hosts: host "${dup}" is listed twice.`);
+        if (nodes && _posInt(nodes) && !_token(nodes) && hosts.length !== Number(nodes))
+          issues.push(`${at}${path}.hosts has ${hosts.length} hosts but nodes is ${nodes}.`);
+      }
+    }
+  });
+
+  if (named === 0 && l.groups.length === 0)
+    issues.push(`${at}layout.groups must name at least one group.`);
+  const shareSum = shares.reduce((sum, value) => sum + value, 0);
+  if (shareSum > 100.1)
+    issues.push(
+      `${at}layout.groups shares sum to ${Number(shareSum.toFixed(4))}, must not exceed 100.`,
+    );
+
+  if (!LAYOUT_ORDERS.includes(l.order))
+    issues.push(`${at}layout.order must be one of ${LAYOUT_ORDERS.join(", ")}.`);
+
+  const seed = l.seed.trim();
+  if (seed) {
+    if (l.order !== "random") issues.push(`${at}layout.seed is only allowed with order random.`);
+    else if (!_token(seed) && !/^-?[0-9]+$/.test(seed))
+      issues.push(`${at}layout.seed must be an integer.`);
   }
+  const stride = l.stride.trim();
+  if (stride) {
+    if (l.order !== "interleaved")
+      issues.push(`${at}layout.stride is only allowed with order interleaved.`);
+    else if (!_token(stride) && !_posInt(stride))
+      issues.push(`${at}layout.stride must be an integer of at least 1.`);
+  }
+  const cores = l.cores.trim();
+  if (cores && !CORES_MODES.includes(cores))
+    issues.push(`${at}layout.cores must be one of ${CORES_MODES.join(", ")}.`);
   return { issues, groups };
 }
 
@@ -246,8 +291,9 @@ export function validateDraft(d: Draft, catalog?: WrapperCatalog): string[] {
   issues.push(...validateOptions(d.options));
   issues.push(...validateSbatch(d.sbatch));
 
-  const global = validateAllocation(d.allocation);
+  const global = validateLayout(d.layout);
   issues.push(...global.issues);
+  const globalActive = hasLayout(d.layout);
 
   const names = new Set<string>();
   d.experiments.forEach((e, ei) => {
@@ -260,13 +306,14 @@ export function validateDraft(d: Draft, catalog?: WrapperCatalog): string[] {
     issues.push(...validateOptions(e.options, `Experiment "${label}"`));
     if (e.ppn.trim() && !_posInt(e.ppn))
       issues.push(`Experiment "${label}": processes per node must be a positive integer.`);
-    // An override REPLACES the global allocation entirely (force-emitted, even bare linear ⇒ no
-    // groups), so an app may only reference the local groups.
+    // An override REPLACES the global layout entirely, so an app may only use the local groups.
     let groups = global.groups;
-    if (e.overrideAlloc) {
-      const local = validateAllocation(e.allocation, `Experiment "${label}"`);
+    let layoutActive = globalActive;
+    if (e.overrideLayout) {
+      const local = validateLayout(e.layout, `Experiment "${label}"`, true, true);
       issues.push(...local.issues);
       groups = local.groups;
+      layoutActive = true;
     }
 
     if (!e.apps.length) issues.push(`Experiment "${label}" has no apps.`);
@@ -301,12 +348,34 @@ export function validateDraft(d: Draft, catalog?: WrapperCatalog): string[] {
         }
         for (const problem of envProblems(a.env)) issues.push(`${label} · app #${ai}: ${problem}`);
       }
-      // A partition reference is invalid whenever it names no defined node group —
-      // including when none exist (e.g. after switching to "by app" or disabling allocation).
-      if (a.partition.trim() && !groups.has(a.partition.trim()))
-        issues.push(
-          `${label} · app #${ai}: partition "${a.partition.trim()}" is not a defined node group.`,
-        );
+      if (a.on.length) {
+        if (!layoutActive) {
+          issues.push(`${label} · app #${ai}: on needs a layout.`);
+        } else {
+          if (a.startKind === "after")
+            issues.push(
+              `${label} · app #${ai}: on cannot be set on an app that starts after another; it runs on that app's nodes.`,
+            );
+          const seenOn = new Set<string>();
+          for (const name of a.on) {
+            if (!name) {
+              issues.push(`${label} · app #${ai}: on group names must be non-empty strings.`);
+              continue;
+            }
+            if (seenOn.has(name)) {
+              issues.push(`${label} · app #${ai}: on names group "${name}" twice.`);
+              continue;
+            }
+            seenOn.add(name);
+            if (!groups.has(name)) {
+              const available = groups.size ? `: ${[...groups].join(", ")}` : "";
+              issues.push(
+                `${label} · app #${ai}: on names group "${name}", which is not in the layout's groups${available}.`,
+              );
+            }
+          }
+        }
+      }
     });
   });
   return issues;

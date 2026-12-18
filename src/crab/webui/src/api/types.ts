@@ -109,7 +109,7 @@ export interface AppConfig {
   collect?: boolean;
   start?: string;
   end?: string;
-  partition?: string;
+  on?: string[];
   [key: string]: unknown;
 }
 

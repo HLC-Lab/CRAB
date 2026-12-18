@@ -5,7 +5,7 @@
 // after a delay) are stacked vertically by the parent (they run together).
 // End-behavior (victim/aggressor/timed) is not shown here; it's already the
 // app's own "Ends" dropdown in the editor below. This diagram is structure
-// and grouping only, colored by the app's allocation group instead of its role.
+// and grouping only, colored by the app's layout group instead of its role.
 import { type FlowTree } from "@/lib/config";
 
 defineProps<{ node: FlowTree }>();

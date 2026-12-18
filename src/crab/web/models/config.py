@@ -27,17 +27,22 @@ class _Permissive(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
-class PartitionModel(_Permissive):
+class LayoutGroupModel(_Permissive):
+    nodes: _Num | None = None
     share: _Num | None = None
-    # Inner mode/split/etc. pass through via extra="allow".
+    switch: str | None = None
+    hosts: list[str] | None = None
 
 
-class AllocationModel(_Permissive):
-    mode: str | None = None
-    split: list[_Num] | None = None
-    stride: _Num | None = None
+class LayoutModel(_Permissive):
+    groups: dict[str, LayoutGroupModel] | None = None
+    switches: dict[str, dict[str, str]] | None = None
+    order: str | None = None
     seed: _Num | None = None
-    partitions: dict[str, PartitionModel] | None = None
+    stride: _Num | None = None
+    cores: str | None = None
+    strict: bool | None = None
+    idle_wait: _Num | None = None
 
 
 class OptionsModel(_Permissive):
@@ -56,7 +61,7 @@ class OptionsModel(_Permissive):
     extrainfo: str | None = None
     walltime: str | None = None
     datapath: str | None = None
-    allocation: AllocationModel | None = None
+    layout: LayoutModel | None = None
     sbatch_directives: list[str] | dict[str, str | bool | int | float] | None = None
 
 
@@ -72,7 +77,7 @@ class AppModel(_Permissive):
     collect: bool | None = None
     start: _Num | None = None
     end: _Num | None = None
-    partition: str | None = None
+    on: list[str] | None = None
     # Anything else is a wrapper attribute, injected onto the wrapper instance.
 
 

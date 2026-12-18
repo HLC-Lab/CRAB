@@ -112,4 +112,22 @@ onMounted(() => app.checkHealth());
   flex: 1;
   overflow-x: auto;
 }
+@media (max-width: 36rem) {
+  .topbar {
+    gap: 0.6rem;
+    padding: 0 0.6rem;
+  }
+  .brand,
+  .theme {
+    flex-shrink: 0;
+  }
+  .nav {
+    min-width: 0;
+    overflow-x: auto;
+  }
+  .navlink {
+    padding: 0.35rem 0.45rem;
+    white-space: nowrap;
+  }
+}
 </style>

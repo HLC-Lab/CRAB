@@ -5,13 +5,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  fromAllocation,
   fromConfig,
+  fromLayout,
   fromSbatch,
   toConfig,
   toSbatch,
-  validateAllocation,
   validateDraft,
+  validateLayout,
   validateSbatch,
 } from "@/lib/config";
 
@@ -54,39 +54,47 @@ describe("text collect (core/experiment/apps.py reads collect with parse_bool)",
   });
 });
 
-describe("placeholder tokens in a legacy split (SbatchMan substitutes {name} before the engine)", () => {
-  it("keeps tokens as group shares, in order, next to numbers", () => {
-    const config = oneApp({}, { allocation: { mode: "linear", split: ["{a}", 50] } });
-    config.experiments.ex1.apps[1] = { path: "b.py" };
+describe("placeholder tokens in layout numerics (SbatchMan substitutes {name} before the engine)", () => {
+  it("keeps tokens as declared values, in group order, next to numbers", () => {
+    const config = oneApp(
+      { on: ["g1"] },
+      {
+        layout: {
+          groups: { g1: { share: "{a}" }, g2: { share: 50 } },
+          order: "interleaved",
+          stride: "{k}",
+        },
+      },
+    );
+    config.experiments.ex1.apps[1] = { path: "b.py", on: ["g2"] };
     const round = toConfig(fromConfig(config));
-    expect(round.global_options.allocation.partitions).toEqual({
-      group_1: { share: "{a}" },
-      group_2: { share: 50 },
+    expect(round.global_options.layout).toEqual({
+      groups: { g1: { share: "{a}" }, g2: { share: 50 } },
+      order: "interleaved",
+      stride: "{k}",
     });
   });
 });
 
-describe("placeholder tokens pass validation where they are saved (toAllocation keeps them)", () => {
-  it("accepts {name} tokens in group shares", () => {
-    const a = fromAllocation({
-      mode: "linear",
-      partitions: { v: { share: "{s}" }, x: { share: "{t}" } },
-    });
-    expect(validateAllocation(a).issues).toEqual([]);
+describe("placeholder tokens pass validation where they are saved (toLayout keeps them)", () => {
+  const issues = (layout: AnyObj): string[] => validateLayout(fromLayout(layout)).issues;
+
+  it("accepts {name} tokens in group shares and nodes", () => {
+    expect(issues({ groups: { v: { share: "{s}" }, x: { share: "{t}" } } })).toEqual([]);
+    expect(issues({ groups: { v: { nodes: "{n}" } } })).toEqual([]);
   });
 
-  it("accepts {name} tokens in a by-app split, stride and seed", () => {
-    const split = fromAllocation({ mode: "linear", split: ["{a}", 50] });
-    split.by = "app";
-    split.split = "{a}, 50";
-    const stride = fromAllocation({ mode: "interleaved", stride: "{k}" });
-    const seed = fromAllocation({ mode: "random", seed: "{r}" });
-    expect([split, stride, seed].flatMap((a) => validateAllocation(a).issues)).toEqual([]);
+  it("accepts {name} tokens in stride and seed", () => {
+    expect(issues({ groups: { g: { nodes: 1 } }, order: "interleaved", stride: "{k}" })).toEqual(
+      [],
+    );
+    expect(issues({ groups: { g: { nodes: 1 } }, order: "random", seed: "{r}" })).toEqual([]);
   });
 
   it("still rejects text that is neither a number nor a token", () => {
-    const a = fromAllocation({ mode: "linear", partitions: { v: { share: "half" } } });
-    expect(validateAllocation(a).issues).toEqual(['node group "v": share must be a number.']);
+    expect(issues({ groups: { v: { share: "half" } } })).toEqual([
+      "layout.groups.v.share must be a number above 0 and at most 100.",
+    ]);
   });
 });
 
@@ -180,79 +188,174 @@ describe("launcher options (core/execution/launch_checks.py check_launcher_optio
   });
 });
 
-describe("shared allocation (core/config_checks.py _check_shared_scope)", () => {
-  const issues = (allocation: AnyObj, local = false): string[] =>
-    validateDraft(
-      fromConfig(
-        local
-          ? {
-              global_options: { numnodes: "4" },
-              experiments: {
-                ex1: { apps: { 0: { path: "a.py" } }, local_options: { allocation } },
-              },
-            }
-          : oneApp({}, { allocation }),
-      ),
-    ).filter((m) => /allocation/.test(m));
+describe("layout rules (core/allocation/layout.py parse_layout, core/config_checks.py)", () => {
+  const layoutIssues = (layout: AnyObj, experiment = false): string[] =>
+    validateLayout(fromLayout(layout), "", experiment).issues;
 
-  it("keeps mode shared instead of turning it into linear", () => {
-    expect(fromAllocation({ mode: "shared" }).mode).toBe("shared");
-    expect(fromAllocation({ mode: "shared", cores: "shared" }).cores).toBe("shared");
+  it("keeps the layout fields as loaded", () => {
+    const l = fromLayout({
+      groups: { a: { nodes: 2, switch: "s1" }, b: { share: 50 } },
+      switches: { s1: { from: "s2", distance: "near" } },
+      order: "random",
+      seed: 7,
+      cores: "shared",
+      strict: false,
+      idle_wait: 5,
+    });
+    expect(l.groups.map((g) => g.name)).toEqual(["a", "b"]);
+    expect(l.order).toBe("random");
+    expect(l.seed).toBe("7");
+    expect(l.cores).toBe("shared");
+    expect(l.strict).toBe("false");
+    expect(l.switches).toEqual({ s1: { from: "s2", distance: "near" } });
+    expect(l.idleWait).toBe(5);
+    expect(
+      layoutIssues({ groups: { a: { nodes: 2 }, b: { share: 50 } }, cores: "shared" }),
+    ).toEqual([]);
   });
 
-  it("accepts shared with either cores value", () => {
-    expect(issues({ mode: "shared" })).toEqual([]);
-    expect(issues({ mode: "shared", cores: "disjoint" })).toEqual([]);
-    expect(issues({ mode: "shared", cores: "shared" })).toEqual([]);
+  it("accepts order, stride, seed, cores and strict combinations", () => {
+    expect(
+      layoutIssues({
+        groups: { a: { nodes: 1 }, b: { share: 50 } },
+        order: "interleaved",
+        stride: 2,
+        cores: "shared",
+        strict: false,
+      }),
+    ).toEqual([]);
+    expect(
+      layoutIssues({ groups: { a: { share: 50 }, b: { share: 50 } }, order: "random", seed: -7 }),
+    ).toEqual([]);
   });
 
-  it("refuses split, stride and seed next to shared", () => {
-    expect(issues({ mode: "shared", split: [50, 50] })).toEqual([
-      "allocation: split cannot be used with mode 'shared' (every app gets all the nodes)",
-    ]);
-    expect(issues({ mode: "shared", stride: 2 })).toEqual([
-      "allocation: stride cannot be used with mode 'shared' (every app gets all the nodes)",
-    ]);
-    expect(issues({ mode: "shared", seed: 7 })).toEqual([
-      "allocation: seed cannot be used with mode 'shared' (every app gets all the nodes)",
+  it("requires exactly one of nodes or share per group", () => {
+    const msg = (name: string) => `layout.groups.${name}: give exactly one of nodes or share.`;
+    expect(layoutIssues({ groups: { a: {} } })).toEqual([msg("a")]);
+    expect(layoutIssues({ groups: { a: { nodes: 1, share: 50 } } })).toEqual([msg("a")]);
+  });
+
+  it("requires nodes to be an integer of at least 1", () => {
+    const msg = "layout.groups.a.nodes must be an integer of at least 1.";
+    expect(layoutIssues({ groups: { a: { nodes: 0 } } })).toEqual([msg]);
+    expect(layoutIssues({ groups: { a: { nodes: 1.5 } } })).toEqual([msg]);
+    expect(layoutIssues({ groups: { a: { nodes: "abc" } } })).toEqual([msg]);
+  });
+
+  it("requires share to be above 0 and at most 100", () => {
+    const msg = "layout.groups.a.share must be a number above 0 and at most 100.";
+    expect(layoutIssues({ groups: { a: { share: 0 } } })).toEqual([msg]);
+    expect(layoutIssues({ groups: { a: { share: 120 } } })).toEqual([msg]);
+    expect(layoutIssues({ groups: { a: { share: "half" } } })).toEqual([msg]);
+  });
+
+  it("refuses shares summing above 100", () => {
+    expect(layoutIssues({ groups: { a: { share: 60 }, b: { share: 50 } } })).toEqual([
+      "layout.groups shares sum to 110, must not exceed 100.",
     ]);
   });
 
-  it("refuses cores without shared", () => {
-    expect(issues({ mode: "linear", cores: "shared" })).toEqual([
-      "allocation: cores is only valid with mode 'shared'",
+  it("refuses duplicate group names", () => {
+    const l = fromLayout({ groups: { a: { nodes: 1 } } });
+    l.groups.push({ ...l.groups[0] });
+    expect(validateLayout(l).issues).toEqual(['layout.groups: duplicate group name "a".']);
+  });
+
+  it("refuses an unknown order", () => {
+    expect(layoutIssues({ groups: { a: { nodes: 1 } }, order: "shuffled" })).toEqual([
+      "layout.order must be one of linear, interleaved, random.",
+    ]);
+  });
+
+  it("refuses seed without random or non-integer", () => {
+    expect(layoutIssues({ groups: { a: { nodes: 1 } }, seed: 7 })).toEqual([
+      "layout.seed is only allowed with order random.",
+    ]);
+    expect(layoutIssues({ groups: { a: { nodes: 1 } }, order: "random", seed: "x" })).toEqual([
+      "layout.seed must be an integer.",
+    ]);
+  });
+
+  it("refuses stride without interleaved or below 1", () => {
+    expect(layoutIssues({ groups: { a: { nodes: 1 } }, stride: 2 })).toEqual([
+      "layout.stride is only allowed with order interleaved.",
+    ]);
+    expect(layoutIssues({ groups: { a: { nodes: 1 } }, order: "interleaved", stride: 0 })).toEqual([
+      "layout.stride must be an integer of at least 1.",
     ]);
   });
 
   it("refuses a cores value outside disjoint and shared", () => {
-    expect(issues({ mode: "shared", cores: "pinned" })).toEqual([
-      "allocation: cores 'pinned' is not one of: disjoint, shared",
+    expect(layoutIssues({ groups: { a: { nodes: 1 } }, cores: "pinned" })).toEqual([
+      "layout.cores must be one of disjoint, shared.",
     ]);
   });
 
-  it("refuses a top-level shared mode next to partitions", () => {
-    expect(issues({ mode: "shared", partitions: { v: {}, a: {} } })).toEqual([
-      "allocation.mode 'shared' cannot be used with partitions " +
-        "(the top-level mode lays out the partition blocks); " +
-        "set mode 'shared' inside a partition instead",
+  it("refuses job-only fields in an experiment layout", () => {
+    const l = fromLayout({
+      groups: { a: { nodes: 1, switch: "s1", hosts: ["n1"] } },
+      switches: { s1: { from: "s2", distance: "near" } },
+      idle_wait: 5,
+    });
+    expect(validateLayout(l, "", true).issues).toEqual([
+      "layout.switches is only allowed in global_options; an experiment layout re-splits the job's nodes.",
+      "layout.idle_wait is only allowed in global_options; an experiment layout re-splits the job's nodes.",
+      "layout.groups.a.switch is only allowed in global_options; nodes are picked before submit.",
+      "layout.groups.a.hosts is only allowed in global_options; an experiment layout re-splits the job's nodes.",
     ]);
   });
 
-  it("names the experiment when the shared allocation is a local override", () => {
-    expect(issues({ mode: "shared", cores: "pinned" }, true)).toEqual([
-      "Experiment \"ex1\": allocation: cores 'pinned' is not one of: disjoint, shared",
+  it("names the experiment when the layout is a local override", () => {
+    const issues = validateDraft(
+      fromConfig({
+        global_options: { numnodes: "4" },
+        experiments: {
+          ex1: {
+            apps: { 0: { path: "a.py" } },
+            local_options: { layout: { groups: { a: { nodes: 1 } }, cores: "pinned" } },
+          },
+        },
+      }),
+    ).filter((m) => /layout/.test(m));
+    expect(issues).toEqual(['Experiment "ex1": layout.cores must be one of disjoint, shared.']);
+  });
+
+  it("checks app on against the effective layout groups", () => {
+    const onIssues = (on: AnyObj, layout?: AnyObj, start = "0"): string[] =>
+      validateDraft(
+        fromConfig({
+          global_options: {
+            numnodes: "2",
+            ...(layout !== undefined ? { layout } : {}),
+          },
+          experiments: { ex1: { apps: { 0: { path: "a.py", on, start } } } },
+        }),
+      ).filter((m) => /\bon\b/.test(m));
+    const layout = { groups: { A: { nodes: 1 }, B: { nodes: 1 } } };
+
+    expect(onIssues(["A", "B"], layout)).toEqual([]);
+    expect(onIssues([], layout)).toEqual([]);
+    expect(onIssues(["D"], layout)).toEqual([
+      'ex1 · app #0: on names group "D", which is not in the layout\'s groups: A, B.',
     ]);
-  });
-
-  it("skips the cores checks on a {name} placeholder, like the engine", () => {
-    expect(issues({ mode: "shared", cores: "{c}" })).toEqual([]);
-    expect(issues({ mode: "linear", cores: "{c}" })).toEqual([]);
-  });
-
-  it("allows a partition to share its own nodes", () => {
-    expect(
-      issues({ mode: "linear", partitions: { v: {}, a: { mode: "shared", cores: "shared" } } }),
-    ).toEqual([]);
+    expect(onIssues(["A", "A"], layout)).toEqual(['ex1 · app #0: on names group "A" twice.']);
+    expect(onIssues(["A"])).toEqual(["ex1 · app #0: on needs a layout."]);
+    const chained = validateDraft(
+      fromConfig({
+        global_options: { numnodes: "2", layout },
+        experiments: {
+          ex1: {
+            apps: {
+              0: { path: "a.py" },
+              1: { path: "b.py", start: "s0", on: ["B"] },
+            },
+          },
+        },
+      }),
+    ).filter((m) => /starts after another/.test(m));
+    expect(chained).toEqual([
+      "ex1 · app #1: on cannot be set on an app that starts after another; it runs on that app's nodes.",
+    ]);
   });
 });
 

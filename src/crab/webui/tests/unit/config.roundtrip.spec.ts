@@ -6,9 +6,6 @@
  * allow-sets (GLOBAL_KEYS / LOCAL_KEYS). When a new field becomes lossless,
  * ADD IT to the allow-set in the same change — that is what makes a future
  * accidental drop FAIL here instead of being silently projected away.
- *
- * Split-form allocations normalize to partitions on import (ADR-007), so their
- * "losslessness" is SEMANTIC, checked via the semanticAlloc canonicalizer.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -18,11 +15,10 @@ import {
   emptyApp,
   emptyDraft,
   emptyExperiment,
-  fromAllocation,
   fromConfig,
-  normalizeSplitToPartitions,
-  toAllocation,
+  fromLayout,
   toConfig,
+  toLayout,
   validateDraft,
 } from "@/lib/config";
 
@@ -52,12 +48,12 @@ const GLOBAL_KEYS = new Set([
   "name",
   "numnodes",
   "ppn",
-  "allocation",
+  "layout",
   "sbatch_directives",
   ...OPTION_KEYS,
 ]);
 // numnodes/name are job-level only and never valid in local_options; ppn may be overridden there.
-const LOCAL_KEYS = new Set(["allocation", "ppn", ...OPTION_KEYS]);
+const LOCAL_KEYS = new Set(["layout", "ppn", ...OPTION_KEYS]);
 
 // Fixtures are raw engine-JSON shapes; typing them defeats the point of
 // exercising untyped hand-written configs.
@@ -83,7 +79,6 @@ function project(config: AnyObj): AnyObj {
       a.collect = app.collect === true; // doc default is false
       a.start = app.start ?? "0";
       a.end = app.end ?? "";
-      if (a.partition == null || a.partition === "") delete a.partition;
       apps[ak] = a;
     }
     const ex: AnyObj = { apps };
@@ -93,42 +88,6 @@ function project(config: AnyObj): AnyObj {
     exps[k] = ex;
   }
   return { global_options: pick(config.global_options, GLOBAL_KEYS), experiments: exps };
-}
-
-// ---------------------------------------------------------------------------
-// Semantic allocation canonicalizer: split-form and partitions-form allocations
-// that mean the same thing compare equal (split[i] == share-by-order; omitted /
-// even share == 100/N; app order <-> partition tag).
-// ---------------------------------------------------------------------------
-function canonShares(alloc: AnyObj | undefined): number[] | null {
-  if (!alloc || typeof alloc !== "object") return null;
-  if (Array.isArray(alloc.split)) return alloc.split.map(Number);
-  if (alloc.partitions && typeof alloc.partitions === "object") {
-    const vals = Object.values(alloc.partitions as AnyObj);
-    const n = vals.length || 1;
-    return vals.map((v: AnyObj) => (v && v.share != null ? Number(v.share) : 100 / n));
-  }
-  return null;
-}
-function canonAppGroups(alloc: AnyObj | undefined, apps: AnyObj): (number | null)[] {
-  const keys = alloc && alloc.partitions ? Object.keys(alloc.partitions) : [];
-  return Object.values(apps ?? {}).map((a: AnyObj) => {
-    const p = a?.partition;
-    return p == null || p === "" ? null : keys.indexOf(p);
-  });
-}
-function semanticAlloc(config: AnyObj): AnyObj {
-  const g = config.global_options ?? {};
-  const experiments: AnyObj = {};
-  for (const [k, e] of Object.entries((config.experiments ?? {}) as AnyObj)) {
-    const lo = e.local_options ?? {};
-    const eff = lo.allocation != null ? lo.allocation : g.allocation;
-    experiments[k] = {
-      localShares: canonShares(lo.allocation),
-      apps: canonAppGroups(eff, e.apps),
-    };
-  }
-  return { shares: canonShares(g.allocation), experiments };
 }
 
 // ---------------------------------------------------------------------------
@@ -144,7 +103,7 @@ const baseExp = {
           collect: true,
           start: "0",
           end: "",
-          partition: "victim",
+          on: ["victim"],
         },
         1: {
           path: "others/g500.py",
@@ -152,7 +111,7 @@ const baseExp = {
           collect: false,
           start: "0",
           end: "f",
-          partition: "aggressor",
+          on: ["aggressor"],
         },
       },
     },
@@ -170,101 +129,116 @@ const sharedExp = {
 
 const fixtures: { name: string; config: AnyObj }[] = [
   {
-    name: "shared allocation (mode only)",
+    name: "layout with one group (all apps)",
     config: {
-      global_options: { numnodes: "4", allocation: { mode: "shared" } },
+      global_options: { numnodes: "4", layout: { groups: { all: { nodes: 4 } } } },
       experiments: sharedExp,
     },
   },
   {
-    name: "shared allocation with shared cores",
+    name: "layout with shared cores",
     config: {
-      global_options: { numnodes: "4", allocation: { mode: "shared", cores: "shared" } },
+      global_options: {
+        numnodes: "4",
+        layout: { groups: { all: { nodes: 4 } }, cores: "shared" },
+      },
       experiments: sharedExp,
     },
   },
   {
-    name: "shared allocation with cores disjoint kept as loaded",
+    name: "layout with cores disjoint kept as loaded",
     config: {
-      global_options: { numnodes: "4", allocation: { mode: "shared", cores: "disjoint" } },
+      global_options: {
+        numnodes: "4",
+        layout: { groups: { all: { nodes: 4 } }, cores: "disjoint" },
+      },
       experiments: sharedExp,
     },
   },
   {
-    name: "partition with its own shared mode and cores (kept in rest)",
+    name: "job layout (switch labels, switches, idle_wait), experiment layout and apps on",
     config: {
       global_options: {
         numnodes: "8",
-        allocation: {
-          mode: "linear",
-          partitions: {
-            victim: { share: 50 },
-            aggressor: { share: 50, mode: "shared", cores: "shared" },
+        ppn: "1",
+        layout: {
+          groups: {
+            victim: { nodes: 4, switch: "leaf-a", hosts: ["n0", "n1", "n2", "n3"] },
+            aggressor: { share: 50, switch: "leaf-b" },
+          },
+          switches: { "leaf-b": { from: "leaf-a", distance: "far" } },
+          order: "linear",
+          strict: true,
+          cores: "shared",
+          idle_wait: 5,
+        },
+      },
+      experiments: {
+        ex1: {
+          apps: {
+            0: {
+              path: "blink/a2a.py",
+              args: "-n 1",
+              collect: true,
+              start: "0",
+              end: "",
+              on: ["victim", "aggressor"],
+            },
+            1: {
+              path: "others/g500.py",
+              args: "",
+              collect: false,
+              start: "0",
+              end: "f",
+              on: ["aggressor"],
+            },
+          },
+          local_options: {
+            layout: {
+              groups: { part_a: { nodes: 2 }, part_b: { share: 75 } },
+              order: "random",
+              seed: 7,
+              strict: false,
+            },
+            minruns: "3",
           },
         },
       },
-      ...baseExp,
     },
   },
   {
-    name: "shared allocation in an experiment's local_options",
+    name: "experiment layout override + minruns",
     config: {
-      global_options: { numnodes: "4" },
+      global_options: {
+        numnodes: "8",
+        ppn: "1",
+        layout: { groups: { victim: { share: 50 }, aggressor: { share: 50 } } },
+      },
       experiments: {
         ex1: {
-          local_options: { allocation: { mode: "shared", cores: "shared" } },
-          apps: sharedExp.ex1.apps,
+          apps: { 0: { path: "a.py", args: "", collect: true, start: "0", end: "" } },
+          local_options: {
+            layout: {
+              groups: { victim: { share: 50 }, aggressor: { share: 50 } },
+              order: "interleaved",
+              stride: 2,
+            },
+            minruns: "5",
+          },
         },
       },
     },
   },
   {
-    name: "empty partitions (equal split) re-emit {}",
-    config: {
-      global_options: {
-        numnodes: "64",
-        ppn: "1",
-        allocation: { mode: "linear", partitions: { victim: {}, aggressor: {} } },
-      },
-      ...baseExp,
-    },
-  },
-  {
-    name: "shared partitions",
+    name: "random layout + seed",
     config: {
       global_options: {
         numnodes: "8",
         ppn: "1",
-        allocation: {
-          mode: "interleaved",
-          stride: 2,
-          partitions: { victim: { share: 50 }, aggressor: { share: 50 } },
-        },
-      },
-      ...baseExp,
-    },
-  },
-  {
-    name: "split number array (by app)",
-    config: {
-      global_options: {
-        numnodes: "10",
-        ppn: "1",
-        allocation: { mode: "interleaved", split: [60, 40] },
-      },
-      ...baseExp,
-    },
-  },
-  {
-    name: "random + seed",
-    config: {
-      global_options: {
-        numnodes: "8",
-        ppn: "1",
-        allocation: {
-          mode: "random",
+        layout: {
+          groups: { victim: { share: 50 }, aggressor: { share: 50 } },
+          order: "random",
           seed: 42,
-          partitions: { victim: { share: 50 }, aggressor: { share: 50 } },
         },
       },
       ...baseExp,
@@ -272,21 +246,48 @@ const fixtures: { name: string; config: AnyObj }[] = [
   },
   {
     // A blank seed means "draw one at run time": no seed key, in and out.
-    name: "random without seed",
+    name: "random layout without seed",
     config: {
       global_options: {
         numnodes: "8",
         ppn: "1",
-        allocation: {
-          mode: "random",
-          partitions: { victim: { share: 50 }, aggressor: { share: 50 } },
+        layout: {
+          groups: { victim: { share: 50 }, aggressor: { share: 50 } },
+          order: "random",
         },
       },
       ...baseExp,
     },
   },
   {
-    name: "no allocation key emits none",
+    // SbatchMan campaigns: an exact {name} token in a numeric
+    // layout field must survive as-is, not become NaN -> null.
+    name: "layout numerics: {var} placeholders in nodes, stride, seed, share",
+    config: {
+      global_options: {
+        numnodes: "{nodes}",
+        layout: {
+          groups: { g1: { share: "{s1}" }, g2: { share: "{s2}" } },
+          order: "interleaved",
+          stride: "{stride}",
+        },
+      },
+      experiments: {
+        ex1: {
+          local_options: {
+            layout: {
+              groups: { g1: { nodes: "{n}" } },
+              order: "random",
+              seed: "{seed}",
+            },
+          },
+          apps: { 0: { path: "a.py", args: "", start: "0", end: "", on: ["g1"] } },
+        },
+      },
+    },
+  },
+  {
+    name: "no layout key emits none",
     config: { global_options: { numnodes: "8", ppn: "1" }, ...baseExp },
   },
   {
@@ -334,60 +335,6 @@ const fixtures: { name: string; config: AnyObj }[] = [
     },
   },
   {
-    name: "partition with inner mode/split (passthrough)",
-    config: {
-      global_options: {
-        numnodes: "8",
-        ppn: "1",
-        allocation: {
-          mode: "linear",
-          partitions: { grp: { share: 100, mode: "interleaved", split: [50, 50] } },
-        },
-      },
-      ...baseExp,
-    },
-  },
-  {
-    name: "local_options: bare-linear allocation override + minruns",
-    config: {
-      global_options: {
-        numnodes: "8",
-        ppn: "1",
-        allocation: {
-          mode: "linear",
-          partitions: { victim: { share: 50 }, aggressor: { share: 50 } },
-        },
-      },
-      experiments: {
-        ex1: {
-          apps: { 0: { path: "a.py", args: "", collect: true, start: "0", end: "" } },
-          local_options: { allocation: { mode: "linear" }, minruns: "5" },
-        },
-      },
-    },
-  },
-  {
-    name: "local_options: per-experiment allocation override (interleaved+stride+groups)",
-    config: {
-      global_options: { numnodes: "8", ppn: "1" },
-      experiments: {
-        ex1: {
-          apps: {
-            0: { path: "a.py", args: "", collect: true, start: "0", end: "", partition: "victim" },
-          },
-          local_options: {
-            allocation: {
-              mode: "interleaved",
-              stride: 2,
-              partitions: { victim: { share: 50 }, aggressor: { share: 50 } },
-            },
-            timeout: "3600.0",
-          },
-        },
-      },
-    },
-  },
-  {
     name: "sbatch_directives: dict form (time + job-name + exclusive:true)",
     config: {
       global_options: {
@@ -419,27 +366,6 @@ const fixtures: { name: string; config: AnyObj }[] = [
             0: { path: "a.py", args: "-x 1", start: "0", end: "", msgsize: 8192, warmup: true }, // no collect
             1: { path: "b.py", args: "", collect: true, start: "0", end: "", custom: "v" },
           },
-        },
-      },
-    },
-  },
-  {
-    // SbatchMan campaigns: an exact {name} token in a numeric
-    // allocation field must survive as-is, not become NaN -> null.
-    name: "allocation numerics: {var} placeholders in stride, seed, share",
-    config: {
-      global_options: {
-        numnodes: "{nodes}",
-        allocation: {
-          mode: "interleaved",
-          stride: "{stride}",
-          partitions: { g1: { share: "{s1}" }, g2: { share: "{s2}" } },
-        },
-      },
-      experiments: {
-        ex1: {
-          local_options: { allocation: { mode: "random", seed: "{seed}" } },
-          apps: { 0: { path: "a.py", args: "", start: "0", end: "", partition: "g1" } },
         },
       },
     },
@@ -504,101 +430,30 @@ const fixtures: { name: string; config: AnyObj }[] = [
 describe("config round-trip (synthetic fixtures)", () => {
   it.each(fixtures)("$name", ({ config }) => {
     const round = toConfig(fromConfig(config));
-    // fromConfig normalizes split->partitions, so compare against the
-    // normalized input (a no-op for configs already in partitions form).
-    expect(project(round)).toEqual(project(normalizeSplitToPartitions(config)));
-    // No allocation key may appear or vanish across the round-trip.
-    expect("allocation" in (round.global_options || {})).toBe(
-      "allocation" in (config.global_options || {}),
+    expect(project(round)).toEqual(project(config));
+    // No layout key may appear or vanish across the round-trip.
+    expect("layout" in (round.global_options || {})).toBe(
+      "layout" in (config.global_options || {}),
     );
+    for (const [name, exp] of Object.entries(round.experiments)) {
+      const before = (config.experiments[name]?.local_options ?? {}) as AnyObj;
+      expect("layout" in (exp.local_options || {})).toBe("layout" in before);
+    }
   });
 });
 
-describe("random allocation with a blank seed", () => {
+describe("random layout with a blank seed", () => {
   it("reads back as a blank seed and serialises without a seed key", () => {
-    const draft = fromAllocation({
-      mode: "random",
-      partitions: { a: { share: 50 }, b: { share: 50 } },
+    const draft = fromLayout({
+      groups: { a: { share: 50 }, b: { share: 50 } },
+      order: "random",
     });
-    expect(draft.mode).toBe("random");
+    expect(draft.order).toBe("random");
     expect(draft.seed).toBe("");
-    const out = toAllocation(draft);
-    expect(out?.mode).toBe("random");
+    const out = toLayout(draft);
+    expect(out?.order).toBe("random");
     expect(out).not.toHaveProperty("seed");
-    expect(toAllocation({ ...draft, seed: "42" })).toHaveProperty("seed", 42);
-  });
-});
-
-describe("split -> partitions normalization (ADR-007, semantic equivalence)", () => {
-  it("split [50,50] with untagged apps normalizes to auto-named groups + tags", () => {
-    const splitFormInput = {
-      global_options: { numnodes: "8", ppn: "1", allocation: { mode: "linear", split: [50, 50] } },
-      experiments: {
-        ex1: {
-          apps: {
-            0: { path: "a.py", args: "", collect: true, start: "0", end: "" },
-            1: { path: "b.py", args: "", collect: false, start: "0", end: "f" },
-          },
-        },
-      },
-    };
-    const partitionsForm = {
-      global_options: {
-        numnodes: "8",
-        ppn: "1",
-        allocation: { mode: "linear", partitions: { group_1: {}, group_2: {} } },
-      },
-      experiments: {
-        ex1: {
-          apps: {
-            0: { path: "a.py", args: "", collect: true, start: "0", end: "", partition: "group_1" },
-            1: {
-              path: "b.py",
-              args: "",
-              collect: false,
-              start: "0",
-              end: "f",
-              partition: "group_2",
-            },
-          },
-        },
-      },
-    };
-    const round = toConfig(fromConfig(splitFormInput));
-    expect(semanticAlloc(round)).toEqual(semanticAlloc(partitionsForm));
-  });
-
-  it("mixed split [25,25,30,20]: share is all-or-nothing, so every group gets an explicit share", () => {
-    // The engine rejects a mix of shared/unshared partitions; a non-even split
-    // must never have its repeated values omitted as "even".
-    const input = (apps: AnyObj) => ({
-      global_options: {
-        numnodes: "8",
-        ppn: "1",
-        allocation: { mode: "linear", split: [25, 25, 30, 20] },
-      },
-      experiments: { ex1: { apps } },
-    });
-    const normalized = normalizeSplitToPartitions(
-      input({ 0: { path: "a.py", collect: true, start: "0", end: "" } }),
-    );
-    expect(
-      Object.values(normalized.global_options.allocation.partitions).map((p: AnyObj) => p.share),
-    ).toEqual([25, 25, 30, 20]);
-
-    const round = toConfig(
-      fromConfig(
-        input({
-          0: { path: "a.py", collect: true, start: "0", end: "" },
-          1: { path: "b.py", collect: true, start: "0", end: "" },
-          2: { path: "c.py", collect: true, start: "0", end: "" },
-          3: { path: "d.py", collect: true, start: "0", end: "" },
-        }),
-      ),
-    );
-    expect(
-      Object.values(round.global_options.allocation.partitions).map((p: AnyObj) => p.share),
-    ).toEqual([25, 25, 30, 20]);
+    expect(toLayout({ ...draft, seed: "42" })).toHaveProperty("seed", 42);
   });
 });
 
@@ -621,16 +476,18 @@ describe("config format version", () => {
 });
 
 describe("validation and emit-on-set invariants (ADR-005)", () => {
-  it("flags an app whose partition references no defined node group", () => {
+  it("flags an app whose on references no defined group", () => {
     const orphan = fromConfig({
-      global_options: { numnodes: "8", ppn: "1" },
-      experiments: { ex1: { apps: { 0: { path: "a.py", partition: "victim", collect: true } } } },
+      global_options: { numnodes: "8", ppn: "1", layout: { groups: { victim: { nodes: 8 } } } },
+      experiments: { ex1: { apps: { 0: { path: "a.py", on: ["orphan"], collect: true } } } },
     });
-    const issues = validateDraft(orphan).filter((m: string) => /not a defined node group/.test(m));
+    const issues = validateDraft(orphan).filter((m: string) =>
+      /not in the layout's groups/.test(m),
+    );
     expect(issues).toHaveLength(1);
   });
 
-  it("an untouched editor and a bare-linear import both emit no allocation key", () => {
+  it("an untouched editor emits no layout key, and a loaded layout keeps its groups", () => {
     const untouched = emptyDraft();
     untouched.numnodes = "8";
     const ex = emptyExperiment("ex1");
@@ -638,30 +495,32 @@ describe("validation and emit-on-set invariants (ADR-005)", () => {
     ex.apps[0].path = "a.py";
     untouched.experiments = [ex];
 
-    const bareLinear = fromConfig({
-      global_options: { numnodes: "8", allocation: { mode: "linear" } },
+    const loaded = fromConfig({
+      global_options: { numnodes: "8", layout: { groups: { victim: { nodes: 8 } } } },
       experiments: { ex1: { apps: { 0: { path: "a.py" } } } },
     });
 
-    expect("allocation" in (toConfig(untouched).global_options || {})).toBe(false);
-    expect("allocation" in (toConfig(bareLinear).global_options || {})).toBe(false);
+    expect("layout" in (toConfig(untouched).global_options || {})).toBe(false);
+    expect(toConfig(loaded).global_options.layout).toEqual({
+      groups: { victim: { nodes: 8 } },
+    });
   });
 
-  it("a bare-linear local override REPLACES the global groups (orphan flagged)", () => {
+  it("an experiment layout replaces the global groups (orphan flagged)", () => {
     const overridden = fromConfig({
       global_options: {
         numnodes: "8",
-        allocation: { mode: "linear", partitions: { victim: {}, aggressor: {} } },
+        layout: { groups: { victim: { nodes: 8 } } },
       },
       experiments: {
         ex1: {
-          apps: { 0: { path: "a.py", partition: "victim", collect: true } },
-          local_options: { allocation: { mode: "linear" } },
+          apps: { 0: { path: "a.py", on: ["victim"], collect: true } },
+          local_options: { layout: { groups: { other: { nodes: 8 } } } },
         },
       },
     });
     const issues = validateDraft(overridden).filter((m: string) =>
-      /not a defined node group/.test(m),
+      /not in the layout's groups/.test(m),
     );
     expect(issues).toHaveLength(1);
   });
@@ -677,56 +536,14 @@ describe("validation and emit-on-set invariants (ADR-005)", () => {
 
 describe("real example configs (handled-fields projection)", () => {
   const realFiles = [
-    "examples/leonardo/congestion/layout_effect.json", // local_options.allocation (linear/interleaved/random + stride/seed)
-    "examples/leonardo/congestion/co_scheduling.json", // split [50,50] + per-exp allocation overrides
-    "examples/leonardo/congestion/noise_heatmap.json", // partitions + local_options.minruns
-    "examples/leonardo/scale/comprehensive_64_nodes.json", // empty partitions {}
+    "examples/leonardo/congestion/layout_effect.json", // job layout + app on
+    "examples/leonardo/congestion/co_scheduling.json", // layout + per-experiment layout overrides
+    "examples/leonardo/congestion/noise_heatmap.json", // layout + local_options.minruns
+    "examples/leonardo/scale/comprehensive_64_nodes.json", // layout with three groups
   ];
   it.each(realFiles.map((rel) => ({ rel })))("$rel", ({ rel }) => {
     const cfg = JSON.parse(readFileSync(`${REPO_ROOT}/${rel}`, "utf8"));
     const round = toConfig(fromConfig(cfg));
-    expect(project(round)).toEqual(project(normalizeSplitToPartitions(cfg)));
-  });
-});
-
-describe("normalizeSplitToPartitions with chained apps (ADR-032)", () => {
-  // The engine gives a split share only to chain heads: an app with start "sN" runs on app N's
-  // nodes (core/allocation/allocator.py allocate_experiment). Tagging it with a group of its own
-  // would turn the chain into a handoff.
-  const splitWithChain = (split: number[], local = false): AnyObj => {
-    const apps = {
-      0: { path: "a.py", collect: true, start: "0", end: "" },
-      1: { path: "b.py", collect: true, start: "s0", end: "" },
-      2: { path: "c.py", collect: true, start: "0", end: "" },
-    };
-    const allocation = { mode: "linear", split };
-    return local
-      ? {
-          global_options: { numnodes: "4" },
-          experiments: { ex1: { apps, local_options: { allocation } } },
-        }
-      : { global_options: { numnodes: "4", allocation }, experiments: { ex1: { apps } } };
-  };
-
-  it("tags only chain heads, in order, for a global split", () => {
-    const n = normalizeSplitToPartitions(splitWithChain([75, 25]));
-    expect(n.global_options.allocation.partitions).toEqual({
-      group_1: { share: 75 },
-      group_2: { share: 25 },
-    });
-    const parts = Object.values(n.experiments.ex1.apps).map((a: AnyObj) => a.partition);
-    expect(parts).toEqual(["group_1", undefined, "group_2"]);
-  });
-
-  it("tags only chain heads for a per-experiment split", () => {
-    const n = normalizeSplitToPartitions(splitWithChain([75, 25], true));
-    const parts = Object.values(n.experiments.ex1.apps).map((a: AnyObj) => a.partition);
-    expect(parts).toEqual(["group_1", undefined, "group_2"]);
-  });
-
-  it("round-trips a chained split config without giving the chained app a group", () => {
-    const round = toConfig(fromConfig(splitWithChain([75, 25])));
-    const parts = Object.values(round.experiments.ex1.apps).map((a: AnyObj) => a.partition);
-    expect(parts).toEqual(["group_1", undefined, "group_2"]);
+    expect(project(round)).toEqual(project(cfg));
   });
 });

@@ -5,8 +5,8 @@
 // Value encoding mirrors the hand-written examples: numeric *options* stay
 // strings, collect is boolean. (More fields land in later increments.)
 
-import type { AppConfig, CrabConfig, Experiment } from "@/api/types";
-import { PLACEHOLDER, hasAllocation } from "@/lib/configShared";
+import type { AppConfig, CrabConfig } from "@/api/types";
+import { PLACEHOLDER, hasLayout, hostsList } from "@/lib/configShared";
 
 /** config.json format version; matches CONFIG_SCHEMA_VERSION in core/engine.py. */
 export const CONFIG_SCHEMA_VERSION = 2;
@@ -24,7 +24,7 @@ export interface AppDraft {
   path: string;
   args: string;
   collect: boolean;
-  partition: string;
+  on: string[]; // layout group names; empty means every group
   startKind: StartKind;
   startDelay: string; // seconds, when startKind === "delay"
   startAfter: string; // app index N, when startKind === "after" → "sN"
@@ -45,7 +45,7 @@ export const RESERVED_APP_KEYS: ReadonlySet<string> = new Set([
   "collect",
   "start",
   "end",
-  "partition",
+  "on",
   "cpus",
   "ppn",
   "env",
@@ -92,48 +92,85 @@ function parseEnd(s: string): Pick<AppDraft, "endKind" | "endTimed"> {
   return { endKind: "timed", endTimed: s };
 }
 
-// -- Allocation (node-to-app mapping) ----------------------------------------
-// The `allocation` object lives in global_options (and, later, per-experiment
-// local_options). Two alternative strategies: by app (a positional `split`
-// percentage array) or by named node groups (`partitions`, e.g. victim /
-// aggressor, each with a `share`). Numeric fields here are emitted as NUMBERS
-// (split[], share, stride, seed) — unlike numnodes/ppn which stay strings.
+export type TriBool = "" | "true" | "false";
 
-export type AllocMode = "linear" | "interleaved" | "random" | "shared";
+// -- Layout (named node groups) ----------------------------------------------
+// The `layout` object lives in global_options and, per experiment, in
+// local_options (where it re-splits the job's nodes). Groups are held as an
+// ordered list so the editor can add, remove and rename them; `toLayout`
+// emits the name-keyed object the engine reads. Numeric values (nodes, share,
+// stride, seed) are emitted as NUMBERS, except an exact {name} token which
+// stays a string for SbatchMan (unlike numnodes/ppn which stay strings).
 
-export type AllocBy = "app" | "groups";
+export type LayoutOrder = "linear" | "interleaved" | "random";
+export type LayoutMeasure = "nodes" | "share";
 
-export interface PartitionDraft {
+export interface LayoutGroupDraft {
   name: string;
-  share: string; // "" = unset (equal split); emitted as a number when set
-  rest: Record<string, unknown>; // inner mode/split etc., preserved untouched
+  measure: LayoutMeasure;
+  nodes: string;
+  share: string;
+  switch: string; // job only; switch label for the group
+  hosts: string; // job only; comma or whitespace separated host names
+  rest: Record<string, unknown>; // unknown group keys, preserved untouched
 }
 
-export interface AllocationDraft {
-  mode: AllocMode;
-  by: AllocBy;
-  split: string; // "60, 40" → [60, 40]; only meaningful when by === "app"
-  stride: string; // interleaved only
+export interface LayoutDraft {
+  groups: LayoutGroupDraft[];
+  order: string; // linear, interleaved or random (validated)
+  orderSet: boolean; // keep an explicit "order": "linear" loaded from a config
   seed: string; // random only
-  cores: string; // shared only; "" = key absent (the engine's default is disjoint)
-  partitions: PartitionDraft[]; // only meaningful when by === "groups"
+  stride: string; // interleaved only
+  cores: string; // "" = key absent (engine default disjoint), disjoint or shared
+  strict: TriBool; // "" = key absent (engine default true), true or false
+  switches?: unknown; // job only; kept as loaded, shown read-only
+  idleWait?: unknown; // job only; kept as loaded, shown read-only
 }
 
-export function emptyAllocation(): AllocationDraft {
-  return { mode: "linear", by: "app", split: "", stride: "", seed: "", cores: "", partitions: [] };
+export function emptyLayoutGroup(name = ""): LayoutGroupDraft {
+  return { name, measure: "nodes", nodes: "", share: "", switch: "", hosts: "", rest: {} };
 }
 
-/** Deep copy, so mutating the clone never affects the source allocation. */
-export function cloneAllocation(a: AllocationDraft): AllocationDraft {
+export function emptyLayout(): LayoutDraft {
   return {
-    mode: a.mode,
-    by: a.by,
-    split: a.split,
-    stride: a.stride,
-    seed: a.seed,
-    cores: a.cores,
-    partitions: a.partitions.map((p) => ({ name: p.name, share: p.share, rest: { ...p.rest } })),
+    groups: [],
+    order: "linear",
+    orderSet: false,
+    seed: "",
+    stride: "",
+    cores: "",
+    strict: "",
   };
+}
+
+function cloneValue(v: unknown): unknown {
+  return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+}
+
+/** Deep copy, so mutating the clone never affects the source layout. */
+export function cloneLayout(l: LayoutDraft, stripJobOnly = false): LayoutDraft {
+  const out: LayoutDraft = {
+    groups: l.groups.map((g) => ({
+      name: g.name,
+      measure: g.measure,
+      nodes: g.nodes,
+      share: g.share,
+      switch: stripJobOnly ? "" : g.switch,
+      hosts: stripJobOnly ? "" : g.hosts,
+      rest: { ...g.rest },
+    })),
+    order: l.order,
+    orderSet: l.orderSet,
+    seed: l.seed,
+    stride: l.stride,
+    cores: l.cores,
+    strict: l.strict,
+  };
+  if (!stripJobOnly) {
+    if (l.switches !== undefined) out.switches = cloneValue(l.switches);
+    if (l.idleWait !== undefined) out.idleWait = cloneValue(l.idleWait);
+  }
+  return out;
 }
 
 /** Deep copy of an experiment, so mutating the clone never affects the source. */
@@ -141,19 +178,18 @@ export function cloneExperiment(e: ExperimentDraft): ExperimentDraft {
   return {
     name: e.name,
     description: e.description,
-    overrideAlloc: e.overrideAlloc,
-    allocation: cloneAllocation(e.allocation),
+    overrideLayout: e.overrideLayout,
+    layout: cloneLayout(e.layout),
     options: { ...e.options },
     ppn: e.ppn,
-    apps: e.apps.map((a) => ({ ...a, env: a.env.map((r) => ({ ...r })), rest: { ...a.rest } })),
+    apps: e.apps.map((a) => ({
+      ...a,
+      on: [...a.on],
+      env: a.env.map((r) => ({ ...r })),
+      rest: { ...a.rest },
+    })),
   };
 }
-
-export function emptyPartition(name = ""): PartitionDraft {
-  return { name, share: "", rest: {} };
-}
-
-const RESERVED_PARTITION_KEYS = new Set(["share"]);
 
 // An exact `{name}` token (a SbatchMan sweep variable) is kept as a string so the
 // campaign generator can place it; anything else goes through Number() as before.
@@ -171,82 +207,91 @@ function numOrToken(raw: string): number | string {
   return PLACEHOLDER.test(s) ? s : Number(s);
 }
 
-/**
- * Build the `allocation` object, or undefined when there is no content. Pass
- * `force` for a per-experiment override, where even a bare `{mode:"linear"}` is
- * meaningful (it replaces — rather than inherits — the global allocation).
- */
-export function toAllocation(
-  a: AllocationDraft,
-  force = false,
-): Record<string, unknown> | undefined {
-  if (!force && !hasAllocation(a)) return undefined;
-  const out: Record<string, unknown> = { mode: a.mode };
-  if (a.mode === "interleaved" && a.stride.trim()) out.stride = numOrToken(a.stride);
-  if (a.mode === "random" && a.seed.trim()) out.seed = numOrToken(a.seed);
-  if (a.cores.trim()) out.cores = a.cores.trim();
+/** Build a group entry's engine object from a draft group. */
+function layoutGroupEntry(g: LayoutGroupDraft): Record<string, unknown> {
+  const entry: Record<string, unknown> = { ...g.rest };
+  if (g.nodes.trim()) entry.nodes = numOrToken(g.nodes);
+  if (g.share.trim()) entry.share = numOrToken(g.share);
+  if (g.switch.trim()) entry.switch = g.switch.trim();
+  const hosts = hostsList(g.hosts);
+  if (hosts.length) entry.hosts = hosts;
+  return entry;
+}
 
-  if (a.by === "groups") {
-    const partitions: Record<string, unknown> = {};
-    for (const p of a.partitions) {
-      const key = p.name.trim();
-      if (!key) continue;
-      const entry: Record<string, unknown> = { ...p.rest };
-      if (p.share.trim()) entry.share = numOrToken(p.share);
-      partitions[key] = entry;
-    }
-    if (Object.keys(partitions).length) out.partitions = partitions;
-  } else if (a.split.trim()) {
-    out.split = a.split
-      .split(",")
-      .map(numOrToken)
-      .filter((n) => typeof n === "string" || !Number.isNaN(n));
+/**
+ * Build the `layout` object, or undefined when there is no content. Pass
+ * `force` for a per-experiment override, where the layout replaces the global
+ * one even when it looks empty (the engine then reports the missing groups).
+ */
+export function toLayout(l: LayoutDraft, force = false): Record<string, unknown> | undefined {
+  if (!force && !hasLayout(l)) return undefined;
+  const groups: Record<string, unknown> = {};
+  for (const g of l.groups) {
+    const name = g.name.trim();
+    if (!name) continue;
+    groups[name] = layoutGroupEntry(g);
   }
+  const out: Record<string, unknown> = { groups };
+  if (l.orderSet || l.order !== "linear") out.order = l.order;
+  if (l.seed.trim()) out.seed = numOrToken(l.seed);
+  if (l.stride.trim()) out.stride = numOrToken(l.stride);
+  if (l.cores.trim()) out.cores = l.cores.trim();
+  if (l.strict === "true") out.strict = true;
+  else if (l.strict === "false") out.strict = false;
+  if (l.switches !== undefined) out.switches = cloneValue(l.switches);
+  if (l.idleWait !== undefined) out.idle_wait = cloneValue(l.idleWait);
   return out;
 }
 
-/** Inverse: read an `allocation` object into a draft. */
-export function fromAllocation(alloc: unknown): AllocationDraft {
-  const a = emptyAllocation();
-  if (!alloc || typeof alloc !== "object") return a;
-  const o = alloc as Record<string, unknown>;
-  const mode = String(o.mode ?? "linear");
-  a.mode = mode === "interleaved" || mode === "random" || mode === "shared" ? mode : "linear";
-  if (o.stride != null) a.stride = String(o.stride);
-  if (o.seed != null) a.seed = String(o.seed);
-  if (o.cores != null) a.cores = String(o.cores);
-
-  if (o.partitions && typeof o.partitions === "object") {
-    a.by = "groups";
-    a.partitions = Object.entries(o.partitions as Record<string, unknown>).map(([name, raw]) => {
-      const p = (raw ?? {}) as Record<string, unknown>;
-      const rest: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(p)) {
-        if (!RESERVED_PARTITION_KEYS.has(k)) rest[k] = v;
+/** Inverse: read a `layout` object into a draft. */
+export function fromLayout(raw: unknown): LayoutDraft {
+  const l = emptyLayout();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return l;
+  const o = raw as Record<string, unknown>;
+  if (o.groups && typeof o.groups === "object" && !Array.isArray(o.groups)) {
+    l.groups = Object.entries(o.groups as Record<string, unknown>).map(([name, value]) => {
+      const g = emptyLayoutGroup(name);
+      if (!value || typeof value !== "object" || Array.isArray(value)) return g;
+      const v = value as Record<string, unknown>;
+      if (v.nodes != null) g.nodes = String(v.nodes);
+      if (v.share != null) g.share = String(v.share);
+      if (v.nodes == null && v.share != null) g.measure = "share";
+      if (v.switch != null) g.switch = String(v.switch);
+      if (Array.isArray(v.hosts)) g.hosts = v.hosts.map((h) => String(h)).join(", ");
+      else if (v.hosts != null) g.hosts = String(v.hosts);
+      for (const [k, val] of Object.entries(v)) {
+        if (!["nodes", "share", "switch", "hosts"].includes(k)) g.rest[k] = val;
       }
-      return { name, share: p.share != null ? String(p.share) : "", rest };
+      return g;
     });
-  } else if (Array.isArray(o.split)) {
-    a.by = "app";
-    a.split = (o.split as unknown[]).map((n) => String(n)).join(", ");
   }
-  return a;
+  if ("order" in o) {
+    l.order = o.order == null ? "linear" : String(o.order);
+    l.orderSet = true;
+  }
+  if (o.seed != null) l.seed = String(o.seed);
+  if (o.stride != null) l.stride = String(o.stride);
+  if (o.cores != null) l.cores = String(o.cores);
+  if (typeof o.strict === "boolean") l.strict = o.strict ? "true" : "false";
+  if ("switches" in o) l.switches = cloneValue(o.switches);
+  if ("idle_wait" in o) l.idleWait = cloneValue(o.idle_wait);
+  return l;
 }
 
 export interface ExperimentDraft {
   name: string;
   description: string;
-  // Per-experiment overrides (local_options). `overrideAlloc` gates the allocation:
-  // when off, the experiment inherits the global allocation; when on, the editor's
-  // allocation is force-emitted (even a bare {mode:"linear"}) so it replaces the global.
-  overrideAlloc: boolean;
-  allocation: AllocationDraft;
+  // Per-experiment overrides (local_options). `overrideLayout` gates the layout:
+  // when off, the experiment inherits the global layout; when on, the editor's
+  // layout is force-emitted so it replaces the global one.
+  overrideLayout: boolean;
+  layout: LayoutDraft;
   options: OptionsDraft;
   ppn: string; // local_options.ppn; empty means the global value
   apps: AppDraft[];
 }
 
-/** True when the experiment overrides at least one run setting (not the allocation). */
+/** True when the experiment overrides at least one run setting (not the layout). */
 export function hasLocalOverrides(e: ExperimentDraft): boolean {
   return optionsAreSet(e.options) || e.ppn.trim() !== "";
 }
@@ -255,8 +300,8 @@ export function emptyExperiment(name = ""): ExperimentDraft {
   return {
     name,
     description: "",
-    overrideAlloc: false,
-    allocation: emptyAllocation(),
+    overrideLayout: false,
+    layout: emptyLayout(),
     options: emptyOptions(),
     ppn: "",
     apps: [],
@@ -269,8 +314,6 @@ export function emptyExperiment(name = ""): ExperimentDraft {
 // field is omitted (engine default globally / inherit-from-global locally) — there
 // is no full default written out. Booleans/enums use an empty string as "unset"
 // (a tri-state) so we can distinguish "leave default" from an explicit value.
-
-export type TriBool = "" | "true" | "false";
 
 // Global-pane checkbox for a tri-state whose engine default is true: checked is
 // the omitted default ("") or an explicit "true" as loaded; unchecked is "false".
@@ -445,7 +488,7 @@ export interface Draft {
   name: string;
   numnodes: string;
   ppn: string;
-  allocation: AllocationDraft;
+  layout: LayoutDraft;
   options: OptionsDraft;
   sbatch: SbatchDraft;
   experiments: ExperimentDraft[];
@@ -456,7 +499,7 @@ export function emptyApp(): AppDraft {
     path: "",
     args: "",
     collect: true,
-    partition: "",
+    on: [],
     startKind: "at_start",
     startDelay: "5",
     startAfter: "0",
@@ -474,7 +517,7 @@ export function emptyDraft(): Draft {
     name: "",
     numnodes: "",
     ppn: "1",
-    allocation: emptyAllocation(),
+    layout: emptyLayout(),
     options: emptyOptions(),
     sbatch: emptySbatch(),
     experiments: [],
@@ -487,8 +530,8 @@ export function toConfig(draft: Draft): CrabConfig {
   if (draft.name.trim()) global.name = draft.name.trim();
   if (draft.numnodes.trim()) global.numnodes = draft.numnodes.trim();
   if (draft.ppn.trim()) global.ppn = draft.ppn.trim();
-  const allocation = toAllocation(draft.allocation);
-  if (allocation) global.allocation = allocation;
+  const layout = toLayout(draft.layout);
+  if (layout) global.layout = layout;
   applyOptions(global, draft.options);
   const sbatch = toSbatch(draft.sbatch);
   if (sbatch) global.sbatch_directives = sbatch;
@@ -506,7 +549,7 @@ export function toConfig(draft: Draft): CrabConfig {
         start: startStr(a),
         end: endStr(a),
       };
-      if (a.partition.trim()) entry.partition = a.partition.trim();
+      if (a.on.length) entry.on = [...a.on];
       if (a.cpus.trim()) entry.cpus = a.cpus.trim();
       if (a.ppn.trim()) entry.ppn = a.ppn.trim();
       const env = envObject(a.env);
@@ -514,11 +557,11 @@ export function toConfig(draft: Draft): CrabConfig {
       apps[String(i)] = entry;
     });
 
-    // local_options overrides: allocation (force-emitted when overriding) + scalars.
+    // local_options overrides: layout (force-emitted when overriding) + scalars.
     const local: Record<string, unknown> = {};
-    if (exp.overrideAlloc) {
-      const a = toAllocation(exp.allocation, true);
-      if (a) local.allocation = a;
+    if (exp.overrideLayout) {
+      const l = toLayout(exp.layout, true);
+      if (l) local.layout = l;
     }
     applyOptions(local, exp.options);
     if (exp.ppn.trim()) local.ppn = exp.ppn.trim();
@@ -532,88 +575,14 @@ export function toConfig(draft: Draft): CrabConfig {
   return { schema_version: CONFIG_SCHEMA_VERSION, global_options: global, experiments };
 }
 
-/**
- * Normalize legacy `split`-form allocations to the `partitions` form the editor
- * uses. For the global allocation and each experiment's `local_options.allocation`
- * that carries an array `split` and no `partitions`, the split becomes named
- * groups `group_1..group_N` (share = the split value, omitted for an even split,
- * i.e. share == 100/N) and the governed apps are tagged `partition` by order
- * (app index i → `group_{i+1}`), unless an app already carries a partition. The
- * global allocation governs experiments that have no local allocation override.
- * Deep-clones; the input is not mutated.
- */
-export function normalizeSplitToPartitions(config: CrabConfig): CrabConfig {
-  const clone = JSON.parse(JSON.stringify(config ?? {})) as CrabConfig;
-  const g = (clone.global_options ?? {}) as Record<string, unknown>;
-  const experiments = (clone.experiments ?? {}) as Record<string, Experiment>;
-
-  // A split array → a partitions object keyed group_1..group_N (+ the keys, in
-  // order). Evenness is ALL-OR-NOTHING: shares are omitted only when the WHOLE
-  // split is the equal division (100/N each); otherwise every group gets an
-  // explicit share. A mix of shared/unshared partitions is rejected by the
-  // engine ("either all partitions specify 'share' or none"), so never emit one.
-  const toGroups = (split: unknown[]): { partitions: Record<string, unknown>; keys: string[] } => {
-    const n = split.length || 1;
-    const nums = split.map((raw) => numOrToken(String(raw)));
-    const even =
-      100 % n === 0 &&
-      nums.every(
-        (v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v - 100 / n) < 1e-9,
-      );
-    const partitions: Record<string, unknown> = {};
-    const keys: string[] = [];
-    nums.forEach((v, i) => {
-      const key = `group_${i + 1}`;
-      keys.push(key);
-      partitions[key] = even ? {} : { share: v };
-    });
-    return { partitions, keys };
-  };
-
-  // The engine gives split shares to chain heads only: an app with start "sN" runs on app N's
-  // nodes (ADR-032), so it takes no group and the next head takes the next one.
-  const tagApps = (apps: Record<string, AppConfig> | undefined, keys: string[]): void => {
-    if (!apps) return;
-    let head = 0;
-    Object.values(apps).forEach((app) => {
-      if (!app || typeof app !== "object" || String(app.start ?? "").startsWith("s")) return;
-      if ((app.partition == null || app.partition === "") && head < keys.length) {
-        app.partition = keys[head];
-      }
-      head += 1;
-    });
-  };
-
-  // Global allocation: convert + tag apps of experiments with no local override.
-  const ga = g.allocation as Record<string, unknown> | undefined;
-  if (ga && ga.mode !== "shared" && Array.isArray(ga.split) && ga.partitions == null) {
-    const { partitions, keys } = toGroups(ga.split);
-    delete ga.split;
-    ga.partitions = partitions;
-    for (const e of Object.values(experiments)) {
-      const lo = (e?.local_options ?? {}) as Record<string, unknown>;
-      if (lo.allocation == null) tagApps(e?.apps, keys);
-    }
-  }
-
-  // Per-experiment overrides: convert + tag that experiment's apps.
-  for (const e of Object.values(experiments)) {
-    const lo = (e?.local_options ?? {}) as Record<string, unknown>;
-    const la = lo.allocation as Record<string, unknown> | undefined;
-    if (la && la.mode !== "shared" && Array.isArray(la.split) && la.partitions == null) {
-      const { partitions, keys } = toGroups(la.split);
-      delete la.split;
-      la.partitions = partitions;
-      tagApps(e?.apps, keys);
-    }
-  }
-
-  return clone;
+/** Read an app's `on` list: an array of layout group names, or [] when absent. */
+function readOn(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((name): name is string => typeof name === "string");
 }
 
 /** Inverse: load an engine config (or legacy `applications` form) into a draft. */
 export function fromConfig(config: CrabConfig): Draft {
-  config = normalizeSplitToPartitions(config);
   const g = (config?.global_options ?? {}) as Record<string, unknown>;
   const str = (v: unknown, fallback = "") => (v == null ? fallback : String(v));
 
@@ -633,7 +602,7 @@ export function fromConfig(config: CrabConfig): Draft {
   draft.name = str(g.name);
   draft.numnodes = str(g.numnodes);
   draft.ppn = str(g.ppn); // faithful: no default injection on import (emptyDraft seeds "1" for new configs)
-  draft.allocation = fromAllocation(g.allocation);
+  draft.layout = fromLayout(g.layout);
   draft.options = readOptions(g);
   draft.sbatch = fromSbatch(g.sbatch_directives);
   draft.experiments = Object.entries(experiments ?? {}).map(([name, exp]) => {
@@ -646,8 +615,8 @@ export function fromConfig(config: CrabConfig): Draft {
     return {
       name,
       description: str(e.description),
-      overrideAlloc: lo.allocation != null,
-      allocation: fromAllocation(lo.allocation),
+      overrideLayout: lo.layout != null,
+      layout: fromLayout(lo.layout),
       options: readOptions(lo),
       ppn: str(lo.ppn),
       apps: Object.values(e.apps ?? {}).map((a) => {
@@ -660,7 +629,7 @@ export function fromConfig(config: CrabConfig): Draft {
           path: str(app.path),
           args: str(app.args),
           collect: engineBool(app.collect), // doc default is false
-          partition: str(app.partition),
+          on: readOn(app.on),
           env: readEnv(app.env),
           cpus: str(app.cpus),
           ppn: str(app.ppn),
@@ -676,15 +645,21 @@ export function fromConfig(config: CrabConfig): Draft {
 
 // -- Flow diagram ------------------------------------------------------------
 // Lives in lib/flow.ts; re-exported so callers keep importing from here.
-export { allocationSummary, flowForest } from "@/lib/flow";
+export { layoutSummary, flowForest } from "@/lib/flow";
 export type { FlowNode, FlowTree } from "@/lib/flow";
-export { CORES_MODES, LAUNCHER_KINDS, hasAllocation } from "@/lib/configShared";
+export {
+  CORES_MODES,
+  LAYOUT_ORDERS,
+  LAUNCHER_KINDS,
+  hasLayout,
+  hostsList,
+} from "@/lib/configShared";
 
 // -- Shape validation --------------------------------------------------------
 // Lives in lib/configValidate.ts; re-exported so callers keep importing from here.
 export {
-  validateAllocation,
   validateDraft,
+  validateLayout,
   validateOptions,
   validateSbatch,
 } from "@/lib/configValidate";

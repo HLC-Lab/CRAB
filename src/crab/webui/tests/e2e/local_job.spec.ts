@@ -112,9 +112,10 @@ test("submit a local job and watch it complete", async ({ page }) => {
   await page.locator('label:has-text("Total nodes to allocate") input').fill("1");
 
   // Random placement starts with a blank seed: the engine draws one for the run.
-  await page.locator(".rail li", { hasText: "Node allocation" }).click();
-  await page.locator(".alloc .seg button", { hasText: "random" }).click();
-  await expect(page.locator('.alloc label:has-text("seed") input')).toHaveValue("");
+  await page.locator(".rail li", { hasText: "Layout" }).click();
+  await page.locator(".layout-editor .add-group").click();
+  await page.locator(".layout-editor .layout-order").selectOption("random");
+  await expect(page.locator(".layout-editor .layout-seed")).toHaveValue("");
 
   await page.locator(".rail li", { hasText: "Run settings" }).click();
   await page.locator('label:has-text("Data path") input').fill(join(work, "out"));

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Numeric input with an up/down chevron stepper, ported from the approved
 // alloc-v5 mockup's `.num`/`.sp` markup. Used wherever a small integer needs
-// quick nudging (allocation node counts, stride, seed) without the browser's
+// quick nudging (layout node counts, stride, seed) without the browser's
 // native spinner chrome (hidden globally in styles/tokens.css).
 const props = defineProps<{
   modelValue: string;

@@ -1,6 +1,6 @@
-// Shared allocation-slice presentation logic: palette, name-fallback, and
-// even-share math. AllocationEditor.vue (the editor), AuthorView.vue (the
-// placement summary, per-app slice picker, flow diagram), and config.ts (the
+// Shared node-layout group presentation logic: palette, name-fallback, and
+// even-share math. LayoutEditor.vue (the editor), ExperimentPane.vue (the
+// placement summary, per-app group picker, flow diagram), and flow.ts (the
 // flow-diagram color badge) all need to agree on these, since previously each
 // had its own copy, which could silently drift.
 
