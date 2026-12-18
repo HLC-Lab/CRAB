@@ -22,13 +22,29 @@ import importlib.util
 import json
 import os
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from crab import __version__, paths
 from crab.cli.preset_marks import unset_marks
 from crab.cli.presets import load_all_presets, preset_sources
+from crab.core.allocation.fabric import (
+    FABRIC_VERSION,
+    Fabric,
+    NodeProfile,
+    fabric_from_facts,
+    fabric_to_json,
+    flat_fabric,
+)
+from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
+from crab.core.allocation.node_facts import parse_sinfo_facts
+from crab.core.allocation.topology import (
+    TopologyFacts,
+    facts_from_switch_map,
+    parse_slurm_topology,
+)
 from crab.core.execution.scheduler.base import CancelResult, Scheduler
 from crab.core.execution.scheduler.local import LocalScheduler
 from crab.core.execution.scheduler.local_state import route
@@ -351,7 +367,7 @@ def gather_benchmarks(
 # --------------------------------------------------------------------------- #
 # scheduler (Slurm commands run behind the Scheduler interface)
 # --------------------------------------------------------------------------- #
-def _slurm_scheduler(runner: CommandRunner | None) -> Scheduler:
+def _slurm_scheduler(runner: CommandRunner | None) -> SlurmScheduler:
     # A logger with no handlers writes nothing: stdout stays clean JSON.
     return SlurmScheduler(CrabLogger(), str(_CRAB_ROOT), runner=runner)
 
@@ -393,6 +409,177 @@ def gather_nodes(
         "scheduler": "slurm",
         **_slurm_scheduler(runner).describe_nodes(),
     }
+
+
+# --------------------------------------------------------------------------- #
+# fabric (scontrol show topology + one grouped sinfo)
+# --------------------------------------------------------------------------- #
+def _fabric_unavailable(note: str) -> dict[str, Any]:
+    return {"schema": CONTRACT_SCHEMA, "available": False, "note": note}
+
+
+def _taken_at(now: Callable[[], datetime] | None) -> str:
+    """The clock's time as ISO 8601 UTC with seconds, e.g. ``2026-01-01T00:00:00Z``."""
+    moment = now() if now is not None else datetime.now(timezone.utc)
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _local_profiles(settings: ExecutionSettings) -> tuple[NodeProfile, ...]:
+    """One profile per distinct core count among a local preset's hosts, in host order.
+
+    `gpus` is the number of GPUs in the preset's `topology` block (0 without one).
+    """
+    gpus = len(settings.topology.gpus) if settings.topology is not None else 0
+    by_cores: dict[int | None, list[str]] = {}
+    for host in settings.hosts:
+        by_cores.setdefault(host.cores, []).append(host.name)
+    return tuple(
+        NodeProfile(
+            id=f"p{index}",
+            hosts=compress_hostlist(names),
+            cpus=cores,
+            memory_mb=None,
+            gpus=gpus,
+            gpu_type=None,
+            features=(),
+            partitions=(),
+            source="preset",
+        )
+        for index, (cores, names) in enumerate(by_cores.items())
+    )
+
+
+def _unlisted_switch_hosts(
+    switches: Mapping[str, str], profiles: Iterable[NodeProfile], lister: str
+) -> list[str]:
+    """A note when a switches map names hosts that no profile lists, else nothing.
+
+    `lister` names who does not know them: "scheduler" or "preset".
+    """
+    known = {name for profile in profiles for name in expand_hostlist(profile.hosts)}
+    extra = sum(1 for host in switches if host not in known)
+    if not extra:
+        return []
+    hosts = "1 host" if extra == 1 else f"{extra} hosts"
+    return [f"The switches map lists {hosts} that the {lister} does not list."]
+
+
+def _local_fabric(settings: ExecutionSettings) -> Fabric:
+    """The fabric of a local preset: its hosts flat, or placed by its `switches` map."""
+    profiles = _local_profiles(settings)
+    if settings.switches:
+        return fabric_from_facts(
+            facts_from_switch_map(dict(settings.switches)),
+            profiles,
+            settings.fabric_levels,
+            "preset-switches",
+            _unlisted_switch_hosts(settings.switches, profiles, "preset"),
+        )
+    return flat_fabric([host.name for host in settings.hosts], profiles)
+
+
+def _slurm_fabric(
+    runner: CommandRunner | None, settings: ExecutionSettings | None
+) -> Fabric | None:
+    """The fabric from `scontrol` and `sinfo`, or None when `sinfo` printed nothing usable.
+
+    The switch tree comes from `scontrol`, else from the preset's `switches` map, else the
+    cluster is one flat group with a note.
+    """
+    scheduler = _slurm_scheduler(runner)
+    topology_text = scheduler.topology_text()
+    sinfo_text = scheduler.node_facts_text()
+    if sinfo_text is None:
+        return None
+    profiles = parse_sinfo_facts(sinfo_text).profiles
+    if not profiles:
+        return None
+    level_names = settings.fabric_levels if settings is not None else None
+    notes: list[str] = []
+    facts: TopologyFacts | None = None
+    if topology_text is not None:
+        try:
+            facts = parse_slurm_topology(topology_text)
+        except ValueError as exc:
+            notes.append(f"The scheduler's switch tree could not be read: {exc}")
+        else:
+            if facts.chains:
+                return fabric_from_facts(facts, profiles, level_names)
+    if not notes:
+        notes.append("The scheduler printed no switch tree.")
+    if settings is not None and settings.switches:
+        notes.append("The preset's switches map stands in for it.")
+        notes.extend(_unlisted_switch_hosts(settings.switches, profiles, "scheduler"))
+        return fabric_from_facts(
+            facts_from_switch_map(dict(settings.switches)),
+            profiles,
+            level_names,
+            "preset-switches",
+            notes,
+        )
+    return flat_fabric([], profiles, notes)  # the profiles hold every host
+
+
+def gather_fabric(
+    runner: CommandRunner | None = None,
+    preset: str | None = None,
+    crab_root: Path | None = None,
+    state: bool = False,
+    now: Callable[[], datetime] | None = None,
+) -> dict[str, Any]:
+    """The cluster's switch tree and node profiles, or (`state`) its node states.
+
+    Without `state` the answer is ``{"schema", "scheduler", "fabric"}`` where `fabric` is the
+    fabric model as JSON, built from ``scontrol show topology`` and one grouped ``sinfo``; with
+    no switch tree it falls back to the preset's `switches` map, then to one flat group. It
+    degrades to ``available: false`` (with a note) when ``sinfo`` is missing or fails. A local
+    preset never runs a Slurm command: its hosts are the fabric (flat, or placed by its
+    `switches` map).
+
+    With `state` the answer is ``{"schema", "fabric_version", "states", "taken_at"}``: one
+    ``sinfo`` call, a compressed hostlist per state bucket (empty buckets absent) and the time
+    from `now` (UTC, seconds). A local preset has no states: ``states`` is empty, with a note.
+
+    A preset that is unknown or does not parse gives ``{"schema", "error"}``.
+    """
+    settings: ExecutionSettings | None = None
+    if preset is not None:
+        try:
+            settings = _preset_settings(preset, Path(crab_root) if crab_root else _CRAB_ROOT)
+        except (KeyError, ValueError, OSError) as exc:
+            return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
+    is_local = settings is not None and settings.scheduler == "local"
+
+    if state:
+        if is_local:
+            return {
+                "schema": CONTRACT_SCHEMA,
+                "fabric_version": FABRIC_VERSION,
+                "states": {},
+                "taken_at": _taken_at(now),
+                "note": "A local preset has no node state.",
+            }
+        sinfo_text = _slurm_scheduler(runner).node_facts_text()
+        states = parse_sinfo_facts(sinfo_text).states if sinfo_text is not None else {}
+        if not states:
+            return _fabric_unavailable("sinfo is unavailable or printed no nodes.")
+        return {
+            "schema": CONTRACT_SCHEMA,
+            "fabric_version": FABRIC_VERSION,
+            "states": states,
+            "taken_at": _taken_at(now),
+        }
+
+    if settings is not None and is_local:
+        return {
+            "schema": CONTRACT_SCHEMA,
+            "scheduler": "local",
+            "fabric": fabric_to_json(_local_fabric(settings)),
+        }
+    fabric = _slurm_fabric(runner, settings)
+    if fabric is None:
+        return _fabric_unavailable("sinfo is unavailable or printed no nodes.")
+    return {"schema": CONTRACT_SCHEMA, "scheduler": "slurm", "fabric": fabric_to_json(fabric)}
 
 
 # --------------------------------------------------------------------------- #

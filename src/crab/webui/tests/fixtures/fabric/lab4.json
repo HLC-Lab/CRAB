@@ -1,0 +1,40 @@
+{
+  "schema": 2,
+  "scheduler": "local",
+  "fabric": {
+    "fabric_version": 1,
+    "source": "flat",
+    "levels": [
+      {
+        "index": 0,
+        "name": "all"
+      }
+    ],
+    "groups": [
+      {
+        "id": "all",
+        "level": 0,
+        "parent": null,
+        "hosts": "lab[01-04]",
+        "count": 4
+      }
+    ],
+    "profiles": [
+      {
+        "id": "p0",
+        "hosts": "lab[01-04]",
+        "cpus": 32,
+        "memory_mb": null,
+        "gpus": 0,
+        "gpu_type": null,
+        "features": [],
+        "partitions": [],
+        "source": "preset"
+      }
+    ],
+    "hosts": "lab[01-04]",
+    "unplaced": "",
+    "notes": [],
+    "hash": "bacfe8d32a74426a"
+  }
+}

@@ -123,6 +123,58 @@ def handle_nodes(args):
         sys.exit(1)
 
 
+def _fabric_human(d):
+    """Print the short summary of a `crab fabric` answer (static or `--state`)."""
+    from crab.core.allocation.hostlist import expand_hostlist
+
+    if "error" in d:
+        return
+    if d.get("available") is False:
+        print(f"sinfo unavailable: {d.get('note', 'n/a')}")
+        return
+    if "states" in d:
+        for bucket, hosts in d["states"].items():
+            print(f"{bucket}: {len(expand_hostlist(hosts))} hosts")
+        if "note" in d:
+            print(d["note"])
+        return
+    fabric = d["fabric"]
+    print(f"hosts: {len(expand_hostlist(fabric['hosts']))}")
+    print(f"scheduler: {d['scheduler']}")
+    print(f"source: {fabric['source']}")
+    print("levels:")
+    for level in fabric["levels"]:
+        count = sum(1 for g in fabric["groups"] if g["level"] == level["index"])
+        print(f"  {level['name']}: {count} groups")
+    print("profiles:")
+    for p in fabric["profiles"]:
+        cpus = "?" if p["cpus"] is None else p["cpus"]
+        gpu_type = f" ({p['gpu_type']})" if p["gpu_type"] else ""
+        print(
+            f"  {p['id']}: {len(expand_hostlist(p['hosts']))} hosts, "
+            f"{p['gpus']} GPUs{gpu_type}, cpus={cpus}"
+        )
+    if fabric["notes"]:
+        print("notes:")
+        for note in fabric["notes"]:
+            print(f"  {note}")
+
+
+def handle_fabric(args):
+    import json
+
+    from crab.cli import contract
+
+    data = contract.gather_fabric(preset=args.preset, state=args.state)
+    if args.json:
+        print(json.dumps(data, separators=(",", ":")))
+    else:
+        _fabric_human(data)
+    if "error" in data:
+        print(f"crab: {data['error']}", file=sys.stderr)
+        sys.exit(1)
+
+
 def handle_status(args):
     from crab.cli import contract
 
@@ -380,6 +432,23 @@ def cli_router():
         "-p", "--preset", default=None, help="Show this preset's nodes (local: its hosts)."
     ).completer = _preset_completer
     _add_json_flag(parser_nodes).set_defaults(func=handle_nodes)
+
+    parser_fabric = subparsers.add_parser(
+        "fabric",
+        help=(
+            "Show the cluster's switch tree and node state (via scontrol and sinfo), "
+            "or a local preset's hosts"
+        ),
+    )
+    parser_fabric.add_argument(
+        "-p", "--preset", default=None, help="Show this preset's fabric (local: its hosts)."
+    ).completer = _preset_completer
+    parser_fabric.add_argument(
+        "--state",
+        action="store_true",
+        help="Print only the node states (one sinfo call).",
+    )
+    _add_json_flag(parser_fabric).set_defaults(func=handle_fabric)
 
     parser_status = subparsers.add_parser(
         "status", help="Show the state of local-<n> and Slurm job ids"
