@@ -57,6 +57,7 @@ shares, which is now an engine default (see [Special tokens](#special-tokens)).
 | `notes` | array of strings | Short remarks about the cluster, printed by `crab presets show` and carried by `crab info --json`. The crab-wrappers guide asks for at most 3 one-line entries in a shared preset. |
 | `topology` | object | The GPUs, NICs and NUMA domains of one node type. See [`topology`](#topology). |
 | `switches` | object | Host name to leaf switch label, such as `"node001": "switch1"`. Used for `layout` switch labels when the scheduler gives no switch tree. See [`switches`](#switches). |
+| `fabric_levels` | array of strings | Names of the switch-tree levels, leaf first, such as `["leaf", "cell", "system"]`; the dashboard and `crab fabric` use them. See [`fabric_levels`](#fabric_levels). |
 
 The execution fields, which say how this machine schedules and launches work, are listed next. A
 key that appears in neither table stops CRAB with an error that lists the allowed keys. The resolved
@@ -184,6 +185,20 @@ is refused with a message naming what is missing; plain counts and orders still 
 
 The map is recorded in the job's `execution.json`. A map with an empty host, an empty label or a
 value that is not a string is refused when the preset loads.
+
+## `fabric_levels`
+
+`fabric_levels` names the levels of the switch tree, leaf first:
+
+```json
+"fabric_levels": ["leaf", "cell", "system"]
+```
+
+The first name is the level of the leaf switches, the next one the level that groups leaf switches, and so on. The
+dashboard and `crab fabric` use the names to label a group, such as "cell 7" instead of "level1 7".
+A level without a name falls back to `level1`, `level2`, ... (the leaf level is `leaf`). The names
+change no placement. The list must not be empty, and each name must be a non-empty string that
+appears once; anything else is refused when the preset loads.
 
 ## The srun launcher
 

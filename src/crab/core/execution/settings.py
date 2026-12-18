@@ -35,6 +35,7 @@ ALLOWED_PRESET_KEYS = (
     "notes",
     "topology",
     "switches",
+    "fabric_levels",
 )
 DROPPED_KEYS: dict[str, str] = {
     "CRAB_WL_MANAGER": "launcher",
@@ -74,6 +75,7 @@ class ExecutionSettings:
     env: Mapping[str, str]
     topology: Topology | None = None
     switches: Mapping[str, str] | None = None
+    fabric_levels: tuple[str, ...] | None = None
 
 
 def _read_text(path: str) -> str:
@@ -190,6 +192,24 @@ def _parse_switches(value: object, where: str) -> Mapping[str, str] | None:
     return MappingProxyType(switches)
 
 
+def _parse_fabric_levels(value: object, where: str) -> tuple[str, ...]:
+    """A preset's `fabric_levels`: the names of the switch-tree levels, leaf first."""
+    if not isinstance(value, list) or not value:
+        raise ValueError(
+            f"{where}: fabric_levels: must be a non-empty list of level names, leaf first."
+        )
+    names: list[str] = []
+    for name in value:
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(
+                f"{where}: fabric_levels: level names must be non-empty strings, got {name!r}."
+            )
+        if name in names:
+            raise ValueError(f"{where}: fabric_levels: duplicate name {name!r}.")
+        names.append(name)
+    return tuple(names)
+
+
 def from_preset(
     preset: object, name: str, read_file: Callable[[str], str] = _read_text
 ) -> ExecutionSettings:
@@ -244,6 +264,11 @@ def from_preset(
         env=env,
         topology=parse_topology(preset["topology"], where) if "topology" in preset else None,
         switches=_parse_switches(preset["switches"], where) if "switches" in preset else None,
+        fabric_levels=(
+            _parse_fabric_levels(preset["fabric_levels"], where)
+            if "fabric_levels" in preset
+            else None
+        ),
     )
 
 
