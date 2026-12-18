@@ -55,3 +55,4 @@ deleted.
 | [044](adr-044-co-running-apps-get-disjoint-devices.md) | Co-running apps get disjoint devices | accepted |
 | [047](adr-047-unregistered-wrappers-are-not-a-problem.md) | Wrappers that are not registered are not a problem | accepted |
 | [050](adr-050-node-layout-groups-and-switch-labels.md) | Node layout by groups and switch labels | accepted |
+| [051](adr-051-fabric-facts-as-a-tree-of-levels.md) | Fabric facts are a tree of typed levels from declared sources | accepted |

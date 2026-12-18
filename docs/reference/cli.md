@@ -229,6 +229,70 @@ crab nodes
 crab nodes -p local --json
 ```
 
+## `crab fabric`
+
+Shows the cluster's switch tree, its node hardware, and (with `--state`) the state of every node.
+
+```bash
+crab fabric [-p PRESET] [--state] [--json]
+```
+
+| Flag | Meaning | Default |
+|------|---------|---------|
+| `-p`, `--preset` | Read this preset's fabric. A Slurm preset still asks Slurm, and adds its [`fabric_levels`](presets.md#fabric_levels) names and its [`switches`](presets.md#switches) map. A local preset never runs a Slurm command: its hosts are the fabric. A preset with an unset `<YOUR_...>` mark is refused, as in `crab run`. | none: ask Slurm, with no level names and no map |
+| `--state` | Print only the node states, from one `sinfo` call, instead of the fabric. | off: print the fabric |
+| `--json` | Print compact JSON on one line instead of text. | off |
+
+The [fabric](../glossary.md#fabric) is the tree of switches over the nodes, level 0 being the leaf
+switches, plus one hardware profile for each distinct kind of node. It holds no node state: that is
+the separate `--state` answer.
+
+- With Slurm, CRAB runs `scontrol show topology` for the switch tree and one grouped `sinfo` for
+  the hardware profiles and the states. It never queries nodes one by one.
+- When Slurm prints no switch tree, or one CRAB cannot read, the preset's `switches` map (host to
+  leaf label) places the hosts in a one-level tree and `source` is `"preset-switches"`. Without
+  such a map the whole cluster is one group named `all` and `source` is `"flat"`. Either way
+  `notes` says why. A map that names hosts Slurm does not list adds a note.
+- When the tree comes from Slurm, `source` is `"slurm-topology"`. Level names come from the
+  preset's `fabric_levels`; a level without a name is `leaf`, `level1`, `level2`, ... A switch the
+  tree lists at more than one level is kept at its lowest level, with a note.
+- When `sinfo` is missing, fails or prints no nodes, the answer is `available: false` with a
+  `note`, for the fabric and for `--state`.
+- With a local preset the hosts come from the preset. A preset `switches` map places them
+  (`source` is `"preset-switches"`); without one they are a flat group. The profiles are one for
+  each distinct core count, with the GPU count of the preset's `topology` block.
+- With `--state`, the answer is `schema`, `fabric_version`, `states` and `taken_at`. `states` maps
+  a bucket to a compressed host list; the buckets are `idle`, `mixed`, `allocated`, `reserved`,
+  `drained`, `down`, `off` and `other`, and a bucket with no node is left out. `taken_at` is the
+  time of the answer in UTC, such as `2026-01-01T00:00:00Z`. A local preset has no node state:
+  `states` is empty, with a `note`.
+- A preset that does not exist or does not parse is an error: the command exits 1, and `--json`
+  gives `{"schema": 2, "error": "..."}`.
+
+Without `--json` the answer is a short summary: the host count, the scheduler, the `source`, the
+number of groups at each level, one line for each profile, and the notes. With `--state` it is one
+line for each bucket with its host count.
+
+The JSON of the fabric has the keys `schema`, `scheduler` (`"slurm"` or `"local"`) and `fabric`.
+`fabric` holds:
+
+| Key | Meaning |
+|-----|---------|
+| `fabric_version` | Version of the fabric payload, `1`. It changes on its own, not with `schema`. |
+| `hash` | First 16 hex characters of a sha256 over the rest of the fabric, so a reader can tell that nothing changed. |
+| `source` | Where the tree came from: `"slurm-topology"`, `"preset-switches"` or `"flat"`. |
+| `levels` | The levels, leaf first: `index` and `name`. |
+| `groups` | One entry for each switch: `id`, `level`, `parent` (the switch one level up, `null` at the top), `hosts` (a host list such as `node[0001-0180]`) and `count`. |
+| `profiles` | One entry for each distinct hardware line: `id`, `hosts`, `cpus`, `memory_mb`, `gpus`, `gpu_type`, `features`, `partitions` and `source` (`"sinfo"` or `"preset"`). `cpus`, `memory_mb` and `gpu_type` can be `null`. |
+| `hosts` | Every host of the fabric, as one host list. |
+| `unplaced` | The hosts the profiles list that no switch holds, as a host list (empty text when none). |
+| `notes` | Plain-text remarks about what CRAB could not read or had to choose. |
+
+```bash
+crab fabric -p PRESET --json
+crab fabric -p PRESET --state
+```
+
 ## `crab status`
 
 Shows the state of jobs by id.

@@ -22,6 +22,13 @@ How a [target](#target)'s crab-wrappers clone compares with GitHub. Behind means
 commits the clone lacks (Pull fetches them). Modified means tracked files in the clone were
 edited, which blocks Pull until the edits are committed, stashed or moved to `local/wrappers`.
 
+### Cell
+
+A group of [leaf switches](#leaf-switch) under one level-1 switch. Some machines call it a cell,
+others a group. CRAB has no fixed word for level 1: the preset's `fabric_levels` names it (see
+[`fabric_levels`](reference/presets.md#fabric_levels)), and without a name it is `level1`. A cell is a
+group of the [fabric](#fabric) at level 1.
+
 ### Collection (`collect`)
 
 Whether CRAB parses an application's output and stores its metrics. Set per application with
@@ -57,6 +64,13 @@ A named unit of work within a [job](#job): a set of [applications](#application)
 under one node [layout](#layout) and schedule, repeated across [runs](#run) until
 [convergence](#convergence). A single config can define multiple experiments (the `experiments`
 block), executed one after another by the [worker](#worker).
+
+### Fabric
+
+The cluster's switch tree as CRAB reads it: levels from the [leaf switches](#leaf-switch) up, the
+hosts under each switch, and the hardware profiles of the nodes. CRAB reads it from the
+scheduler, else from the preset's `switches` map, else the cluster is one flat group. Node state
+is not part of it. See [`crab fabric`](reference/cli.md#crab-fabric).
 
 ### Home
 
@@ -105,6 +119,11 @@ the job's nodes to apps: named [groups](#group) with a count or share, optional 
 fixed hosts, an `order` (`linear`, `interleaved` or `random`), `cores`, `strict` and `idle_wait`.
 An app picks groups with `on`. Without a layout, each chain head gets an even, disjoint, linear
 block of the job's nodes. See [Layout](reference/configuration.md#layout).
+
+### Leaf switch
+
+The switch a host plugs into: level 0 of the [fabric](#fabric). A [switch label](#switch-label)
+in a [layout](#layout) stands for one leaf switch. A [cell](#cell) is a group of leaf switches.
 
 ### Orchestrator
 
