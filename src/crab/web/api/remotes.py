@@ -9,19 +9,36 @@ SSH/auth/connection failure surfaces as the error envelope.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import asdict
+from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from crab.cli.progress import stage
 from crab.web.connections.manager import ConnectionManager
 from crab.web.connections.transport import CONNECT_TIMEOUT_S, Transport
-from crab.web.errors import ConflictError, RemoteConnectionError
+from crab.web.errors import (
+    ConflictError,
+    ContractError,
+    CrabOutdatedError,
+    RemoteCommandError,
+    RemoteConnectionError,
+)
+from crab.web.models.fabric import FabricAnswer, FabricStateAnswer
 from crab.web.progress import watching
 from crab.web.remoteops.bootstrap import DETECT_TIMEOUT_S, DetectResult, detect
-from crab.web.remoteops.crab_cli import run_crab_json
+from crab.web.remoteops.crab_cli import (
+    build_crab_command,
+    check_schema,
+    output_tail,
+    parse_crab_json,
+    run_crab_json,
+)
+from crab.web.store.cache import LocalCache
 from crab.web.store.profiles import Profile, ProfileStore, duplicate_name_message
 
 logger = logging.getLogger(__name__)
@@ -223,3 +240,194 @@ async def remote_nodes(name: str, request: Request) -> dict:
     profile = _store(request).get(name)
     transport = _live_transport(name, request)
     return await run_crab_json(transport, profile, ["nodes", "--json"], timeout=30.0)
+
+
+# --------------------------------------------------------------------------- #
+# fabric: the cluster's switch tree (cached on the laptop) and its node states (live)
+# --------------------------------------------------------------------------- #
+FABRIC_TIMEOUT_S = 60.0
+FABRIC_STATE_TIMEOUT_S = 30.0
+_FABRIC_CACHE_SCOPE = "fabric"
+# What argparse prints on an old cluster CRAB that has no `crab fabric` verb (exit 2).
+_NO_FABRIC_VERB = "invalid choice: 'fabric'"
+
+
+def _fabric_args(preset: str | None, state: bool) -> list[str]:
+    args = ["fabric", "--state", "--json"] if state else ["fabric", "--json"]
+    if preset:
+        args += ["--preset", preset]
+    return args
+
+
+async def _run_fabric(
+    transport: Transport, profile: Profile, args: list[str], timeout: float
+) -> dict[str, Any]:
+    """Run ``crab fabric …`` and return its answer dict, or a typed error.
+
+    An old cluster CRAB without the verb exits 2 with an argparse "invalid choice" message: that
+    is `CrabOutdatedError`, said in words. A ``{"error": …}`` answer (an unknown preset) is a
+    `RemoteCommandError`. `available: false` answers are returned as they are.
+    """
+    result = await transport.run(build_crab_command(profile, args), timeout=timeout)
+    if not result.ok and result.rc == 2 and _NO_FABRIC_VERB in (result.stderr or ""):
+        raise CrabOutdatedError(
+            "This cluster's CRAB is older than the dashboard and has no `crab fabric`. "
+            "Run crab update on the cluster, then reconnect.",
+            detail=output_tail(result),
+        )
+    parsed = parse_crab_json(args, result)
+    check_schema(parsed)
+    if not isinstance(parsed, dict):
+        raise ContractError(
+            "The cluster's `crab fabric` answer is not a JSON object.",
+            detail=f"{type(parsed).__name__}",
+        )
+    if "error" in parsed:
+        raise RemoteCommandError(
+            f"`crab {' '.join(args)}` failed on the cluster: {parsed['error']}",
+            detail=str(parsed["error"]),
+        )
+    return parsed
+
+
+def _fabric_answer(payload: dict[str, Any], cached_at: str, from_cache: bool) -> FabricAnswer:
+    try:
+        return FabricAnswer.model_validate(
+            {**payload, "cached_at": cached_at, "from_cache": from_cache}
+        )
+    except ValidationError as exc:
+        raise ContractError(
+            "The cluster's `crab fabric` answer does not have the expected shape.",
+            detail=str(exc)[:500],
+        ) from exc
+
+
+def _cached_fabric(cache: LocalCache, key: str) -> FabricAnswer | None:
+    """The cached static fabric as an answer, or None unless the entry is whole and usable.
+
+    A missing, corrupt, non-object, schema-mismatched, `fetched_at`-less or model-failing entry
+    (or one that holds no fabric) is a miss: the caller fetches live and rewrites it.
+    """
+    entry = cache.read(_FABRIC_CACHE_SCOPE, key)
+    if not isinstance(entry, dict):
+        return None
+    data, fetched_at = entry.get("data"), entry.get("fetched_at")
+    if not isinstance(data, dict) or not isinstance(fetched_at, str):
+        return None
+    try:
+        check_schema(data)
+        answer = FabricAnswer.model_validate({**data, "cached_at": fetched_at, "from_cache": True})
+    except (CrabOutdatedError, ValidationError):
+        return None
+    return answer if answer.fabric is not None else None
+
+
+def _store_fabric(cache: LocalCache, key: str, payload: dict[str, Any]) -> str:
+    """Write the static fabric to the cache; return the time it was fetched (ISO UTC)."""
+    try:
+        cache.write(_FABRIC_CACHE_SCOPE, key, payload)
+    except OSError:
+        logger.warning("Could not cache the fabric of '%s'.", key)
+    else:
+        entry = cache.read(_FABRIC_CACHE_SCOPE, key)
+        if entry is not None and "fetched_at" in entry:
+            return str(entry["fetched_at"])
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@router.get("/{name}/fabric", response_model=FabricAnswer)
+async def remote_fabric(name: str, request: Request, refresh: bool = False) -> FabricAnswer:
+    """`crab fabric --json` on the connected cluster: the switch tree and node profiles.
+
+    Cached on the laptop per remote and preset: a call is served from the cache unless
+    `refresh` is set (or the cache is empty). The cluster is authoritative: `cached_at` says how
+    old the copy is. An unusable cache entry is a miss. An `available: false` answer is never
+    cached: it is returned as it is, or, when the cache holds a good fabric, that fabric with the
+    live note (`from_cache: true`).
+    """
+    profile = _store(request).get(name)
+    transport = _live_transport(name, request)
+    cache = LocalCache(request.app.state.settings)
+    key = f"{name}@{profile.preset or ''}"
+    if not refresh:
+        cached = await asyncio.to_thread(_cached_fabric, cache, key)
+        if cached is not None:
+            return cached
+    with (
+        watching(request, name),
+        stage(
+            "fabric",
+            "Reading the cluster's switch tree",
+            "`crab fabric --json` to read the switch tree and node profiles",
+            FABRIC_TIMEOUT_S,
+        ),
+    ):
+        payload = await _run_fabric(
+            transport, profile, _fabric_args(profile.preset, state=False), FABRIC_TIMEOUT_S
+        )
+    if payload.get("fabric") is None:
+        # Not available now: keep a good cached tree and say why it may be stale.
+        cached = await asyncio.to_thread(_cached_fabric, cache, key)
+        if cached is not None:
+            return cached.model_copy(update={"note": payload.get("note")})
+        return _fabric_answer(
+            payload, datetime.now(timezone.utc).isoformat(timespec="seconds"), False
+        )
+    fetched_at = await asyncio.to_thread(_store_fabric, cache, key, payload)
+    return _fabric_answer(payload, fetched_at, from_cache=False)
+
+
+_InflightKey = tuple[str, str | None]
+
+
+def _state_inflight(request: Request) -> dict[_InflightKey, asyncio.Future[dict[str, Any]]]:
+    """The state requests running now, by (remote name, preset): one per remote and preset."""
+    state = request.app.state
+    if not hasattr(state, "fabric_state_inflight"):
+        state.fabric_state_inflight = {}
+    inflight: dict[_InflightKey, asyncio.Future[dict[str, Any]]] = state.fabric_state_inflight
+    return inflight
+
+
+def _discard_inflight(
+    inflight: dict[_InflightKey, asyncio.Future[dict[str, Any]]],
+    key: _InflightKey,
+    task: asyncio.Future[Any],
+) -> None:
+    if inflight.get(key) is task:
+        del inflight[key]
+    if not task.cancelled():
+        task.exception()  # mark a failure as seen when every caller has gone
+
+
+@router.get("/{name}/fabric/state", response_model=FabricStateAnswer)
+async def remote_fabric_state(name: str, request: Request) -> FabricStateAnswer:
+    """`crab fabric --state --json`: node states as a hostlist per state. Never cached.
+
+    Callers that arrive while a request for the same remote and preset is running share its answer, so
+    the cluster sees one `sinfo` at a time however often the UI polls.
+    """
+    profile = _store(request).get(name)
+    transport = _live_transport(name, request)
+    inflight = _state_inflight(request)
+    key = (name, profile.preset)
+    task = inflight.get(key)
+    if task is None:
+        task = asyncio.ensure_future(
+            _run_fabric(
+                transport,
+                profile,
+                _fabric_args(profile.preset, state=True),
+                FABRIC_STATE_TIMEOUT_S,
+            )
+        )
+        inflight[key] = task
+        task.add_done_callback(lambda done: _discard_inflight(inflight, key, done))
+    payload = await asyncio.shield(task)
+    try:
+        return FabricStateAnswer.model_validate(payload)
+    except ValidationError as exc:
+        raise ContractError(
+            "The cluster's `crab fabric --state` answer does not have the expected shape.",
+            detail=str(exc)[:500],
+        ) from exc

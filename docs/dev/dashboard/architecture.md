@@ -64,6 +64,7 @@ an `errors.py` class — the process must never crash on a remote or user error.
 | `GET/POST /api/remotes`, `PUT/DELETE /api/remotes/{name}` | Cluster profile CRUD (non-secret) |
 | `POST /api/remotes/{name}/connect` · `/disconnect` | Open/close the SSH session; connect runs `crab info --json` |
 | `GET /api/remotes/{name}/benchmarks` · `/nodes` | Cluster catalog (wrapper picker, node reference) |
+| `GET /api/remotes/{name}/fabric[?refresh=1]` · `/fabric/state` | The cluster's switch tree and node profiles (`crab fabric --json [--preset <profile preset>]`), cached on the laptop per remote and preset and served from the cache unless `refresh` is set; then the live node states (`crab fabric --state --json`), never cached, one request in flight per remote and preset. An older cluster crab without the verb answers `crab_outdated` |
 | `POST /api/remotes/{name}/bootstrap/plan` · `/install` · `/verify` | Guided CRAB install on a bare cluster |
 | `GET /api/local/benchmarks` | Same catalog introspection for the CRAB checkout on this machine |
 | `GET /api/wrappers/{target}/list` · `/show?relpath=` · `/source?relpath=` · `/status`, `POST /api/wrappers/{target}/pull` · `/receipts` · `/test` | Wrappers section: `local` = this laptop, else a connected cluster; each runs the target's `crab wrappers ...` / `crab receipts set` with `--json` (`/source` is `show --json --source`, `/test` is `test <app> --json`; an older crab answers `crab_outdated`) |
@@ -104,6 +105,7 @@ removing one requires a schema bump.
 | `crab info --json` | version, schema, crab_root, presets — the connect handshake |
 | `crab list-benchmarks --json` | receipts + wrapper introspection (id, metadata, loadable) |
 | `crab nodes --json` | sinfo partitions/nodes (degrades gracefully off-Slurm) |
+| `crab fabric [--state] [-p <preset>] --json` | switch tree and node profiles, or node states per hostlist (`available: false` with a note when `sinfo` is missing) |
 | `crab run <cfg> -p <preset> --json` | `{job_id, data_dir, system}` (logs go to stderr; stdout stays clean JSON) |
 | `crab status [ids] --json` | job states via squeue → sacct → UNKNOWN |
 | `crab history --json` | parsed per-system `metadata.csv` |

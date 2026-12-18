@@ -162,6 +162,55 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/remotes/{name}/fabric": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Remote Fabric
+     * @description `crab fabric --json` on the connected cluster: the switch tree and node profiles.
+     *
+     *     Cached on the laptop per remote and preset: a call is served from the cache unless
+     *     `refresh` is set (or the cache is empty). The cluster is authoritative: `cached_at` says how
+     *     old the copy is. An unusable cache entry is a miss. An `available: false` answer is never
+     *     cached: it is returned as it is, or, when the cache holds a good fabric, that fabric with the
+     *     live note (`from_cache: true`).
+     */
+    get: operations["remote_fabric_api_remotes__name__fabric_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remotes/{name}/fabric/state": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Remote Fabric State
+     * @description `crab fabric --state --json`: node states as a hostlist per state. Never cached.
+     *
+     *     Callers that arrive while a request for the same remote and preset is running share its answer, so
+     *     the cluster sees one `sinfo` at a time however often the UI polls.
+     */
+    get: operations["remote_fabric_state_api_remotes__name__fabric_state_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/remotes/{name}/bootstrap/plan": {
     parameters: {
       query?: never;
@@ -849,6 +898,113 @@ export interface components {
     ExperimentRunStatusList: {
       /** Experiments */
       experiments: components["schemas"]["ExperimentRunStatus"][];
+    };
+    /** Fabric */
+    Fabric: {
+      /** Fabric Version */
+      fabric_version: number;
+      /** Source */
+      source: string;
+      /** Levels */
+      levels: components["schemas"]["FabricLevel"][];
+      /** Groups */
+      groups: components["schemas"]["FabricGroup"][];
+      /** Profiles */
+      profiles: components["schemas"]["FabricProfile"][];
+      /** Hosts */
+      hosts: string;
+      /**
+       * Unplaced
+       * @default
+       */
+      unplaced: string;
+      /** Notes */
+      notes?: string[];
+      /** Hash */
+      hash: string;
+    };
+    /**
+     * FabricAnswer
+     * @description The static fabric, or `available: false` with a note; plus where the copy came from.
+     */
+    FabricAnswer: {
+      /** Schema */
+      schema: number;
+      /** Scheduler */
+      scheduler?: string | null;
+      fabric?: components["schemas"]["Fabric"] | null;
+      /** Available */
+      available?: boolean | null;
+      /** Note */
+      note?: string | null;
+      /** Cached At */
+      cached_at: string;
+      /** From Cache */
+      from_cache: boolean;
+    };
+    /** FabricGroup */
+    FabricGroup: {
+      /** Id */
+      id: string;
+      /** Level */
+      level: number;
+      /** Parent */
+      parent?: string | null;
+      /** Hosts */
+      hosts: string;
+      /** Count */
+      count: number;
+    };
+    /** FabricLevel */
+    FabricLevel: {
+      /** Index */
+      index: number;
+      /** Name */
+      name: string;
+    };
+    /** FabricProfile */
+    FabricProfile: {
+      /** Id */
+      id: string;
+      /** Hosts */
+      hosts: string;
+      /** Cpus */
+      cpus?: number | null;
+      /** Memory Mb */
+      memory_mb?: number | null;
+      /**
+       * Gpus
+       * @default 0
+       */
+      gpus: number;
+      /** Gpu Type */
+      gpu_type?: string | null;
+      /** Features */
+      features?: string[];
+      /** Partitions */
+      partitions?: string[];
+      /** Source */
+      source: string;
+    };
+    /**
+     * FabricStateAnswer
+     * @description Node states as a compressed hostlist per state, or `available: false` with a note.
+     */
+    FabricStateAnswer: {
+      /** Schema */
+      schema: number;
+      /** Fabric Version */
+      fabric_version?: number | null;
+      /** States */
+      states?: {
+        [key: string]: string;
+      };
+      /** Taken At */
+      taken_at?: string | null;
+      /** Available */
+      available?: boolean | null;
+      /** Note */
+      note?: string | null;
     };
     /** FetchAccepted */
     FetchAccepted: {
@@ -1687,6 +1843,70 @@ export interface operations {
           "application/json": {
             [key: string]: unknown;
           };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_fabric_api_remotes__name__fabric_get: {
+    parameters: {
+      query?: {
+        refresh?: boolean;
+      };
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FabricAnswer"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_fabric_state_api_remotes__name__fabric_state_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FabricStateAnswer"];
         };
       };
       /** @description Validation Error */
