@@ -2968,13 +2968,8 @@
         "memory_mb": 512000,
         "gpus": 4,
         "gpu_type": "a100",
-        "features": [
-          "a100",
-          "gpu"
-        ],
-        "partitions": [
-          "gpu"
-        ],
+        "features": ["a100", "gpu"],
+        "partitions": ["gpu"],
         "source": "sinfo"
       },
       {
@@ -2985,9 +2980,7 @@
         "gpus": 0,
         "gpu_type": null,
         "features": [],
-        "partitions": [
-          "cpu"
-        ],
+        "partitions": ["cpu"],
         "source": "sinfo"
       }
     ],
