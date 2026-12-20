@@ -53,6 +53,8 @@ class FabricTransport(Transport):
         # returns once `state_gate` is set.
         self.state_started: asyncio.Event | None = None
         self.state_gate: asyncio.Event | None = None
+        # What `crab info --json` answers (the connect check reads the CRAB version from it).
+        self.info = "{}"
 
     @property
     def alive(self) -> bool:
@@ -62,7 +64,7 @@ class FabricTransport(Transport):
         self.calls.append(command)
         self.timeouts.append(timeout)
         if "fabric" not in command:
-            return CmdResult(0, "{}", "")
+            return CmdResult(0, self.info if " info " in command else "{}", "")
         if "--state" in command:
             if self.state_started is not None:
                 self.state_started.set()
@@ -168,6 +170,54 @@ def test_fabric_second_call_is_served_from_cache_and_refresh_reruns(tmp_path: Pa
         assert again["from_cache"] is True
         assert again["cached_at"] == refreshed["cached_at"]
         assert len(transport.fabric_calls(state=False)) == 2
+
+
+def _info(version: str) -> str:
+    return json.dumps({"schema": 2, "crab_version": version})
+
+
+def test_fabric_cache_is_served_while_the_cluster_crab_is_unchanged(tmp_path: Path):
+    transport = FabricTransport()
+    transport.info = _info("1.8.0")
+    with _client(tmp_path, transport) as client:
+        _connected(client)
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is False
+        # Connecting again to the same CRAB keeps the entry.
+        assert client.post("/api/remotes/cluster-a/connect").status_code == 200
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is True
+    assert len(transport.fabric_calls(state=False)) == 1
+
+
+def test_fabric_cache_from_another_crab_version_is_a_miss(tmp_path: Path):
+    transport = FabricTransport()
+    transport.info = _info("1.8.0")
+    with _client(tmp_path, transport) as client:
+        _connected(client)
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is False
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is True
+
+        # The cluster's CRAB is upgraded: the next connect reports the new version.
+        transport.info = _info("1.8.1")
+        assert client.post("/api/remotes/cluster-a/connect").status_code == 200
+        fresh = client.get("/api/remotes/cluster-a/fabric").json()
+        assert fresh["from_cache"] is False
+        assert len(transport.fabric_calls(state=False)) == 2
+
+        # The rewrite carries the new version: the next call is a hit again.
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is True
+    assert len(transport.fabric_calls(state=False)) == 2
+
+
+def test_fabric_cache_entry_without_a_version_is_a_miss_once_the_cluster_reports_one(
+    tmp_path: Path,
+):
+    transport = FabricTransport()
+    transport.info = _info("1.8.0")
+    _write_cache_entry(tmp_path, _entry(_GOOD))
+    with _client(tmp_path, transport) as client:
+        _connected(client)
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is False
+    assert len(transport.fabric_calls(state=False)) == 1
 
 
 def test_fabric_cache_key_includes_the_preset(tmp_path: Path):

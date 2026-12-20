@@ -59,12 +59,20 @@ def _connected_transport(request: Request, name: str) -> Transport:
     return transport
 
 
+def _note_version(request: Request, name: str, result: DetectResult) -> None:
+    """Tell the connection manager which CRAB version the check found (the fabric cache reads it)."""
+    manager = getattr(request.app.state, "manager", None)
+    if manager is not None:
+        manager.set_crab_version(name, (result.info or {}).get("crab_version"))
+
+
 @router.post("/{name}/bootstrap/plan")
 async def bootstrap_plan(name: str, request: Request) -> PlanResponse:
     profile = _store(request).get(name)
     ensure_installable(profile)
     transport = _connected_transport(request, name)
     result = await detect(transport, profile)
+    _note_version(request, name, result)
     return PlanResponse(
         installed=result.installed,
         info=result.info,
@@ -104,4 +112,6 @@ async def bootstrap_verify(name: str, request: Request) -> DetectResult:
             DETECT_TIMEOUT_S,
         ),
     ):
-        return await detect(transport, profile)
+        result = await detect(transport, profile)
+    _note_version(request, name, result)
+    return result

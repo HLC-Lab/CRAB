@@ -30,6 +30,19 @@ class ConnectionManager:
         self._conns: dict[str, Transport] = {}
         # One lock per profile name: a slow connect to one cluster must not delay another's.
         self._locks: dict[str, asyncio.Lock] = {}
+        # The CRAB version each connected cluster reported at its last `crab info` check.
+        self._crab_versions: dict[str, str] = {}
+
+    def set_crab_version(self, name: str, version: object) -> None:
+        """Remember the CRAB version ``name`` reported (anything but a string forgets it)."""
+        if isinstance(version, str) and version:
+            self._crab_versions[name] = version
+        else:
+            self._crab_versions.pop(name, None)
+
+    def crab_version(self, name: str) -> str | None:
+        """The CRAB version ``name`` reported at the last check, or None if it did not say."""
+        return self._crab_versions.get(name)
 
     async def connect(self, profile: Profile, password: str | None = None) -> Transport:
         """Return a live transport for ``profile``, opening one if needed."""
@@ -67,6 +80,7 @@ class ConnectionManager:
         return self.get(name) is not None
 
     async def disconnect(self, name: str) -> None:
+        self._crab_versions.pop(name, None)
         transport = self._conns.pop(name, None)
         if transport is not None:
             await transport.close()
@@ -75,3 +89,4 @@ class ConnectionManager:
         for transport in list(self._conns.values()):
             await transport.close()
         self._conns.clear()
+        self._crab_versions.clear()

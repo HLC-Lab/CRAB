@@ -144,6 +144,7 @@ async def connect_remote(name: str, request: Request, body: ConnectRequest | Non
         # log); a real connection drop/timeout still raises. Then the transport is
         # closed, so the cluster is not left listed as connected while nothing works.
         result = await _check_crab(manager, name, transport, profile)
+    manager.set_crab_version(name, (result.info or {}).get("crab_version"))
     return {
         "connected": True,
         "info": result.info,
@@ -331,14 +332,20 @@ def _fabric_answer(payload: dict[str, Any], cached_at: str, from_cache: bool) ->
         ) from exc
 
 
-def _cached_fabric(cache: LocalCache, key: str) -> FabricAnswer | None:
+def _cached_fabric(
+    cache: LocalCache, key: str, crab_version: str | None = None
+) -> FabricAnswer | None:
     """The cached static fabric as an answer, or None unless the entry is whole and usable.
 
     A missing, corrupt, non-object, schema-mismatched, `fetched_at`-less or model-failing entry
-    (or one that holds no fabric) is a miss: the caller fetches live and rewrites it.
+    (or one that holds no fabric) is a miss: the caller fetches live and rewrites it. So is an
+    entry written by another CRAB version than the one the cluster runs now (`crab_version`), as an
+    upgrade may change the tree the cluster reports.
     """
     entry = cache.read(_FABRIC_CACHE_SCOPE, key)
     if not isinstance(entry, dict):
+        return None
+    if entry.get("crab_version") != crab_version:
         return None
     data, fetched_at = entry.get("data"), entry.get("fetched_at")
     if not isinstance(data, dict) or not isinstance(fetched_at, str):
@@ -351,10 +358,13 @@ def _cached_fabric(cache: LocalCache, key: str) -> FabricAnswer | None:
     return answer if answer.fabric is not None else None
 
 
-def _store_fabric(cache: LocalCache, key: str, payload: dict[str, Any]) -> str:
-    """Write the static fabric to the cache; return the time it was fetched (ISO UTC)."""
+def _store_fabric(
+    cache: LocalCache, key: str, payload: dict[str, Any], crab_version: str | None = None
+) -> str:
+    """Write the static fabric to the cache with the cluster's CRAB version; return the time it
+    was fetched (ISO UTC)."""
     try:
-        cache.write(_FABRIC_CACHE_SCOPE, key, payload)
+        cache.write(_FABRIC_CACHE_SCOPE, key, payload, crab_version=crab_version)
     except OSError:
         logger.warning("Could not cache the fabric of '%s'.", key)
     else:
@@ -378,8 +388,9 @@ async def remote_fabric(name: str, request: Request, refresh: bool = False) -> F
     transport = _live_transport(name, request)
     cache = LocalCache(request.app.state.settings)
     key = f"{name}@{profile.preset or ''}"
+    crab_version = _manager(request).crab_version(name)
     if not refresh:
-        cached = await asyncio.to_thread(_cached_fabric, cache, key)
+        cached = await asyncio.to_thread(_cached_fabric, cache, key, crab_version)
         if cached is not None:
             return cached
     with (
@@ -396,13 +407,13 @@ async def remote_fabric(name: str, request: Request, refresh: bool = False) -> F
         )
     if payload.get("fabric") is None:
         # Not available now: keep a good cached tree and say why it may be stale.
-        cached = await asyncio.to_thread(_cached_fabric, cache, key)
+        cached = await asyncio.to_thread(_cached_fabric, cache, key, crab_version)
         if cached is not None:
             return cached.model_copy(update={"note": payload.get("note")})
         return _fabric_answer(
             payload, datetime.now(timezone.utc).isoformat(timespec="seconds"), False
         )
-    fetched_at = await asyncio.to_thread(_store_fabric, cache, key, payload)
+    fetched_at = await asyncio.to_thread(_store_fabric, cache, key, payload, crab_version)
     return _fabric_answer(payload, fetched_at, from_cache=False)
 
 

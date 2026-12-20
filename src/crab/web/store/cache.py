@@ -38,11 +38,13 @@ class LocalCache:
     def _path(self, scope: str, key: str) -> Path:
         return self._settings.cache_dir / scope / f"{_safe_key(key)}.json"
 
-    def write(self, scope: str, key: str, payload: dict[str, Any]) -> None:
+    def write(self, scope: str, key: str, payload: dict[str, Any], **extra: Any) -> None:
+        """Write the entry: `fetched_at` and `data`, plus any `extra` fields the caller reads back."""
         path = self._path(scope, key)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"fetched_at": _now(), "data": payload}, indent=2))
+        entry = {"fetched_at": _now(), "data": payload, **extra}
+        tmp.write_text(json.dumps(entry, indent=2))
         tmp.replace(path)  # atomic
 
     def read(self, scope: str, key: str) -> dict[str, Any] | None:

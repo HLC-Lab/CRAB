@@ -45,6 +45,8 @@ its notes live in the tag and the GitHub release.
   error, not a warning.
 - `crab run` refusing a strict layout it cannot meet ends with that message and exit status 1, not a
   Python traceback.
+- The dashboard no longer shows a cluster's saved switch tree after the cluster's CRAB was upgraded:
+  the saved copy is only used for the CRAB version that wrote it.
 
 ## [1.8.0] - 2026-12-18
 
