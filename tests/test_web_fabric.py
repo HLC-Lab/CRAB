@@ -220,6 +220,43 @@ def test_fabric_cache_entry_without_a_version_is_a_miss_once_the_cluster_reports
     assert len(transport.fabric_calls(state=False)) == 1
 
 
+def _info_with_digest(digest: str | None) -> str:
+    preset: dict = {"name": "cluster-a", "description": "x"}
+    if digest is not None:
+        preset["fabric_digest"] = digest
+    return json.dumps({"schema": 2, "crab_version": "1.8.0", "presets": [preset]})
+
+
+def test_fabric_cache_is_a_miss_once_the_preset_description_changed(tmp_path: Path):
+    transport = FabricTransport()
+    transport.info = _info_with_digest("aaa")
+    with _client(tmp_path, transport) as client:
+        _connected(client)
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is False
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is True
+
+        # The preset gained or changed its documented network: the next connect reports a new digest.
+        transport.info = _info_with_digest("bbb")
+        assert client.post("/api/remotes/cluster-a/connect").status_code == 200
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is False
+        # The rewrite carries the new digest: a hit again.
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is True
+    assert len(transport.fabric_calls(state=False)) == 2
+
+
+def test_fabric_cache_written_before_the_digest_existed_is_a_miss(tmp_path: Path):
+    transport = FabricTransport()
+    transport.info = _info_with_digest(None)
+    with _client(tmp_path, transport) as client:
+        _connected(client)
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is False
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is True
+        # The cluster now reports a documented network: the old entry has no digest.
+        transport.info = _info_with_digest("aaa")
+        client.post("/api/remotes/cluster-a/connect")
+        assert client.get("/api/remotes/cluster-a/fabric").json()["from_cache"] is False
+
+
 def test_fabric_cache_key_includes_the_preset(tmp_path: Path):
     transport = FabricTransport()
     with _client(tmp_path, transport) as client:

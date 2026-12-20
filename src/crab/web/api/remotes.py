@@ -145,6 +145,7 @@ async def connect_remote(name: str, request: Request, body: ConnectRequest | Non
         # closed, so the cluster is not left listed as connected while nothing works.
         result = await _check_crab(manager, name, transport, profile)
     manager.set_crab_version(name, (result.info or {}).get("crab_version"))
+    manager.set_fabric_digests(name, result.info)
     return {
         "connected": True,
         "info": result.info,
@@ -333,19 +334,26 @@ def _fabric_answer(payload: dict[str, Any], cached_at: str, from_cache: bool) ->
 
 
 def _cached_fabric(
-    cache: LocalCache, key: str, crab_version: str | None = None
+    cache: LocalCache,
+    key: str,
+    crab_version: str | None = None,
+    fabric_digest: str | None = None,
 ) -> FabricAnswer | None:
     """The cached static fabric as an answer, or None unless the entry is whole and usable.
 
     A missing, corrupt, non-object, schema-mismatched, `fetched_at`-less or model-failing entry
     (or one that holds no fabric) is a miss: the caller fetches live and rewrites it. So is an
     entry written by another CRAB version than the one the cluster runs now (`crab_version`), as an
-    upgrade may change the tree the cluster reports.
+    upgrade may change the tree the cluster reports. And so is one built from another description
+    of the preset (`fabric_digest`: its `fabric_physical`, `topology` and other fabric parts), which
+    includes an entry written before the digest existed.
     """
     entry = cache.read(_FABRIC_CACHE_SCOPE, key)
     if not isinstance(entry, dict):
         return None
     if entry.get("crab_version") != crab_version:
+        return None
+    if entry.get("fabric_digest") != fabric_digest:
         return None
     data, fetched_at = entry.get("data"), entry.get("fetched_at")
     if not isinstance(data, dict) or not isinstance(fetched_at, str):
@@ -359,12 +367,22 @@ def _cached_fabric(
 
 
 def _store_fabric(
-    cache: LocalCache, key: str, payload: dict[str, Any], crab_version: str | None = None
+    cache: LocalCache,
+    key: str,
+    payload: dict[str, Any],
+    crab_version: str | None = None,
+    fabric_digest: str | None = None,
 ) -> str:
     """Write the static fabric to the cache with the cluster's CRAB version; return the time it
     was fetched (ISO UTC)."""
     try:
-        cache.write(_FABRIC_CACHE_SCOPE, key, payload, crab_version=crab_version)
+        cache.write(
+            _FABRIC_CACHE_SCOPE,
+            key,
+            payload,
+            crab_version=crab_version,
+            fabric_digest=fabric_digest,
+        )
     except OSError:
         logger.warning("Could not cache the fabric of '%s'.", key)
     else:
@@ -388,9 +406,11 @@ async def remote_fabric(name: str, request: Request, refresh: bool = False) -> F
     transport = _live_transport(name, request)
     cache = LocalCache(request.app.state.settings)
     key = f"{name}@{profile.preset or ''}"
-    crab_version = _manager(request).crab_version(name)
+    manager = _manager(request)
+    crab_version = manager.crab_version(name)
+    digest = manager.fabric_digest(name, profile.preset)
     if not refresh:
-        cached = await asyncio.to_thread(_cached_fabric, cache, key, crab_version)
+        cached = await asyncio.to_thread(_cached_fabric, cache, key, crab_version, digest)
         if cached is not None:
             return cached
     with (
@@ -407,13 +427,13 @@ async def remote_fabric(name: str, request: Request, refresh: bool = False) -> F
         )
     if payload.get("fabric") is None:
         # Not available now: keep a good cached tree and say why it may be stale.
-        cached = await asyncio.to_thread(_cached_fabric, cache, key, crab_version)
+        cached = await asyncio.to_thread(_cached_fabric, cache, key, crab_version, digest)
         if cached is not None:
             return cached.model_copy(update={"note": payload.get("note")})
         return _fabric_answer(
             payload, datetime.now(timezone.utc).isoformat(timespec="seconds"), False
         )
-    fetched_at = await asyncio.to_thread(_store_fabric, cache, key, payload, crab_version)
+    fetched_at = await asyncio.to_thread(_store_fabric, cache, key, payload, crab_version, digest)
     return _fabric_answer(payload, fetched_at, from_cache=False)
 
 

@@ -64,6 +64,7 @@ def _note_version(request: Request, name: str, result: DetectResult) -> None:
     manager = getattr(request.app.state, "manager", None)
     if manager is not None:
         manager.set_crab_version(name, (result.info or {}).get("crab_version"))
+        manager.set_fabric_digests(name, result.info)
 
 
 @router.post("/{name}/bootstrap/plan")

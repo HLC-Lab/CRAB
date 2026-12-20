@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import getpass
 import glob
+import hashlib
 import importlib.util
 import json
 import os
@@ -118,6 +119,25 @@ def _error_text(error: Exception) -> str:
     return str(error.args[0]) if isinstance(error, KeyError) and error.args else str(error)
 
 
+def _fabric_digest(settings: ExecutionSettings) -> str | None:
+    """A short digest of the preset parts that shape `crab fabric`, or None when it has none.
+
+    A client that caches the fabric compares it to see that the preset's description changed
+    (a new `fabric_physical`, another `topology`, other switch names) without running the verb.
+    """
+    parts = (
+        settings.topology,
+        settings.switches,
+        settings.fabric_levels,
+        settings.fabric_hint,
+        settings.fabric_torus_dims,
+        settings.fabric_physical,
+    )
+    if all(part is None for part in parts):
+        return None
+    return hashlib.sha256(repr(parts).encode()).hexdigest()[:16]
+
+
 def _notes(body: Any) -> list[str]:
     """The string items of a preset's `notes` (anything else is dropped)."""
     notes = body.get("notes", []) if isinstance(body, dict) else []
@@ -156,6 +176,9 @@ def gather_info(crab_root: Path | None = None) -> dict[str, Any]:
                 entry["scheduler"] = settings.scheduler
                 entry["launcher"] = settings.launcher
                 entry["hosts"] = [host.name for host in settings.hosts]
+                digest = _fabric_digest(settings)
+                if digest is not None:
+                    entry["fabric_digest"] = digest
             presets.append(entry)
     except (OSError, ValueError) as exc:
         presets = []
