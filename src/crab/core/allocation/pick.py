@@ -27,6 +27,7 @@ from crab.core.allocation.layout import (
     resolve,
     uses_switch_facts,
 )
+from crab.core.allocation.node_facts import NodeFactsHidden
 from crab.core.allocation.topology import (
     TopologyFacts,
     facts_from_switch_map,
@@ -36,6 +37,10 @@ from crab.core.execution.settings import ExecutionSettings
 from crab.log import CrabLogger
 
 _UNUSABLE_READ = "could not read the cluster's nodes (sinfo):"
+_NODES_HIDDEN = (
+    "This cluster hides node details from users (Slurm PrivateData=nodes), so CRAB "
+    "cannot pick nodes before the run."
+)
 
 
 @dataclass(frozen=True)
@@ -172,8 +177,8 @@ def pick_layout_nodes(
     The switch facts come from the scheduler's `topology_text()` when it has any, else from the
     preset's `switches` map. The candidates are the scheduler's usable nodes limited to the
     hosts those facts know, in the scheduler's order (idle first). A layout with switch labels
-    and no facts, or a cluster whose nodes cannot be read, gives an unmet pick whose reasons
-    say why.
+    and no facts, or a cluster whose nodes cannot be read (or are hidden from users by
+    `PrivateData=nodes`), gives an unmet pick whose reasons say why.
 
     Idle nodes alone are tried first, so the job can start at once. When they cannot meet the
     layout, the scheduler's per-node end times pick the placement that frees first: the smallest
@@ -212,6 +217,8 @@ def pick_layout_nodes(
     if not (with_labels and facts is None):
         try:
             usable = scheduler.usable_nodes(partition_from(global_options))
+        except NodeFactsHidden:
+            return _unmet(layout, facts=source, reason=_NODES_HIDDEN, unavailable=_NODES_HIDDEN)
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             note = f"{_UNUSABLE_READ} {error}"
             return _unmet(layout, facts=source, reason=note, unavailable=note)

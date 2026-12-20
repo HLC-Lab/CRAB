@@ -27,6 +27,7 @@ from crab.core.execution.probe_gpu_links import parse_topo_matrix
 from crab.core.execution.probe_topology import build_topology
 from crab.core.execution.scheduler import slurm
 from crab.core.execution.settings import ExecutionSettings, from_preset
+from fabric_synth import SHAPES, HiddenRunner, OwnJob
 from test_node_detail import (
     EARLIER,
     GPU_GRES,
@@ -445,10 +446,25 @@ def fixture_payloads(root: Path) -> dict[str, dict[str, Any]]:
     node_cpu = contract.gather_node_detail(
         "cpu0001", runner=cpu_runner, user="alice", data_dir=root / "cpu", now=lambda: FIXED_NOW
     )
-    return {"node-live": node_live, "node-nvswitch": node_nvswitch, "node-cpu": node_cpu}
+    hidden = contract.gather_node_detail(
+        "node0001",
+        runner=HiddenRunner(
+            SHAPES["hidden7k"], own_jobs=[OwnJob("1000001", "crab_osu", "node[0001-0002]")]
+        ),
+        user="alice",
+        data_dir=root / "hidden",
+        timed_runner=Srun((PROBE_FIXTURES / "four_gpu_six_nic_infiniband_h100.json").read_text()),
+        now=lambda: FIXED_NOW,
+    )
+    return {
+        "node-live": node_live,
+        "node-nvswitch": node_nvswitch,
+        "node-cpu": node_cpu,
+        "node-hidden": hidden,
+    }
 
 
-@pytest.mark.parametrize("name", ["node-live", "node-nvswitch", "node-cpu"])
+@pytest.mark.parametrize("name", ["node-live", "node-nvswitch", "node-cpu", "node-hidden"])
 def test_the_committed_fixtures_match_fresh_output(name: str, tmp_path: Path) -> None:
     fresh = fixture_payloads(tmp_path)[name]
     path = WEB_FIXTURES / f"{name}.json"
@@ -470,3 +486,13 @@ def test_the_fixtures_cover_the_three_cases_the_node_view_draws() -> None:
         len(nvswitch["probe"]["gpus"]) == 8 and nvswitch["probe"]["gpu_links"]["gpus"][7] == "GPU7"
     )
     assert cpu["probe"] is None and cpu["profile"]["gpus"] == 0 and cpu["sources"]["probe"] is None
+
+
+def test_the_hidden_fixture_is_a_node_whose_facts_come_from_the_probe_in_its_own_job() -> None:
+    hidden = json.loads((WEB_FIXTURES / "node-hidden.json").read_text(encoding="utf-8"))
+
+    assert hidden["node_facts"] == "hidden" and hidden["state"] == "allocated"
+    assert hidden["sources"] == {"profile": "probe-live", "probe": "probe-live"}
+    assert hidden["profile"]["gpus"] == 4 and hidden["profile"]["gpu_type"] == "h100"
+    assert hidden["profile"]["partitions"] == [] and hidden["job"]["id"] == "1000001"
+    assert len(hidden["probe"]["gpu_links"]["gpus"]) == 4

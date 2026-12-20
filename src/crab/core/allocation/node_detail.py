@@ -7,6 +7,10 @@ cached probe of that node, else the newest cached probe of another node with the
 profile. It never submits a job. Every part says where it came from (`sources`) and the probe
 says when it was taken (`probed_at`); a fallback says why in `notes`.
 
+A cluster can hide node details from users (Slurm `PrivateData=nodes`: `sinfo` is refused). The
+profile then comes from the probe, and only a node with the user's own running job (or a cached
+probe) can be described; the answer says so in `node_facts` and `notes`.
+
 This module holds the assembly and the probe cache; the commands run through the injected
 scheduler (`NodeScheduler`) or runner, so it does no IO of its own besides the cache files.
 The cache is `<data root>/probes/<host>.json`, one file per node:
@@ -29,7 +33,12 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from crab.core.allocation.hostlist import expand_hostlist
-from crab.core.allocation.node_facts import SINFO_FIELDS, parse_sinfo_facts, state_bucket
+from crab.core.allocation.node_facts import (
+    SINFO_FIELDS,
+    NodeFactsHidden,
+    parse_sinfo_facts,
+    state_bucket,
+)
 
 NODE_DETAIL_VERSION = 1
 CACHE_VERSION = 1
@@ -48,6 +57,11 @@ _IPV4 = re.compile(r"[0-9]+(\.[0-9]+){3}")
 # Names a local preset uses for the machine CRAB runs on.
 _LOOPBACK = ("localhost", "127.0.0.1", "::1")
 _ERROR_TAIL_CHARS = 200
+
+# `node_facts` value of an answer on a cluster that hides node details from users.
+NODE_FACTS_HIDDEN = "hidden"
+_HIDDEN = "This cluster hides node details from users"
+_NO_JOB, _NO_USER, _NO_SQUEUE = "no-job", "no-user", "squeue"
 
 
 def valid_host(host: str) -> bool:
@@ -259,7 +273,9 @@ def find_profile_probe(data_root: Path, key: str, exclude_host: str) -> CachedPr
 class NodeScheduler(Protocol):
     """What the Slurm path needs from the scheduler (`SlurmScheduler` has all three)."""
 
-    def node_line(self, host: str) -> str | None: ...
+    def node_line(self, host: str) -> str | None:
+        """The sinfo text of the node, None when unreadable; `NodeFactsHidden` when denied."""
+        ...
 
     def own_job_on(self, host: str, user: str) -> NodeJob | None: ...
 
@@ -268,6 +284,26 @@ class NodeScheduler(Protocol):
 
 def _unavailable(host: str, reason: str, schema: int) -> dict[str, Any]:
     return _answer(schema, host, False, notes=[reason])
+
+
+def _skip_reason(host: str, why: str) -> str:
+    """Why no live probe runs on the node, in the words of the visible-facts answer."""
+    if why == _NO_USER:
+        return f"The login name is unknown, cannot look for your job on {host}."
+    if why == _NO_SQUEUE:
+        return f"squeue failed, cannot look for your job on {host}."
+    return f"You have no running job on {host}, so there is no live probe."
+
+
+def _own_job(scheduler: NodeScheduler, host: str, user: str) -> tuple[NodeJob | None, str]:
+    """The user's running job on the node, or None with why: no job, no login name, squeue failed."""
+    if not user:
+        return None, _NO_USER
+    try:
+        job = scheduler.own_job_on(host, user)
+    except (OSError, subprocess.SubprocessError):
+        return None, _NO_SQUEUE
+    return (job, "") if job is not None else (None, _NO_JOB)
 
 
 def _answer(
@@ -284,8 +320,9 @@ def _answer(
     probe_source: str | None = None,
     probed_at: str | None = None,
     notes: list[str] | None = None,
+    node_facts: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    answer: dict[str, Any] = {
         "schema": schema,
         "node_detail_version": NODE_DETAIL_VERSION,
         "host": host,
@@ -299,6 +336,9 @@ def _answer(
         "probed_at": probed_at,
         "notes": notes if notes is not None else [],
     }
+    if node_facts is not None:
+        answer["node_facts"] = node_facts
+    return answer
 
 
 def _error_reason(error: Exception, timeout: float) -> str:
@@ -402,23 +442,23 @@ def slurm_node_detail(
 
     The live probe runs `crab probe --json` through the user's own running job on the node
     (`srun --overlap`); without such a job, or when it fails, the cached probe stands in.
-    Never raises on a scheduler or probe failure.
+    Never raises on a scheduler or probe failure. When the scheduler says the site hides node
+    details (`NodeFactsHidden`) the answer comes from a probe alone and carries
+    ``node_facts: "hidden"``.
     """
-    text = scheduler.node_line(host)
+    try:
+        text = scheduler.node_line(host)
+    except NodeFactsHidden:
+        return _hidden_node_detail(
+            host, scheduler, data_root, topology, taken_at, schema, user, timeout
+        )
     if text is None:
         return _unavailable(host, f"sinfo is unavailable or failed for node {host}.", schema)
     line = parse_node_line(host, text)
     if line is None:
         return _unavailable(host, f"Slurm has no node named {host}.", schema)
-    job: NodeJob | None = None
-    skip_reason = f"You have no running job on {host}, so there is no live probe."
-    if not user:
-        skip_reason = f"The login name is unknown, cannot look for your job on {host}."
-    else:
-        try:
-            job = scheduler.own_job_on(host, user)
-        except (OSError, subprocess.SubprocessError):
-            skip_reason = f"squeue failed, cannot look for your job on {host}."
+    job, why = _own_job(scheduler, host, user)
+    skip_reason = _skip_reason(host, why)
     run_live: Callable[[], str] | None = None
     if job is not None:
         run_live = partial(scheduler.probe_via_job, job.id, host, PROBE_ARGV, timeout)
@@ -445,6 +485,141 @@ def slurm_node_detail(
         probe_source=probed.source,
         probed_at=probed.probed_at,
         notes=probed.notes,
+    )
+
+
+def _profile_from_probe(node: Mapping[str, Any]) -> dict[str, Any]:
+    """The profile of a node as its probe shows it (logical CPUs, memory, GPUs); None where unknown.
+
+    There is no GRES text, feature or partition: only the scheduler knows them.
+    """
+    cpus: int | None = None
+    cpu = node.get("cpu")
+    if isinstance(cpu, dict):
+        sockets, cores = cpu.get("sockets"), cpu.get("cores_per_socket")
+        threads = cpu.get("threads_per_core")
+        if _is_count(sockets) and _is_count(cores):
+            cpus = sockets * cores * (threads if _is_count(threads) else 1)
+    memory_mb: int | None = None
+    memory = node.get("memory")
+    if isinstance(memory, dict) and _is_count(memory.get("total_kb")):
+        memory_mb = memory["total_kb"] // 1024
+    gpus = node.get("gpus")
+    return {
+        "cpus": cpus,
+        "memory_mb": memory_mb,
+        "gres": None,
+        "gpus": len(gpus) if isinstance(gpus, list) else 0,
+        "gpu_type": _gpu_type(node.get("gpu_info")),
+        "features": [],
+        "partitions": [],
+    }
+
+
+def _is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _gpu_type(info: Any) -> str | None:
+    """A GPU type in the style of GRES (``h100``) from the first GPU's product name, or None."""
+    if not isinstance(info, list) or not info or not isinstance(info[0], dict):
+        return None
+    name = info[0].get("name")
+    if not isinstance(name, str):
+        return None
+    words = name.split()
+    if words and words[0].upper() in ("NVIDIA", "AMD", "INTEL"):
+        words = words[1:]
+    return "_".join(words).lower() or None
+
+
+def _hidden_node_detail(
+    host: str,
+    scheduler: NodeScheduler,
+    data_root: Path,
+    topology: dict[str, Any] | None,
+    taken_at: str,
+    schema: int,
+    user: str,
+    timeout: float,
+) -> dict[str, Any]:
+    """The node detail on a cluster that hides node details: everything comes from a probe.
+
+    With the user's own running job on the node the live probe runs through it, the state is
+    "allocated" and the profile is the probe's. Without one, the cached probe of this node is
+    all there is; with neither the answer is `available: false`.
+    """
+    job, why = _own_job(scheduler, host, user)
+    if job is None:
+        cached = load_probe(data_root, host)
+        if cached is None:
+            reason = {
+                _NO_USER: f"the login name is unknown, so CRAB cannot look for your job on {host}.",
+                _NO_SQUEUE: f"squeue failed, so CRAB cannot look for your job on {host}.",
+            }.get(why, f"you have no running job on {host} to probe it.")
+            return _answer(
+                schema,
+                host,
+                False,
+                notes=[f"{_HIDDEN}, and {reason}"],
+                node_facts=NODE_FACTS_HIDDEN,
+            )
+        node = cached.probe["node"]
+        notes = [
+            f"{_HIDDEN}: these facts come from a cached probe, taken at {cached.probed_at}.",
+            *_probe_notes(cached.probe),
+        ]
+        return _answer(
+            schema,
+            host,
+            True,
+            profile=_profile_from_probe(node),
+            topology=topology,
+            probe=node,
+            profile_source=SOURCE_CACHE_HOST,
+            probe_source=SOURCE_CACHE_HOST,
+            probed_at=cached.probed_at,
+            notes=notes,
+            node_facts=NODE_FACTS_HIDDEN,
+        )
+    probed = _live_or_cached(
+        data_root,
+        host,
+        None,
+        taken_at,
+        partial(scheduler.probe_via_job, job.id, host, PROBE_ARGV, timeout),
+        _skip_reason(host, why),
+        f"The live probe through your job {job.id}",
+        timeout,
+    )
+    if probed.node is None:
+        return _answer(
+            schema,
+            host,
+            False,
+            state="allocated",
+            job=job,
+            notes=[f"{_HIDDEN}, and the probe in your job gave nothing.", *probed.notes],
+            node_facts=NODE_FACTS_HIDDEN,
+        )
+    if probed.source == SOURCE_LIVE:
+        lead = f"{_HIDDEN}: these facts come from the probe in your job."
+    else:
+        lead = f"{_HIDDEN}: these facts come from a cached probe, taken at {probed.probed_at}."
+    return _answer(
+        schema,
+        host,
+        True,
+        state="allocated",
+        profile=_profile_from_probe(probed.node),
+        job=job,
+        topology=topology,
+        probe=probed.node,
+        profile_source=probed.source,
+        probe_source=probed.source,
+        probed_at=probed.probed_at,
+        notes=[lead, *probed.notes],
+        node_facts=NODE_FACTS_HIDDEN,
     )
 
 

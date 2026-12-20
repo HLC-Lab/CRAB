@@ -13,6 +13,10 @@ None is named after a cluster. Each shape in `SHAPES` is a layout that exists:
   declares `fabric_hint: dragonfly`, which adds the all-to-all global links.
 - `torus`: a 8x8x4 torus of 256 CPU hosts with no switch tree (the topology call prints nothing);
   the preset declares `fabric_hint: torus` and `fabric_torus_dims: [8, 8, 4]`.
+- `hidden7k`: a large production cluster whose Slurm runs with `PrivateData=nodes`: `sinfo` and
+  `scontrol show node` fail for a normal user, only `scontrol show topology` works (3 levels: 161
+  leaves, 90 of 72 hosts, 70 of 16 and one of 12, under 11 level-1 switches (3 of 30 leaves, 7 of
+  10 and one of 1), one top switch; 7 612 hosts). `HiddenRunner` is the command runner for it.
 
 `preset_for(shape)` gives the preset keys a shape's layout hint needs.
 `topology_text(shape)` and `sinfo_text(shape, seed)` return what the two Slurm calls would print.
@@ -26,11 +30,13 @@ shape has cells) fully allocated, and the rest idle, mixed or allocated one leaf
 from __future__ import annotations
 
 import random
+import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cache
 
-from crab.core.allocation.hostlist import compress_hostlist
+from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
 
 DRAINED_SHARE = 0.03
 DOWN_SHARE = 0.01
@@ -89,6 +95,7 @@ class Shape:
     width: int = 0  # 0 means the digits of the total host count
     hint: str = ""
     dims: tuple[int, ...] = ()
+    hidden: bool = False  # Slurm denies node facts to users (PrivateData=nodes)
 
 
 SHAPES: dict[str, Shape] = {
@@ -137,6 +144,17 @@ SHAPES: dict[str, Shape] = {
         width=3,
         hint="torus",
         dims=(8, 8, 4),
+    ),
+    "hidden7k": Shape(
+        name="hidden7k",
+        cells=(
+            Segment(3, 30, 72, 0, "main"),
+            Segment(7, 10, 16, 0, "main"),
+            Segment(1, 1, 12, 0, "main"),
+        ),
+        top=True,
+        topology=True,
+        hidden=True,
     ),
 }
 
@@ -421,3 +439,77 @@ def _pending_line(rng: random.Random, number: int, segment: Segment, hosts: list
         _gres(segment),
     )
     return "|".join(fields)
+
+
+DENIED_STDERR = "slurm_load_node: Access/permission denied"
+"""What `sinfo` and `scontrol show node` print on stderr when PrivateData hides the nodes."""
+
+
+def denied(cmd: Sequence[str]) -> subprocess.CalledProcessError:
+    """The failure of a Slurm node call on a cluster that hides nodes: no stdout, stderr text, exit 1."""
+    return subprocess.CalledProcessError(1, list(cmd), output="", stderr=DENIED_STDERR)
+
+
+@dataclass(frozen=True)
+class OwnJob:
+    """A running job of the current user on a cluster that shows only the user's own jobs."""
+
+    id: str
+    name: str
+    nodes: str
+
+
+class HiddenRunner:
+    """A Slurm command runner for a shape whose node facts are denied to users.
+
+    `scontrol show topology` answers the shape's tree; `sinfo` and `scontrol show node` fail with
+    `denied`; `squeue` answers only `own_jobs` (a squeue call with `-w HOST` lists the jobs on that
+    host in the `%A|%u|%j` format, any other call in `%A|` + `QUEUE_FORMAT`). Calls are recorded.
+    """
+
+    def __init__(self, shape: Shape, own_jobs: Sequence[OwnJob] = (), user: str = QUEUE_ME) -> None:
+        self.shape = shape
+        self.own_jobs = tuple(own_jobs)
+        self.user = user
+        self.calls: list[list[str]] = []
+
+    def __call__(self, cmd: list[str]) -> str:
+        self.calls.append(list(cmd))
+        if cmd[:3] == ["scontrol", "show", "topology"]:
+            return topology_text(self.shape)
+        if cmd[0] == "sinfo" or cmd[:3] == ["scontrol", "show", "node"]:
+            raise denied(cmd)
+        if cmd[0] == "squeue":
+            return self._squeue(cmd)
+        raise FileNotFoundError(cmd[0])
+
+    def _squeue(self, cmd: list[str]) -> str:
+        if "-w" in cmd:
+            host = cmd[cmd.index("-w") + 1]
+            return "".join(
+                f"{job.id}|{self.user}|{job.name}\n"
+                for job in self.own_jobs
+                if host in expand_hostlist(job.nodes)
+            )
+        return "".join(self._queue_line(job) + "\n" for job in self.own_jobs)
+
+    def _queue_line(self, job: OwnJob) -> str:
+        count = len(expand_hostlist(job.nodes))
+        fields = (
+            job.id,
+            job.id,
+            self.user,
+            job.name,
+            "RUNNING",
+            str(count),
+            job.nodes,
+            "1:00",
+            "1:00:00",
+            "59:00",
+            "None",
+            _iso(QUEUE_NOW),
+            "(null)",
+            "main",
+            "N/A",
+        )
+        return "|".join(fields)

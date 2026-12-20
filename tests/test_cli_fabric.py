@@ -26,7 +26,16 @@ from crab.cli.main import cli_router
 from crab.core.allocation.hostlist import expand_hostlist
 from crab.core.execution.scheduler import slurm
 from crab.core.execution.settings import ExecutionSettings, from_preset
-from fabric_synth import SHAPES, Segment, Shape, preset_for, sinfo_text, topology_text
+from fabric_synth import (
+    SHAPES,
+    HiddenRunner,
+    OwnJob,
+    Segment,
+    Shape,
+    preset_for,
+    sinfo_text,
+    topology_text,
+)
 
 LOADER = "crab.cli.orchestrator.load_environment_config"
 TOPOLOGY_CMD = ["scontrol", "show", "topology"]
@@ -541,6 +550,14 @@ def fixture_payloads() -> dict[str, dict[str, Any]]:
             payloads[f"{name}.state"] = contract.gather_fabric(
                 runner=synth(name), preset=name, state=True, now=lambda: FIXED_NOW
             )
+    hidden = SHAPES["hidden7k"]
+    payloads["hidden7k"] = contract.gather_fabric(runner=HiddenRunner(hidden))
+    payloads["hidden7k.state"] = contract.gather_fabric(
+        runner=HiddenRunner(hidden, own_jobs=[OwnJob("1000001", "crab_osu", "node[0001-0002]")]),
+        state=True,
+        user="alice",
+        now=lambda: FIXED_NOW,
+    )
     return payloads
 
 
@@ -555,6 +572,8 @@ def fixture_payloads() -> dict[str, dict[str, Any]]:
         "dfly.state",
         "torus",
         "torus.state",
+        "hidden7k",
+        "hidden7k.state",
     ],
 )
 def test_the_committed_fixtures_match_fresh_output(name: str) -> None:

@@ -9,6 +9,7 @@ buckets the hosts by state.
 from __future__ import annotations
 
 import re
+import subprocess
 from dataclasses import dataclass
 
 from crab.core.allocation.fabric import NodeProfile
@@ -18,6 +19,9 @@ from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist, na
 STATE_BUCKETS = ("idle", "mixed", "allocated", "reserved", "drained", "down", "off", "other")
 
 SINFO_FIELDS = 7
+
+# What `sinfo` and `scontrol show node` print on stderr when the site's `PrivateData` hides nodes.
+_DENIED_TEXT = "Access/permission denied"
 
 _FLAG_CHARS = "*~#!%$@^-+"
 _PAREN = re.compile(r"\([^)]*\)")
@@ -51,6 +55,24 @@ _BUCKET_BY_NAME = {
     "powering_down": "off",
     "powering_up": "off",
 }
+
+
+class NodeFactsHidden(subprocess.SubprocessError):
+    """The site's Slurm hides node details from users (`PrivateData=nodes`).
+
+    Raised by the scheduler's node reads when the command was refused with "Access/permission
+    denied", so callers can tell it from a missing or failing `sinfo`. It is a `SubprocessError`:
+    a handler that treats every failed command alike still catches it.
+    """
+
+
+def is_denied(error: subprocess.CalledProcessError) -> bool:
+    """Whether a failed `sinfo` or `scontrol show node` was refused by `PrivateData`.
+
+    The only place that reads the denial text: it looks at the command's stderr.
+    """
+    stderr = error.stderr
+    return isinstance(stderr, str) and _DENIED_TEXT in stderr
 
 
 @dataclass(frozen=True)

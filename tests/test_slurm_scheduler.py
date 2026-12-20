@@ -182,7 +182,7 @@ def test_describe_nodes_without_sinfo_carries_a_note():
     }
 
 
-def test_default_runner_calls_check_output_with_stderr_discarded(monkeypatch):
+def test_default_runner_calls_check_output_with_stderr_piped_not_shown(monkeypatch):
     calls: list[tuple[list[str], dict[str, Any]]] = []
 
     def fake_check_output(cmd: list[str], **kwargs: Any) -> str:
@@ -191,7 +191,7 @@ def test_default_runner_calls_check_output_with_stderr_discarded(monkeypatch):
 
     monkeypatch.setattr(subprocess, "check_output", fake_check_output)
     SlurmScheduler(CrabLogger(), "/").cancel("7")
-    assert calls == [(["scancel", "7"], {"text": True, "stderr": subprocess.DEVNULL})]
+    assert calls == [(["scancel", "7"], {"text": True, "stderr": subprocess.PIPE})]
 
 
 class _ArgvRunner:

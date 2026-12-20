@@ -27,6 +27,7 @@ import socket
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -45,13 +46,14 @@ from crab.core.allocation.fabric import (
 )
 from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
 from crab.core.allocation.node_detail import (
+    NODE_FACTS_HIDDEN,
     PROBE_TIMEOUT_S,
     local_node_detail,
     parse_node_line,
     slurm_node_detail,
     valid_host,
 )
-from crab.core.allocation.node_facts import parse_sinfo_facts
+from crab.core.allocation.node_facts import NodeFactsHidden, parse_sinfo_facts
 from crab.core.allocation.queue import parse_squeue, private_data_hides_jobs, queue_to_json
 from crab.core.allocation.topology import (
     TopologyFacts,
@@ -500,19 +502,81 @@ def _local_fabric(settings: ExecutionSettings) -> Fabric:
     return flat_fabric([host.name for host in settings.hosts], profiles)
 
 
-def _slurm_fabric(
-    runner: CommandRunner | None, settings: ExecutionSettings | None
-) -> Fabric | None:
-    """The fabric from `scontrol` and `sinfo`, or None when `sinfo` printed nothing usable.
+@dataclass(frozen=True)
+class _SlurmFabric:
+    """The fabric read from Slurm, or None with the note that says why there is none.
+
+    `node_facts_hidden` is set when the site refuses `sinfo` to users (`PrivateData=nodes`).
+    """
+
+    fabric: Fabric | None
+    node_facts_hidden: bool = False
+    note: str = "sinfo is unavailable or printed no nodes."
+
+
+_HIDDEN_FABRIC_NOTE = (
+    "This cluster hides node details from users (Slurm PrivateData=nodes): the map has the "
+    "switch tree only. Partitions, GPUs and node states are unknown."
+)
+_HIDDEN_NO_TREE_NOTE = (
+    "This cluster hides node details from users (Slurm PrivateData=nodes), and its switch tree "
+    "could not be read either: there is nothing to map."
+)
+_HIDDEN_STATE_NOTE = "Only the nodes of your own jobs have a state: this cluster hides the others."
+_HIDDEN_NO_QUEUE_NOTE = (
+    "This cluster hides node details from users (Slurm PrivateData=nodes), and squeue failed: "
+    "no node state is known."
+)
+
+
+def _slurm_fabric(runner: CommandRunner | None, settings: ExecutionSettings | None) -> _SlurmFabric:
+    """The fabric from `scontrol` and `sinfo`; with no fabric, why.
 
     The switch tree comes from `scontrol`, else from the preset's `switches` map, else the
-    cluster is one flat group with a note.
+    cluster is one flat group with a note. When `sinfo` is refused by the site's `PrivateData`
+    the fabric is the switch tree alone, with one unknown profile.
     """
     scheduler = _slurm_scheduler(runner)
     topology_text = scheduler.topology_text()
-    sinfo_text = scheduler.node_facts_text()
+    try:
+        sinfo_text = scheduler.node_facts_text()
+    except NodeFactsHidden:
+        return _hidden_fabric(topology_text, settings)
     if sinfo_text is None:
-        return None
+        return _SlurmFabric(None)
+    return _SlurmFabric(_fabric_from_texts(topology_text, sinfo_text, settings))
+
+
+def _hidden_fabric(topology_text: str | None, settings: ExecutionSettings | None) -> _SlurmFabric:
+    """The fabric of a cluster that hides node facts: the hosts of the switch tree, no hardware."""
+    facts: TopologyFacts | None = None
+    if topology_text is not None:
+        try:
+            facts = parse_slurm_topology(topology_text)
+        except ValueError:
+            facts = None
+    if facts is None or not facts.chains:
+        return _SlurmFabric(None, True, _HIDDEN_NO_TREE_NOTE)
+    unknown = NodeProfile(
+        id="p0",
+        hosts=compress_hostlist(facts.chains),
+        cpus=None,
+        memory_mb=None,
+        gpus=0,
+        gpu_type=None,
+        features=(),
+        partitions=(),
+        source="unknown",
+    )
+    level_names = settings.fabric_levels if settings is not None else None
+    fabric = fabric_from_facts(facts, (unknown,), level_names, notes=[_HIDDEN_FABRIC_NOTE])
+    return _SlurmFabric(fabric, True)
+
+
+def _fabric_from_texts(
+    topology_text: str | None, sinfo_text: str, settings: ExecutionSettings | None
+) -> Fabric | None:
+    """The fabric from the two Slurm texts, or None when `sinfo` printed no node."""
     profiles = parse_sinfo_facts(sinfo_text).profiles
     if not profiles:
         return None
@@ -542,12 +606,40 @@ def _slurm_fabric(
     return flat_fabric([], profiles, notes)  # the profiles hold every host
 
 
+def _hidden_state(
+    scheduler: SlurmScheduler, user: str, now: Callable[[], datetime] | None
+) -> dict[str, Any]:
+    """The node states of a cluster that hides them: only the nodes of the user's own jobs.
+
+    Those nodes are "allocated"; every other host is absent (unknown). The answer is partial.
+    """
+    jobs = scheduler.own_running_jobs(user) if user else None
+    if jobs is None:
+        return _fabric_unavailable(_HIDDEN_NO_QUEUE_NOTE)
+    busy: list[str] = []
+    for job in jobs:
+        try:
+            busy.extend(expand_hostlist(job.nodes))
+        except ValueError:
+            continue
+    return {
+        "schema": CONTRACT_SCHEMA,
+        "fabric_version": FABRIC_VERSION,
+        "states": {"allocated": compress_hostlist(busy)} if busy else {},
+        "taken_at": _taken_at(now),
+        "partial": True,
+        "node_facts": NODE_FACTS_HIDDEN,
+        "note": _HIDDEN_STATE_NOTE,
+    }
+
+
 def gather_fabric(
     runner: CommandRunner | None = None,
     preset: str | None = None,
     crab_root: Path | None = None,
     state: bool = False,
     now: Callable[[], datetime] | None = None,
+    user: str | None = None,
 ) -> dict[str, Any]:
     """The cluster's switch tree and node profiles, or (`state`) its node states.
 
@@ -563,6 +655,14 @@ def gather_fabric(
     With `state` the answer is ``{"schema", "fabric_version", "states", "taken_at"}``: one
     ``sinfo`` call, a compressed hostlist per state bucket (empty buckets absent) and the time
     from `now` (UTC, seconds). A local preset has no states: ``states`` is empty, with a note.
+
+    A cluster can hide node details from users (Slurm ``PrivateData=nodes``: ``sinfo`` is refused
+    with "Access/permission denied"). The static answer is then built from ``scontrol show
+    topology`` alone: every host has one unknown profile (no partition, GPUs or hardware), the
+    answer carries ``"node_facts": "hidden"`` and a note, and when the tree is unreadable too it
+    is ``available: false`` with a note naming both causes. The ``state`` answer then lists only
+    the nodes of `user`'s own running jobs (login user by default) as "allocated", with
+    ``"partial": true``, ``"node_facts": "hidden"`` and a note.
 
     A preset that is unknown or does not parse gives ``{"schema", "error"}``.
     """
@@ -583,7 +683,11 @@ def gather_fabric(
                 "taken_at": _taken_at(now),
                 "note": "A local preset has no node state.",
             }
-        sinfo_text = _slurm_scheduler(runner).node_facts_text()
+        scheduler = _slurm_scheduler(runner)
+        try:
+            sinfo_text = scheduler.node_facts_text()
+        except NodeFactsHidden:
+            return _hidden_state(scheduler, user if user is not None else _login_user(), now)
         states = parse_sinfo_facts(sinfo_text).states if sinfo_text is not None else {}
         if not states:
             return _fabric_unavailable("sinfo is unavailable or printed no nodes.")
@@ -595,10 +699,14 @@ def gather_fabric(
         }
 
     scheduler_name = "local" if is_local else "slurm"
+    hidden = False
     if settings is not None and is_local:
         fabric: Fabric | None = _local_fabric(settings)
     else:
-        fabric = _slurm_fabric(runner, settings)
+        read = _slurm_fabric(runner, settings)
+        fabric, hidden = read.fabric, read.node_facts_hidden
+        if fabric is None:
+            return _fabric_unavailable(read.note)
     if fabric is None:
         return _fabric_unavailable("sinfo is unavailable or printed no nodes.")
     if settings is not None:
@@ -606,11 +714,14 @@ def gather_fabric(
             fabric = with_layout_hint(fabric, settings.fabric_hint, settings.fabric_torus_dims)
         except ValueError as exc:
             return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
-    return {
+    answer: dict[str, Any] = {
         "schema": CONTRACT_SCHEMA,
         "scheduler": scheduler_name,
         "fabric": fabric_to_json(fabric),
     }
+    if hidden:
+        answer["node_facts"] = NODE_FACTS_HIDDEN
+    return answer
 
 
 # --------------------------------------------------------------------------- #
@@ -626,7 +737,10 @@ def node_profile_key(host: str, runner: CommandRunner | None = None) -> str | No
 
     Two nodes with the same key are the same hardware: a cached probe of one stands in for the other.
     """
-    text = _slurm_scheduler(runner).node_line(host)
+    try:
+        text = _slurm_scheduler(runner).node_line(host)
+    except NodeFactsHidden:
+        return None
     line = parse_node_line(host, text) if text else None
     return line.profile_key() if line is not None else None
 
@@ -662,6 +776,9 @@ def gather_node_detail(
     `data_dir` is the ``data/`` folder (default: ``<crab_root>/data``); `local_runner` and
     `timed_runner` run the local probe and ``srun``; `this_host` is this machine's name; `user` is
     the login name whose job to look for (default: the login user).
+
+    On a cluster that hides node details from users (Slurm ``PrivateData=nodes``) the answer has
+    ``"node_facts": "hidden"`` and its profile comes from the probe (see `slurm_node_detail`).
 
     A host that is not a plain node name, or a preset that is unknown or does not parse, gives
     ``{"schema", "error"}``.

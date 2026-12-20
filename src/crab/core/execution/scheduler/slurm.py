@@ -14,6 +14,7 @@ from typing import Any
 
 from crab.core.allocation.hostlist import expand_hostlist
 from crab.core.allocation.node_detail import NodeJob
+from crab.core.allocation.node_facts import NodeFactsHidden, is_denied
 from crab.core.allocation.queue import SQUEUE_FORMAT, QueueJob, parse_squeue
 from crab.core.execution.scheduler.base import CancelResult, JobStatus, worker_command
 from crab.log import CrabLogger
@@ -39,7 +40,9 @@ _UNUSABLE_PREFIXES = ("down", "drain", "drng", "fail", "maint", "resv", "unk", "
 
 
 def _default_runner(cmd: list[str]) -> str:
-    return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL)
+    # stderr is piped, not shown: a failed call carries it in the error, which is how a refusal by
+    # the site's PrivateData (`Access/permission denied`) is told from any other failure.
+    return subprocess.check_output(cmd, text=True, stderr=subprocess.PIPE)
 
 
 def _default_timed_runner(cmd: list[str], timeout: float) -> str:
@@ -85,7 +88,9 @@ class SlurmScheduler:
             reads it). The script sources `<sys.prefix>/bin/activate` when the running
             interpreter is a venv's and that file exists.
         runner: runs the status, cancel and node-description commands (`squeue`, `sacct`,
-            `scancel`, `sinfo`) and returns stdout; defaults to a real subprocess call.
+            `scancel`, `sinfo`) and returns stdout; defaults to a real subprocess call. On a
+            non-zero exit it raises `CalledProcessError` with the command's stderr, so a node
+            read can tell a permission denial from any other failure.
         timed_runner: runs the one command with a time limit (`srun` for a node probe) and
             returns stdout; defaults to a real subprocess call.
     """
@@ -314,14 +319,31 @@ class SlurmScheduler:
             return None
         return text if text.strip() else None
 
+    def _run_node_read(self, command: list[str]) -> str:
+        """Run a `sinfo` node read; a refusal by the site's `PrivateData` raises `NodeFactsHidden`."""
+        try:
+            return self._run(command)
+        except subprocess.CalledProcessError as error:
+            if is_denied(error):
+                raise NodeFactsHidden(
+                    "Slurm hides node details from users (PrivateData=nodes)"
+                ) from error
+            raise
+
     def node_facts_text(self) -> str | None:
         """Node hardware and state from one grouped `sinfo` call, or None when unreadable.
 
         The columns are `%N|%f|%G|%c|%m|%P|%T` (hostlist, features, GRES, CPUs, memory,
         partition, state). A missing `sinfo`, a non-zero exit or empty output gives None.
+
+        Raises:
+            NodeFactsHidden: the site refused the call ("Access/permission denied"): it hides
+                node details from users, which is not the same as a broken `sinfo`.
         """
         try:
-            text = self._run(["sinfo", "-h", "-o", _NODE_FACTS_FORMAT])
+            text = self._run_node_read(["sinfo", "-h", "-o", _NODE_FACTS_FORMAT])
+        except NodeFactsHidden:
+            raise
         except (OSError, subprocess.SubprocessError):
             return None
         return text if text.strip() else None
@@ -348,9 +370,14 @@ class SlurmScheduler:
 
         One line per partition the node is in. An unknown node prints nothing (that is ``""``);
         a missing `sinfo` or a non-zero exit gives None.
+
+        Raises:
+            NodeFactsHidden: the site refused the call ("Access/permission denied").
         """
         try:
-            return self._run(["sinfo", "-N", "-n", host, "-h", "-o", _NODE_FACTS_FORMAT])
+            return self._run_node_read(["sinfo", "-N", "-n", host, "-h", "-o", _NODE_FACTS_FORMAT])
+        except NodeFactsHidden:
+            raise
         except (OSError, subprocess.SubprocessError):
             return None
 
@@ -547,13 +574,14 @@ class SlurmScheduler:
             partition: limits the listing to one partition; None asks every partition.
 
         Raises:
+            NodeFactsHidden: the site refused the call ("Access/permission denied").
             OSError, subprocess.SubprocessError: `sinfo` is missing or exits non-zero; the caller
                 decides whether that is fatal (the pre-submit pick falls back to a note).
         """
         command = ["sinfo", "-h", "-N", "-o", "%N|%t"]
         if partition:
             command += ["-p", partition]
-        output = self._run(command)
+        output = self._run_node_read(command)
 
         seen: set[str] = set()
         ranked: list[tuple[int, int, str, str]] = []
