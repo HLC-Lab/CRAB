@@ -789,21 +789,18 @@ export function layoutNode(model: NodeModel): NodeLayout {
   /** The width of a group's GPU boxes side by side; a group without GPUs has none. */
   const sizeOf = (g: Group) =>
     g.gpus.length > 0 ? g.gpus.length * GW + (g.gpus.length - 1) * GG : 0;
-  const nicsOfCol = (c: number) =>
-    order.filter((g) => g.col === c).flatMap((g) => g.nics.map((i) => model.nics[i]));
   const fits = () => {
     for (let c = 0; c < n; c += 1) {
       const gs = order.filter((g) => g.col === c && g.gpus.length > 0);
       if (gs.length > 0 && gs.reduce((a, g) => a + sizeOf(g), 0) + (gs.length + 1) * 24 > colW) {
         return false;
       }
-      const ns = nicsOfCol(c);
-      if (
-        ns.length > 0 &&
-        ns.reduce((a, c2) => a + nicWidth(c2), 0) + (ns.length + 1) * NIC_GAP > colW
-      ) {
-        return false;
-      }
+    }
+    // The NIC row is packed across the whole chassis, not column by column: a node whose cards
+    // crowd one NUMA domain (three cards under one socket half) still shows every line whole.
+    if (model.nics.length > 0) {
+      const total = model.nics.reduce((a, c2) => a + nicWidth(c2), 0);
+      if (total + (model.nics.length + 1) * NIC_GAP > AX1 - AX0) return false;
     }
     return true;
   };
@@ -860,12 +857,12 @@ export function layoutNode(model: NodeModel): NodeLayout {
   // them, half on the left and half on the right, so a lone card's dotted line to its NUMA box
   // runs down outside every GPU. A column with no GPU spreads its cards evenly.
   const nicSpace = new Map<number, { side: "left" | "right"; space: number }>();
+  const slots: { i: number; w: number; want: number; side: "left" | "right" | null }[] = [];
   for (let c = 0; c < n; c += 1) {
     const gpuGroups = order.filter((g) => g.col === c && g.gpus.length > 0);
     const lone = order.filter((g) => g.col === c && g.gpus.length === 0).flatMap((g) => g.nics);
     const L = cols[c].x;
     const R = L + colW;
-    const slots: { i: number; w: number; want: number; side: "left" | "right" | null }[] = [];
     const wOf = (i: number) => nicWidth(model.nics[i]);
     if (gpuGroups.length === 0) {
       const free = colW - lone.reduce((a, i) => a + wOf(i), 0);
@@ -900,28 +897,41 @@ export function layoutNode(model: NodeModel): NodeLayout {
       }
       slots.push(...placed);
     }
-    // Pack the row: keep each card near where it wants to be, in order, `NIC_GAP` apart, inside
-    // the column.
-    const xs = slots.map((s) => s.want);
-    for (let k = 0; k < slots.length; k += 1) {
-      xs[k] = Math.max(xs[k], k === 0 ? L : xs[k - 1] + slots[k - 1].w + NIC_GAP);
-    }
-    for (let k = slots.length - 1; k >= 0; k -= 1) {
-      xs[k] = Math.min(
-        xs[k],
-        k === slots.length - 1 ? R - slots[k].w : xs[k + 1] - NIC_GAP - slots[k].w,
-      );
-    }
-    for (let k = 0; k < slots.length; k += 1) {
-      xs[k] = Math.max(xs[k], k === 0 ? L : xs[k - 1] + slots[k - 1].w + NIC_GAP);
+  }
+  // Pack the row across the chassis: keep each card near where it wants to be, in order,
+  // `NIC_GAP` apart. A column with more cards than it has room for pushes its neighbours aside.
+  {
+    // Cards that cannot all sit where they want to merge into a run, and the run is centred on
+    // the mean of its cards' wishes (then kept inside the chassis).
+    const runs: { first: number; count: number; q: number; w: number; x: number }[] = [];
+    slots.forEach((s, k) => {
+      let run = { first: k, count: 1, q: s.want, w: s.w, x: 0 };
+      for (;;) {
+        run.x = Math.min(Math.max(run.q / run.count, AX0), AX1 - run.w);
+        const prev = runs[runs.length - 1];
+        if (prev === undefined || prev.x + prev.w + NIC_GAP <= run.x) break;
+        prev.q += run.q - run.count * (prev.w + NIC_GAP);
+        prev.count += run.count;
+        prev.w += NIC_GAP + run.w;
+        run = runs.pop()!;
+      }
+      runs.push(run);
+    });
+    const xs: number[] = [];
+    for (const run of runs) {
+      let x = run.x;
+      for (let k = run.first; k < run.first + run.count; k += 1) {
+        xs[k] = x;
+        x += slots[k].w + NIC_GAP;
+      }
     }
     slots.forEach((s, k) => {
       nicBoxes[s.i] = { id: `nic${s.i}`, index: s.i, x: xs[k], y: 0, w: s.w, h: NH };
       if (s.side === "left") {
-        const prevEnd = k === 0 ? L : xs[k - 1] + slots[k - 1].w;
+        const prevEnd = k === 0 ? AX0 : xs[k - 1] + slots[k - 1].w;
         nicSpace.set(s.i, { side: "left", space: xs[k] - prevEnd });
       } else if (s.side === "right") {
-        const nextStart = k === slots.length - 1 ? R : xs[k + 1];
+        const nextStart = k === slots.length - 1 ? AX1 : xs[k + 1];
         nicSpace.set(s.i, { side: "right", space: nextStart - (xs[k] + s.w) });
       }
     });

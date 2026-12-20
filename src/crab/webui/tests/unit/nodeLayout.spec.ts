@@ -29,6 +29,8 @@ function fixture(name: string): NodeDetailAnswer {
 const LIVE = fixture("node-live.json");
 const SWITCH = fixture("node-nvswitch.json");
 const CPU = fixture("node-cpu.json");
+/** Four H100 and six NICs (four InfiniBand on a GPU's switch, one Ethernet, one 40 Gb/s port). */
+const HIDDEN = fixture("node-hidden.json");
 
 /** Every box that must not overlap another: parts only, not labels or wires. */
 function partBoxes(layout: NodeLayout) {
@@ -275,6 +277,7 @@ describe("the boxes use the room they have (the drawer is 1000 units wide)", () 
     ["node-live", LIVE],
     ["node-nvswitch", SWITCH],
     ["node-cpu", CPU],
+    ["node-hidden (four GPUs, six NICs)", HIDDEN],
     ["a CPU-only node with four NICs", cpuOnly],
   ];
 
