@@ -44,7 +44,7 @@ LOADER = "crab.cli.orchestrator.load_environment_config"
 WEB_FIXTURES = Path(__file__).resolve().parent.parent / "src/crab/webui/tests/fixtures/fabric"
 FIXED_NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=timezone.utc)
 SINFO_NODE_CMD = ["sinfo", "-N", "-n", "node0001", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"]
-SQUEUE_ME_CMD = ["squeue", "-u", "alice", "-t", "R", "-w", "node0001", "-h", "-o", "%A|%u|%j"]
+SQUEUE_ME_CMD = ["squeue", "-u", "alice", "-t", "R", "-h", "-o", "%A|%u|%j|%N"]
 SRUN_CMD = ["srun", "--overlap", "--jobid", "7001", "-w", "node0001", "-N1", "-n1", *LIVE_ARGV]
 H100_LINE = "node0101|gpu,h100|gpu:h100:8|96|2048000|gpu_part|allocated\n"
 CPU_LINE = "cpu0001|intel|(null)|64|256000|cpu_part|idle\n"
@@ -81,7 +81,7 @@ class Srun:
         return self.answer
 
 
-def gpu_runner(job: str = "7001|alice|crab_osu\n") -> Recorder:
+def gpu_runner(job: str = "7001|alice|crab_osu|node0001\n") -> Recorder:
     return Recorder({tuple(SINFO_NODE_CMD): GPU_LINE, tuple(SQUEUE_ME_CMD): job})
 
 
@@ -427,7 +427,7 @@ def fixture_payloads(root: Path) -> dict[str, dict[str, Any]]:
     nvswitch_runner = Recorder(
         {
             ("sinfo", "-N", "-n", "node0101", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"): H100_LINE,
-            ("squeue", "-u", "alice", "-t", "R", "-w", "node0101", "-h", "-o", "%A|%u|%j"): "",
+            ("squeue", "-u", "alice", "-t", "R", "-h", "-o", "%A|%u|%j|%N"): "",
         }
     )
     node_nvswitch = contract.gather_node_detail(
@@ -440,7 +440,7 @@ def fixture_payloads(root: Path) -> dict[str, dict[str, Any]]:
     cpu_runner = Recorder(
         {
             ("sinfo", "-N", "-n", "cpu0001", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"): CPU_LINE,
-            ("squeue", "-u", "alice", "-t", "R", "-w", "cpu0001", "-h", "-o", "%A|%u|%j"): "",
+            ("squeue", "-u", "alice", "-t", "R", "-h", "-o", "%A|%u|%j|%N"): "",
         }
     )
     node_cpu = contract.gather_node_detail(

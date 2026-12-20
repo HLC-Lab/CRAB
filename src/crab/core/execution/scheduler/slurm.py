@@ -384,19 +384,31 @@ class SlurmScheduler:
     def own_job_on(self, host: str, user: str) -> NodeJob | None:
         """`user`'s first running job on the node, or None when there is none.
 
-        The command is ``squeue -u USER -t R -w HOST -h -o %A|%u|%j`` (job id, user, name; `%A` is
-        the job's own id, also for a job array task). No job, or no readable line, gives None.
+        The command is ``squeue -u USER -t R -h -o %A|%u|%j|%N`` (job id, user, name, nodelist;
+        `%A` is the job's own id, also for a job array task). There is no ``-w HOST``: a site that
+        hides node details answers it with "Access/permission denied", because squeue must load
+        node records to resolve it. Each job's nodelist is expanded here instead, and the first
+        job whose nodes include `host` wins. A line that is not readable, or whose nodelist does
+        not parse, is skipped. No job gives None.
 
         Raises:
             OSError, subprocess.SubprocessError: `squeue` is missing or exits non-zero, so the
                 caller cannot tell whether there is a job.
         """
-        text = self._run(["squeue", "-u", user, "-t", "R", "-w", host, "-h", "-o", "%A|%u|%j"])
+        text = self._run(["squeue", "-u", user, "-t", "R", "-h", "-o", "%A|%u|%j|%N"])
         for line in text.splitlines():
             job_id, _, rest = line.strip().partition("|")
-            user, _, name = rest.partition("|")
-            if job_id and user:
-                return NodeJob(id=job_id, user=user, name=name)
+            job_user, _, rest = rest.partition("|")
+            # The name may hold a bar; the nodelist never does, so it is the last field.
+            name, _, nodes = rest.rpartition("|")
+            if not (job_id and job_user and nodes):
+                continue
+            try:
+                held = expand_hostlist(nodes)
+            except ValueError:
+                continue
+            if host in held:
+                return NodeJob(id=job_id, user=job_user, name=name)
         return None
 
     def probe_via_job(self, job: str, host: str, argv: list[str], timeout: float) -> str:

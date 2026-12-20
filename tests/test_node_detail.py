@@ -620,24 +620,48 @@ def test_node_line_is_none_when_sinfo_fails_and_empty_when_it_prints_nothing() -
     assert slurm_with(Runner("")).node_line("n1") == ""
 
 
-def test_own_job_on_asks_squeue_for_my_running_jobs_on_the_node() -> None:
-    runner = Runner("7001|alice|crab_osu\n7002|alice|other\n")
+def test_own_job_on_asks_squeue_for_my_running_jobs_without_w() -> None:
+    runner = Runner("7001|alice|crab_osu|node0001\n7002|alice|other|node0002\n")
 
     job = slurm_with(runner).own_job_on("node0001", "alice")
 
-    assert runner.calls == [
-        ["squeue", "-u", "alice", "-t", "R", "-w", "node0001", "-h", "-o", "%A|%u|%j"]
-    ]
+    assert runner.calls == [["squeue", "-u", "alice", "-t", "R", "-h", "-o", "%A|%u|%j|%N"]]
     assert job == NodeJob(id="7001", user="alice", name="crab_osu")
 
 
+def test_own_job_on_picks_the_first_job_whose_nodelist_holds_the_host() -> None:
+    answer = (
+        "7001|alice|first|node[0010-0012]\n"
+        "7002|alice|second|node[0001-0003,0020]\n"
+        "7003|alice|third|node0002\n"
+    )
+
+    job = slurm_with(Runner(answer)).own_job_on("node0002", "alice")
+
+    assert job == NodeJob(id="7002", user="alice", name="second")
+
+
+def test_own_job_on_is_none_when_no_job_holds_the_host() -> None:
+    answer = "7001|alice|first|node[0010-0012]\n7002|alice|second|node0020\n"
+
+    assert slurm_with(Runner(answer)).own_job_on("node0001", "alice") is None
+
+
+def test_own_job_on_skips_a_line_with_an_unreadable_nodelist() -> None:
+    answer = "7001|alice|first|node[0010\n7002|alice|second|node0001\n"
+
+    job = slurm_with(Runner(answer)).own_job_on("node0001", "alice")
+
+    assert job == NodeJob(id="7002", user="alice", name="second")
+
+
 def test_own_job_on_keeps_a_job_name_with_a_bar_whole() -> None:
-    job = slurm_with(Runner("7001|alice|a|b|c\n")).own_job_on("n1", "alice")
+    job = slurm_with(Runner("7001|alice|a|b|c|n1\n")).own_job_on("n1", "alice")
 
     assert job == NodeJob(id="7001", user="alice", name="a|b|c")
 
 
-@pytest.mark.parametrize("answer", ["", "\n", "garbage\n", "|alice|x\n"])
+@pytest.mark.parametrize("answer", ["", "\n", "garbage\n", "|alice|x|n1\n", "7001|alice|x|\n"])
 def test_own_job_on_is_none_without_a_job(answer: str) -> None:
     assert slurm_with(Runner(answer)).own_job_on("n1", "alice") is None
 

@@ -463,8 +463,9 @@ class HiddenRunner:
     """A Slurm command runner for a shape whose node facts are denied to users.
 
     `scontrol show topology` answers the shape's tree; `sinfo` and `scontrol show node` fail with
-    `denied`; `squeue` answers only `own_jobs` (a squeue call with `-w HOST` lists the jobs on that
-    host in the `%A|%u|%j` format, any other call in `%A|` + `QUEUE_FORMAT`). Calls are recorded.
+    `denied`; `squeue` answers only `own_jobs` (a call in the `%A|%u|%j|%N` format lists every job
+    with its nodelist, any other call in `%A|` + `QUEUE_FORMAT`; `-w` is denied, as a site that
+    hides nodes does). Calls are recorded.
     """
 
     def __init__(self, shape: Shape, own_jobs: Sequence[OwnJob] = (), user: str = QUEUE_ME) -> None:
@@ -485,11 +486,11 @@ class HiddenRunner:
 
     def _squeue(self, cmd: list[str]) -> str:
         if "-w" in cmd:
-            host = cmd[cmd.index("-w") + 1]
+            raise denied(cmd)  # squeue loads node records to resolve -w
+        if cmd[-2:] == ["-o", "%A|%u|%j|%N"]:
+            # The node view's own-job lookup: one line per running job, with its nodelist.
             return "".join(
-                f"{job.id}|{self.user}|{job.name}\n"
-                for job in self.own_jobs
-                if host in expand_hostlist(job.nodes)
+                f"{job.id}|{self.user}|{job.name}|{job.nodes}\n" for job in self.own_jobs
             )
         return "".join(self._queue_line(job) + "\n" for job in self.own_jobs)
 
