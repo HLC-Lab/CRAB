@@ -172,9 +172,13 @@ def fabric_from_facts(
             switch_places.setdefault(switch, set()).add(position)
             switch_hosts.setdefault(switch, []).append(host)
     for switch, places in switch_places.items():
-        level = min(places)
+        # A switch that owns hosts is a leaf. Any other switch sits at its height above the
+        # deepest leaf below it (Slurm's Level), so an uneven tree, where a leaf hangs straight
+        # off a top switch, still puts that top switch above its level-1 switches.
+        level = 0 if 0 in places else max(places)
         switch_level[switch] = level
-        if len(places) > 1:
+        # An uneven tree is normal (the note is only for a switch that is a leaf and an uplink at once).
+        if len(places) > 1 and 0 in places:
             listed = ", ".join(str(item) for item in sorted(places))
             out_notes.append(f"switch {switch!r} appears at levels {listed}; kept at level {level}")
     # A switch's parent comes from the first chain that holds it at its kept level.
