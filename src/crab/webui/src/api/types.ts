@@ -201,6 +201,15 @@ export type NodeDetailJob = components["schemas"]["NodeDetailJob"];
 export type NodeDetailSources = components["schemas"]["NodeDetailSources"];
 /** GET /api/remotes/{name}/queue: the cluster's running and pending jobs (live, never cached). */
 export type QueueAnswer = components["schemas"]["QueueAnswer"];
+/**
+ * POST /api/remotes/{name}/layout-preview: what `crab validate -p <preset> --json` says about a
+ * draft config on the cluster: `ok`, `errors`, `warnings` and `layout_pick` (the hosts the layout
+ * would get, or why not; null without a preset or when the config has errors). Never cached.
+ */
+export type LayoutPreviewAnswer = components["schemas"]["LayoutPreviewAnswer"];
+export type LayoutPick = components["schemas"]["LayoutPick"];
+/** One layout group's picked hosts (a hostlist) and the switches they sit under. */
+export type LayoutPickGroup = components["schemas"]["LayoutPickGroup"];
 /** One running or pending job; `nodes` is empty while pending, `expected_nodes` what Slurm plans. */
 export type QueueJob = components["schemas"]["QueueJob"];
 export type QueueCounts = components["schemas"]["QueueCounts"];

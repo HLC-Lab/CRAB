@@ -21,6 +21,7 @@ import type {
   JobDetail,
   JobListItem,
   JobLogs,
+  LayoutPreviewAnswer,
   LibraryEntry,
   NodeDetailAnswer,
   NodesResult,
@@ -158,6 +159,13 @@ export const api = {
       request<QueueAnswer>(
         `/api/remotes/${encodeURIComponent(name)}/queue${opts?.mine ? "?mine=true" : ""}`,
       ),
+    // What `crab validate -p <preset>` says about a draft config on the cluster: errors, warnings and
+    // the nodes the layout would pick (never cached; the draft is staged on the cluster to check it).
+    layoutPreview: (name: string, config: CrabConfig) =>
+      request<LayoutPreviewAnswer>(`/api/remotes/${encodeURIComponent(name)}/layout-preview`, {
+        method: "POST",
+        body: JSON.stringify({ config }),
+      }),
     // Measured NIC traffic of the nodes of your own running jobs (live, never cached; it can take a
     // minute: one counter sampling per job), plus the admin per-link loads when the preset has them.
     traffic: (name: string) =>

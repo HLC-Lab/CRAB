@@ -10,6 +10,8 @@ SSH/auth/connection failure surfaces as the error envelope.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -22,7 +24,7 @@ from crab.cli.progress import stage
 from crab.core.allocation.node_detail import PROBE_TIMEOUT_S, valid_host
 from crab.core.allocation.traffic import DEFAULT_INTERVAL_S, total_timeout_s
 from crab.web.connections.manager import ConnectionManager
-from crab.web.connections.transport import CONNECT_TIMEOUT_S, Transport
+from crab.web.connections.transport import CONNECT_TIMEOUT_S, CmdResult, Transport
 from crab.web.errors import (
     ConflictError,
     ContractError,
@@ -32,17 +34,20 @@ from crab.web.errors import (
     RemoteConnectionError,
 )
 from crab.web.models.fabric import FabricAnswer, FabricStateAnswer, NodeDetailAnswer
+from crab.web.models.layout_preview import LayoutPreviewAnswer, LayoutPreviewRequest
 from crab.web.models.queue import QueueAnswer
 from crab.web.models.traffic import TrafficAnswer
 from crab.web.progress import watching
 from crab.web.remoteops.bootstrap import DETECT_TIMEOUT_S, DetectResult, detect
 from crab.web.remoteops.crab_cli import (
+    RemotePath,
     build_crab_command,
     check_schema,
     output_tail,
     parse_crab_json,
     run_crab_json,
 )
+from crab.web.remoteops.transfer import stage_config
 from crab.web.store.cache import LocalCache
 from crab.web.store.profiles import Profile, ProfileStore, duplicate_name_message
 
@@ -643,5 +648,163 @@ async def remote_traffic(name: str, request: Request) -> TrafficAnswer:
     except ValidationError as exc:
         raise ContractError(
             "The cluster's `crab traffic` answer does not have the expected shape.",
+            detail=str(exc)[:500],
+        ) from exc
+
+
+# --------------------------------------------------------------------------- #
+# layout preview: `crab validate -p <preset> --json` on a draft config (live, never cached)
+# --------------------------------------------------------------------------- #
+_PreviewKey = tuple[str, str | None]
+_PreviewInflight = dict[_PreviewKey, tuple[str, "asyncio.Future[dict[str, Any]]"]]
+
+# The draft is staged under this fixed name and overwritten by every call, so no files pile up.
+LAYOUT_PREVIEW_STAGE_NAME = "layout-preview"
+LAYOUT_PREVIEW_TIMEOUT_S = FABRIC_TIMEOUT_S
+
+
+def _validate_args(staged_path: str, preset: str | None) -> list[str]:
+    args = ["validate", RemotePath(staged_path)]
+    if preset:
+        args += ["-p", preset]
+    args.append("--json")
+    return args
+
+
+def _validate_payload(args: list[str], result: CmdResult) -> dict[str, Any]:
+    """The JSON `crab validate --json` printed, whether it exited 0 or 1.
+
+    Exit 1 means the config has errors and the report is still on stdout. Any other exit, or an
+    exit 0 or 1 without JSON, is an error that carries the output tail.
+    """
+    stderr = result.stderr or ""
+    if result.rc == 2 and "invalid choice: 'validate'" in stderr:
+        raise CrabOutdatedError(
+            "This cluster's CRAB is older than the dashboard and has no `crab validate`. "
+            "Run crab update on the cluster, then reconnect.",
+            detail=output_tail(result),
+        )
+    if result.rc == 2 and "unrecognized arguments" in stderr:
+        raise CrabOutdatedError(
+            "This cluster's CRAB is older than the dashboard and does not know every option "
+            "the dashboard uses with `crab validate`. Run crab update on the cluster, then "
+            "reconnect.",
+            detail=output_tail(result),
+        )
+    if result.rc not in (0, 1):
+        raise RemoteCommandError(
+            f"`crab {' '.join(args)}` failed on the cluster (exit {result.rc}).",
+            detail=output_tail(result),
+        )
+    try:
+        parsed = parse_crab_json(args, CmdResult(0, result.stdout, result.stderr))
+    except ContractError:
+        if result.rc == 0:
+            raise
+        raise RemoteCommandError(
+            f"`crab {' '.join(args)}` failed on the cluster (exit {result.rc}).",
+            detail=output_tail(result),
+        ) from None
+    if not isinstance(parsed, dict):
+        raise ContractError(
+            "The cluster's `crab validate` answer is not a JSON object.",
+            detail=f"{type(parsed).__name__}",
+        )
+    return parsed
+
+
+async def _run_layout_preview(
+    transport: Transport,
+    profile: Profile,
+    config: dict[str, Any],
+    settings: Any,
+) -> dict[str, Any]:
+    """Stage the draft, run `crab validate` on it and return its report plus `checked_at`."""
+    staged = await stage_config(
+        transport, profile, config, LAYOUT_PREVIEW_STAGE_NAME, settings=settings
+    )
+    args = _validate_args(staged, profile.preset)
+    result = await transport.run(
+        build_crab_command(profile, args), timeout=LAYOUT_PREVIEW_TIMEOUT_S
+    )
+    payload = _validate_payload(args, result)
+    return {**payload, "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+def _preview_inflight(request: Request) -> _PreviewInflight:
+    """The previews running now, by (remote name, preset): the body's hash and the running call."""
+    state = request.app.state
+    if not hasattr(state, "layout_preview_inflight"):
+        state.layout_preview_inflight = {}
+    inflight: _PreviewInflight = state.layout_preview_inflight
+    return inflight
+
+
+def _discard_preview(
+    inflight: _PreviewInflight, key: _PreviewKey, task: asyncio.Future[dict[str, Any]]
+) -> None:
+    entry = inflight.get(key)
+    if entry is not None and entry[1] is task:
+        del inflight[key]
+    if not task.cancelled():
+        task.exception()  # mark a failure as seen when every caller has gone
+
+
+def _body_digest(config: dict[str, Any]) -> str:
+    """A hash of the draft's canonical JSON (sorted keys, no spaces): same draft, same digest."""
+    canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+@router.post("/{name}/layout-preview", response_model=LayoutPreviewAnswer)
+async def remote_layout_preview(
+    name: str, body: LayoutPreviewRequest, request: Request
+) -> LayoutPreviewAnswer:
+    """What `crab validate -p <preset> --json` says about a draft config on the connected cluster.
+
+    The draft is staged on the cluster as `layout-preview.json` (overwritten by every call), then
+    validated: `ok`, `errors`, `warnings` and `layout_pick` (the hosts the layout would get, or
+    why not; null without a preset). A config with errors is a normal answer (`ok: false`). One
+    preview runs at a time per remote and preset: a caller with the same draft shares the running
+    call, a caller with another draft waits for it and then runs its own, so the staged file is
+    never replaced while it is being validated. Never cached.
+    """
+    profile = _store(request).get(name)
+    transport = _live_transport(name, request)
+    inflight = _preview_inflight(request)
+    key = (name, profile.preset)
+    digest = _body_digest(body.config)
+    task: asyncio.Future[dict[str, Any]]
+    while True:
+        entry = inflight.get(key)
+        if entry is not None and entry[1].done():
+            del inflight[key]  # finished, its cleanup callback has not run yet
+            entry = None
+        if entry is None:
+            task = asyncio.ensure_future(
+                _run_layout_preview(transport, profile, body.config, request.app.state.settings)
+            )
+            inflight[key] = (digest, task)
+            task.add_done_callback(lambda done: _discard_preview(inflight, key, done))
+            break
+        if entry[0] == digest:
+            task = entry[1]
+            break
+        await asyncio.wait([entry[1]])  # another draft is running: wait, its failure is not ours
+    with (
+        watching(request, name),
+        stage(
+            "layout-preview",
+            "Checking the layout",
+            "`crab validate` to pick nodes for the draft layout",
+            LAYOUT_PREVIEW_TIMEOUT_S,
+        ),
+    ):
+        payload = await asyncio.shield(task)
+    try:
+        return LayoutPreviewAnswer.model_validate(payload)
+    except ValidationError as exc:
+        raise ContractError(
+            "The cluster's `crab validate` answer does not have the expected shape.",
             detail=str(exc)[:500],
         ) from exc

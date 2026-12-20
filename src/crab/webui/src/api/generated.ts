@@ -287,6 +287,33 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/remotes/{name}/layout-preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Remote Layout Preview
+     * @description What `crab validate -p <preset> --json` says about a draft config on the connected cluster.
+     *
+     *     The draft is staged on the cluster as `layout-preview.json` (overwritten by every call), then
+     *     validated: `ok`, `errors`, `warnings` and `layout_pick` (the hosts the layout would get, or
+     *     why not; null without a preset). A config with errors is a normal answer (`ok: false`). One
+     *     preview runs at a time per remote and preset: a caller with the same draft shares the running
+     *     call, a caller with another draft waits for it and then runs its own, so the staged file is
+     *     never replaced while it is being validated. Never cached.
+     */
+    post: operations["remote_layout_preview_api_remotes__name__layout_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/remotes/{name}/bootstrap/plan": {
     parameters: {
       query?: never;
@@ -1273,6 +1300,85 @@ export interface components {
       rerun_of?: string | null;
       /** Rerun Experiments */
       rerun_experiments?: string[] | null;
+    };
+    /**
+     * LayoutPick
+     * @description The hosts a run would get for the draft's layout, or why it cannot get them.
+     *
+     *     `met` is false when the layout's switch labels or `within` cannot be satisfied: `reasons`
+     *     says why and `groups` is the best placement found. `unavailable` is set when the cluster's
+     *     nodes or switches could not be read. `facts` says where the switch facts came from ("slurm"
+     *     or "preset"). `all_idle` is true only for a met pick whose hosts are all idle; `busy` maps
+     *     the picked hosts that are not idle to their states. `expected_start` is Slurm's estimate
+     *     (ISO 8601, cluster local time) for a pick that waits, or null.
+     */
+    LayoutPick: {
+      /** Met */
+      met: boolean;
+      /** Unavailable */
+      unavailable?: string | null;
+      /** Reasons */
+      reasons?: string[];
+      /** Facts */
+      facts?: string | null;
+      /**
+       * All Idle
+       * @default false
+       */
+      all_idle: boolean;
+      /** Busy */
+      busy?: {
+        [key: string]: string;
+      };
+      /** Expected Start */
+      expected_start?: string | null;
+      /** Groups */
+      groups?: components["schemas"]["LayoutPickGroup"][];
+    };
+    /**
+     * LayoutPickGroup
+     * @description One layout group's picked hosts: `hosts` is a compressed hostlist, `count` its size,
+     *     `leaves` and `above` the distinct switches (leaf level, next level up) the hosts sit under.
+     */
+    LayoutPickGroup: {
+      /** Name */
+      name: string;
+      /** Hosts */
+      hosts: string;
+      /** Count */
+      count: number;
+      /** Leaves */
+      leaves?: string[];
+      /** Above */
+      above?: string[];
+    };
+    /**
+     * LayoutPreviewAnswer
+     * @description What `crab validate` says about the draft on the connected cluster.
+     *
+     *     `ok` is false when `errors` is not empty (the config would not run). `layout_pick` is null
+     *     without a preset, for a layout that needs no pick, or when the config has errors.
+     */
+    LayoutPreviewAnswer: {
+      /** Ok */
+      ok: boolean;
+      /** Errors */
+      errors?: string[];
+      /** Warnings */
+      warnings?: string[];
+      layout_pick?: components["schemas"]["LayoutPick"] | null;
+      /** Checked At */
+      checked_at: string;
+    };
+    /**
+     * LayoutPreviewRequest
+     * @description The draft benchmark config to check: the JSON object the author is composing.
+     */
+    LayoutPreviewRequest: {
+      /** Config */
+      config: {
+        [key: string]: unknown;
+      };
     };
     /** LibraryEntry */
     LibraryEntry: {
@@ -2461,6 +2567,41 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TrafficAnswer"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_layout_preview_api_remotes__name__layout_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LayoutPreviewRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LayoutPreviewAnswer"];
         };
       };
       /** @description Validation Error */
