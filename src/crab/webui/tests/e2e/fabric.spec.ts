@@ -33,10 +33,47 @@ const REMOTE = {
   connected: true,
 };
 
+/** The node answer of a site that hides node details: a probe in your job, else the reason. */
+function hiddenNode(host: string): Record<string, unknown> {
+  if (host === "node0001") return { ...fixture("node-hidden.json"), host };
+  return {
+    schema: 2,
+    node_detail_version: 1,
+    host,
+    available: false,
+    node_facts: "hidden",
+    notes: [
+      `This cluster hides node details from users, and you have no running job on ${host} to probe it.`,
+    ],
+  };
+}
+
+/** Your own running job on node0001-0002, as a site that hides the other users' jobs shows it. */
+function ownQueue(): Record<string, unknown> {
+  const base = fixture("cells23.queue.json") as { running: Record<string, unknown>[] };
+  const job = {
+    ...base.running[0],
+    id: "2000001",
+    user: "me",
+    name: "my_bench",
+    nodes: "node[0001-0002]",
+    node_count: 2,
+    mine: true,
+  };
+  return {
+    ...base,
+    user: "me",
+    visibility: "own",
+    running: [job],
+    pending: [],
+    counts: { running: 1, pending: 0, nodes_busy: 2 },
+  };
+}
+
 /** Serve the remotes list and the fabric of every remote from fixtures. */
 async function serve(
   page: Page,
-  name: "cells23" | "lab4" | "unavailable",
+  name: "cells23" | "lab4" | "hidden7k" | "unavailable",
   queue: Record<string, unknown> = fixture("cells23.queue.json"),
   traffic: Record<string, unknown> = fixture("cells23.traffic.json"),
 ): Promise<void> {
@@ -59,7 +96,9 @@ async function serve(
     });
   });
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/state$/, (route) =>
-    route.fulfill({ json: fixture(`${name === "lab4" ? "lab4" : "cells23"}.state.json`) }),
+    route.fulfill({
+      json: fixture(`${name === "lab4" || name === "hidden7k" ? name : "cells23"}.state.json`),
+    }),
   );
   await page.route(/\/api\/remotes\/[^/]+\/queue(\?.*)?$/, (route) =>
     route.fulfill({ json: queue }),
@@ -69,6 +108,7 @@ async function serve(
   );
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/node\/[^/]+$/, (route) => {
     const host = decodeURIComponent(route.request().url().split("/fabric/node/")[1]);
+    if (name === "hidden7k") return route.fulfill({ json: hiddenNode(host) });
     return route.fulfill({ json: { ...fixture("node-live.json"), host } });
   });
 }
@@ -321,4 +361,88 @@ test("on a narrow window the node view is a full-screen sheet", async ({ page })
   await shot(page, "fabric-node-sheet");
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
+});
+
+// A site that hides node details (Slurm PrivateData=nodes): the switch tree, and a state only for
+// the nodes of your own jobs (hidden7k: node0001-0002).
+
+test("a site that hides node details opens its map with one note, and unknown is not idle", async ({
+  page,
+}) => {
+  await serve(page, "hidden7k", ownQueue());
+  await page.goto("/remotes/lab/fabric");
+  await expect(page.getByTestId("fabric-summary")).toHaveText(
+    "7,612 nodes · 11 cells · 161 leaves",
+  );
+  // One notice line: what the site hides, then what is known; never repeated elsewhere.
+  const notice = page.locator(".fv-notice");
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText("This cluster hides node details from users");
+  await expect(notice).toContainText("Only the nodes of your own jobs have a state");
+  await expect(page.getByText("hides node details")).toHaveCount(1);
+  // Your own jobs' nodes are allocated, all the others unknown; nothing is idle.
+  await expect(
+    page.getByRole("img", { name: /11 cells, 161 leaves, 7612 nodes, 7610 unknown/ }),
+  ).toBeVisible();
+  const key = page.getByTestId("fabric-key-state");
+  await expect(key).toContainText("allocated");
+  await expect(key).toContainText("unknown");
+  await expect(key).toContainText("7,610");
+  await expect(key.locator(".fk-state:visible", { hasText: "idle" })).toHaveCount(0);
+  // The facets have nothing to filter: not offered, not disabled.
+  await expect(page.getByRole("group", { name: "Filter the map" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Idle now" })).toHaveCount(0);
+  await shot(page, "M13b-hidden-state");
+  await page.evaluate(() => document.documentElement.classList.add("light"));
+  await shot(page, "M13b-hidden-state-light");
+});
+
+test("on a site that hides node details a hostlist selection still works and is counted", async ({
+  page,
+}) => {
+  await serve(page, "hidden7k", ownQueue());
+  await page.goto("/remotes/lab/fabric");
+  await page.getByLabel("Hostlist").fill("node[0001-0010]");
+  const result = page.getByTestId("fabric-result");
+  await expect(result).toContainText("10 nodes");
+  await expect(result).toContainText("1 leaf");
+  await expect(result).toContainText("GPUs unknown");
+  await expect(result).not.toContainText("no GPUs");
+  const mix = page.getByRole("list", { name: "State of the selected nodes" });
+  await expect(mix).toContainText("allocated 2");
+  await expect(mix).toContainText("unknown 8");
+  await expect(mix).not.toContainText("idle");
+});
+
+test("Jobs mode on a site that hides node details lists your own jobs", async ({ page }) => {
+  await serve(page, "hidden7k", ownQueue());
+  await page.goto("/remotes/lab/fabric?mode=jobs");
+  await expect(page.getByTestId("jobs-banner")).toHaveText("This cluster shows only your jobs");
+  await expect(page.getByTestId("jobs-rail")).toContainText("my_bench");
+  await shot(page, "M13b-hidden-jobs");
+});
+
+test("the node of your job on a site that hides node details is drawn from its probe", async ({
+  page,
+}) => {
+  await serve(page, "hidden7k", ownQueue());
+  await page.goto("/remotes/lab/fabric?node=node0001");
+  const drawer = page.getByTestId("fabric-node");
+  await expect(drawer.getByRole("heading", { name: "node0001" })).toBeVisible();
+  await expect(drawer).toContainText("these facts come from the probe in your job");
+  await expect(drawer.locator('[data-part^="gpu"]')).toHaveCount(4);
+  await shot(page, "M13b-hidden-node-probe");
+});
+
+test("a node without a job of yours on a site that hides node details says why and draws nothing", async ({
+  page,
+}) => {
+  await serve(page, "hidden7k", ownQueue());
+  await page.goto("/remotes/lab/fabric?node=node0100");
+  const drawer = page.getByTestId("fabric-node");
+  await expect(drawer.getByRole("heading", { name: "node0100" })).toBeVisible();
+  await expect(drawer).toContainText("you have no running job on node0100 to probe it");
+  await expect(drawer.locator("svg")).toHaveCount(0);
+  await expect(drawer).not.toContainText("No probe yet");
+  await shot(page, "M13b-hidden-node-no-job");
 });

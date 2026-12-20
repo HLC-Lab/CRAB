@@ -88,4 +88,22 @@ describe.each(themes)("%s theme fabric map colours", (_name, selector) => {
       `--fab-select ${t["--fab-select"]} on --bg ${t["--bg"]} = ${ratio.toFixed(2)}`,
     ).toBeGreaterThanOrEqual(3);
   });
+
+  // "Unknown" (a node with no state, as on a site that hides node details) is meant to recede, so
+  // its floor is 1.5:1, not 3:1: enough that a cell's outline is still seen on the map, quiet
+  // enough that it is never mistaken for idle or for a state that was measured.
+  it("--fab-unknown recedes but is still >= 1.5:1 on the map background", () => {
+    const ratio = contrast(t["--fab-unknown"], t["--bg"]);
+    expect(
+      ratio,
+      `--fab-unknown ${t["--fab-unknown"]} on --bg ${t["--bg"]} = ${ratio.toFixed(2)}`,
+    ).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it("--fab-unknown is dimmer than every measured state fill", () => {
+    const unknown = contrast(t["--fab-unknown"], t["--bg"]);
+    for (const state of [...FABRIC_FILLS, "reserved", "off", "other"]) {
+      expect(contrast(t[`--fab-${state}`], t["--bg"]), state).toBeGreaterThan(unknown);
+    }
+  });
 });

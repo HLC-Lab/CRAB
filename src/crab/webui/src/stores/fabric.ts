@@ -41,6 +41,10 @@ export const useFabricStore = defineStore("fabric", () => {
   const stateTakenAt = ref<string | null>(null);
   const stateNote = ref<string | null>(null);
   const stateError = ref<string | null>(null);
+  // "hidden" when the site hides node details from users (Slurm PrivateData=nodes); else null.
+  const nodeFacts = ref<string | null>(null);
+  // True when only some nodes have a state: the others are unknown, not idle.
+  const statePartial = ref(false);
   // Bumps when the index, the states or the selection change.
   const version = ref(0);
 
@@ -82,6 +86,8 @@ export const useFabricStore = defineStore("fabric", () => {
     stateTakenAt.value = null;
     stateNote.value = null;
     stateError.value = null;
+    nodeFacts.value = null;
+    statePartial.value = false;
     bump();
   }
 
@@ -90,12 +96,14 @@ export const useFabricStore = defineStore("fabric", () => {
     note.value = fresh.note ?? null;
     fromCache.value = fresh.from_cache;
     cachedAt.value = fresh.cached_at || null;
+    nodeFacts.value = fresh.node_facts ?? null;
     if (fabric == null) {
       answer.value = null;
       index.value = null;
       selection.value = null;
       states.value = null;
       stateTakenAt.value = null;
+      statePartial.value = false;
       status.value = "unavailable";
       bump();
       return;
@@ -149,7 +157,9 @@ export const useFabricStore = defineStore("fabric", () => {
     stateTakenAt.value = fresh.taken_at ?? null;
     if (fresh.available === false || index.value === null) {
       states.value = null;
+      statePartial.value = false;
     } else {
+      statePartial.value = fresh.partial === true;
       states.value = markRaw(applyStates(index.value, fresh.states ?? {}));
     }
     bump();
@@ -237,6 +247,8 @@ export const useFabricStore = defineStore("fabric", () => {
     stateTakenAt,
     stateNote,
     stateError,
+    nodeFacts,
+    statePartial,
     version,
     answer,
     index,

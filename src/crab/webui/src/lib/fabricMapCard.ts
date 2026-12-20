@@ -35,7 +35,7 @@ export interface HoverCard {
 const HOSTLIST_LIMIT = 3000;
 
 export function stateName(code: number): string {
-  return code === UNKNOWN_BUCKET ? "no state" : STATE_ORDER[code];
+  return code === UNKNOWN_BUCKET ? "unknown" : STATE_ORDER[code];
 }
 
 /** The name of a level: its declared name, else `level N`. */
@@ -196,6 +196,7 @@ export function mapSummary(
   index: FabricIndex,
   layout: FabricLayout,
   states: AppliedStates | null,
+  partial = false,
 ): string {
   const parts: string[] = [];
   if (layout.strategy === "lattice") {
@@ -208,10 +209,12 @@ export function mapSummary(
   if (leaves > 0) parts.push(plural(leaves, "leaf", "leaves"));
   parts.push(plural(index.hosts.length, "node", "nodes"));
   if (states) {
-    const idle = STATE_ORDER.indexOf("idle");
+    // An answer that covers only some nodes (a site that hides the rest) has no idle count: the
+    // nodes it does not name are unknown, not idle.
+    const want = partial ? UNKNOWN_BUCKET : STATE_ORDER.indexOf("idle");
     let n = 0;
-    for (let i = 0; i < states.codes.length; i++) if (states.codes[i] === idle) n += 1;
-    parts.push(`${n} idle`);
+    for (let i = 0; i < states.codes.length; i++) if (states.codes[i] === want) n += 1;
+    parts.push(`${n} ${partial ? "unknown" : "idle"}`);
   }
   return parts.join(", ");
 }

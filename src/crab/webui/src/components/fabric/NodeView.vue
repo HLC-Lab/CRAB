@@ -70,8 +70,18 @@ const leaf = computed<string | null>(() => {
   return g === -1 || g === undefined ? null : index.groups[g].id;
 });
 
+// An answer with `available: false` has only the host and its notes (a site that hides node
+// details and no job of yours to probe the node with): nothing is drawn, the notes say why.
+const unavailable = computed(() => entry.value.answer?.available === false);
+const unavailableNotes = computed(() => {
+  const notes = entry.value.answer?.notes ?? [];
+  return notes.length > 0 ? notes : ["No details are available for this node."];
+});
+
 const model = computed(() =>
-  entry.value.answer !== null ? buildNodeModel(entry.value.answer, { leaf: leaf.value }) : null,
+  entry.value.answer !== null && !unavailable.value
+    ? buildNodeModel(entry.value.answer, { leaf: leaf.value })
+    : null,
 );
 const layout = computed(() => (model.value !== null ? layoutNode(model.value) : null));
 const matrix = computed(() => (model.value !== null ? matrixView(model.value) : null));
@@ -376,6 +386,10 @@ const KEY_LABEL: Record<string, string> = {
       <div v-else-if="entry.status === 'error'" class="nv-state-msg" role="alert">
         <p>{{ entry.error }}</p>
         <button type="button" class="nv-btn" @click="store.load(remote, host)">Try again</button>
+      </div>
+
+      <div v-else-if="unavailable" class="nv-state-msg" role="status">
+        <p v-for="n in unavailableNotes" :key="n">{{ n }}</p>
       </div>
 
       <NodeMatrix v-else-if="matrixOn && matrix !== null" :view="matrix" :hovered="hovered" />

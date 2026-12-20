@@ -275,6 +275,11 @@ export interface SelectionSummary {
   /** Fewest and most GPUs per node among the selected nodes that have a profile; 0 and 0 when none. */
   gpusMin: number;
   gpusMax: number;
+  /**
+   * True when the selected nodes have no known GPU count (a site that hides node details gives
+   * them one profile of unknown source): "no GPUs" would then be a claim nobody measured.
+   */
+  gpusUnknown: boolean;
   /** Selected nodes per state bucket; null without live state. */
   states: number[] | null;
 }
@@ -288,6 +293,7 @@ export function summarizeSelection(
   const cells = new Set<number>();
   let gpusMin = Infinity;
   let gpusMax = -Infinity;
+  let unknownProfiles = 0;
   const mix = states === null ? null : new Array<number>(BUCKET_COUNT).fill(0);
   const nodes = selection.indices();
   for (const node of nodes) {
@@ -298,7 +304,9 @@ export function summarizeSelection(
       if (parent !== -1 && hasCells(index) && index.groups[parent].level === 1) cells.add(parent);
     }
     const p = index.profileOf[node];
-    if (p !== NO_PROFILE) {
+    if (p !== NO_PROFILE && index.profiles[p].source === "unknown") {
+      unknownProfiles += 1;
+    } else if (p !== NO_PROFILE) {
       const gpus = index.profiles[p].gpus;
       if (gpus < gpusMin) gpusMin = gpus;
       if (gpus > gpusMax) gpusMax = gpus;
@@ -312,6 +320,7 @@ export function summarizeSelection(
     leaves: index.levels.length >= 2 ? leaves.size : 0,
     gpusMin: known ? gpusMin : 0,
     gpusMax: known ? gpusMax : 0,
+    gpusUnknown: !known && unknownProfiles > 0,
     states: mix,
   };
 }
@@ -323,7 +332,8 @@ export function summaryParts(summary: SelectionSummary, counts: FabricCounts): s
   if (counts.groups > 0) parts.push(plural(summary.cells, counts.groupNoun));
   if (counts.leaves > 0) parts.push(plural(summary.leaves, ["leaf", "leaves"]));
   const { gpusMin: lo, gpusMax: hi } = summary;
-  if (hi === 0) parts.push("no GPUs");
+  if (summary.gpusUnknown) parts.push("GPUs unknown");
+  else if (hi === 0) parts.push("no GPUs");
   else if (lo === hi) parts.push(`${lo} ${lo === 1 ? "GPU" : "GPUs"}/node`);
   else parts.push(`${lo} to ${hi} GPUs/node`);
   return parts;

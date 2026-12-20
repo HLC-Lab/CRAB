@@ -3,7 +3,13 @@
 // counts. Arrow keys move and open, Space toggles a group's selection, Enter zooms the map to
 // it. It never changes the selection itself: it asks the map (toggle, zoom), so both stay in step.
 import { computed, nextTick, ref } from "vue";
-import { BUCKET_COUNT, STATE_ORDER, type AppliedStates, type FabricIndex } from "@/lib/fabricIndex";
+import {
+  BUCKET_COUNT,
+  STATE_ORDER,
+  UNKNOWN_BUCKET,
+  type AppliedStates,
+  type FabricIndex,
+} from "@/lib/fabricIndex";
 import { groupListKey, groupRows } from "@/lib/fabricMapCard";
 import type { GroupState, NodeSelection } from "@/lib/selection";
 
@@ -13,6 +19,8 @@ const props = defineProps<{
   selection: NodeSelection | null;
   /** Bumps whenever the selection or the states change; the bitset itself is not reactive. */
   version: number;
+  /** The states cover only some nodes: the rest are unknown, so the rows count those, not idle. */
+  partial?: boolean;
 }>();
 const emit = defineEmits<{ toggle: [group: number]; zoom: [group: number] }>();
 
@@ -32,6 +40,9 @@ function countText(group: number): string {
   void props.version;
   const nodes = `${props.index.groups[group].count} nodes`;
   if (props.states === null) return nodes;
+  if (props.partial) {
+    return `${nodes}, ${props.states.counts[group * BUCKET_COUNT + UNKNOWN_BUCKET]} unknown`;
+  }
   const idle = props.states.counts[group * BUCKET_COUNT + STATE_ORDER.indexOf("idle")];
   return `${nodes}, ${idle} idle`;
 }

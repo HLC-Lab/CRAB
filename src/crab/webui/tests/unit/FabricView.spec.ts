@@ -49,6 +49,19 @@ const lab = {
   state: fixture<FabricStateAnswer>("lab4.state.json"),
 };
 
+// A site that hides node details (Slurm PrivateData=nodes): the switch tree alone, and a state for
+// the nodes of the user's own jobs only.
+const hiddenSite = {
+  fabric: {
+    ...fixture<FabricAnswer>("hidden7k.json"),
+    cached_at: "2026-01-01T00:00:00Z",
+    from_cache: false,
+  },
+  state: fixture<FabricStateAnswer>("hidden7k.state.json"),
+};
+const FABRIC_NOTE = "This cluster hides node details from users";
+const STATE_NOTE = "Only the nodes of your own jobs have a state";
+
 /** What the fake client answers; each test sets it before the store loads. */
 const fake = {
   fabric: vi.fn<(name: string, opts?: { refresh?: boolean }) => Promise<FabricAnswer>>(),
@@ -225,6 +238,54 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(html).not.toContain("leaves");
     expect(html).not.toContain("Idle now");
     expect(html).toContain("No live node state");
+  });
+
+  it("a site that hides node details says so once, and unknown is not idle", async () => {
+    const { pinia, store } = await loaded(hiddenSite);
+    expect(store.nodeFacts).toBe("hidden");
+    expect(store.statePartial).toBe(true);
+    const { html } = await page(FabricView, "/remotes/lab/fabric", pinia);
+    expect(html).toContain("7,612 nodes");
+    // One notice line: the fabric's note and the state's note, each once, nowhere else.
+    expect(html.split(FABRIC_NOTE).length - 1).toBe(1);
+    expect(html.split(STATE_NOTE).length - 1).toBe(1);
+    expect(html.split('class="fv-notice"').length - 1).toBe(1);
+    // The facets have nothing to filter and "Idle now" has no idle node to find.
+    expect(html).not.toContain("Idle now");
+    expect(html).not.toContain("fx-group");
+    expect(html).not.toContain("fx-chip");
+    expect(html).not.toContain("Filter the map");
+    // The key and the canvas name the two states there are, and never claim idle nodes.
+    expect(html).toContain("unknown");
+    expect(html).toContain("7,610");
+    expect(html).toContain("allocated");
+    // The key lists every state but shows only those with nodes: idle is there, hidden, at zero.
+    expect(html).toMatch(
+      /<div class="fk-state" style="display:none;"[^>]*><i class="fk-sw" style="background:var\(--fab-idle\);"/,
+    );
+    expect(html).toMatch(/aria-label="[^"]*7612 nodes, 7610 unknown"/);
+    expect(html).not.toMatch(/\b0 idle\b/);
+  });
+
+  it("on a site that hides node details a selection counts allocated and unknown nodes", async () => {
+    const { pinia, store } = await loaded(hiddenSite);
+    applyHostlistText(store.selection!, store.index!, "node[0001-0010]");
+    store.selectionChanged();
+    const { html } = await page(FabricView, "/remotes/lab/fabric", pinia);
+    expect(html).toContain("10 nodes");
+    expect(html).toContain("GPUs unknown");
+    expect(html).not.toContain("no GPUs");
+    expect(html).toMatch(/allocated <span class="rb-n"[^>]*>2<\/span>/);
+    expect(html).toMatch(/unknown <span class="rb-n"[^>]*>8<\/span>/);
+  });
+
+  it("a complete state answer shows no notice and keeps its facets", async () => {
+    const { pinia, store } = await loaded(cells);
+    expect(store.nodeFacts).toBeNull();
+    expect(store.statePartial).toBe(false);
+    const { html } = await page(FabricView, "/remotes/lab/fabric", pinia);
+    expect(html).not.toContain('class="fv-notice"');
+    expect(html).toContain("Idle now");
   });
 
   it("an unavailable fabric shows the store's message and a retry", async () => {

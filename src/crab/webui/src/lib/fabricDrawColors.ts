@@ -67,7 +67,7 @@ export const DEFAULT_COLORS: FabColors = {
     "#cc79a7",
     "#5b6385",
     "#8a92b0",
-    "#242840",
+    "#2f3556",
   ],
   ramp: ["#6d4829", "#86501f", "#ad631a", "#d27616", "#f08a14", "#ffa21f"],
   jobs: [

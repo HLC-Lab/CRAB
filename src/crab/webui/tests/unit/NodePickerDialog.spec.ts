@@ -303,13 +303,27 @@ describe("the preview line", () => {
     expect(previewLine(state, ctx("count"))).toBe("");
   });
 
-  it("says when the cluster's switches could not be read", () => {
+  it("says why the engine could not pick, in the engine's own words", () => {
     const state = answer({
-      layout_pick: pickOf({ met: false, unavailable: "sinfo timed out", groups: [] }),
+      layout_pick: pickOf({
+        met: false,
+        unavailable: "could not read the cluster's nodes (sinfo): timed out",
+        groups: [],
+      }),
     });
     expect(previewLine(state, ctx("leaf"))).toBe(
-      "CRAB could not read the cluster's switches: sinfo timed out",
+      "Could not read the cluster's nodes (sinfo): timed out",
     );
+  });
+
+  it("shows the engine's text as is for a site that hides node details", () => {
+    const text =
+      "This cluster hides node details from users (Slurm PrivateData=nodes), so CRAB cannot pick nodes before the run.";
+    const state = answer({
+      layout_pick: pickOf({ met: false, unavailable: text, groups: [] }),
+    });
+    expect(previewLine(state, ctx("leaf"))).toBe(text);
+    expect(previewLine(state, ctx("within"))).toBe(text);
   });
 
   it("lists the reasons a pick is not met", () => {

@@ -45,7 +45,7 @@
   --fab-down: #cc79a7;
   --fab-off: #5b6385;
   --fab-other: #8a92b0;
-  --fab-unknown: #242840;
+  --fab-unknown: #2f3556;
   --fab-ink: #0c0d12;
   --fab-uplink: rgba(150, 160, 224, 0.62);
   --fab-cable: rgba(160, 168, 200, 0.42);
@@ -127,7 +127,7 @@ html.light {
   --fab-down: #c0609a;
   --fab-off: #8a90b0;
   --fab-other: #6a7090;
-  --fab-unknown: #dfe2f0;
+  --fab-unknown: #c8ccdf;
   --fab-ink: #0c0d12;
   --fab-uplink: rgba(70, 80, 160, 0.7);
   --fab-cable: rgba(60, 66, 110, 0.45);

@@ -25,6 +25,17 @@ function fixture<T>(name: string): T {
 const LIVE = fixture<NodeDetailAnswer>("node-live.json");
 const SWITCH = fixture<NodeDetailAnswer>("node-nvswitch.json");
 const CPU = fixture<NodeDetailAnswer>("node-cpu.json");
+const HIDDEN = fixture<NodeDetailAnswer>("node-hidden.json");
+const NO_JOB: NodeDetailAnswer = {
+  schema: 2,
+  node_detail_version: 1,
+  host: "node0002",
+  available: false,
+  node_facts: "hidden",
+  notes: [
+    "This cluster hides node details from users, and you have no running job on node0002 to probe it.",
+  ],
+};
 const CELLS = fixture<{ fabric: Fabric }>("cells23.json").fabric;
 
 interface Entry {
@@ -137,6 +148,23 @@ describe("the node view, rendered on the server", () => {
     expect(html).toContain("source: slurm");
     // No probe: no matrix to show, and the toggle says so.
     expect(html).toMatch(/<button[^>]*disabled[^>]*>\s*Matrix/);
+  });
+
+  it("on a site that hides node details the probe of your job fills the node, and its note shows", async () => {
+    const html = await render({ answer: HIDDEN });
+    expect(html.match(/data-part="gpu\d"/g)).toHaveLength(4);
+    expect(html).toContain("these facts come from the probe in your job");
+    expect(html).not.toContain("No probe yet");
+  });
+
+  it("on a site that hides node details, a node without a job of yours says why and draws nothing", async () => {
+    const html = await render({ answer: NO_JOB }, {}, "node0002");
+    expect(html).toContain("you have no running job on node0002 to probe it");
+    expect(html.split("hides node details").length - 1).toBe(1);
+    expect(html).not.toContain("No probe yet");
+    expect(html).not.toContain("no job of yours");
+    expect(html).not.toContain("<svg");
+    expect(html).not.toContain("state unknown");
   });
 
   it("an NVSwitch node draws one switch bar and names the cached probe as its source", async () => {

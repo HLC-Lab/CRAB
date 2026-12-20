@@ -351,3 +351,48 @@ describe("the mode in the URL", () => {
     expect(withMode({ mode: "jobs", x: "1" }, "state")).toEqual({ x: "1" });
   });
 });
+
+// A site that hides node details (Slurm PrivateData=nodes): the fabric is the switch tree with one
+// profile whose source is "unknown", and only the nodes of the user's own jobs have a state.
+describe("a fabric whose node facts are hidden", () => {
+  const hidden = read("hidden7k");
+  const hiddenIndex = buildFabricIndex(hidden.fabric);
+  const hiddenStates = applyStates(hiddenIndex, hidden.states);
+  const counts = fabricCounts(hiddenIndex, "tree");
+
+  it("a node with no state is unknown, never idle", () => {
+    expect(hiddenIndex.hosts).toHaveLength(7612);
+    const mix = stateCounts(hiddenStates, null);
+    expect(mix[STATE_ORDER.indexOf("allocated")]).toBe(2);
+    expect(mix[STATE_ORDER.indexOf("idle")]).toBe(0);
+    expect(mix[UNKNOWN_BUCKET]).toBe(7610);
+    expect(hasLiveState(hiddenStates)).toBe(true);
+  });
+
+  it("a selection says GPUs are unknown, not that there are none", () => {
+    const selection = new NodeSelection(hiddenIndex.hosts.length);
+    applyHostlistText(selection, hiddenIndex, "node[0001-0010]");
+    const summary = summarizeSelection(hiddenIndex, hiddenStates, selection);
+    expect(summary.states![STATE_ORDER.indexOf("allocated")]).toBe(2);
+    expect(summary.states![UNKNOWN_BUCKET]).toBe(8);
+    expect(summary.gpusUnknown).toBe(true);
+    const parts = summaryParts(summary, counts);
+    expect(parts).toContain("GPUs unknown");
+    expect(parts).not.toContain("no GPUs");
+  });
+
+  it("a selection of known profiles keeps its GPU text", () => {
+    const selection = new NodeSelection(index.hosts.length);
+    applyHostlistText(selection, index, "node[0001-0010]");
+    const summary = summarizeSelection(index, states, selection);
+    expect(summary.gpusUnknown).toBe(false);
+    expect(summaryParts(summary, fabricCounts(index, "tree"))).toContain("4 GPUs/node");
+  });
+
+  it("the facets have nothing to filter: one profile, no partitions, no features", () => {
+    const options = facetOptions(hiddenIndex, hiddenStates, NO_FACETS());
+    expect(options.partitions).toEqual([]);
+    expect(options.features).toEqual([]);
+    expect(options.gpuTypes.map((o) => o.value)).toEqual(["none"]);
+  });
+});

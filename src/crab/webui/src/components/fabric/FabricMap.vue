@@ -50,6 +50,8 @@ const props = defineProps<{
   source?: TrafficSource;
   /** The nodes that pass the page's facets (1 = matches); the others are dimmed. Null: all match. */
   match?: Uint8Array | null;
+  /** The states cover only some nodes (a site that hides the rest): the summary counts unknown, not idle. */
+  partial?: boolean;
 }>();
 const emit = defineEmits<{
   select: [change: SelectionChange];
@@ -68,7 +70,9 @@ const tick = ref(0);
 const announcement = ref("");
 
 const layout = computed(() => props.layout ?? markRaw(layoutFabric(props.input)));
-const summary = computed(() => mapSummary(props.input.index, layout.value, props.states));
+const summary = computed(() =>
+  mapSummary(props.input.index, layout.value, props.states, props.partial === true),
+);
 const stamp = computed(() => tick.value + (props.version ?? 0));
 /** The states as drawn: nodes the facets hide turn into "no state". The card still says the truth. */
 const drawn = computed<AppliedStates | null>(() => {

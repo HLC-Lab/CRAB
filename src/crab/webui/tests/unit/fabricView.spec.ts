@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Fabric } from "@/api/types";
-import { applyStates, buildFabricIndex } from "@/lib/fabricIndex";
+import { UNKNOWN_BUCKET, applyStates, buildFabricIndex } from "@/lib/fabricIndex";
 import { layoutFabric, lodAt } from "@/lib/fabricLayout";
 import {
   describeTarget,
@@ -16,6 +16,7 @@ import {
   groupRows,
   layoutInputOf,
   mapSummary,
+  stateName,
 } from "@/lib/fabricMapCard";
 import {
   easeInOut,
@@ -207,5 +208,25 @@ describe("the group list", () => {
     expect(groupListKey(withLeaves, 1, "Enter")).toEqual({ zoom: cell });
     expect(groupListKey(withLeaves, 1, "End")).toEqual({ focus: withLeaves.length - 1 });
     expect(groupListKey(withLeaves, 1, "x")).toEqual({});
+  });
+});
+
+describe("what the map says in words when node states are partial", () => {
+  const hidden = read("hidden7k");
+  const hiddenIndex = buildFabricIndex(hidden.fabric);
+  const hiddenLayout = layoutFabric(layoutInputOf(hidden.fabric, hiddenIndex));
+  const hiddenStates = applyStates(hiddenIndex, hidden.states);
+
+  it("names the unknown nodes and claims no idle count", () => {
+    expect(stateName(UNKNOWN_BUCKET)).toBe("unknown");
+    const text = mapSummary(hiddenIndex, hiddenLayout, hiddenStates, true);
+    expect(text).toContain("7612 nodes");
+    expect(text).toContain("7610 unknown");
+    expect(text).not.toContain("idle");
+  });
+
+  it("a complete answer keeps the idle count", () => {
+    expect(mapSummary(index, layout, applied)).toContain(" idle");
+    expect(mapSummary(index, layout, applied)).not.toContain("unknown");
   });
 });

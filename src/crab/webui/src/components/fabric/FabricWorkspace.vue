@@ -140,6 +140,19 @@ const counts = computed(() =>
 const summaryText = computed(() => (counts.value ? summaryLine(counts.value) : ""));
 const savedAt = computed(() => (store.fromCache ? dateText(store.cachedAt) : ""));
 
+// The one line above the tools. A site that hides node details says so here once: the fabric's
+// own note, then the state's (only your jobs' nodes have one). Otherwise it is the reason the
+// node states are missing, when they are.
+const hidden = computed(() => store.nodeFacts === "hidden");
+const notice = computed(() => {
+  if (hidden.value) {
+    const own = store.answer?.fabric?.notes ?? [];
+    return [...own, ...(store.stateNote ? [store.stateNote] : [])].join(" ");
+  }
+  if (states.value === null) return store.stateNote ?? store.stateError ?? "";
+  return "";
+});
+
 // A state answer that names no node (a preset without Slurm) is no live state at all.
 const states = computed(() => (hasLiveState(store.states) ? store.states : null));
 
@@ -539,15 +552,13 @@ watch(name, (next) => {
     </div>
 
     <template v-else-if="hasFabric && input && store.index && store.selection && summary">
-      <p v-if="states === null && (store.stateNote || store.stateError)" class="fv-notice">
-        {{ store.stateNote ?? store.stateError }}
-      </p>
+      <p v-if="notice" class="fv-notice">{{ notice }}</p>
 
       <div class="fv-tools">
         <FabricFacets
           v-model:facets="facets"
           :options="options"
-          :has-states="states !== null"
+          :has-states="states !== null && !store.statePartial"
           :matching="matching"
           :total="store.index.hosts.length"
           @select-matching="selectMatching"
@@ -570,6 +581,7 @@ watch(name, (next) => {
             :selection="store.selection"
             :version="store.version"
             :match="mask"
+            :partial="store.statePartial"
             :layout="layout"
             :overlay="overlay"
             :lit="lit"
@@ -626,6 +638,7 @@ watch(name, (next) => {
                   :states="states"
                   :selection="store.selection"
                   :version="store.version"
+                  :partial="store.statePartial"
                   @toggle="map?.toggleGroup($event)"
                   @zoom="map?.zoomToGroup($event)"
                 />
@@ -649,6 +662,7 @@ watch(name, (next) => {
                   :states="states"
                   :selection="store.selection"
                   :version="store.version"
+                  :partial="store.statePartial"
                   @toggle="map?.toggleGroup($event)"
                   @zoom="map?.zoomToGroup($event)"
                 />
@@ -660,6 +674,7 @@ watch(name, (next) => {
               :states="states"
               :selection="store.selection"
               :version="store.version"
+              :partial="store.statePartial"
               @toggle="map?.toggleGroup($event)"
               @zoom="map?.zoomToGroup($event)"
             />

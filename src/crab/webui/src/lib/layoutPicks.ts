@@ -354,7 +354,9 @@ export function previewLine(state: PreviewState, ctx: PreviewContext): string {
       ? "No preset on this cluster's profile, so CRAB cannot preview the pick."
       : "";
   }
-  if (pick.unavailable) return `CRAB could not read the cluster's switches: ${pick.unavailable}`;
+  // The engine says why in a sentence of its own (the switches or nodes could not be read, or the
+  // site hides node details): shown as is, with a capital letter.
+  if (pick.unavailable) return pick.unavailable.charAt(0).toUpperCase() + pick.unavailable.slice(1);
   if (!pick.met) {
     const reasons = (pick.reasons ?? []).join("; ");
     return reasons === "" ? "Not met" : `Not met: ${reasons}`;
