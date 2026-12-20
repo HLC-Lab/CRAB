@@ -17,6 +17,7 @@ import {
   chainOf,
 } from "@/lib/fabricIndex";
 import { expandHostlist } from "@/lib/hostlist";
+import { RUNS, bestOf } from "./scaleHelpers";
 
 function fixture(name: string): Record<string, unknown> {
   const url = new URL(`./../fixtures/fabric/${name}`, import.meta.url);
@@ -292,13 +293,11 @@ describe("at 50 000 nodes", () => {
   const fabric = bigFabric();
 
   it("builds the index in under 450 ms (3x the 150 ms budget)", () => {
-    const start = performance.now();
     const index = buildFabricIndex(fabric);
-    const elapsed = performance.now() - start;
     expect(index.hosts).toHaveLength(50000);
     expect(index.groups).toHaveLength(5251);
     expect(index.groups[index.groupIndexOf.get("cell7") as number].ranges).toEqual([[1400, 1600]]);
-    expect(elapsed).toBeLessThan(450);
+    expect(bestOf(RUNS, () => buildFabricIndex(fabric))).toBeLessThan(450);
   });
 
   it("applies a state vector in under 150 ms (3x the 50 ms budget)", () => {
@@ -308,12 +307,10 @@ describe("at 50 000 nodes", () => {
       allocated: "node[30001-49990]",
       down: "node[49991-50000]",
     };
-    const start = performance.now();
     const applied = applyStates(index, states);
-    const elapsed = performance.now() - start;
     const top = index.groupIndexOf.get("top") as number;
     expect(applied.counts[top * BUCKET_COUNT + STATE_ORDER.indexOf("idle")]).toBe(30000);
     expect(applied.counts[top * BUCKET_COUNT + STATE_ORDER.indexOf("down")]).toBe(10);
-    expect(elapsed).toBeLessThan(150);
+    expect(bestOf(RUNS, () => applyStates(index, states))).toBeLessThan(150);
   });
 });

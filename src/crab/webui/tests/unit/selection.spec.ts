@@ -20,11 +20,12 @@ function maskOf(n: number, indices: number[]): Uint8Array {
   return mask;
 }
 
-/** Time one call in milliseconds. */
+/** Time one call in milliseconds of CPU time: unlike wall time it does not grow when the gate runs next to other jobs. */
 function timed(run: () => void): number {
-  const start = performance.now();
+  const before = process.cpuUsage();
   run();
-  return performance.now() - start;
+  const used = process.cpuUsage(before);
+  return (used.user + used.system) / 1000;
 }
 
 describe.each([SMALL, BIG])("NodeSelection over %i nodes", (n) => {

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { compareHostNames, compressHostlist, expandHostlist } from "@/lib/hostlist";
+import { RUNS, bestOf } from "./scaleHelpers";
 
 // The same vector file the Python tests read (tests/test_hostlist.py): one source of truth.
 const VECTOR_FILE = fileURLToPath(
@@ -153,15 +154,11 @@ describe("compressHostlist", () => {
 
   it("compresses 50 000 names in time", () => {
     const hosts = Array.from({ length: 50_000 }, (_, i) => `node${String(i).padStart(5, "0")}`);
-    // Best of three: the full gate runs many test files in parallel, so one run can be slowed
-    // by other workers. Budget is 50 ms; 3x for slow CI.
-    let best = Infinity;
+    // Fastest of five in CPU time, so other gate workers cannot slow it. Budget is 50 ms; 3x for slow CI.
     let result = "";
-    for (let run = 0; run < 3; run++) {
-      const start = performance.now();
+    const best = bestOf(RUNS, () => {
       result = compressHostlist(hosts);
-      best = Math.min(best, performance.now() - start);
-    }
+    });
     expect(result).toBe("node[00000-49999]");
     expect(best).toBeLessThan(150);
   });
