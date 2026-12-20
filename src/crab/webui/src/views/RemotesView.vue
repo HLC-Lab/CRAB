@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
+import { RouterLink } from "vue-router";
 import { useRemotesStore } from "@/stores/remotes";
 import { crabCommandNote, crabCommandView, crabDir } from "@/lib/remoteCrab";
 import { needsLabel, presetsHint } from "@/lib/presetSetup";
@@ -225,6 +226,13 @@ function confirmRemove(name: string) {
             >
               Disconnect
             </button>
+            <RouterLink
+              class="btn"
+              :to="`/remotes/${encodeURIComponent(r.name)}/fabric`"
+              title="See this cluster's switches and nodes on a map"
+              :aria-label="`Fabric of ${r.name}`"
+              >Fabric</RouterLink
+            >
             <button
               class="icon-btn"
               :title="

@@ -10,6 +10,12 @@ const routes = [
     meta: { title: "Remotes" },
   },
   {
+    path: "/remotes/:name/fabric",
+    name: "fabric",
+    component: () => import("@/views/FabricView.vue"),
+    meta: { title: "Fabric" },
+  },
+  {
     path: "/author",
     name: "author",
     component: () => import("@/views/AuthorView.vue"),
