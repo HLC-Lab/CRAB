@@ -1,7 +1,8 @@
 """`crab probe`: describe this node's GPUs and NICs as a preset `topology` block (ADR-043).
 
 The block is built from Linux sysfs alone. A live read (no `--sysfs`, no `--node-file`) also counts
-the GPUs `nvidia-smi` sees, only to warn. Run it on a compute node inside an allocation (a login
+the GPUs `nvidia-smi` sees, only to warn, and adds the GPU models, memory and link matrix to the
+`--json` node (`gpu_info`, `gpu_links`; the block does not use them). Run it on a compute node inside an allocation (a login
 node has other hardware), review what it prints and paste the block into a preset override.
 `--json` also prints the raw node data, which `--node-file` reads back to rebuild the block
 elsewhere.
@@ -13,14 +14,23 @@ import argparse
 import datetime
 import json
 import os
+import shutil
+import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from crab.cli import contract
-from crab.core.execution.node_check import Used, allowed_cores, check_node, visible_gpu_count
-from crab.core.execution.probe_sysfs import DEFAULT_SYSFS, collect_node
+from crab.core.execution.node_check import (
+    NVIDIA_SMI_TIMEOUT_S,
+    Used,
+    allowed_cores,
+    check_node,
+    visible_gpu_count,
+)
+from crab.core.execution.probe_gpu_links import parse_gpu_query, parse_topo_matrix
+from crab.core.execution.probe_sysfs import DEFAULT_CPUINFO, DEFAULT_SYSFS, collect_node
 from crab.core.execution.probe_topology import build_topology
 from crab.core.execution.topology import Topology, parse_topology
 
@@ -89,12 +99,60 @@ def _live_warnings(
     return warnings
 
 
+def _run_nvidia_smi(arguments: list[str]) -> str | None:
+    """Stdout of `nvidia-smi <arguments>`; None without the tool or on a failing exit.
+
+    Raises `subprocess.TimeoutExpired` when it does not answer in time. AMD (`rocm-smi --showtopo`)
+    would be read here too; it is not yet.
+    """
+    exe = shutil.which("nvidia-smi")
+    if exe is None:
+        return None
+    try:
+        done = subprocess.run(
+            [exe, *arguments],
+            capture_output=True,
+            text=True,
+            timeout=NVIDIA_SMI_TIMEOUT_S,
+            check=False,
+        )
+    except OSError:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def _add_gpu_details(node: dict[str, Any]) -> list[str]:
+    """Add `gpu_info` and `gpu_links` to a live node from `nvidia-smi`; return the warnings it raised.
+
+    Both keys stay out when the tool is missing or its text does not parse. A timeout leaves them out
+    and gives one warning.
+    """
+    query = "--query-gpu=index,name,memory.total,pci.bus_id"
+    try:
+        listing = _run_nvidia_smi([query, "--format=csv,noheader,nounits"])
+        matrix = _run_nvidia_smi(["topo", "-m"])
+    except subprocess.TimeoutExpired:
+        return [
+            f"nvidia-smi gave no answer in {NVIDIA_SMI_TIMEOUT_S} s: the GPU models, memory and "
+            "links are left out of the node data"
+        ]
+    gpu_info = parse_gpu_query(listing) if listing else []
+    gpu_links = parse_topo_matrix(matrix) if matrix else None
+    if gpu_info:
+        node["gpu_info"] = gpu_info
+    if gpu_links:
+        node["gpu_links"] = gpu_links
+    return []
+
+
 def _read_node(args: argparse.Namespace) -> dict[str, Any]:
     if args.node_file:
         return _load_node(args.node_file)
     if not Path(args.sysfs).is_dir():
         raise ValueError(f"no sysfs at {args.sysfs}: crab probe reads Linux sysfs")
-    return collect_node(Path(args.sysfs))
+    # The CPU model is the running machine's: a copy of another node's sysfs must not take it.
+    cpuinfo = DEFAULT_CPUINFO if args.sysfs == DEFAULT_SYSFS else None
+    return collect_node(Path(args.sysfs), cpuinfo=cpuinfo)
 
 
 def _expected_topology(args: argparse.Namespace) -> Topology:
@@ -160,6 +218,8 @@ def handle_probe(args: argparse.Namespace) -> None:
         sys.exit(1)
     if not args.node_file and args.sysfs == DEFAULT_SYSFS:
         visible = visible_gpu_count() if block["gpu_vendor"] == "nvidia" else None
+        if block["gpu_vendor"] == "nvidia":
+            warnings += _add_gpu_details(node)
         warnings += _live_warnings(
             node["hostname"], os.environ, len(block["gpus"]), block["gpu_vendor"], visible
         )

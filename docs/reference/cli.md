@@ -709,6 +709,19 @@ crab probe --check (-p PRESET | --topology-file FILE) [--sysfs DIR] [--node-file
 | `--topology-file FILE` | With `--check`: a topology block, or a `crab probe --json` file, to check against. | none |
 | `--json` | Print `{"node": ..., "topology": ..., "warnings": [...]}` as JSON. `node` is the raw data and holds the hostname; `topology` does not. | off |
 
+The raw `node` also carries detail for a view of the node's interior. The `topology` block does not use it,
+and each key is left out when its source cannot be read:
+
+- `cpu`: `model`, `sockets`, `cores_per_socket`, `threads_per_core` and `socket_cpulists` (the cores of each
+  socket). The counts come from sysfs; the model name from `/proc/cpuinfo`, read only on a live run.
+- `memory`: `total_kb` and `numa_kb` (per NUMA domain), from sysfs.
+- `gpu_info` and `gpu_links`, on a live run on a node with NVIDIA GPUs and `nvidia-smi`: `gpu_info` lists each
+  GPU's `index`, `name`, `memory_mib` and `pci` address; `gpu_links` is the `nvidia-smi topo -m` matrix
+  (`NV#` for NVLink counts, `PIX`, `PXB`, `PHB`, `NODE`, `SYS` for PCIe distance) between GPUs and between
+  GPUs and NICs, with the CPU and NUMA affinity of each GPU. A run with `--sysfs` or `--node-file` stays
+  offline and has neither key. If `nvidia-smi` does not answer within 20 s they are left out and a warning
+  says so.
+
 What goes into the block:
 
 - GPUs are the display and 3D controllers of NVIDIA, AMD and Intel (an Intel VGA device is an

@@ -2,7 +2,8 @@
 
 No vendor tool is called: everything comes from files under `/sys` (or a copy of that tree), and a
 missing file is recorded as `None`. The result is a JSON-ready dict that `probe_topology` turns into a
-preset `topology` block. Hostnames stay in this dict and never go into a preset.
+preset `topology` block. Hostnames stay in this dict and never go into a preset. The CPU and memory
+keys (`cpu`, `memory`) are extra detail for a node view: absent when their files cannot be read.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_SYSFS = "/sys"
+DEFAULT_CPUINFO = Path("/proc/cpuinfo")
 
 GPU_VENDORS = {"0x10de": "nvidia", "0x1002": "amd", "0x8086": "intel"}
 
@@ -153,13 +155,90 @@ def _collect_numa(sysfs: Path) -> dict[str, str | None]:
     }
 
 
-def collect_node(sysfs: Path, hostname: str | None = None) -> dict[str, Any]:
+def _format_cpulist(cpus: list[int]) -> str:
+    """The kernel cpulist of sorted cores: [0, 1, 2, 3, 8, 9] gives "0-3,8-9"."""
+    ranges: list[str] = []
+    first = 0
+    for index, cpu in enumerate(cpus):
+        if index + 1 < len(cpus) and cpus[index + 1] == cpu + 1:
+            continue
+        ranges.append(str(cpus[first]) if cpus[first] == cpu else f"{cpus[first]}-{cpu}")
+        first = index + 1
+    return ",".join(ranges)
+
+
+def _cpu_model(cpuinfo: Path | None) -> str | None:
+    match = re.search(r"^model name\s*:\s*(.+)$", (_read(cpuinfo) if cpuinfo else None) or "", re.M)
+    return match.group(1).strip() if match else None
+
+
+def collect_cpu(sysfs: Path, cpuinfo: Path | None = DEFAULT_CPUINFO) -> dict[str, Any]:
+    """The CPU as `model`, `sockets`, `cores_per_socket`, `threads_per_core` and `socket_cpulists`.
+
+    Sockets, cores and threads come from each `cpu<N>/topology/` folder; the model name from the
+    `cpuinfo` file (None skips it). A key whose files are missing is left out.
+    """
+    root = sysfs / "devices" / "system" / "cpu"
+    cpus_of: dict[int, list[int]] = {}
+    cores_of: dict[int, set[int]] = {}
+    threads = 0
+    for entry in _list_dir(root):
+        if not re.fullmatch(r"cpu\d+", entry):
+            continue
+        base = root / entry / "topology"
+        package = _read_int(base / "physical_package_id")
+        core = _read_int(base / "core_id")
+        threads = max(threads, len(_parse_cpulist(_read(base / "thread_siblings_list"))))
+        if package is None or package < 0:
+            continue
+        cpus_of.setdefault(package, []).append(int(entry[3:]))
+        if core is not None:
+            cores_of.setdefault(package, set()).add(core)
+    cpu: dict[str, Any] = {}
+    model = _cpu_model(cpuinfo)
+    if model:
+        cpu["model"] = model
+    if cpus_of:
+        cpu["sockets"] = len(cpus_of)
+    if cores_of:
+        cpu["cores_per_socket"] = max(len(cores) for cores in cores_of.values())
+    if threads:
+        cpu["threads_per_core"] = threads
+    if cpus_of:
+        cpu["socket_cpulists"] = {
+            str(package): _format_cpulist(sorted(cpus)) for package, cpus in sorted(cpus_of.items())
+        }
+    return cpu
+
+
+def collect_memory(sysfs: Path) -> dict[str, Any]:
+    """Memory in kB as `total_kb` and `numa_kb` (per NUMA domain, from `node<N>/meminfo`); empty when unreadable."""
+    root = sysfs / "devices" / "system" / "node"
+    numa_kb: dict[str, int] = {}
+    for entry in sorted(_list_dir(root), key=_natural_key):
+        match = re.search(r"MemTotal:\s*(\d+)\s*kB", _read(root / entry / "meminfo") or "")
+        if re.fullmatch(r"node\d+", entry) and match:
+            numa_kb[entry[4:]] = int(match.group(1))
+    return {"total_kb": sum(numa_kb.values()), "numa_kb": numa_kb} if numa_kb else {}
+
+
+def collect_node(
+    sysfs: Path, hostname: str | None = None, cpuinfo: Path | None = None
+) -> dict[str, Any]:
     """Describe this node as a JSON-ready dict: `gpus`, `nics` (one per port), `numa_cpulists` and
-    `core_threads`."""
-    return {
+    `core_threads`, plus `cpu` and `memory` when their files were readable.
+
+    `cpuinfo` is the file the CPU model name is read from (None leaves the model out): it is the
+    running machine's, so a copy of sysfs from another machine must not pass it.
+    """
+    node: dict[str, Any] = {
         "hostname": hostname if hostname is not None else socket.gethostname(),
         "gpus": _collect_gpus(sysfs),
         "nics": _collect_nics(sysfs),
         "numa_cpulists": _collect_numa(sysfs),
         "core_threads": _collect_core_threads(sysfs),
     }
+    for key, detail in (("cpu", collect_cpu(sysfs, cpuinfo)), ("memory", collect_memory(sysfs))):
+        if detail:
+            node[key] = detail
+    return node
