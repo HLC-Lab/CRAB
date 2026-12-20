@@ -36,7 +36,10 @@ ALLOWED_PRESET_KEYS = (
     "topology",
     "switches",
     "fabric_levels",
+    "fabric_hint",
+    "fabric_torus_dims",
 )
+FABRIC_HINTS = ("tree", "dragonfly", "torus")
 DROPPED_KEYS: dict[str, str] = {
     "CRAB_WL_MANAGER": "launcher",
     "CRAB_SCHEDULER": "scheduler",
@@ -76,6 +79,8 @@ class ExecutionSettings:
     topology: Topology | None = None
     switches: Mapping[str, str] | None = None
     fabric_levels: tuple[str, ...] | None = None
+    fabric_hint: str | None = None
+    fabric_torus_dims: tuple[int, ...] | None = None
 
 
 def _read_text(path: str) -> str:
@@ -210,6 +215,44 @@ def _parse_fabric_levels(value: object, where: str) -> tuple[str, ...]:
     return tuple(names)
 
 
+def _parse_fabric_hint(value: object, where: str) -> str:
+    """A preset's `fabric_hint`: how the dashboard should draw the machine."""
+    if not isinstance(value, str) or value not in FABRIC_HINTS:
+        raise ValueError(
+            f"{where}: fabric_hint: must be one of {', '.join(FABRIC_HINTS)}, got {value!r}."
+        )
+    return value
+
+
+def _parse_fabric_torus_dims(value: object, where: str) -> tuple[int, ...]:
+    """A preset's `fabric_torus_dims`: the torus grid, 2 or 3 positive integers."""
+    if (
+        not isinstance(value, list)
+        or len(value) not in (2, 3)
+        or not all(
+            isinstance(size, int) and not isinstance(size, bool) and size > 0 for size in value
+        )
+    ):
+        raise ValueError(
+            f"{where}: fabric_torus_dims: must be a list of 2 or 3 positive integers, got {value!r}."
+        )
+    return tuple(value)
+
+
+def _parse_fabric_layout(
+    preset: dict[str, Any], where: str
+) -> tuple[str | None, tuple[int, ...] | None]:
+    """Read `fabric_hint` and `fabric_torus_dims` together: dims go with a torus, and only then."""
+    hint = _parse_fabric_hint(preset["fabric_hint"], where) if "fabric_hint" in preset else None
+    if "fabric_torus_dims" not in preset:
+        if hint == "torus":
+            raise ValueError(f'{where}: fabric_torus_dims: needed when fabric_hint is "torus".')
+        return hint, None
+    if hint != "torus":
+        raise ValueError(f'{where}: fabric_torus_dims: only valid with fabric_hint "torus".')
+    return hint, _parse_fabric_torus_dims(preset["fabric_torus_dims"], where)
+
+
 def from_preset(
     preset: object, name: str, read_file: Callable[[str], str] = _read_text
 ) -> ExecutionSettings:
@@ -254,6 +297,7 @@ def from_preset(
     if launcher == "srun" and scheduler == "local":
         raise ValueError(f"{where}: launcher: srun needs the slurm scheduler.")
     launchers = _object(preset.get("launchers", {}), f"{where}: launchers", ("srun", "mpirun"))
+    fabric_hint, fabric_torus_dims = _parse_fabric_layout(preset, where)
     return ExecutionSettings(
         scheduler=scheduler,
         hosts=hosts,
@@ -269,6 +313,8 @@ def from_preset(
             if "fabric_levels" in preset
             else None
         ),
+        fabric_hint=fabric_hint,
+        fabric_torus_dims=fabric_torus_dims,
     )
 
 

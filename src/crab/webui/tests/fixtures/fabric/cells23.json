@@ -4,6 +4,7 @@
   "fabric": {
     "fabric_version": 1,
     "source": "slurm-topology",
+    "layout_hint": "tree",
     "levels": [
       {
         "index": 0,
@@ -2987,6 +2988,8 @@
     "hosts": "node[0001-4248]",
     "unplaced": "",
     "notes": [],
-    "hash": "d61e6e2671739b98"
+    "links": [],
+    "coords": null,
+    "hash": "11a3a0373ead1dbc"
   }
 }

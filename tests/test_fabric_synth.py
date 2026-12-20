@@ -9,7 +9,13 @@ from dataclasses import dataclass
 
 import pytest
 
-from crab.core.allocation.fabric import Fabric, fabric_from_facts, fabric_to_json, group_counts
+from crab.core.allocation.fabric import (
+    Fabric,
+    fabric_from_facts,
+    fabric_to_json,
+    group_counts,
+    with_layout_hint,
+)
 from crab.core.allocation.hostlist import expand_hostlist
 from crab.core.allocation.node_facts import NodeFacts, parse_sinfo_facts
 from crab.core.allocation.topology import parse_slurm_topology
@@ -41,6 +47,13 @@ EXPECTED = {
         sizes={0: {10: 360, 18: 36}, 1: {180: 20, 216: 3}, 2: {4248: 1}},
         total=4248,
         profiles=[(3600, 4, ("gpu",)), (648, 0, ("cpu",))],
+    ),
+    "dfly": Expected(
+        levels=3,
+        groups={0: 128, 1: 16, 2: 1},
+        sizes={0: {16: 128}, 1: {128: 16}, 2: {2048: 1}},
+        total=2048,
+        profiles=[(2048, 4, ("gpu",))],
     ),
     "huge50k": Expected(
         levels=3,
@@ -163,3 +176,32 @@ def test_huge50k_parses_and_builds_fast():
     assert len(topology.chains) == 50000
     assert group_counts(fabric) == {0: 5000, 1: 250, 2: 1}
     assert elapsed < 5.0, f"took {elapsed:.2f}s"
+
+
+def test_dfly_with_its_hint_links_the_sixteen_groups_all_to_all():
+    shape = SHAPES["dfly"]
+    fabric, _ = build("dfly")
+    assert fabric.layout_hint == "tree"
+    hinted = with_layout_hint(fabric, shape.hint)
+    assert hinted.layout_hint == "dragonfly"
+    assert len(hinted.links) == 16 * 15 // 2
+    group_ids = {group.id for group in hinted.groups if group.level == 1}
+    assert {end for link in hinted.links for end in (link.a, link.b)} == group_ids
+
+
+def test_torus_has_no_switch_tree_and_its_dims_hold_every_host():
+    shape = SHAPES["torus"]
+    assert topology_text(shape) == ""
+    facts = parse_sinfo_facts(sinfo_text(shape))
+    fabric = fabric_from_facts(None, profiles=facts.profiles)
+    assert fabric.source == "flat"
+    assert len(expand_hostlist(fabric.hosts)) == 256 == 8 * 8 * 4
+    assert [(p.gpus, p.partitions) for p in fabric.profiles] == [(0, ("cpu",))]
+
+    torus = with_layout_hint(fabric, shape.hint, shape.dims)
+    assert torus.layout_hint == "torus"
+    assert torus.coords is not None
+    assert torus.coords.dims == (8, 8, 4)
+    assert len(torus.coords.at) == 256
+    assert dict(torus.coords.at)["tor001"] == (0, 0, 0)
+    assert dict(torus.coords.at)["tor256"] == (7, 7, 3)

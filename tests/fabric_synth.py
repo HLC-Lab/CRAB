@@ -8,7 +8,13 @@ None is named after a cluster. Each shape in `SHAPES` is a layout that exists:
   of 12 leaves of 18 CPU hosts, one top switch above all cells (4 248 hosts).
 - `huge50k`: a very large GPU cluster, 250 cells of 20 leaves of 10 hosts with 4 GPUs, one top
   switch (50 000 hosts).
+- `dfly`: a dragonfly-style GPU cluster, 16 groups of 8 leaves of 16 hosts with 4 GPUs, one top
+  switch above the groups (2 048 hosts). Slurm only prints the containment tree; the preset
+  declares `fabric_hint: dragonfly`, which adds the all-to-all global links.
+- `torus`: a 8x8x4 torus of 256 CPU hosts with no switch tree (the topology call prints nothing);
+  the preset declares `fabric_hint: torus` and `fabric_torus_dims: [8, 8, 4]`.
 
+`preset_for(shape)` gives the preset keys a shape's layout hint needs.
 `topology_text(shape)` and `sinfo_text(shape, seed)` return what the two Slurm calls would print.
 The state pattern is seeded: about 3 % of the hosts drained, 1 % down, the first cell (when the
 shape has cells) fully allocated, and the rest idle, mixed or allocated one leaf at a time.
@@ -49,6 +55,8 @@ class Shape:
 
     `cells` are the segments in host order; `top` adds one switch above the cells (or above the
     leaves when `cell_level` is False); `topology` is False when the cluster prints no switch tree.
+    `hint` and `dims` are what the machine's preset declares (`fabric_hint`, `fabric_torus_dims`);
+    an empty `hint` declares nothing.
     """
 
     name: str
@@ -58,6 +66,8 @@ class Shape:
     cell_level: bool = True
     prefix: str = "node"
     width: int = 0  # 0 means the digits of the total host count
+    hint: str = ""
+    dims: tuple[int, ...] = ()
 
 
 SHAPES: dict[str, Shape] = {
@@ -89,7 +99,35 @@ SHAPES: dict[str, Shape] = {
         top=True,
         topology=True,
     ),
+    "dfly": Shape(
+        name="dfly",
+        cells=(Segment(16, 8, 16, 4, "gpu"),),
+        top=True,
+        topology=True,
+        hint="dragonfly",
+    ),
+    "torus": Shape(
+        name="torus",
+        cells=(Segment(1, 16, 16, 0, "cpu"),),
+        top=False,
+        topology=False,
+        cell_level=False,
+        prefix="tor",
+        width=3,
+        hint="torus",
+        dims=(8, 8, 4),
+    ),
 }
+
+
+def preset_for(shape: Shape) -> dict[str, object]:
+    """The Slurm preset body that declares the shape's layout hint (bare when it has none)."""
+    preset: dict[str, object] = {"scheduler": "slurm"}
+    if shape.hint:
+        preset["fabric_hint"] = shape.hint
+    if shape.dims:
+        preset["fabric_torus_dims"] = list(shape.dims)
+    return preset
 
 
 @dataclass(frozen=True)

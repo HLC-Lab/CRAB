@@ -36,15 +36,38 @@ class FabricProfile(BaseModel):
     source: str
 
 
+class FabricLink(BaseModel):
+    """A cable between two groups that are not parent and child, declared by the preset."""
+
+    a: str
+    b: str
+    kind: str
+    mult: int = 1
+    source: str
+
+
+class FabricCoords(BaseModel):
+    """Torus positions: the grid `dims`, `wrap` per axis and one position per host."""
+
+    dims: list[int]
+    wrap: bool
+    at: dict[str, list[int]]
+
+
 class Fabric(BaseModel):
+    """`layout_hint` is "tree", "dragonfly", "torus" or "flat"; `links` and `coords` may be empty."""
+
     fabric_version: int
     source: str
+    layout_hint: str = "tree"
     levels: list[FabricLevel]
     groups: list[FabricGroup]
     profiles: list[FabricProfile]
     hosts: str
     unplaced: str = ""
     notes: list[str] = Field(default_factory=list)
+    links: list[FabricLink] = Field(default_factory=list)
+    coords: FabricCoords | None = None
     hash: str
 
 

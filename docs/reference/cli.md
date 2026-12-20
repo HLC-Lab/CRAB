@@ -300,6 +300,29 @@ The JSON of the fabric has the keys `schema`, `scheduler` (`"slurm"` or `"local"
 | `hosts` | Every host of the fabric, as one host list. |
 | `unplaced` | The hosts the profiles list that no switch holds, as a host list (empty text when none). |
 | `notes` | Plain-text remarks about what CRAB could not read or had to choose. |
+| `layout_hint` | How to draw the machine: `"tree"` (the default), `"dragonfly"`, `"torus"`, or `"flat"` for a fabric that is one group with no switch tree. A preset declares the first three with [`fabric_hint`](#declared-layout); a fabric with no switch tree stays `"flat"` unless the hint is `"torus"`. |
+| `links` | Cables between groups that are not parent and child: `a` and `b` (group ids), `kind` (`"global"`), `mult` (how many cables, `1`) and `source` (`"preset"`). An empty list when there are none. |
+| `coords` | `null` unless the layout is a torus; then `dims` (the grid, 2 or 3 sizes), `wrap` (`true`: each axis closes into a ring) and `at` (host to its position, such as `[0, 1, 3]`). |
+
+A reader ignores keys it does not know: `fabric_version` stays `1` when a key is added.
+
+### Declared layout
+
+Slurm's `scontrol show topology` prints only a containment tree, so a link or a torus position is
+never measured: the preset declares it, and the payload marks it with `source: "preset"`.
+
+| Preset key | Meaning |
+|------------|---------|
+| `fabric_hint` | `"tree"`, `"dragonfly"` or `"torus"`; anything else is refused when the preset loads. Absent: `layout_hint` is `"tree"` (`"flat"` for a fabric with no switch tree). |
+| `fabric_torus_dims` | The torus grid as 2 or 3 positive integers, such as `[8, 8, 4]`. It is valid only with `fabric_hint: "torus"`, which needs it. |
+
+- `"dragonfly"` adds one `global` link for every two of the top-most groups under the root (the
+  groups one level under a single top switch, or the top groups when there are several): the
+  textbook all-to-all dragonfly. On a fabric with no switch tree it is ignored, with a note.
+- `"torus"` fills `coords.at` for the fabric's hosts in host order, row-major: the last axis
+  changes fastest, so with `[8, 8, 4]` the first host is `[0, 0, 0]`, the second `[0, 0, 1]` and
+  the fifth `[0, 1, 0]`. Dims that hold fewer slots than the fabric has hosts are an error answer
+  naming both numbers; extra slots stay empty.
 
 ```bash
 crab fabric -p PRESET --json

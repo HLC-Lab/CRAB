@@ -4,6 +4,7 @@
   "fabric": {
     "fabric_version": 1,
     "source": "flat",
+    "layout_hint": "flat",
     "levels": [
       {
         "index": 0,
@@ -35,6 +36,8 @@
     "hosts": "lab[01-04]",
     "unplaced": "",
     "notes": [],
-    "hash": "bacfe8d32a74426a"
+    "links": [],
+    "coords": null,
+    "hash": "5d40419e646da5b7"
   }
 }

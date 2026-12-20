@@ -184,6 +184,10 @@ export type Fabric = components["schemas"]["Fabric"];
 export type FabricGroup = components["schemas"]["FabricGroup"];
 export type FabricLevel = components["schemas"]["FabricLevel"];
 export type FabricProfile = components["schemas"]["FabricProfile"];
+/** A declared cable between two groups that are not parent and child (a dragonfly global link). */
+export type FabricLink = components["schemas"]["FabricLink"];
+/** Declared torus positions: `dims`, `wrap` and `at` (host to grid position). */
+export type FabricCoords = components["schemas"]["FabricCoords"];
 /** GET /api/remotes/{name}/fabric/state: a compressed hostlist per node state (live). */
 export type FabricStateAnswer = components["schemas"]["FabricStateAnswer"];
 

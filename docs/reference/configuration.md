@@ -338,6 +338,30 @@ Slurm. At job start CRAB maps the hosts the job got back to groups by the same r
 the labels and `within` groups. A group with `hosts` gets those hosts when the job has them; a host the job lacks is
 an unmet rule.
 
+### Fabric hints in a preset
+
+Two optional preset keys tell the dashboard how to draw the machine. They change no placement and
+no job: they only add to what `crab fabric` prints. Slurm prints only a containment tree, so a
+link or a torus position is declared here, never measured.
+
+| Preset key | Values |
+|------------|--------|
+| `fabric_hint` | `"tree"` (the default), `"dragonfly"` or `"torus"`; any other value is refused when the preset loads. |
+| `fabric_torus_dims` | The torus grid as 2 or 3 positive integers. Required with `"torus"`, refused without it. |
+
+```json
+{
+  "scheduler": "slurm",
+  "fabric_hint": "torus",
+  "fabric_torus_dims": [8, 8, 4]
+}
+```
+
+With `"dragonfly"`, `crab fabric` adds one global link between every two top-most groups of the
+tree. With `"torus"` it gives each host a grid position, row-major in host order; dims that hold
+fewer slots than the fabric has hosts are an error. See
+[`crab fabric`](cli.md#declared-layout) for the payload keys.
+
 ### Repeating a random layout
 
 Without a `seed`, CRAB draws one for each experiment when it sets the experiment up, uses it for

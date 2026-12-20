@@ -26,7 +26,7 @@ from crab.cli.main import cli_router
 from crab.core.allocation.hostlist import expand_hostlist
 from crab.core.execution.scheduler import slurm
 from crab.core.execution.settings import ExecutionSettings, from_preset
-from fabric_synth import SHAPES, Segment, Shape, sinfo_text, topology_text
+from fabric_synth import SHAPES, Segment, Shape, preset_for, sinfo_text, topology_text
 
 LOADER = "crab.cli.orchestrator.load_environment_config"
 TOPOLOGY_CMD = ["scontrol", "show", "topology"]
@@ -99,6 +99,96 @@ def test_a_preset_names_the_levels() -> None:
 
     assert data["scheduler"] == "slurm"
     assert [level["name"] for level in fabric_of(data)["levels"]] == ["leaf", "cell", "system"]
+
+
+def test_the_default_hint_is_tree_with_no_links_or_coords() -> None:
+    fabric = fabric_of(contract.gather_fabric(runner=synth("cells23")))
+
+    assert fabric["layout_hint"] == "tree"
+    assert fabric["links"] == []
+    assert fabric["coords"] is None
+
+
+def test_a_fabric_with_no_switch_tree_says_flat() -> None:
+    fabric = fabric_of(contract.gather_fabric(runner=synth("lab4")))
+
+    assert fabric["layout_hint"] == "flat"
+
+
+def test_a_dragonfly_preset_adds_the_global_links() -> None:
+    with patch(LOADER, return_value=_loaded(preset_for(SHAPES["dfly"]))):
+        data = contract.gather_fabric(runner=synth("dfly"), preset="dfly")
+
+    fabric = fabric_of(data)
+    assert fabric["layout_hint"] == "dragonfly"
+    assert len(fabric["links"]) == 120
+    assert fabric["links"][0] == {
+        "a": "cell001",
+        "b": "cell002",
+        "kind": "global",
+        "mult": 1,
+        "source": "preset",
+    }
+    assert fabric["coords"] is None
+
+
+def test_a_tree_preset_hint_is_the_default() -> None:
+    preset = {"scheduler": "slurm", "fabric_hint": "tree"}
+    with patch(LOADER, return_value=_loaded(preset)):
+        fabric = fabric_of(contract.gather_fabric(runner=synth("cells23"), preset="lab"))
+
+    assert fabric["layout_hint"] == "tree"
+    assert fabric["links"] == []
+
+
+def test_a_dragonfly_hint_on_a_flat_fabric_stays_flat_with_a_note() -> None:
+    preset = {"scheduler": "slurm", "fabric_hint": "dragonfly"}
+    with patch(LOADER, return_value=_loaded(preset)):
+        fabric = fabric_of(contract.gather_fabric(runner=synth("lab4"), preset="lab"))
+
+    assert fabric["layout_hint"] == "flat"
+    assert fabric["links"] == []
+    assert any("dragonfly" in note for note in fabric["notes"])
+
+
+def test_a_torus_preset_places_every_host_on_the_grid() -> None:
+    with patch(LOADER, return_value=_loaded(preset_for(SHAPES["torus"]))):
+        data = contract.gather_fabric(runner=synth("torus"), preset="torus")
+
+    fabric = fabric_of(data)
+    assert fabric["layout_hint"] == "torus"
+    assert fabric["coords"]["dims"] == [8, 8, 4]
+    assert fabric["coords"]["wrap"] is True
+    assert len(fabric["coords"]["at"]) == 256
+    assert fabric["coords"]["at"]["tor001"] == [0, 0, 0]
+    assert fabric["coords"]["at"]["tor002"] == [0, 0, 1]
+    assert fabric["coords"]["at"]["tor005"] == [0, 1, 0]
+    assert fabric["coords"]["at"]["tor256"] == [7, 7, 3]
+    assert fabric["links"] == []
+
+
+def test_a_torus_too_small_for_the_hosts_is_an_error_answer() -> None:
+    preset = {"scheduler": "slurm", "fabric_hint": "torus", "fabric_torus_dims": [4, 4]}
+    with patch(LOADER, return_value=_loaded(preset)):
+        data = contract.gather_fabric(runner=synth("torus"), preset="lab")
+
+    assert set(data) == {"schema", "error"}
+    assert "16" in data["error"]
+    assert "256" in data["error"]
+
+
+def test_a_local_preset_can_declare_a_torus() -> None:
+    preset = lab_preset(fabric_hint="torus", fabric_torus_dims=[2, 3])
+    with patch(LOADER, return_value=_loaded(preset)):
+        fabric = fabric_of(contract.gather_fabric(preset="lab"))
+
+    assert fabric["layout_hint"] == "torus"
+    assert fabric["coords"]["at"] == {
+        "lab01": [0, 0],
+        "lab02": [0, 1],
+        "lab03": [0, 2],
+        "lab04": [1, 0],
+    }
 
 
 def test_no_switch_tree_gives_one_flat_group() -> None:
@@ -434,7 +524,7 @@ def fixture_payloads() -> dict[str, dict[str, Any]]:
         lab_static = contract.gather_fabric(preset="lab")
         lab_state = contract.gather_fabric(preset="lab", state=True, now=lambda: FIXED_NOW)
     cells = SHAPES["cells23"]
-    return {
+    payloads = {
         "lab4": lab_static,
         "lab4.state": lab_state,
         "cells23": contract.gather_fabric(runner=synth("cells23")),
@@ -444,9 +534,29 @@ def fixture_payloads() -> dict[str, dict[str, Any]]:
             now=lambda: FIXED_NOW,
         ),
     }
+    for name in ("dfly", "torus"):
+        shape = SHAPES[name]
+        with patch(LOADER, return_value=_loaded(preset_for(shape), name)):
+            payloads[name] = contract.gather_fabric(runner=synth(name), preset=name)
+            payloads[f"{name}.state"] = contract.gather_fabric(
+                runner=synth(name), preset=name, state=True, now=lambda: FIXED_NOW
+            )
+    return payloads
 
 
-@pytest.mark.parametrize("name", ["lab4", "lab4.state", "cells23", "cells23.state"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "lab4",
+        "lab4.state",
+        "cells23",
+        "cells23.state",
+        "dfly",
+        "dfly.state",
+        "torus",
+        "torus.state",
+    ],
+)
 def test_the_committed_fixtures_match_fresh_output(name: str) -> None:
     fresh = fixture_payloads()[name]
     path = FIXTURES / f"{name}.json"

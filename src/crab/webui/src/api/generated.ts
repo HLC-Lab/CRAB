@@ -899,12 +899,20 @@ export interface components {
       /** Experiments */
       experiments: components["schemas"]["ExperimentRunStatus"][];
     };
-    /** Fabric */
+    /**
+     * Fabric
+     * @description `layout_hint` is "tree", "dragonfly", "torus" or "flat"; `links` and `coords` may be empty.
+     */
     Fabric: {
       /** Fabric Version */
       fabric_version: number;
       /** Source */
       source: string;
+      /**
+       * Layout Hint
+       * @default tree
+       */
+      layout_hint: string;
       /** Levels */
       levels: components["schemas"]["FabricLevel"][];
       /** Groups */
@@ -920,6 +928,9 @@ export interface components {
       unplaced: string;
       /** Notes */
       notes?: string[];
+      /** Links */
+      links?: components["schemas"]["FabricLink"][];
+      coords?: components["schemas"]["FabricCoords"] | null;
       /** Hash */
       hash: string;
     };
@@ -942,6 +953,20 @@ export interface components {
       /** From Cache */
       from_cache: boolean;
     };
+    /**
+     * FabricCoords
+     * @description Torus positions: the grid `dims`, `wrap` per axis and one position per host.
+     */
+    FabricCoords: {
+      /** Dims */
+      dims: number[];
+      /** Wrap */
+      wrap: boolean;
+      /** At */
+      at: {
+        [key: string]: number[];
+      };
+    };
     /** FabricGroup */
     FabricGroup: {
       /** Id */
@@ -961,6 +986,25 @@ export interface components {
       index: number;
       /** Name */
       name: string;
+    };
+    /**
+     * FabricLink
+     * @description A cable between two groups that are not parent and child, declared by the preset.
+     */
+    FabricLink: {
+      /** A */
+      a: string;
+      /** B */
+      b: string;
+      /** Kind */
+      kind: string;
+      /**
+       * Mult
+       * @default 1
+       */
+      mult: number;
+      /** Source */
+      source: string;
     };
     /** FabricProfile */
     FabricProfile: {

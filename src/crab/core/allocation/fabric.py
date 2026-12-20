@@ -2,20 +2,29 @@
 
 The fabric is built from parsed topology facts and node profiles, with no IO and no
 Slurm calls. It is printed as canonical JSON for the web dashboard.
+
+Beyond the containment tree, a fabric can carry a `layout_hint` (how to draw it), optional
+`links` (cables between groups that are not parent and child) and optional `coords` (torus
+positions). Slurm prints only the tree, so links and coordinates are declared by a preset
+(`with_layout_hint`), never measured.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import combinations
 from typing import Any
 
 from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist, natural_key
 from crab.core.allocation.topology import TopologyFacts
 
 FABRIC_VERSION = 1
+LAYOUT_HINTS = ("tree", "dragonfly", "torus")
+"""The layouts a preset can declare; a fabric with no switch tree says "flat" instead."""
 
 
 @dataclass(frozen=True)
@@ -53,8 +62,32 @@ class NodeProfile:
 
 
 @dataclass(frozen=True)
+class Link:
+    """A cable between two groups that are not parent and child, such as a dragonfly global link."""
+
+    a: str
+    b: str
+    kind: str
+    mult: int
+    source: str
+
+
+@dataclass(frozen=True)
+class Coords:
+    """Torus positions: the grid `dims`, whether each axis `wrap`s and one position per host."""
+
+    dims: tuple[int, ...]
+    wrap: bool
+    at: tuple[tuple[str, tuple[int, ...]], ...]
+
+
+@dataclass(frozen=True)
 class Fabric:
-    """The cluster's switch tree, its node profiles and any nodes left unplaced."""
+    """The cluster's switch tree, its node profiles and any nodes left unplaced.
+
+    `layout_hint` is "tree" (the default), "dragonfly", "torus", or "flat" for a fabric that is
+    one group. `links` and `coords` stay empty unless a preset declared them.
+    """
 
     levels: tuple[Level, ...]
     groups: tuple[Group, ...]
@@ -63,6 +96,9 @@ class Fabric:
     unplaced: str
     source: str
     notes: tuple[str, ...]
+    layout_hint: str = "tree"
+    links: tuple[Link, ...] = ()
+    coords: Coords | None = None
 
 
 def flat_fabric(
@@ -87,6 +123,7 @@ def flat_fabric(
         unplaced="",
         source="flat",
         notes=tuple(notes),
+        layout_hint="flat",
     )
 
 
@@ -178,6 +215,42 @@ def fabric_from_facts(
     )
 
 
+def with_layout_hint(
+    f: Fabric, hint: str | None, torus_dims: Sequence[int] | None = None
+) -> Fabric:
+    """Apply the layout a preset declares to a fabric.
+
+    Args:
+        f: the fabric built from the scheduler's tree or the preset's map.
+        hint: "tree", "dragonfly" or "torus"; None leaves the fabric as it is.
+        torus_dims: the torus grid (2 or 3 positive ints), required for "torus".
+
+    A flat fabric (one group) stays "flat" under "tree" and "dragonfly", the latter with a note;
+    a torus needs no switch tree, so "torus" applies to a flat fabric too. "dragonfly" adds one
+    global link between every two of the top-most groups below the root.
+
+    Raises:
+        ValueError: the hint is unknown, the torus has no valid dims, or its dims hold fewer
+            slots than the fabric has hosts.
+    """
+    if hint is None:
+        return f
+    if hint not in LAYOUT_HINTS:
+        raise ValueError(f"unknown layout hint {hint!r}; allowed: {', '.join(LAYOUT_HINTS)}")
+    if hint == "torus":
+        if torus_dims is None:
+            raise ValueError("the torus layout needs its dims")
+        return replace(f, layout_hint="torus", coords=_torus_coords(f, tuple(torus_dims)))
+    if f.source == "flat":
+        if hint == "tree":
+            return f
+        note = f"The {hint} layout hint is ignored: the fabric has no switch tree."
+        return replace(f, notes=f.notes + (note,))
+    if hint == "tree":
+        return replace(f, layout_hint="tree")
+    return replace(f, layout_hint="dragonfly", links=_dragonfly_links(f))
+
+
 def fabric_hash(f: Fabric) -> str:
     """Return the first 16 hex chars of the sha256 over the canonical JSON."""
     body = _fabric_body(f)
@@ -247,6 +320,9 @@ def fabric_from_json(d: dict[str, Any]) -> Fabric:
         unplaced=unplaced,
         source=source,
         notes=tuple(_require_str_seq({"notes": notes}, "notes", "fabric")),
+        layout_hint=_layout_hint_from_json(d, source),
+        links=_links_from_json(d.get("links", [])),
+        coords=_coords_from_json(d["coords"]) if d.get("coords") is not None else None,
     )
 
 
@@ -260,9 +336,10 @@ def group_counts(f: Fabric) -> dict[int, int]:
 
 def _fabric_body(f: Fabric) -> dict[str, Any]:
     """Return the JSON dict of a fabric without its derived hash."""
-    return {
+    body: dict[str, Any] = {
         "fabric_version": FABRIC_VERSION,
         "source": f.source,
+        "layout_hint": f.layout_hint,
         "levels": [{"index": level.index, "name": level.name} for level in f.levels],
         "groups": [
             {
@@ -292,6 +369,107 @@ def _fabric_body(f: Fabric) -> dict[str, Any]:
         "unplaced": f.unplaced,
         "notes": list(f.notes),
     }
+    body["links"] = [
+        {"a": link.a, "b": link.b, "kind": link.kind, "mult": link.mult, "source": link.source}
+        for link in f.links
+    ]
+    body["coords"] = (
+        None
+        if f.coords is None
+        else {
+            "dims": list(f.coords.dims),
+            "wrap": f.coords.wrap,
+            "at": {host: list(place) for host, place in f.coords.at},
+        }
+    )
+    return body
+
+
+def _dragonfly_links(f: Fabric) -> tuple[Link, ...]:
+    """One global link per pair of the top-most groups below the root (all-to-all).
+
+    With a single top group (the root) the groups one level below it are linked; with several
+    top groups, those are. Fewer than two groups give no link.
+    """
+    top = max(group.level for group in f.groups)
+    roots = [group for group in f.groups if group.level == top]
+    if len(roots) == 1 and top >= 1:
+        members = [group for group in f.groups if group.level == top - 1]
+    else:
+        members = roots
+    return tuple(
+        Link(a=first.id, b=second.id, kind="global", mult=1, source="preset")
+        for first, second in combinations(members, 2)
+    )
+
+
+def _torus_coords(f: Fabric, dims: tuple[int, ...]) -> Coords:
+    """Place the fabric's hosts on a torus grid, row-major in their canonical order."""
+    if len(dims) not in (2, 3) or any(
+        isinstance(size, bool) or not isinstance(size, int) or size < 1 for size in dims
+    ):
+        raise ValueError(f"torus dims must be 2 or 3 positive integers, got {list(dims)!r}")
+    hosts = expand_hostlist(f.hosts)
+    slots = math.prod(dims)
+    if slots < len(hosts):
+        raise ValueError(
+            f"torus dims {list(dims)} hold {slots} hosts but the fabric lists {len(hosts)}"
+        )
+    at: list[tuple[str, tuple[int, ...]]] = []
+    for number, host in enumerate(hosts):
+        place: list[int] = []
+        rest = number
+        for size in reversed(dims):
+            place.append(rest % size)
+            rest //= size
+        at.append((host, tuple(reversed(place))))
+    return Coords(dims=dims, wrap=True, at=tuple(at))
+
+
+def _layout_hint_from_json(d: dict[str, Any], source: str) -> str:
+    """The payload's hint; an old payload without one is "flat" for a flat fabric, else "tree"."""
+    if "layout_hint" not in d:
+        return "flat" if source == "flat" else "tree"
+    hint = d["layout_hint"]
+    if not isinstance(hint, str) or hint not in ("flat", *LAYOUT_HINTS):
+        raise ValueError(f"fabric.layout_hint must be one of flat, {', '.join(LAYOUT_HINTS)}")
+    return hint
+
+
+def _links_from_json(raw: Any) -> tuple[Link, ...]:
+    return tuple(
+        Link(
+            a=_require_str(item, "a", "link"),
+            b=_require_str(item, "b", "link"),
+            kind=_require_str(item, "kind", "link"),
+            mult=_require_int(item, "mult", "link"),
+            source=_require_str(item, "source", "link"),
+        )
+        for item in _require_list(raw, "links")
+    )
+
+
+def _coords_from_json(raw: Any) -> Coords:
+    obj = _require_item(raw, "coords")
+    dims = _require(obj, "dims", "coords")
+    wrap = _require(obj, "wrap", "coords")
+    at = _require(obj, "at", "coords")
+    if not isinstance(dims, list) or not all(
+        isinstance(size, int) and not isinstance(size, bool) for size in dims
+    ):
+        raise ValueError("coords.dims must be a list of integers")
+    if not isinstance(wrap, bool):
+        raise ValueError("coords.wrap must be a boolean")
+    if not isinstance(at, dict):
+        raise ValueError("coords.at must be an object")
+    places: list[tuple[str, tuple[int, ...]]] = []
+    for host, place in at.items():
+        if not isinstance(place, list) or not all(
+            isinstance(part, int) and not isinstance(part, bool) for part in place
+        ):
+            raise ValueError(f"coords.at.{host} must be a list of integers")
+        places.append((host, tuple(place)))
+    return Coords(dims=tuple(dims), wrap=wrap, at=tuple(places))
 
 
 def _default_level_name(index: int) -> str:

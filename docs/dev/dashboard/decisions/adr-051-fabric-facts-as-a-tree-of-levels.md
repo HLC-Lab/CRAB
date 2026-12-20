@@ -51,3 +51,16 @@ A switch that the scheduler lists at several levels is kept at its lowest level 
 so. A switch under two parents at the same level keeps the parent of the first host in natural
 order, with no note. A preset `switches` map that names hosts the scheduler does not list adds a
 note to the fabric. See [`crab fabric`](../../../reference/cli.md#crab-fabric).
+
+## Layout hints (amended 2026-12-20)
+
+The dashboard has to draw machines that are not fat trees, so the payload can say how: a
+`layout_hint` (`tree` by default, `dragonfly`, `torus`, or `flat` for one group), optional `links`
+(cables between groups that are not parent and child, such as dragonfly global links) and optional
+`coords` (torus positions). Slurm prints only a containment tree, so the hint, the links and the
+coordinates are declared by the preset (`fabric_hint`, `fabric_torus_dims`) and carry
+`source: "preset"`; they are never presented as measured. The keys are additive: `fabric_version`
+stays `1`, a reader ignores keys it does not know, and an older payload without them reads as `tree`
+(or `flat`). This supersedes the rejected "torus coordinates now" alternative above: they join the
+same model as an optional key, not as another kind of level. See
+[`crab fabric`](../../../reference/cli.md#declared-layout).

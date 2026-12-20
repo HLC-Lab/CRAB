@@ -37,6 +37,7 @@ from crab.core.allocation.fabric import (
     fabric_from_facts,
     fabric_to_json,
     flat_fabric,
+    with_layout_hint,
 )
 from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
 from crab.core.allocation.node_facts import parse_sinfo_facts
@@ -534,7 +535,9 @@ def gather_fabric(
     no switch tree it falls back to the preset's `switches` map, then to one flat group. It
     degrades to ``available: false`` (with a note) when ``sinfo`` is missing or fails. A local
     preset never runs a Slurm command: its hosts are the fabric (flat, or placed by its
-    `switches` map).
+    `switches` map). The preset's `fabric_hint` and `fabric_torus_dims` set the layout hint,
+    the dragonfly links and the torus coordinates; torus dims too small for the hosts give an
+    error answer.
 
     With `state` the answer is ``{"schema", "fabric_version", "states", "taken_at"}``: one
     ``sinfo`` call, a compressed hostlist per state bucket (empty buckets absent) and the time
@@ -570,16 +573,23 @@ def gather_fabric(
             "taken_at": _taken_at(now),
         }
 
+    scheduler_name = "local" if is_local else "slurm"
     if settings is not None and is_local:
-        return {
-            "schema": CONTRACT_SCHEMA,
-            "scheduler": "local",
-            "fabric": fabric_to_json(_local_fabric(settings)),
-        }
-    fabric = _slurm_fabric(runner, settings)
+        fabric: Fabric | None = _local_fabric(settings)
+    else:
+        fabric = _slurm_fabric(runner, settings)
     if fabric is None:
         return _fabric_unavailable("sinfo is unavailable or printed no nodes.")
-    return {"schema": CONTRACT_SCHEMA, "scheduler": "slurm", "fabric": fabric_to_json(fabric)}
+    if settings is not None:
+        try:
+            fabric = with_layout_hint(fabric, settings.fabric_hint, settings.fabric_torus_dims)
+        except ValueError as exc:
+            return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
+    return {
+        "schema": CONTRACT_SCHEMA,
+        "scheduler": scheduler_name,
+        "fabric": fabric_to_json(fabric),
+    }
 
 
 # --------------------------------------------------------------------------- #
