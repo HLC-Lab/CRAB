@@ -1,9 +1,10 @@
 /**
  * The fabric page, smoke only: open it from a remote's row, read the summary, type a hostlist and
  * see the selection, dim with a facet, switch the mode and reload, and see an unavailable fabric
- * say why, then Jobs mode (the rail, its filters, a click that selects a job) and the node view
- * (`?node=`, Esc, Close, a sheet on a narrow window). The fabric, its node states, its queue and
- * the node detail are the real cells23, lab4 and node fixtures, served through
+ * say why, then Jobs mode (the rail, its filters, a click that selects a job), Traffic mode (its
+ * source tag, the picker, the fallback to an estimate) and the node view (`?node=`, Esc, Close, a
+ * sheet on a narrow window). The fabric, its node states, its queue, its traffic and the node
+ * detail are the real cells23, lab4 and node fixtures, served through
  * `page.route`: no cluster is needed. M12 extends this with keyboard and accessibility flows.
  *
  * With CRAB_SHOTS_DIR set, it saves screenshots there (render-verify).
@@ -37,6 +38,7 @@ async function serve(
   page: Page,
   name: "cells23" | "lab4" | "unavailable",
   queue: Record<string, unknown> = fixture("cells23.queue.json"),
+  traffic: Record<string, unknown> = fixture("cells23.traffic.json"),
 ): Promise<void> {
   await page.route(/\/api\/remotes$/, (route) => route.fulfill({ json: [REMOTE] }));
   await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) => {
@@ -61,6 +63,9 @@ async function serve(
   );
   await page.route(/\/api\/remotes\/[^/]+\/queue(\?.*)?$/, (route) =>
     route.fulfill({ json: queue }),
+  );
+  await page.route(/\/api\/remotes\/[^/]+\/traffic(\?.*)?$/, (route) =>
+    route.fulfill({ json: traffic }),
   );
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/node\/[^/]+$/, (route) => {
     const host = decodeURIComponent(route.request().url().split("/fabric/node/")[1]);
@@ -192,6 +197,89 @@ test("a site that hides other users' jobs says so", async ({ page }) => {
   await serve(page, "cells23", { ...fixture("cells23.queue.json"), visibility: "own" });
   await page.goto("/remotes/lab/fabric?mode=jobs");
   await expect(page.getByTestId("jobs-banner")).toHaveText("This cluster shows only your jobs");
+});
+
+test("Traffic mode names its source: measured with data, and the picker switches to the estimate", async ({
+  page,
+}) => {
+  await serve(page, "cells23");
+  await page.goto("/remotes/lab/fabric");
+  await page
+    .getByRole("group", { name: "Map mode" })
+    .getByRole("button", { name: "Traffic" })
+    .click();
+  await expect(page).toHaveURL(/\?mode=traffic$/);
+  const tag = page.getByTestId("traffic-source-tag");
+  await expect(tag).toContainText("measured");
+  const panel = page.getByTestId("traffic-panel");
+  await expect(panel).toContainText("Measured");
+  await expect(panel).toContainText("12 nodes, busiest NIC 11.0 Gb/s");
+  await expect(panel.getByTestId("traffic-tiers")).toContainText("cell → top");
+  await expect(page.getByTestId("fabric-key-traffic")).toContainText("share of link rate");
+  await shot(page, "fabric-traffic-measured");
+  await panel.getByTestId("traffic-pick-estimated").click();
+  await expect(tag).toContainText("estimated");
+  await expect(panel.getByTestId("traffic-tiers")).toContainText("leaf → cell");
+  await expect(page.getByTestId("fabric-key-traffic")).toContainText("share of the busiest cable");
+  await shot(page, "fabric-traffic-estimated");
+  await panel.getByTestId("traffic-pick-measured").click();
+  await expect(tag).toContainText("measured");
+});
+
+test("Traffic mode with nothing measured falls back to the estimate and says why", async ({
+  page,
+}) => {
+  await serve(page, "cells23", fixture("cells23.queue.json"), {
+    schema: 2,
+    measured: false,
+    links_stale: false,
+    skipped_jobs: 0,
+    hosts: {},
+    links: [],
+    notes: ["No measurement: no running job of yours."],
+  });
+  await page.goto("/remotes/lab/fabric?mode=traffic");
+  await expect(page.getByTestId("traffic-source-tag")).toContainText("estimated");
+  await expect(page.getByTestId("traffic-reasons")).toContainText(
+    "No measurement: no running job of yours.",
+  );
+  await expect(page.getByTestId("traffic-pick-measured")).toHaveCount(0);
+});
+
+test("Traffic mode with no jobs and no counters says there is no data", async ({ page }) => {
+  await serve(
+    page,
+    "cells23",
+    { ...fixture("cells23.queue.json"), running: [], pending: [] },
+    { schema: 2, measured: false, links_stale: false, skipped_jobs: 0, hosts: {}, links: [] },
+  );
+  await page.goto("/remotes/lab/fabric?mode=traffic");
+  await expect(page.getByTestId("traffic-source-tag")).toContainText("none");
+  await expect(page.getByTestId("traffic-reasons")).toContainText("No running jobs to estimate");
+});
+
+test("Traffic mode asks for a measurement only while it is open", async ({ page }) => {
+  let asked = 0;
+  await serve(page, "cells23");
+  await page.route(/\/api\/remotes\/[^/]+\/traffic(\?.*)?$/, (route) => {
+    asked += 1;
+    return route.fulfill({ json: fixture("cells23.traffic.json") });
+  });
+  await page.goto("/remotes/lab/fabric");
+  await page.waitForTimeout(600);
+  expect(asked).toBe(0);
+  await page
+    .getByRole("group", { name: "Map mode" })
+    .getByRole("button", { name: "Traffic" })
+    .click();
+  await expect(page.getByTestId("traffic-source-tag")).toContainText("measured");
+  expect(asked).toBe(1);
+  await page
+    .getByRole("group", { name: "Map mode" })
+    .getByRole("button", { name: "State" })
+    .click();
+  await page.waitForTimeout(300);
+  expect(asked).toBe(1);
 });
 
 test("?node= opens the node view over the map, Esc and Close close it and clear the URL", async ({

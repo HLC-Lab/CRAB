@@ -30,7 +30,7 @@ export interface FabColors {
   text3: string;
   /** One colour per state bucket, then one for "no state". */
   states: string[];
-  /** Cable load, low to high. */
+  /** Cable load, low to high: one hue, never red (`--fab-load-0` ..). */
   ramp: string[];
   /** The job palette, indexed by colour id: [0] is unused, 1..12 the hues, 13 "other". */
   jobs: string[];
@@ -69,7 +69,7 @@ export const DEFAULT_COLORS: FabColors = {
     "#8a92b0",
     "#242840",
   ],
-  ramp: ["#3b4a8a", "#4a78c9", "#4fc9c0", "#ecc94b", "#f56565"],
+  ramp: ["#6d4829", "#86501f", "#ad631a", "#d27616", "#f08a14", "#ffa21f"],
   jobs: [
     "",
     "#4ea8ff",
@@ -181,8 +181,12 @@ export interface Highlight {
 export interface CableLoad {
   /** 0..1 per `layout.cables` entry. */
   value: Float32Array;
-  /** Nonzero: drawn dashed, as an estimate rather than a measurement. */
+  /** Nonzero: drawn dashed, because there is no data for the cable (a cable at zero is solid and thin). */
   dashed: Uint8Array;
+  /** Per node, 0..1: the load of the node's own cable. Absent: node cables are drawn plainly. */
+  node?: Float32Array;
+  /** Per node: nonzero when `node` holds data; the cables of the others are dashed. */
+  nodeKnown?: Uint8Array;
 }
 
 export interface DrawFrame {

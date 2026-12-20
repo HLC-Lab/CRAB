@@ -1,8 +1,9 @@
 // Cables: links between groups (global, torus, bundled lattice cables), uplinks and local arcs,
 // each kind batched into one path per style and coloured by load when a load is given.
 
-import type { LayoutCable } from "@/lib/fabricLayout";
+import type { LayoutCable, Stub } from "@/lib/fabricLayout";
 import { crisp, halo, sx, sy, textWidth, type Pass } from "@/lib/fabricDrawCore";
+import { addArrow, loadBin, loadWidth, stubSeen, stubsOf } from "@/lib/fabricDrawTraffic";
 
 // ---------------------------------------------------------------------------------------------
 // Cables
@@ -29,9 +30,19 @@ function cableSeen(p: Pass, c: LayoutCable): boolean {
   return maxX >= p.x0 && minX <= p.x1 && maxY >= p.y0 && minY <= p.y1;
 }
 
-/** Add one cable to the current path. A cable closing a torus dimension is two short stubs. */
-export function traceCable(p: Pass, c: LayoutCable): void {
+/**
+ * Add one cable to the current path. A cable closing a torus dimension is two short stubs; an
+ * uplink given as a `stub` is only its first stretch.
+ */
+export function traceCable(p: Pass, c: LayoutCable, stub: Stub | null = null): void {
   const { ctx } = p;
+  if (stub !== null) {
+    ctx.moveTo(crisp(p, sx(p, stub.points[0])), crisp(p, sy(p, stub.points[1])));
+    for (let i = 2; i < stub.points.length; i += 2) {
+      ctx.lineTo(crisp(p, sx(p, stub.points[i])), crisp(p, sy(p, stub.points[i + 1])));
+    }
+    return;
+  }
   if (c.wrap) {
     const dx = c.dim === 0 ? Math.sign(c.x1 - c.x2) : 0;
     const dy = c.dim === 1 ? Math.sign(c.y1 - c.y2) : 0;
@@ -102,33 +113,47 @@ export function drawCables(p: Pass, kind: LayoutCable["kind"]): void {
     return;
   }
   const bins = p.f.colors.ramp.length;
+  const stubs = kind === "uplink" ? stubsOf(p) : null;
+  const arrows: Stub[] = [];
   for (let bin = 0; bin <= bins; bin++) {
-    // Bins 0..bins-1 are measured loads by level; the last pass is the dashed estimates.
+    // Bins 0..bins-1 are the cables with data, by load; the last pass is the cables with none, dashed.
     const dashedPass = bin === bins;
     ctx.beginPath();
     let any = false;
+    arrows.length = 0;
     for (let i = 0; i < cables.length; i++) {
       const c = cables[i];
       if (c.kind !== kind || !cableDrawn(p, c, i)) continue;
       const dashed = load.dashed[i] !== 0;
       if (dashed !== dashedPass) continue;
-      const level = Math.min(bins - 1, Math.floor(Math.max(0, load.value[i]) * bins));
-      if (!dashedPass && level !== bin) continue;
-      if (!cableSeen(p, c)) continue;
-      traceCable(p, c);
+      if (!dashedPass && loadBin(load.value[i], bins) !== bin) continue;
+      const stub = stubs?.get(i) ?? null;
+      if (stub !== null) {
+        if (!stubSeen(p, stub)) continue;
+        arrows.push(stub);
+      } else if (!cableSeen(p, c)) {
+        continue;
+      }
+      traceCable(p, c, stub);
       any = true;
     }
     if (!any) continue;
+    const color = dashedPass ? baseColor(p, kind) : p.f.colors.ramp[bin];
     if (dashedPass) {
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = Math.max(1, baseWidth(p, kind) * 0.8);
-      ctx.strokeStyle = baseColor(p, kind);
     } else {
-      ctx.lineWidth = baseWidth(p, kind) * (0.7 + (bin / bins) * 1.1);
-      ctx.strokeStyle = p.f.colors.ramp[bin];
+      ctx.lineWidth = loadWidth(baseWidth(p, kind), bin, bins);
     }
+    ctx.strokeStyle = color;
     ctx.stroke();
     if (dashedPass) ctx.setLineDash([]);
+    if (arrows.length > 0) {
+      ctx.beginPath();
+      for (const stub of arrows) addArrow(p, stub);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
   }
 }
 

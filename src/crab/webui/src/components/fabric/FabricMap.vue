@@ -13,9 +13,10 @@ import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch }
 import FabricHoverCard from "@/components/fabric/FabricHoverCard.vue";
 import FabricKey from "@/components/fabric/FabricKey.vue";
 import { cableKinds, drawFabric, type CableLoad, type Overlay } from "@/lib/fabricDraw";
-import { dimStates, stateCounts } from "@/lib/fabricFacets";
+import { stubDistance2, stubIn } from "@/lib/fabricDrawTraffic";
+import { dimStates, stateCounts, type FabricMode } from "@/lib/fabricFacets";
 import type { AppliedStates } from "@/lib/fabricIndex";
-import { layoutFabric, type LayoutInput, type Lod } from "@/lib/fabricLayout";
+import { layoutFabric, type FabricLayout, type LayoutInput, type Lod } from "@/lib/fabricLayout";
 import { MapCanvas, prefersReducedMotion } from "@/lib/fabricMapCanvas";
 import {
   FabricMapController,
@@ -26,6 +27,7 @@ import { describeTarget, mapSummary, type CardRow } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import { buildHighlight } from "@/lib/jobOverlay";
 import type { NodeSelection } from "@/lib/selection";
+import type { TrafficSource } from "@/lib/trafficMeasured";
 
 const props = defineProps<{
   input: LayoutInput;
@@ -41,6 +43,11 @@ const props = defineProps<{
   cardExtra?: ((target: HoverTarget) => CardRow[]) | null;
   /** Load and dashed flag per cable; drawn when given. */
   cableLoad?: CableLoad | null;
+  /** The layout of `input`, when the page already built it (it must be the same input). */
+  layout?: FabricLayout | null;
+  /** The page's mode, for the key; and in Traffic mode where the cable numbers come from. */
+  mode?: FabricMode;
+  source?: TrafficSource;
   /** The nodes that pass the page's facets (1 = matches); the others are dimmed. Null: all match. */
   match?: Uint8Array | null;
 }>();
@@ -60,7 +67,7 @@ const size = ref({ w: 0, h: 0 });
 const tick = ref(0);
 const announcement = ref("");
 
-const layout = computed(() => markRaw(layoutFabric(props.input)));
+const layout = computed(() => props.layout ?? markRaw(layoutFabric(props.input)));
 const summary = computed(() => mapSummary(props.input.index, layout.value, props.states));
 const stamp = computed(() => tick.value + (props.version ?? 0));
 /** The states as drawn: nodes the facets hide turn into "no state". The card still says the truth. */
@@ -119,8 +126,9 @@ function build() {
         emit("select", change);
       },
       hover(target) {
-        hoverTarget.value = target;
-        emit("hover", target);
+        const shown = hiddenRail(target) ? null : target;
+        hoverTarget.value = shown;
+        emit("hover", shown);
       },
       openNode: (node) => emit("open-node", node),
     },
@@ -134,6 +142,32 @@ function build() {
   // one back for a second), and a new layout should replace the old picture at once.
   painter.draw();
   painter.request();
+}
+
+/**
+ * An uplink drawn as a stub still hits all along its long path, which is not on screen: a pointer
+ * over the empty place where the rail would be is not on the cable.
+ */
+function hiddenRail(target: HoverTarget | null): boolean {
+  if (target === null || target.kind !== "cable" || !props.cableLoad || controller === null) {
+    return false;
+  }
+  const cable = layout.value.cables[target.cable];
+  const { view } = controller;
+  const k = view.k;
+  const stub = stubIn(
+    cable,
+    k,
+    -view.x / k,
+    -view.y / k,
+    (size.value.w - view.x) / k,
+    (size.value.h - view.y) / k,
+  );
+  if (stub === null) return false;
+  const x = (pointer.value.x - view.x) / k;
+  const y = (pointer.value.y - view.y) / k;
+  const tol = 6 / k;
+  return stubDistance2(stub, x, y) > tol * tol;
 }
 
 function pointerOf(event: PointerEvent | MouseEvent): PointerInput {
@@ -295,7 +329,12 @@ defineExpose({
       <button type="button" title="Fit the whole map (0)" @click="fit">Fit</button>
     </div>
 
-    <FabricKey :counts="totals" :kinds="keyKinds" />
+    <FabricKey
+      :counts="totals"
+      :kinds="keyKinds"
+      :mode="mode ?? 'state'"
+      :source="source ?? 'none'"
+    />
 
     <FabricHoverCard v-if="card" :card="card" :left="cardPos.left" :top="cardPos.top" />
 

@@ -60,11 +60,13 @@
   --fab-select: #ff6b8a;
   --fab-hover: #eceef6;
   --fab-mine: #f0a0b4;
-  --fab-load-0: #3b4a8a;
-  --fab-load-1: #4a78c9;
-  --fab-load-2: #4fc9c0;
-  --fab-load-3: #ecc94b;
-  --fab-load-4: #f56565;
+  /* Cable load of the Traffic mode: one hue (orange), dim to bright, never red. */
+  --fab-load-0: #6d4829;
+  --fab-load-1: #86501f;
+  --fab-load-2: #ad631a;
+  --fab-load-3: #d27616;
+  --fab-load-4: #f08a14;
+  --fab-load-5: #ffa21f;
   /* Job palette of the fabric map's Jobs mode: 12 hues and one for every job past them. */
   --fab-job-1: #4ea8ff;
   --fab-job-2: #ffb454;
@@ -140,11 +142,12 @@ html.light {
   --fab-select: #a3162f;
   --fab-hover: #0c0e1a;
   --fab-mine: #b03a58;
-  --fab-load-0: #6f7fc0;
-  --fab-load-1: #2b5fd9;
-  --fab-load-2: #1f8f86;
-  --fab-load-3: #b58900;
-  --fab-load-4: #c0392b;
+  --fab-load-0: #d9bb90;
+  --fab-load-1: #d3a56e;
+  --fab-load-2: #c28438;
+  --fab-load-3: #ac6a14;
+  --fab-load-4: #8f5200;
+  --fab-load-5: #6e3f00;
   /* Job palette of the fabric map's Jobs mode: 12 hues and one for every job past them. */
   --fab-job-1: #1f77d4;
   --fab-job-2: #d9822b;

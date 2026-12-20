@@ -1,0 +1,247 @@
+// Estimated traffic on the fabric map: how loaded each cable is, worked out in the browser from the
+// running jobs of the queue. No counter is read, so the numbers are relative (never Gb/s) and the
+// busiest cable is always 100 %. Pure: no Vue, no fetch.
+//
+// The model: a job of N nodes sends the same amount between every pair of its nodes. Of that, the
+// share that has to cross a cut of the fabric is the nodes inside times the nodes outside, over N.
+// So one uplink (a group's cable to its parent) carries n * (N - n) / N for the job's n nodes under
+// that group, a global or local link between two groups carries n_a * n_b / N, and a job that sits
+// inside one leaf loads nothing. The loads of the running jobs add up; a cable of several links
+// (`mult`) shares its load between them. A torus has no estimate yet.
+
+import type { CableLoad } from "@/lib/fabricDrawColors";
+import type { FabricIndex } from "@/lib/fabricIndex";
+import type { FabricLayout, LayoutCable } from "@/lib/fabricLayout";
+import type { JobModel } from "@/lib/jobOverlay";
+
+export interface TierSummary {
+  /** `up:<level of the lower group>`, `global`, `local` or `torus`. */
+  key: string;
+  /** Plain words: "leaf → cell", "cell → top", "global". */
+  label: string;
+  /** Cables of the tier. */
+  cables: number;
+  /** Cables of the tier that carry load (above zero). */
+  loaded: number;
+  /** The busiest cable of the tier, 0..1 of the busiest cable overall (or of the link rate). */
+  peak: number;
+  /** The tier's share of all the load, 0..1. */
+  share: number;
+}
+
+export interface TrafficEstimate {
+  /** Whether there is anything to draw: running jobs on a fabric that can be estimated. */
+  available: boolean;
+  /** Why not (or a remark about what is drawn); null when there is nothing to say. */
+  note: string | null;
+  /** 0..1 per `layout.cables`; nothing is dashed, every cable has an estimate. */
+  load: CableLoad;
+  /** The load in relative units per cable, before it was divided by the peak. */
+  raw: Float64Array;
+  /** The biggest raw load: the cable that reads 100 %. */
+  peak: number;
+  /** Running jobs that load at least one cable. */
+  jobs: number;
+  /** Index into `layout.cables` of the busiest cable, or -1. */
+  busiest: number;
+  tiers: TierSummary[];
+}
+
+function none(layout: FabricLayout, note: string): TrafficEstimate {
+  return {
+    available: false,
+    note,
+    load: {
+      value: new Float32Array(layout.cables.length),
+      dashed: new Uint8Array(layout.cables.length),
+    },
+    raw: new Float64Array(layout.cables.length),
+    peak: 0,
+    jobs: 0,
+    busiest: -1,
+    tiers: [],
+  };
+}
+
+/** Whole percent of a 0..1 load, "100" for the busiest cable. */
+export function percent(value: number): number {
+  return Math.round(Math.min(1, Math.max(0, value)) * 100);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tiers: the kinds of cable a summary adds up
+
+/** The word for a level of the fabric: its name, or the stem of its first group's id (`cell`). */
+export function levelWord(index: FabricIndex, level: number): string {
+  const named = index.levels.find((l) => l.index === level)?.name ?? "";
+  if (named !== "" && !/^level\s*\d+$/i.test(named)) return named;
+  const first = index.groups.find((g) => g.level === level);
+  const stem = first ? first.id.replace(/[-_.]?\d+$/, "") : "";
+  return stem !== "" ? stem : `level ${level}`;
+}
+
+/** The tier key of one cable. */
+export function tierKey(index: FabricIndex, cable: LayoutCable): string {
+  if (cable.kind !== "uplink") return cable.kind;
+  const at = index.groupIndexOf.get(cable.from);
+  return `up:${at === undefined ? 0 : index.groups[at].level}`;
+}
+
+export function tierLabel(index: FabricIndex, key: string): string {
+  if (key.startsWith("up:")) {
+    const level = Number(key.slice(3));
+    return `${levelWord(index, level)} → ${levelWord(index, level + 1)}`;
+  }
+  return key === "global" ? "global" : key === "local" ? "local" : "torus";
+}
+
+const TIER_ORDER = ["up:0", "up:1", "up:2", "up:3", "up:4", "local", "global", "torus"];
+
+function tierRank(key: string): number {
+  const at = TIER_ORDER.indexOf(key);
+  return at === -1 ? TIER_ORDER.length : at;
+}
+
+/**
+ * Per tier: how many cables, how many carry load, the busiest one and the tier's share of all the
+ * load. `value` is 0..1 per cable, `known` says which cables count (all when omitted).
+ */
+export function summarizeTiers(
+  index: FabricIndex,
+  layout: FabricLayout,
+  value: ArrayLike<number>,
+  known?: ArrayLike<number>,
+): TierSummary[] {
+  const tiers = new Map<string, { cables: number; loaded: number; peak: number; sum: number }>();
+  let total = 0;
+  layout.cables.forEach((cable, i) => {
+    if (known && known[i] === 0) return;
+    const key = tierKey(index, cable);
+    const tier = tiers.get(key) ?? { cables: 0, loaded: 0, peak: 0, sum: 0 };
+    tier.cables += 1;
+    if (value[i] > 0) {
+      tier.loaded += 1;
+      tier.peak = Math.max(tier.peak, value[i]);
+      tier.sum += value[i];
+      total += value[i];
+    }
+    tiers.set(key, tier);
+  });
+  return [...tiers.entries()]
+    .sort((a, b) => tierRank(a[0]) - tierRank(b[0]))
+    .map(([key, t]) => ({
+      key,
+      label: tierLabel(index, key),
+      cables: t.cables,
+      loaded: t.loaded,
+      peak: t.peak,
+      share: total > 0 ? t.sum / total : 0,
+    }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The estimate
+
+/** Nodes of one job under each group, walking every node up its chain of parents. */
+function countUnder(index: FabricIndex, nodes: Int32Array, into: Uint32Array): void {
+  into.fill(0);
+  for (const node of nodes) {
+    let g = index.leafOf[node];
+    while (g >= 0) {
+      into[g] += 1;
+      g = index.groups[g].parent;
+    }
+  }
+}
+
+/** Whether all of a job's nodes sit in one leaf (or the job has fewer than two nodes). */
+function insideOneLeaf(index: FabricIndex, nodes: Int32Array): boolean {
+  if (nodes.length < 2) return true;
+  const first = index.leafOf[nodes[0]];
+  if (first < 0) return false;
+  for (const node of nodes) if (index.leafOf[node] !== first) return false;
+  return true;
+}
+
+export function estimateTraffic(
+  index: FabricIndex,
+  layout: FabricLayout,
+  model: JobModel | null,
+): TrafficEstimate {
+  if (layout.strategy === "lattice") {
+    return none(layout, "No traffic estimate for a torus yet.");
+  }
+  if (model === null || model.running.length === 0) {
+    return none(layout, "No running jobs to estimate from.");
+  }
+  const cables = layout.cables;
+  const from = new Int32Array(cables.length);
+  const to = new Int32Array(cables.length);
+  cables.forEach((cable, i) => {
+    from[i] = index.groupIndexOf.get(cable.from) ?? -1;
+    to[i] = index.groupIndexOf.get(cable.to) ?? -1;
+  });
+  const raw = new Float64Array(cables.length);
+  const under = new Uint32Array(index.groups.length);
+  let jobs = 0;
+  for (const job of model.running) {
+    const total = job.nodes.length;
+    if (insideOneLeaf(index, job.nodes)) continue;
+    countUnder(index, job.nodes, under);
+    let touched = false;
+    for (let i = 0; i < cables.length; i++) {
+      const cable = cables[i];
+      if (from[i] < 0 || to[i] < 0) continue;
+      let flow = 0;
+      if (cable.kind === "uplink") {
+        const n = under[from[i]];
+        flow = (n * (total - n)) / total;
+      } else if (cable.kind === "global" || cable.kind === "local") {
+        flow = (under[from[i]] * under[to[i]]) / total;
+      }
+      if (flow > 0) {
+        raw[i] += flow / Math.max(1, cable.mult);
+        touched = true;
+      }
+    }
+    if (touched) jobs += 1;
+  }
+  let peak = 0;
+  let busiest = -1;
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] > peak) {
+      peak = raw[i];
+      busiest = i;
+    }
+  }
+  const value = new Float32Array(cables.length);
+  if (peak > 0) for (let i = 0; i < raw.length; i++) value[i] = raw[i] / peak;
+  return {
+    available: true,
+    note:
+      peak > 0
+        ? null
+        : "No running job spans more than one leaf, so no uplink carries job traffic.",
+    load: { value, dashed: new Uint8Array(cables.length) },
+    raw,
+    peak,
+    jobs,
+    busiest,
+    tiers: summarizeTiers(index, layout, value),
+  };
+}
+
+/** What a hovered cable says without the names: "85 % · estimated". */
+export function estimateText(estimate: TrafficEstimate, cable: number): string {
+  return `${percent(estimate.load.value[cable])} % · estimated`;
+}
+
+/** The hover line of a cable: "sw0029 → cell002: 85 % · estimated". */
+export function estimateLine(
+  layout: FabricLayout,
+  estimate: TrafficEstimate,
+  cable: number,
+): string {
+  const c = layout.cables[cable];
+  return `${c.from} → ${c.to}: ${estimateText(estimate, cable)}`;
+}

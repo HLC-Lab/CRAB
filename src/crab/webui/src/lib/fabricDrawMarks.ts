@@ -5,6 +5,7 @@ import { NODE_SIZE, type Rect } from "@/lib/fabricLayout";
 import { crisp, frameRadius, roundedPath, sx, sy, type Ctx, type Pass } from "@/lib/fabricDrawCore";
 import { baseWidth, traceCable } from "@/lib/fabricDrawCables";
 import { barPx } from "@/lib/fabricDrawGroups";
+import { stubOf } from "@/lib/fabricDrawTraffic";
 
 function addHalfRing(ctx: Ctx, x: number, y: number, w: number, h: number): void {
   // Two sides only: the top and the left edge.
@@ -104,7 +105,7 @@ export function drawHover(p: Pass): void {
     const c = layout.cables[target.cable];
     if (!c) return;
     ctx.beginPath();
-    traceCable(p, c);
+    traceCable(p, c, stubOf(p, c));
     ctx.lineWidth = baseWidth(p, c.kind) + 1.5;
     ctx.stroke();
     return;

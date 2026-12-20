@@ -22,6 +22,7 @@ import {
   drawTiles,
 } from "@/lib/fabricDrawGroups";
 import { drawNodes } from "@/lib/fabricDrawNodes";
+import { drawNodeLoadCables } from "@/lib/fabricDrawTraffic";
 import {
   drawJobBands,
   drawJobCurves,
@@ -107,7 +108,8 @@ export function drawFabric(ctx: Ctx, f: DrawFrame): void {
   }
   drawCables(p, "uplink");
   drawLocalArcs(p);
-  drawNodeCables(p);
+  if (f.cableLoad?.node) drawNodeLoadCables(p);
+  else drawNodeCables(p);
   drawBars(p);
   if (p.lod === "cell") {
     if (jobsOf(p) !== null) drawJobBands(p);

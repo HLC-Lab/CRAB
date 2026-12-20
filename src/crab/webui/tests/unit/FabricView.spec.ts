@@ -16,7 +16,13 @@ import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { FabricAnswer, FabricStateAnswer, QueueAnswer, RemoteListItem } from "@/api/types";
+import type {
+  FabricAnswer,
+  FabricStateAnswer,
+  QueueAnswer,
+  RemoteListItem,
+  TrafficAnswer,
+} from "@/api/types";
 import { applyHostlistText } from "@/lib/fabricFacets";
 
 function fixture<T>(name: string): T {
@@ -33,6 +39,7 @@ const cells = {
   state: fixture<FabricStateAnswer>("cells23.state.json"),
 };
 const cellsQueue = fixture<QueueAnswer>("cells23.queue.json");
+const cellsTraffic = fixture<TrafficAnswer>("cells23.traffic.json");
 const lab = {
   fabric: {
     ...fixture<FabricAnswer>("lab4.json"),
@@ -47,6 +54,7 @@ const fake = {
   fabric: vi.fn<(name: string, opts?: { refresh?: boolean }) => Promise<FabricAnswer>>(),
   fabricState: vi.fn<(name: string) => Promise<FabricStateAnswer>>(),
   queue: vi.fn<(name: string) => Promise<QueueAnswer>>(),
+  traffic: vi.fn<(name: string) => Promise<TrafficAnswer>>(),
 };
 (globalThis as Record<string, unknown>).__fabricFakeApi = { remotes: fake };
 
@@ -67,6 +75,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
   let useFabricStore: () => ReturnType<typeof import("@/stores/fabric").useFabricStore>;
   let useRemotesStore: () => ReturnType<typeof import("@/stores/remotes").useRemotesStore>;
   let useQueueStore: () => ReturnType<typeof import("@/stores/queue").useQueueStore>;
+  let useTrafficStore: () => ReturnType<typeof import("@/stores/traffic").useTrafficStore>;
 
   beforeAll(async () => {
     server = await createServer({
@@ -97,6 +106,9 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     ).useRemotesStore;
     useQueueStore = (await load<{ useQueueStore: typeof useQueueStore }>("/src/stores/queue.ts"))
       .useQueueStore;
+    useTrafficStore = (
+      await load<{ useTrafficStore: typeof useTrafficStore }>("/src/stores/traffic.ts")
+    ).useTrafficStore;
   });
 
   afterAll(async () => {
@@ -240,14 +252,15 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(html).toContain('role="alert"');
   });
 
-  it("the mode comes from the URL: jobs shows the rail, traffic its note, and a reload keeps it", async () => {
+  it("the mode comes from the URL: jobs shows the rail, traffic its panel, and a reload keeps it", async () => {
     const { pinia } = await loaded(cells);
     const jobs = await page(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
     expect(jobs.html).toContain('data-testid="jobs-rail"');
-    expect(jobs.html).not.toContain("come in the next step");
+    expect(jobs.html).not.toContain('data-testid="traffic-panel"');
     expect(jobs.html).toContain('id="fabric-panel"');
     const traffic = await page(FabricView, "/remotes/lab/fabric?mode=traffic", pinia);
-    expect(traffic.html).toContain("Traffic on the map comes in the next step.");
+    expect(traffic.html).toContain('data-testid="traffic-panel"');
+    expect(traffic.html).not.toContain("come in the next step");
     expect(traffic.html).not.toContain('data-testid="jobs-rail"');
     // Switching the mode is a router replace: the URL gains `?mode=`, and loses it for State.
     await jobs.router.replace({ query: { mode: "traffic" } });
@@ -351,6 +364,90 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(bindings.activeJobId.value).toBe("7");
     bindings.onRailHover(null);
     expect(bindings.activeJobId.value).toBeNull();
+  });
+
+  /** Run the queue and the traffic stores once, as the Traffic mode would, then stop them. */
+  async function withTraffic(answer: TrafficAnswer | null, queue: QueueAnswer | null) {
+    const pinia = (await loaded(cells)).pinia;
+    if (queue !== null) {
+      fake.queue.mockResolvedValue(queue);
+      const q = useQueueStore();
+      q.start("lab");
+      await vi.waitFor(() => expect(q.model).not.toBeNull());
+      q.stop();
+    }
+    if (answer !== null) {
+      fake.traffic.mockResolvedValue(answer);
+      const t = useTrafficStore();
+      t.start("lab");
+      await vi.waitFor(() => expect(t.answer).not.toBeNull());
+      t.stop();
+    }
+    return pinia;
+  }
+
+  it("traffic mode names its source in a corner tag and in the panel: measured when it has data", async () => {
+    const pinia = await withTraffic(cellsTraffic, cellsQueue);
+    const { html } = await page(FabricView, "/remotes/lab/fabric?mode=traffic", pinia);
+    expect(html).toContain('data-testid="traffic-source-tag"');
+    expect(html).toMatch(
+      /data-testid="traffic-source-tag"[^>]*><span[^>]*>source<\/span> measured/,
+    );
+    expect(html).toMatch(/data-testid="traffic-source"[^>]*>\s*Measured/);
+    // Both sources exist, so the user may pick.
+    expect(html).toContain('data-testid="traffic-pick-measured"');
+    expect(html).toContain('data-testid="traffic-pick-estimated"');
+    // The payload's own words: the failed node, and the link the map has no cable for.
+    expect(html).toContain("1 node gave no counters.");
+    expect(html).toContain("sw0029 ↔ cell001");
+    expect(html).toContain("12 nodes, busiest NIC 11.0 Gb/s");
+  });
+
+  it("with no measurement it falls back to the estimate and shows the reason", async () => {
+    const empty: TrafficAnswer = {
+      schema: 2,
+      measured: false,
+      links_stale: false,
+      skipped_jobs: 0,
+      hosts: {},
+      links: [],
+      notes: ["No measurement: no running job of yours."],
+    };
+    const pinia = await withTraffic(empty, cellsQueue);
+    const { html } = await page(FabricView, "/remotes/lab/fabric?mode=traffic", pinia);
+    expect(html).toMatch(
+      /data-testid="traffic-source-tag"[^>]*><span[^>]*>source<\/span> estimated/,
+    );
+    expect(html).toContain("Measured: No measurement: no running job of yours.");
+    // Only one source has data: no picker.
+    expect(html).not.toContain('data-testid="traffic-pick-measured"');
+    // The summary names the tiers in the fabric's words.
+    expect(html).toContain("leaf → cell");
+    expect(html).toContain("cell → top");
+  });
+
+  it("with neither source it says so plainly", async () => {
+    const pinia = await withTraffic(null, null);
+    const { html } = await page(FabricView, "/remotes/lab/fabric?mode=traffic", pinia);
+    expect(html).toMatch(/data-testid="traffic-source-tag"[^>]*><span[^>]*>source<\/span> none/);
+    expect(html).toContain("No running jobs to estimate from.");
+    expect(html).toContain("No measurement yet.");
+    expect(html).not.toContain('data-testid="traffic-tiers"');
+  });
+
+  it("the key fits the mode: states in State, no state block in Jobs, thickness in Traffic", async () => {
+    const pinia = await withTraffic(cellsTraffic, cellsQueue);
+    const state = await page(FabricView, "/remotes/lab/fabric", pinia);
+    expect(state.html).toContain('data-testid="fabric-key-state"');
+    expect(state.html).toContain("fk-state");
+    const jobs = await page(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
+    expect(jobs.html).not.toContain("fk-state");
+    expect(jobs.html).not.toContain('data-testid="fabric-key-traffic"');
+    const traffic = await page(FabricView, "/remotes/lab/fabric?mode=traffic", pinia);
+    expect(traffic.html).toContain('data-testid="fabric-key-traffic"');
+    expect(traffic.html).toContain("share of link rate");
+    expect(traffic.html).toContain("no data");
+    expect(traffic.html).not.toContain("fk-state");
   });
 
   it("each remote's row has a Fabric link to its page", async () => {

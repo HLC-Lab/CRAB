@@ -17,6 +17,8 @@ import {
   nodeCable,
   nodeRect,
   queryBox,
+  uplinkIsStub,
+  uplinkStub,
   type FabricLayout,
   type LayoutCable,
   type LayoutInput,
@@ -271,6 +273,84 @@ describe("cells23: a real three-level tree", () => {
     expect(again.cables).toEqual(layout.cables);
     expect(again.world).toEqual(layout.world);
   });
+
+  describe("uplink stubs at cell zoom", () => {
+    const k = 5;
+    const cell7 = layout.groups[index.groupIndexOf.get("cell007") as number];
+    // The window of a screen 700 x 450 px centred on cell 7, in world units.
+    const cx = cell7.x + cell7.w / 2;
+    const cy = cell7.y + cell7.h / 2;
+    const port: Rect = { x: cx - 350 / k, y: cy - 225 / k, w: 700 / k, h: 450 / k };
+    const upOf = (id: string) =>
+      cablesOf(layout, "uplink").find((c) => c.from === id) as LayoutCable;
+
+    it("makes the cell uplinks stubs: the top switch is off screen", () => {
+      for (const c of cells) {
+        const id = index.groups[c].id;
+        // cell003 sits right under the top switch: its uplink is a few units long and stays whole.
+        expect(uplinkIsStub(upOf(id), port, k), id).toBe(id !== "cell003");
+      }
+    });
+
+    it("keeps the leaf uplinks of the cell in view whole: their cell switch is on screen", () => {
+      for (const leaf of index.groups[index.groupIndexOf.get("cell007") as number].children) {
+        expect(uplinkIsStub(upOf(index.groups[leaf].id), port, k)).toBe(false);
+      }
+    });
+
+    it("draws nothing as a stub when the whole map is on screen", () => {
+      const all: Rect = { x: 0, y: 0, w: layout.world.w, h: layout.world.h };
+      for (const c of cablesOf(layout, "uplink")) expect(uplinkIsStub(c, all, 0.5)).toBe(false);
+    });
+
+    it("does not shorten a short uplink: only a path longer than the stub is cut", () => {
+      const tiny: LayoutCable = {
+        kind: "uplink",
+        from: "a",
+        to: "b",
+        x1: 0,
+        y1: 10,
+        x2: 0,
+        y2: 8,
+        mult: 1,
+      };
+      expect(uplinkIsStub(tiny, { x: 100, y: 100, w: 5, h: 5 }, 3)).toBe(false);
+    });
+
+    it("cuts the path at the stub length, from the child end, with a direction to follow", () => {
+      const cell = upOf(index.groups[cells[0]].id);
+      const stub = uplinkStub(cell, 2);
+      expect(stub.points.slice(0, 2)).toEqual([cell.x1, cell.y1]);
+      let length = 0;
+      for (let i = 2; i < stub.points.length; i += 2) {
+        length += Math.hypot(
+          stub.points[i] - stub.points[i - 2],
+          stub.points[i + 1] - stub.points[i - 1],
+        );
+      }
+      expect(length).toBeCloseTo(2, 6);
+      const tip = stub.points.slice(-2);
+      expect(tip).toEqual([stub.ax, stub.ay]);
+      // The uplink of a cell leaves its switch bar upwards: the stub points the same way.
+      expect(Math.hypot(stub.dx, stub.dy)).toBeCloseTo(1, 6);
+      expect(stub.dy).toBeLessThan(0);
+    });
+
+    it("keeps a path shorter than the stub whole", () => {
+      const short: LayoutCable = {
+        kind: "uplink",
+        from: "a",
+        to: "b",
+        x1: 0,
+        y1: 10,
+        x2: 0,
+        y2: 8,
+        mult: 1,
+      };
+      const stub = uplinkStub(short, 4);
+      expect(stub.points).toEqual([0, 10, 0, 8]);
+    });
+  });
 });
 
 describe("an uneven tree", () => {
@@ -435,6 +515,54 @@ describe("the dfly fixture: one root over 16 groups, global links between the gr
     expect(globals).toHaveLength(120);
     const pairs = new Set(globals.map((c) => [c.from, c.to].sort().join("|")));
     expect(pairs.size).toBe(120);
+  });
+
+  it("routes every global curve around the ring centre: no point of it enters another group", () => {
+    const rects = layout.tiles.map((g) => layout.groups[g]);
+    const point = (c: LayoutCable, t: number): [number, number] => {
+      const u = 1 - t;
+      const [qx, qy] = c.ctrl!;
+      return [
+        u * u * c.x1 + 2 * u * t * qx + t * t * c.x2,
+        u * u * c.y1 + 2 * u * t * qy + t * t * c.y2,
+      ];
+    };
+    const within = (r: Rect, x: number, y: number) =>
+      x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h;
+    for (const cable of cablesOf(layout, "global")) {
+      for (const g of rects) {
+        if (g.id === cable.from || g.id === cable.to) continue;
+        expect(within(g, cable.ctrl![0], cable.ctrl![1]), `ctrl of ${cable.from}-${cable.to}`).toBe(
+          false,
+        );
+        for (let s = 0; s <= 24; s++) {
+          const [x, y] = point(cable, s / 24);
+          if (within(g, x, y)) throw new Error(`${cable.from}-${cable.to} runs through ${g.id}`);
+        }
+      }
+    }
+  });
+
+  it("bows a link between neighbours shallowly and keeps a link across the ring near the centre", () => {
+    const { cx, cy, r } = layout.ring!;
+    const depth = (c: LayoutCable) => {
+      // How far the middle of the curve is from the chord's middle, over the chord's length.
+      const mx = 0.25 * c.x1 + 0.25 * c.x2 + 0.5 * c.ctrl![0];
+      const my = 0.25 * c.y1 + 0.25 * c.y2 + 0.5 * c.ctrl![1];
+      const chord = Math.hypot(c.x2 - c.x1, c.y2 - c.y1);
+      return Math.hypot(mx - (c.x1 + c.x2) / 2, my - (c.y1 + c.y2) / 2) / chord;
+    };
+    for (const cable of cablesOf(layout, "global")) {
+      // A curve never bulges more than a third of its own length, so it never loops back.
+      expect(depth(cable)).toBeLessThanOrEqual(0.34);
+      // And it stays inside the ring.
+      for (const t of [0.25, 0.5, 0.75]) {
+        const u = 1 - t;
+        const x = u * u * cable.x1 + 2 * u * t * cable.ctrl![0] + t * t * cable.x2;
+        const y = u * u * cable.y1 + 2 * u * t * cable.ctrl![1] + t * t * cable.y2;
+        expect(Math.hypot(x - cx, y - cy)).toBeLessThan(r);
+      }
+    }
   });
 
   it("hits a group at machine level and a node at leaf level", () => {

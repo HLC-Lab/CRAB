@@ -5,6 +5,11 @@
 // the polled node states and the selection live in `stores/fabric.ts`; the logic of the controls
 // is in `lib/fabricFacets.ts`. The mode (State, Jobs, Traffic) lives in the URL as `?mode=`.
 //
+// Traffic mode puts a load on the cables from one of three sources, always named in a tag on the
+// map: measured (`stores/traffic.ts`, polled only in this mode), estimated (from the queue, in the
+// browser) or none. The page builds the layout itself so the numbers can name the map's own
+// cables, and hands it to the map.
+//
 // Jobs mode adds the queue (`stores/queue.ts`, polled only while the mode or the node view needs
 // it): the map colours the nodes by job, and the side panel is the jobs rail. The node interior
 // view opens from a node (double-click, or Enter on the hovered or only selected node) and lives
@@ -28,6 +33,7 @@ import FabricResultBar from "@/components/fabric/FabricResultBar.vue";
 import FabricTopBar from "@/components/fabric/FabricTopBar.vue";
 import JobsRail from "@/components/fabric/JobsRail.vue";
 import NodeView from "@/components/fabric/NodeView.vue";
+import TrafficPanel from "@/components/fabric/TrafficPanel.vue";
 import {
   NO_FACETS,
   copyHostlist,
@@ -46,8 +52,8 @@ import {
   type FabricMode,
   type Facets,
 } from "@/lib/fabricFacets";
-import type { Overlay } from "@/lib/fabricDraw";
-import type { LayoutInput } from "@/lib/fabricLayout";
+import type { CableLoad, Overlay } from "@/lib/fabricDraw";
+import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import {
@@ -59,13 +65,23 @@ import {
 } from "@/lib/jobOverlay";
 import type { NodeJobInfo } from "@/lib/nodeLayout";
 import type { SelectMode } from "@/lib/selection";
+import { estimateText, estimateTraffic } from "@/lib/trafficEstimate";
+import {
+  measureTraffic,
+  measuredCableText,
+  nicText,
+  pickSource,
+  type TrafficSource,
+} from "@/lib/trafficMeasured";
 import { useFabricStore } from "@/stores/fabric";
 import { useQueueStore } from "@/stores/queue";
+import { useTrafficStore } from "@/stores/traffic";
 
 const route = useRoute();
 const router = useRouter();
 const store = useFabricStore();
 const queue = useQueueStore();
+const traffic = useTrafficStore();
 
 const name = computed(() => String(route.params.name ?? ""));
 const mode = computed(() => modeFromQuery(route.query.mode));
@@ -93,6 +109,11 @@ watch(
     input.value = index && fabric ? markRaw(layoutInputOf(fabric, index)) : null;
   },
   { immediate: true },
+);
+
+// The layout of the input: built here, once, and given to the map.
+const layout = computed<FabricLayout | null>(() =>
+  input.value ? markRaw(layoutFabric(input.value)) : null,
 );
 
 const counts = computed(() =>
@@ -238,6 +259,7 @@ function jobText(job: RunningJob): string {
 
 /** The hover card's job rows. */
 function cardExtra(target: HoverTarget): CardRow[] {
+  if (trafficOn.value) return trafficRows(target);
   const model = queue.model;
   if (!jobsOn.value || model === null) return [];
   if (target.kind === "node") {
@@ -257,6 +279,67 @@ function cardExtra(target: HoverTarget): CardRow[] {
   }
   const main = jobOfTarget(target);
   return main !== null ? [{ label: "main job", value: jobText(main) }] : [];
+}
+
+// Traffic on the map
+
+const trafficOn = computed(() => mode.value === "traffic");
+const trafficActive = computed(() => hasFabric.value && trafficOn.value);
+/** The user's pick between measured and estimated; it counts only while that source has data. */
+const preferred = ref<TrafficSource | null>(null);
+
+const estimate = computed(() =>
+  trafficOn.value && layout.value && store.index
+    ? estimateTraffic(store.index, layout.value, queue.model)
+    : null,
+);
+const measured = computed(() => {
+  void traffic.version;
+  return trafficOn.value && layout.value && store.index
+    ? measureTraffic(store.index, layout.value, traffic.answer)
+    : null;
+});
+// A torus has no cable load yet: nothing is drawn, whatever was measured.
+const drawable = computed(() => layout.value !== null && layout.value.strategy !== "lattice");
+const chosen = computed(() =>
+  pickSource(
+    drawable.value && (estimate.value?.available ?? false),
+    drawable.value && (measured.value?.available ?? false),
+    preferred.value,
+  ),
+);
+const source = computed(() => chosen.value.source);
+const cableLoad = computed<CableLoad | null>(() => {
+  if (!trafficOn.value || !drawable.value) return null;
+  if (source.value === "estimated") return estimate.value?.load ?? null;
+  // Measured, or none: with no data every cable is dashed.
+  return measured.value?.load ?? null;
+});
+const SOURCE_TAG: Record<TrafficSource, string> = {
+  measured: "measured",
+  estimated: "estimated, relative to the busiest cable",
+  none: "none, no traffic data",
+};
+
+/** The hover card's traffic rows for a cable or a node. */
+function trafficRows(target: HoverTarget): CardRow[] {
+  const m = measured.value;
+  const e = estimate.value;
+  if (target.kind === "cable") {
+    if (source.value === "estimated" && e) {
+      return [{ label: "traffic", value: estimateText(e, target.cable) }];
+    }
+    if (source.value === "measured" && m) {
+      return [{ label: "traffic", value: measuredCableText(m, target.cable) }];
+    }
+    return [{ label: "traffic", value: "no data" }];
+  }
+  if (target.kind === "node" && source.value === "measured" && m) {
+    const nics = m.nics.get(target.node);
+    if (!nics) return [{ label: "traffic", value: "not measured" }];
+    return nics.map((nic) => ({ label: nic.name, value: `${nicText(nic)} · measured` }));
+  }
+  return [];
 }
 
 // The node view
@@ -305,15 +388,25 @@ function closeNode() {
   });
 }
 
-// The queue is polled only while something shows it: Jobs mode, or an open node view.
-const queueActive = computed(() => hasFabric.value && (jobsOn.value || nodeHost.value !== null));
+// The queue is polled only while something shows it: Jobs mode (and Traffic mode, whose estimate
+// is made from it), or an open node view.
+const queueActive = computed(
+  () => hasFabric.value && (jobsOn.value || trafficOn.value || nodeHost.value !== null),
+);
 
 function syncQueue() {
   if (queueActive.value) queue.start(name.value);
   else queue.stop();
 }
 
+// The measurement runs `srun` steps on the cluster: only while the Traffic mode is open.
+function syncTraffic() {
+  if (trafficActive.value) traffic.start(name.value);
+  else traffic.stop();
+}
+
 watch(queueActive, syncQueue);
+watch(trafficActive, syncTraffic);
 watch(jobsOn, () => {
   mapJob.value = null;
   railJob.value = null;
@@ -342,6 +435,7 @@ function start(remote: string) {
 onMounted(() => {
   start(name.value);
   syncQueue();
+  syncTraffic();
   window.addEventListener("keydown", onKey);
 });
 
@@ -349,21 +443,19 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKey);
   store.stopPolling();
   queue.stop();
+  traffic.stop();
   if (copyTimer !== null) clearTimeout(copyTimer);
 });
 
 watch(name, (next) => {
   if (!next) return;
   queue.stop();
+  traffic.stop();
+  preferred.value = null;
   start(next);
   syncQueue();
+  syncTraffic();
 });
-
-const MODE_NOTE: Record<FabricMode, string> = {
-  state: "",
-  jobs: "",
-  traffic: "Traffic on the map comes in the next step.",
-};
 </script>
 
 <template>
@@ -433,13 +525,20 @@ const MODE_NOTE: Record<FabricMode, string> = {
             :selection="store.selection"
             :version="store.version"
             :match="mask"
+            :layout="layout"
             :overlay="overlay"
             :lit="lit"
-            :card-extra="jobsOn ? cardExtra : null"
+            :cable-load="cableLoad"
+            :mode="mode"
+            :source="source"
+            :card-extra="jobsOn || trafficOn ? cardExtra : null"
             @select="changed"
             @hover="onMapHover"
             @open-node="openNode"
           />
+          <p v-if="trafficOn" class="fv-source" data-testid="traffic-source-tag">
+            <span>source</span> {{ SOURCE_TAG[source] }}
+          </p>
           <aside
             v-if="nodeHost"
             class="fv-node"
@@ -461,13 +560,32 @@ const MODE_NOTE: Record<FabricMode, string> = {
           id="fabric-panel"
           class="fv-panel"
           :class="{ jobs: jobsOn }"
-          :aria-label="jobsOn ? 'Jobs' : 'Groups'"
+          :aria-label="jobsOn ? 'Jobs' : trafficOn ? 'Traffic' : 'Groups'"
         >
           <div class="fv-panel-body">
-            <p v-if="MODE_NOTE[mode]" class="fv-soon" data-testid="fabric-mode-note">
-              {{ MODE_NOTE[mode] }}
-            </p>
-            <template v-if="jobsOn">
+            <template v-if="trafficOn">
+              <TrafficPanel
+                :source="source"
+                :both="chosen.both"
+                :estimate="estimate"
+                :measured="measured"
+                :loading="traffic.loading"
+                :error="traffic.error"
+                @pick="preferred = $event"
+              />
+              <details class="fv-groups">
+                <summary>Groups</summary>
+                <FabricGroupList
+                  :index="store.index"
+                  :states="states"
+                  :selection="store.selection"
+                  :version="store.version"
+                  @toggle="map?.toggleGroup($event)"
+                  @zoom="map?.zoomToGroup($event)"
+                />
+              </details>
+            </template>
+            <template v-else-if="jobsOn">
               <JobsRail
                 :model="queue.model"
                 :banner="queue.banner"
@@ -634,14 +752,24 @@ const MODE_NOTE: Record<FabricMode, string> = {
     box-shadow: none;
   }
 }
-.fv-soon {
-  margin: 0 0 10px;
-  padding: 8px 10px;
+/* The corner tag of the Traffic mode: where the numbers on the cables come from. */
+.fv-source {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 2;
+  margin: 0;
+  padding: 4px 9px;
   font: var(--t-sm) var(--mono);
-  color: var(--text2);
+  color: var(--text);
   background: var(--bg1);
   border: 1px solid var(--border);
   border-radius: 4px;
+  pointer-events: none;
+}
+.fv-source span {
+  margin-right: 4px;
+  color: var(--text3);
 }
 @media (max-width: 56rem) {
   /* No room beside the map: the panel opens over it. */

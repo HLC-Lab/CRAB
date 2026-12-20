@@ -156,6 +156,10 @@ const GROUP_ASPECT = 1.35;
 const RING_GAP = 6;
 const RIM_SPREAD = 0.78;
 const BOW = 0.3;
+// A global link bows towards the ring centre by a quarter of its own length (the control point sits
+// half a chord length off the middle), and never past the centre: a link between neighbours is a
+// shallow arc, one across the ring bends through the middle, and none loops back.
+const RING_BOW = 0.5;
 const LAT_PITCH = 2.4;
 const LAT_PAD = 1.2;
 const LAT_GAP = 6;
@@ -230,6 +234,76 @@ export function nodeCable(
     x2: layout.nodeX[node],
     y2: layout.nodeY[node] - NODE_SIZE / 2,
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Uplink stubs. Zoomed to a cell, the rails that carry cells' uplinks to a far-off top switch cross
+// the whole screen. An uplink whose switch is off screen is drawn as a stub instead: its first
+// stretch from the lower end, ending in an arrow that points the way to the parent.
+
+/** Longest stub, in screen pixels. */
+export const STUB_PX = 34;
+/** An uplink shorter than this on screen is drawn whole. */
+const STUB_MIN_PX = 90;
+
+export interface Stub {
+  /** x, y pairs from the lower end of the uplink along its path. */
+  points: number[];
+  /** The tip and the unit direction the path had there: where the arrow goes. */
+  ax: number;
+  ay: number;
+  dx: number;
+  dy: number;
+}
+
+function pathOf(cable: LayoutCable): number[] {
+  return [cable.x1, cable.y1, ...(cable.via ?? []), cable.x2, cable.y2];
+}
+
+function pathLength(path: number[]): number {
+  let length = 0;
+  for (let i = 2; i < path.length; i += 2) {
+    length += Math.hypot(path[i] - path[i - 2], path[i + 1] - path[i - 1]);
+  }
+  return length;
+}
+
+/** The first `length` world units of an uplink's path (all of it when it is shorter). */
+export function uplinkStub(cable: LayoutCable, length: number): Stub {
+  const path = pathOf(cable);
+  const points = [path[0], path[1]];
+  let left = length;
+  let dx = 0;
+  let dy = -1;
+  for (let i = 2; i < path.length; i += 2) {
+    const segment = Math.hypot(path[i] - path[i - 2], path[i + 1] - path[i - 1]);
+    if (segment === 0) continue;
+    dx = (path[i] - path[i - 2]) / segment;
+    dy = (path[i + 1] - path[i - 1]) / segment;
+    if (segment >= left) {
+      points.push(path[i - 2] + dx * left, path[i - 1] + dy * left);
+      left = 0;
+      break;
+    }
+    points.push(path[i], path[i + 1]);
+    left -= segment;
+  }
+  const n = points.length;
+  return { points, ax: points[n - 2], ay: points[n - 1], dx, dy };
+}
+
+/**
+ * Whether an uplink is drawn as a stub: the switch it climbs to is outside `port` (the world rect on
+ * screen) and its path is longer than a stub is worth at scale `k` (pixels per world unit).
+ */
+export function uplinkIsStub(cable: LayoutCable, port: Rect, k: number): boolean {
+  if (cable.kind !== "uplink") return false;
+  const parentOn =
+    cable.x2 >= port.x &&
+    cable.x2 <= port.x + port.w &&
+    cable.y2 >= port.y &&
+    cable.y2 <= port.y + port.h;
+  return !parentOn && pathLength(pathOf(cable)) * k > STUB_MIN_PX;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -799,6 +873,10 @@ function addGlobalCables(
   for (const { i, j, mult } of pairs.values()) {
     const [ax, ay] = endpoint(i, j);
     const [bx, by] = endpoint(j, i);
+    const mx = (ax + bx) / 2;
+    const my = (ay + by) / 2;
+    const toCentre = Math.hypot(ring.cx - mx, ring.cy - my);
+    const bow = Math.min(toCentre, RING_BOW * Math.hypot(bx - ax, by - ay));
     ctx.cables.push({
       kind: "global",
       from: index.groups[tiles[i].g].id,
@@ -807,7 +885,10 @@ function addGlobalCables(
       y1: ay,
       x2: bx,
       y2: by,
-      ctrl: [ring.cx + ((ax + bx) / 2 - ring.cx) * BOW, ring.cy + ((ay + by) / 2 - ring.cy) * BOW],
+      ctrl:
+        toCentre === 0
+          ? [mx, my]
+          : [mx + ((ring.cx - mx) / toCentre) * bow, my + ((ring.cy - my) / toCentre) * bow],
       mult,
     });
   }
