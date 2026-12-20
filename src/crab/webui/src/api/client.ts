@@ -37,6 +37,7 @@ import type {
   StepResult,
   SubmissionAccepted,
   SubmissionStatus,
+  TrafficAnswer,
   UseCaseReport,
   WrapperSource,
   WrapperSourceEdit,
@@ -157,6 +158,10 @@ export const api = {
       request<QueueAnswer>(
         `/api/remotes/${encodeURIComponent(name)}/queue${opts?.mine ? "?mine=true" : ""}`,
       ),
+    // Measured NIC traffic of the nodes of your own running jobs (live, never cached; it can take a
+    // minute: one counter sampling per job), plus the admin per-link loads when the preset has them.
+    traffic: (name: string) =>
+      request<TrafficAnswer>(`/api/remotes/${encodeURIComponent(name)}/traffic`),
 
     // The slow steps running now for this remote (or `local`), polled while a call is busy.
     progress: (name: string) =>

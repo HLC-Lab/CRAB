@@ -204,6 +204,21 @@ export type QueueAnswer = components["schemas"]["QueueAnswer"];
 /** One running or pending job; `nodes` is empty while pending, `expected_nodes` what Slurm plans. */
 export type QueueJob = components["schemas"]["QueueJob"];
 export type QueueCounts = components["schemas"]["QueueCounts"];
+/**
+ * GET /api/remotes/{name}/traffic: measured NIC traffic of the nodes of your own running jobs
+ * (live, never cached), plus the per-link loads of the admin file the preset names. `hosts` maps a
+ * node to its NICs and the job it was read through; `failed` lists nodes that gave no counters and
+ * `notes` says what is missing. `available: false` (a local preset) carries only `note`.
+ */
+export type TrafficAnswer = components["schemas"]["TrafficAnswer"];
+/** One node that was sampled: its NICs and the id of your job it was sampled through. */
+export type TrafficHost = components["schemas"]["TrafficHost"];
+/** One NIC's Gb/s out and in and its `port_xmit_wait` rate (congestion); a rate is null when unknown. */
+export type TrafficNic = components["schemas"]["TrafficNic"];
+/** One link load (0 to 1) from the admin file; `a` and `b` are group ids or switch names. */
+export type TrafficLink = components["schemas"]["TrafficLink"];
+/** A node that gave no counters, and why. */
+export type TrafficFailure = components["schemas"]["TrafficFailure"];
 
 // -- Jobs (submit & monitor) ---------------------------------------
 

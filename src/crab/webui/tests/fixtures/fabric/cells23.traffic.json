@@ -1,0 +1,299 @@
+{
+  "schema": 2,
+  "traffic_version": 1,
+  "generated_at": "2026-01-01T00:00:00Z",
+  "interval_s": 2.0,
+  "measured": true,
+  "hosts": {
+    "node4199": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 9.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 0.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 9.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 0.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000261"
+    },
+    "node4200": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 5.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 331.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 5.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 331.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000261"
+    },
+    "node4201": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 1.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 662.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 1.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 662.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000261"
+    },
+    "node4202": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 8.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 93.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 8.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 93.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000261"
+    },
+    "node4203": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 4.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 424.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 4.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 424.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000261"
+    },
+    "node4204": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 11.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 755.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 11.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 755.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000261"
+    },
+    "node4205": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 7.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 186.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 7.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 186.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000261"
+    },
+    "node4206": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 3.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 517.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 3.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 517.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000261"
+    },
+    "node0281": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 9.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 0.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 9.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 0.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000010"
+    },
+    "node0282": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 5.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 331.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 5.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 331.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000010"
+    },
+    "node0283": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 1.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 662.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 1.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 662.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000010"
+    },
+    "node0284": {
+      "nics": [
+        {
+          "name": "mlx5_0:1",
+          "kind": "infiniband",
+          "gbps_out": 8.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 93.0,
+          "link_layer": "InfiniBand"
+        },
+        {
+          "name": "mlx5_1:1",
+          "kind": "infiniband",
+          "gbps_out": 8.0,
+          "gbps_in": 1.0,
+          "xmit_wait_per_s": 93.0,
+          "link_layer": "InfiniBand"
+        }
+      ],
+      "job": "1000010"
+    }
+  },
+  "links": [
+    {
+      "a": "sw0029",
+      "b": "cell001",
+      "load": 0.35,
+      "xmit_wait": 120
+    },
+    {
+      "a": "cell001",
+      "b": "top",
+      "load": 0.62,
+      "xmit_wait": 880
+    },
+    {
+      "a": "cell002",
+      "b": "top",
+      "load": 0.08,
+      "xmit_wait": null
+    },
+    {
+      "a": "cell023",
+      "b": "top",
+      "load": 0.91,
+      "xmit_wait": 15400
+    }
+  ],
+  "links_source": "admin-file",
+  "links_generated_at": "2025-12-31T23:59:00Z",
+  "links_stale": false,
+  "failed": [
+    {
+      "host": "node0342",
+      "job": "1000022",
+      "reason": "it did not answer in 32 s"
+    }
+  ],
+  "skipped_jobs": 0,
+  "notes": []
+}

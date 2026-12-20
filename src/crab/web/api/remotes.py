@@ -20,6 +20,7 @@ from pydantic import BaseModel, ValidationError
 
 from crab.cli.progress import stage
 from crab.core.allocation.node_detail import PROBE_TIMEOUT_S, valid_host
+from crab.core.allocation.traffic import DEFAULT_INTERVAL_S, total_timeout_s
 from crab.web.connections.manager import ConnectionManager
 from crab.web.connections.transport import CONNECT_TIMEOUT_S, Transport
 from crab.web.errors import (
@@ -32,6 +33,7 @@ from crab.web.errors import (
 )
 from crab.web.models.fabric import FabricAnswer, FabricStateAnswer, NodeDetailAnswer
 from crab.web.models.queue import QueueAnswer
+from crab.web.models.traffic import TrafficAnswer
 from crab.web.progress import watching
 from crab.web.remoteops.bootstrap import DETECT_TIMEOUT_S, DetectResult, detect
 from crab.web.remoteops.crab_cli import (
@@ -255,6 +257,9 @@ QUEUE_TIMEOUT_S = 30.0
 # `crab fabric --node` runs sinfo, squeue and, with an own job, one srun that may take up to
 # PROBE_TIMEOUT_S: the call must outlast it.
 NODE_DETAIL_TIMEOUT_S = PROBE_TIMEOUT_S + 60.0
+# `crab traffic` runs one srun step per own job (at most 16, four at a time): the call must outlast
+# the CLI's own bound.
+TRAFFIC_TIMEOUT_S = total_timeout_s(DEFAULT_INTERVAL_S) + 60.0
 
 
 def _fabric_args(preset: str | None, state: bool) -> list[str]:
@@ -574,5 +579,69 @@ async def remote_queue(name: str, request: Request, mine: bool = False) -> Queue
     except ValidationError as exc:
         raise ContractError(
             "The cluster's `crab jobs` answer does not have the expected shape.",
+            detail=str(exc)[:500],
+        ) from exc
+
+
+# --------------------------------------------------------------------------- #
+# traffic: NIC counters of the user's own running jobs (live, never cached)
+# --------------------------------------------------------------------------- #
+_TrafficKey = tuple[str, str | None]
+
+
+def _traffic_args(preset: str | None) -> list[str]:
+    args = ["traffic", "--json"]
+    if preset:
+        args += ["--preset", preset]
+    return args
+
+
+def _traffic_inflight(request: Request) -> dict[_TrafficKey, asyncio.Future[dict[str, Any]]]:
+    """The traffic requests running now, by (remote name, preset): one per key."""
+    state = request.app.state
+    if not hasattr(state, "traffic_inflight"):
+        state.traffic_inflight = {}
+    inflight: dict[_TrafficKey, asyncio.Future[dict[str, Any]]] = state.traffic_inflight
+    return inflight
+
+
+@router.get("/{name}/traffic", response_model=TrafficAnswer)
+async def remote_traffic(name: str, request: Request) -> TrafficAnswer:
+    """`crab traffic --json` on the connected cluster: measured NIC traffic. Never cached.
+
+    The cluster reads the NIC counters of the nodes of the user's own running jobs (one
+    `srun --overlap` step per job, never a new job) and passes on the admin link file the preset
+    names. Callers that arrive while a request for the same remote and preset is running share its
+    answer, so the cluster sees one measurement at a time however often the UI polls. An
+    `available: false` answer, or one with `measured: false`, is returned as it is.
+    """
+    profile = _store(request).get(name)
+    transport = _live_transport(name, request)
+    inflight = _traffic_inflight(request)
+    key = (name, profile.preset)
+    task = inflight.get(key)
+    if task is None:
+        task = asyncio.ensure_future(
+            _run_verb(
+                transport, profile, "traffic", _traffic_args(profile.preset), TRAFFIC_TIMEOUT_S
+            )
+        )
+        inflight[key] = task
+        task.add_done_callback(lambda done: _discard_inflight(inflight, key, done))
+    with (
+        watching(request, name),
+        stage(
+            "traffic",
+            "Measuring network traffic",
+            "`crab traffic` to read the NIC counters of your own running jobs",
+            TRAFFIC_TIMEOUT_S,
+        ),
+    ):
+        payload = await asyncio.shield(task)
+    try:
+        return TrafficAnswer.model_validate(payload)
+    except ValidationError as exc:
+        raise ContractError(
+            "The cluster's `crab traffic` answer does not have the expected shape.",
             detail=str(exc)[:500],
         ) from exc

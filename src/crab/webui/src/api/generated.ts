@@ -261,6 +261,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/remotes/{name}/traffic": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Remote Traffic
+     * @description `crab traffic --json` on the connected cluster: measured NIC traffic. Never cached.
+     *
+     *     The cluster reads the NIC counters of the nodes of the user's own running jobs (one
+     *     `srun --overlap` step per job, never a new job) and passes on the admin link file the preset
+     *     names. Callers that arrive while a request for the same remote and preset is running share its
+     *     answer, so the cluster sees one measurement at a time however often the UI polls. An
+     *     `available: false` answer, or one with `measured: false`, is returned as it is.
+     */
+    get: operations["remote_traffic_api_remotes__name__traffic_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/remotes/{name}/bootstrap/plan": {
     parameters: {
       query?: never;
@@ -1156,6 +1182,7 @@ export interface components {
       rerun_experiments?: string[] | null;
       /** Reruns */
       reruns: components["schemas"]["JobRecord"][];
+      placement?: components["schemas"]["JobPlacement"] | null;
     };
     /**
      * JobListItem
@@ -1199,6 +1226,23 @@ export interface components {
       connected: boolean;
       /** Cluster Error */
       cluster_error?: string | null;
+    };
+    /**
+     * JobPlacement
+     * @description The layout record of a job. `facts` names where the switch facts came from (`slurm` or
+     *     `preset`), null when there were none; `seed` is set for a random order.
+     */
+    JobPlacement: {
+      /** Met */
+      met: boolean;
+      /** Reasons */
+      reasons: string[];
+      /** Facts */
+      facts?: string | null;
+      /** Seed */
+      seed?: number | null;
+      /** Groups */
+      groups: components["schemas"]["PlacementGroup"][];
     };
     /** JobRecord */
     JobRecord: {
@@ -1325,6 +1369,29 @@ export interface components {
       profile?: string | null;
       /** Probe */
       probe?: string | null;
+    };
+    /**
+     * PlacedHost
+     * @description One host a group got, with its leaf switch and the switch one level above (null: no facts).
+     */
+    PlacedHost: {
+      /** Host */
+      host: string;
+      /** Switch */
+      switch?: string | null;
+      /** Above */
+      above?: string | null;
+    };
+    /**
+     * PlacementGroup
+     * @description A layout group: the request next to the hosts it got.
+     */
+    PlacementGroup: {
+      /** Name */
+      name: string;
+      requested: components["schemas"]["RequestedGroup"];
+      /** Hosts */
+      hosts: components["schemas"]["PlacedHost"][];
     };
     /** PlanResponse */
     PlanResponse: {
@@ -1628,6 +1695,22 @@ export interface components {
       /** Submitted At */
       submitted_at?: string | null;
     };
+    /**
+     * RequestedGroup
+     * @description What the config asked for one group: a node count or a share, and any placement rule.
+     */
+    RequestedGroup: {
+      /** Nodes */
+      nodes?: number | null;
+      /** Share */
+      share?: number | null;
+      /** Switch */
+      switch?: string | null;
+      /** Within */
+      within?: string | null;
+      /** Hosts */
+      hosts?: string[] | null;
+    };
     /** ResultsData */
     ResultsData: {
       /** Experiments */
@@ -1767,6 +1850,117 @@ export interface components {
       only?: string[] | null;
       /** Rerun Of */
       rerun_of?: string | null;
+    };
+    /**
+     * TrafficAnswer
+     * @description Measured traffic, or `available: false` with a note.
+     *
+     *     `measured` is true when at least one node answered. `links` come from the admin file the preset
+     *     names (`links_source` "admin-file", else null); `links_stale` says it is older than ten minutes
+     *     or of unknown age. `failed` lists nodes that gave no counters, `skipped_jobs` counts running
+     *     jobs that were not sampled, and `notes` explains what is missing.
+     */
+    TrafficAnswer: {
+      /** Schema */
+      schema: number;
+      /** Traffic Version */
+      traffic_version?: number | null;
+      /** Generated At */
+      generated_at?: string | null;
+      /** Interval S */
+      interval_s?: number | null;
+      /**
+       * Measured
+       * @default false
+       */
+      measured: boolean;
+      /** Hosts */
+      hosts?: {
+        [key: string]: components["schemas"]["TrafficHost"];
+      };
+      /** Links */
+      links?: components["schemas"]["TrafficLink"][];
+      /** Links Source */
+      links_source?: string | null;
+      /** Links Generated At */
+      links_generated_at?: string | null;
+      /**
+       * Links Stale
+       * @default false
+       */
+      links_stale: boolean;
+      /** Failed */
+      failed?: components["schemas"]["TrafficFailure"][];
+      /**
+       * Skipped Jobs
+       * @default 0
+       */
+      skipped_jobs: number;
+      /** Notes */
+      notes?: string[];
+      /** Available */
+      available?: boolean | null;
+      /** Note */
+      note?: string | null;
+    };
+    /**
+     * TrafficFailure
+     * @description A node (null when the job's hostlist was unreadable) that gave no counters, and why.
+     */
+    TrafficFailure: {
+      /** Host */
+      host?: string | null;
+      /** Job */
+      job: string;
+      /** Reason */
+      reason: string;
+    };
+    /**
+     * TrafficHost
+     * @description The NICs of one node that was sampled, and the id of the user's job it was sampled through.
+     */
+    TrafficHost: {
+      /** Nics */
+      nics?: components["schemas"]["TrafficNic"][];
+      /** Job */
+      job: string;
+    };
+    /**
+     * TrafficLink
+     * @description One link load from the admin file: `a` and `b` are group ids or switch names, `load` 0 to 1.
+     */
+    TrafficLink: {
+      /** A */
+      a: string;
+      /** B */
+      b: string;
+      /** Load */
+      load: number;
+      /** Xmit Wait */
+      xmit_wait?: number | null;
+    };
+    /**
+     * TrafficNic
+     * @description One NIC's rates over the sampled interval; a rate is null when it could not be worked out.
+     *
+     *     `gbps_out` and `gbps_in` are gigabits per second; `xmit_wait_per_s` is the rate of the port's
+     *     `port_xmit_wait` counter (clock ticks per second spent unable to send: congestion
+     *     back-pressure), null for a NIC that has no such counter. `kind` is "infiniband" (also RoCE:
+     *     see `link_layer`), "ethernet" or "cxi" (listed, no counters read).
+     */
+    TrafficNic: {
+      /** Name */
+      name: string;
+      /** Kind */
+      kind: string;
+      /** Gbps Out */
+      gbps_out?: number | null;
+      /** Gbps In */
+      gbps_in?: number | null;
+      /** Xmit Wait Per S */
+      xmit_wait_per_s?: number | null;
+      /** Link Layer */
+      link_layer?: string | null;
     };
     /** UseCaseReport */
     UseCaseReport: {
@@ -2236,6 +2430,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["QueueAnswer"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_traffic_api_remotes__name__traffic_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrafficAnswer"];
         };
       };
       /** @description Validation Error */
