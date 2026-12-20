@@ -63,3 +63,29 @@ describe.each(themes)("%s theme text tokens", (_name, selector) => {
     expect(contrast(t["--text3"], t["--bg"])).toBeLessThan(contrast(t["--text2"], t["--bg"]));
   });
 });
+
+// The fabric map's state colours and its selection outline against the map's own background
+// (`--bg`): WCAG 1.4.11, non-text contrast, 3:1. Each state also has its own glyph, so colour is
+// never the only carrier, but the fill itself must still be told from the background.
+const FABRIC_FILLS = ["idle", "mixed", "allocated", "drained", "down"];
+
+describe.each(themes)("%s theme fabric map colours", (_name, selector) => {
+  const t = themeTokens(selector);
+
+  it.each(FABRIC_FILLS)("--fab-%s is >= 3:1 on the map background", (state) => {
+    const token = `--fab-${state}`;
+    const ratio = contrast(t[token], t["--bg"]);
+    expect(
+      ratio,
+      `${token} ${t[token]} on --bg ${t["--bg"]} = ${ratio.toFixed(2)}`,
+    ).toBeGreaterThanOrEqual(3);
+  });
+
+  it("--fab-select (the selection outline) is >= 3:1 on the map background", () => {
+    const ratio = contrast(t["--fab-select"], t["--bg"]);
+    expect(
+      ratio,
+      `--fab-select ${t["--fab-select"]} on --bg ${t["--bg"]} = ${ratio.toFixed(2)}`,
+    ).toBeGreaterThanOrEqual(3);
+  });
+});
