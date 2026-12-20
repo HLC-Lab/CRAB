@@ -12,7 +12,9 @@ import { useReportStore } from "@/stores/report";
 import { useJobsStore } from "@/stores/jobs";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import ExperimentCard from "@/components/jobs/ExperimentCard.vue";
+import PlacementSection from "@/components/jobs/PlacementSection.vue";
 import RerunSummaryCard from "@/components/jobs/RerunSummaryCard.vue";
+import { useFabricStore } from "@/stores/fabric";
 import { failedExperimentNames as computeFailedNames } from "@/lib/jobStatus";
 import { jobBasenameFromRelativePath } from "@/lib/jobKey";
 import type { CrabConfig } from "@/api/types";
@@ -22,6 +24,15 @@ const recordId = computed(() => String(route.params.recordId));
 const detailStore = useJobDetailStore();
 const report = useReportStore();
 const jobs = useJobsStore();
+const fabric = useFabricStore();
+
+// The placement names its switch levels after the fabric when the fabric store already holds this
+// cluster's (it is never loaded from here); otherwise the section says "leaf" and "level 1".
+const fabricLevels = computed(() =>
+  fabric.remote !== null && fabric.remote === detailStore.detail?.cluster
+    ? (fabric.answer?.fabric?.levels ?? null)
+    : null,
+);
 
 // A job_basename (and so Results) only exists once at least one experiment
 // row has been seen -- a job resolved but with no history yet has nothing to key on.
@@ -137,6 +148,8 @@ async function confirmRerunFailed() {
           View results &rarr;
         </RouterLink>
       </div>
+
+      <PlacementSection :placement="detailStore.detail.placement ?? null" :levels="fabricLevels" />
 
       <p v-if="!detailStore.detail.experiments.length" class="empty">
         No experiments found for this submission.

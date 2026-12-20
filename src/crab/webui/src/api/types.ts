@@ -271,6 +271,15 @@ export interface ExperimentLogs {
 
 /** GET /api/jobs/{id}/experiments — every experiment for one exact submission. */
 export type JobDetail = components["schemas"]["JobDetail"];
+/**
+ * `JobDetail.placement`: the job's `layout` record from its `crab_run.json` (each group's request
+ * next to the hosts it got, with their leaf switch and the switch one level above); null when the
+ * job had no layout or the record is unreadable.
+ */
+export type JobPlacement = components["schemas"]["JobPlacement"];
+export type PlacementGroup = components["schemas"]["PlacementGroup"];
+export type PlacedHost = components["schemas"]["PlacedHost"];
+export type RequestedGroup = components["schemas"]["RequestedGroup"];
 
 /** GET /api/jobs/report/{config_name} — every experiment ever run under a use case. */
 export type UseCaseReport = components["schemas"]["UseCaseReport"];
