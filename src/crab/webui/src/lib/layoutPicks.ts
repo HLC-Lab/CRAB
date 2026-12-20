@@ -350,10 +350,13 @@ export function previewLine(state: PreviewState, ctx: PreviewContext): string {
       break;
   }
   const answer = state.answer;
-  if (!answer.ok) {
+  const pick = answer.layout_pick;
+  // A strict layout that cannot be met is itself one of validate's errors: its own reason reads
+  // better than the generic line, so the pick is shown whenever it failed.
+  const pickFailed = pick != null && (Boolean(pick.unavailable) || !pick.met);
+  if (!answer.ok && !pickFailed) {
     return `The preview runs once the config has no errors. First: ${answer.errors?.[0] ?? "unknown"}`;
   }
-  const pick = answer.layout_pick;
   if (pick == null) {
     return ctx.form === "leaf" || ctx.form === "within"
       ? "No preset on this cluster's profile, so CRAB cannot preview the pick."

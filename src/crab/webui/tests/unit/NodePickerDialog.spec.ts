@@ -294,6 +294,25 @@ describe("the preview line", () => {
     );
   });
 
+  it("shows the pick's own reason when a strict unmet pick is what makes validate fail", () => {
+    const text =
+      "This cluster hides node details from users (Slurm PrivateData=nodes), so CRAB cannot pick nodes before the run.";
+    const unmet = answer({
+      ok: false,
+      errors: [`the job's node layout could not be met: ${text}`],
+      layout_pick: pickOf({ met: false, unavailable: text, groups: [] }),
+    });
+    expect(previewLine(unmet, ctx("leaf"))).toBe(text);
+    const otherError = answer({
+      ok: false,
+      errors: ["global_options: no benchmark"],
+      layout_pick: pickOf({ met: true, groups: [] }),
+    });
+    expect(previewLine(otherError, ctx("leaf"))).toBe(
+      "The preview runs once the config has no errors. First: global_options: no benchmark",
+    );
+  });
+
   it("says a leaf or within pick cannot be previewed without a preset, a pin or count says nothing", () => {
     const state = answer({ layout_pick: null });
     const message = "No preset on this cluster's profile, so CRAB cannot preview the pick.";
