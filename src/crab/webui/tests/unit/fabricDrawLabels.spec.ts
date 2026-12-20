@@ -11,6 +11,7 @@ import { buildFabricIndex } from "@/lib/fabricIndex";
 import { groupTitle } from "@/lib/fabricNames";
 import { layoutFabric, lodAt } from "@/lib/fabricLayout";
 import { layoutInputOf } from "@/lib/fabricMapCard";
+import { FabricMapController } from "@/lib/fabricMapController";
 import { fitView } from "@/lib/fabricMapView";
 
 const CHAR_PX = 7;
@@ -148,6 +149,49 @@ describe("cell names at the fit view of a mixed-size machine (hidden7k)", () => 
       const fits = tile.title.length * CHAR_PX + 12 <= tile.w && tile.h >= 20;
       const drawn = texts.some((t) => t.text === tile.title);
       expect(drawn, `${tile.title} in a tile ${tile.w.toFixed(0)} px wide`).toBe(fits);
+    }
+  });
+});
+
+describe("the names outside a ring (dfly) at the fit view of the picker dialog", () => {
+  const s = setup("dfly");
+  const listener = {
+    invalidate: () => undefined,
+    select: () => undefined,
+    hover: () => undefined,
+    openNode: () => undefined,
+  };
+
+  it.each([
+    [1070, 557],
+    [1240, 520],
+    [700, 480],
+  ])("at %i x %i every name and count is inside the canvas", (width, height) => {
+    const ctl = new FabricMapController(s.layout, s.index, null, listener, () => true);
+    ctl.setSize(width, height);
+    const frame: DrawFrame = {
+      layout: s.layout,
+      index: s.index,
+      view: ctl.view,
+      width,
+      height,
+      dpr: 1,
+      colors: DEFAULT_COLORS,
+      states: null,
+      selection: null,
+      hover: null,
+    };
+    const { ctx, texts } = fakeCtx();
+    drawFabric(ctx, frame);
+    const names = texts.filter((t) => /^group \d+$|^[\d,]+ nodes$/.test(t.text));
+    expect(names.length).toBe(2 * s.layout.tiles.length);
+    for (const t of names) {
+      // Centred on x, middle baseline on y, 14 px tall.
+      const half = (t.text.length * CHAR_PX) / 2;
+      expect(t.x - half, `${t.text} left`).toBeGreaterThanOrEqual(0);
+      expect(t.x + half, `${t.text} right`).toBeLessThanOrEqual(width);
+      expect(t.y - 7, `${t.text} top`).toBeGreaterThanOrEqual(0);
+      expect(t.y + 7, `${t.text} bottom`).toBeLessThanOrEqual(height);
     }
   });
 });

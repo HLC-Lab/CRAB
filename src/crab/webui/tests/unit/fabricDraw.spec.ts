@@ -639,3 +639,45 @@ describe("torus bundle labels where two bundles cross in a narrow gap", () => {
     }
   });
 });
+
+describe("torus bundle labels and the plane titles", () => {
+  const s = setup("torus");
+  const [top, , below] = s.layout.panels;
+  const gapView = (gap: number): View => {
+    const k = gap / (below.y - (top.y + top.h));
+    return { k, x: 100 - top.x * k, y: 100 - top.y * k };
+  };
+  const views: [string, View, { width: number; height: number }][] = [
+    ["the fit view", fitView(s.layout.world, 1200, 800), { width: 1200, height: 800 }],
+    ["a 72 px gap between the planes", gapView(72), { width: 1440, height: 634 }],
+    ["a 56 px gap between the planes", gapView(56), { width: 1440, height: 634 }],
+    ["a 90 px gap between the planes", gapView(90), { width: 1440, height: 634 }],
+  ];
+
+  for (const [name, view, size] of views) {
+    it(`${name}: no "N ×" label touches a "z = N" title`, () => {
+      const { ctx, texts } = fakeCtx();
+      drawFabric(ctx, frameOf(s, view, size));
+      const labels = texts.filter((t) => /×/.test(t.text));
+      const titles = texts.filter((t) => /^z = \d$/.test(t.text));
+      expect(labels.length).toBeGreaterThan(2);
+      expect(titles).toHaveLength(s.layout.panels.length);
+      for (const label of labels) {
+        const w = label.text.length * 7;
+        for (const title of titles) {
+          // The label is centred on its point and 14 px tall; the title starts at its point, and its
+          // 12 px capitals stand on the baseline.
+          const apart =
+            label.x + w / 2 <= title.x ||
+            title.x + title.text.length * 7 <= label.x - w / 2 ||
+            label.y + 7 <= title.y - 12 ||
+            title.y + 3 <= label.y - 7;
+          expect(
+            apart,
+            `${label.text} at ${label.x.toFixed(0)},${label.y.toFixed(0)} over ${title.text}`,
+          ).toBe(true);
+        }
+      }
+    });
+  }
+});

@@ -21,6 +21,18 @@ export const DEFAULT_MARGIN = 24;
 /** The zoom control sits in the top-right corner (10 px off, 28 px tall): a fit keeps clear of it. */
 export const TOOLS_INSET = 48;
 
+/**
+ * A ring group's name and count sit outside its tile, up to this many pixels beyond it (a gap and
+ * two text lines), and a side name is as wide as "group 13". A fit of a ring keeps this much more
+ * room around the world than another map, so the outer labels are inside the canvas.
+ */
+export const RING_LABEL_PX = 40;
+
+/** The pixels a fit leaves around the world: more on a ring, whose labels stand outside it. */
+export function fitMargin(layout: FabricLayout): number {
+  return layout.ring !== null ? DEFAULT_MARGIN + RING_LABEL_PX : DEFAULT_MARGIN;
+}
+
 /** A node is never fitted bigger than this many pixels wide: a leaf's nodes top out here. */
 export const NODE_PX_CAP = 40;
 
@@ -59,7 +71,7 @@ export function fitRect(rect: Rect, vw: number, vh: number, margin: number, maxK
 
 /** Furthest out is half the whole-map fit; furthest in shows a node about 140 pixels wide. */
 export function zoomLimits(layout: FabricLayout, vw: number, vh: number): ZoomLimits {
-  const fit = fitView(layout.world, vw, vh).k;
+  const fit = fitView(layout.world, vw, vh, fitMargin(layout)).k;
   return { min: fit * 0.5, max: Math.max(MAX_SCALE, fit * 3) };
 }
 

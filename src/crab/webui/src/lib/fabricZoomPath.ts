@@ -7,7 +7,7 @@
 import type { FabricIndex } from "@/lib/fabricIndex";
 import type { FabricLayout, LayoutGroup } from "@/lib/fabricLayout";
 import { groupLabel } from "@/lib/fabricNames";
-import { DEFAULT_MARGIN, TOOLS_INSET, fitView, toWorld, type View } from "@/lib/fabricMapView";
+import { TOOLS_INSET, fitMargin, fitView, toWorld, type View } from "@/lib/fabricMapView";
 
 export interface ZoomCrumb {
   /** Index into `index.groups`. */
@@ -48,7 +48,15 @@ export function zoomPath(
   height: number,
 ): ZoomCrumb[] {
   if (width <= 0 || height <= 0 || layout.strategy === "lattice") return [];
-  const fit = fitView(layout.world, width, height, DEFAULT_MARGIN, Infinity, TOOLS_INSET).k;
+  const margin = fitMargin(layout);
+  const fit = fitView(
+    layout.world,
+    width,
+    height,
+    margin,
+    Infinity,
+    Math.max(TOOLS_INSET, margin),
+  ).k;
   if (view.k < IN * fit) return [];
   const centre = toWorld(view, width / 2, height / 2);
   const chain = chainAt(layout, centre.x, centre.y);

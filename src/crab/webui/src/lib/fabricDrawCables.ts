@@ -260,6 +260,24 @@ function overPanel(p: Pass, x: number, y: number, half: number): boolean {
   return false;
 }
 
+/**
+ * Whether a label box centred on the point overlaps the title of a plane ("z = 3", 12 px, on its
+ * baseline 6 px above the plane's top left corner). Planes are only titled when there are two or more.
+ */
+function overTitle(p: Pass, x: number, y: number, half: number): boolean {
+  const { panels } = p.f.layout;
+  if (panels.length < 2) return false;
+  for (let s = 0; s < panels.length; s++) {
+    const x0 = sx(p, panels[s].x);
+    const base = sy(p, panels[s].y) - 6;
+    // Measured in the 11 px label face, drawn in the 12 px title face.
+    const w = (textWidth(p, `z = ${s}`) * 12) / 11;
+    if (x + half > x0 - 2 && x - half < x0 + w + 2 && y + 7 > base - 14 && y - 7 < base + 5)
+      return true;
+  }
+  return false;
+}
+
 export function drawBundles(p: Pass): void {
   const { ctx } = p;
   const { bundles } = p.cache;
@@ -284,9 +302,10 @@ export function drawBundles(p: Pass): void {
     const half = textWidth(p, text) / 2 + 4;
     // Strictest first: off every other line and off the planes. Where the gap between planes is too
     // narrow for that, the label keeps clear of the lines at its middle only, and at the last
-    // resort it only keeps clear of other labels: a label is never dropped for want of room.
+    // resort it only keeps clear of other labels: a label is never dropped for want of room. A
+    // plane's title is kept clear at every level but the last.
     let done = false;
-    for (let level = 0; level < 3 && !done; level++) {
+    for (let level = 0; level < 4 && !done; level++) {
       for (const t of b.wrap ? WRAP_LABEL_AT : BUNDLE_LABEL_AT) {
         // Above its own line; where another line comes nearly as close as its own (a crossing),
         // centred on its own line instead, so it is plain which line it names.
@@ -295,6 +314,7 @@ export function drawBundles(p: Pass): void {
           const y = sy(p, b.y1 + (b.y2 - b.y1) * t) - rise;
           if (x < 0 || x > p.f.width || y < 0 || y > p.f.height) continue;
           if (rise > 0 && onOtherBundle(p, b, x, y, 4, 2 * LABEL_RISE_PX)) continue;
+          if (level < 3 && overTitle(p, x, y, half)) continue;
           if (level === 0 && (onOtherBundle(p, b, x, y, half) || overPanel(p, x, y, half)))
             continue;
           if (level === 1 && onOtherBundle(p, b, x, y, 4)) continue;

@@ -14,7 +14,7 @@ import {
 import type { KeyInput, MapListener, PointerInput, SelectionChange } from "@/lib/fabricMapInput";
 import { NodeSelection } from "@/lib/selection";
 import {
-  DEFAULT_MARGIN,
+  fitMargin,
   MAX_SCALE,
   NODE_PX_CAP,
   TOOLS_INSET,
@@ -139,13 +139,14 @@ export class FabricMapController {
 
   /** The whole map in view; a tiny fabric is not blown up past `FIT_MAX_SCALE`. */
   private fitTarget(): View {
+    const margin = fitMargin(this.layout);
     return fitView(
       this.layout.world,
       this.width,
       this.height,
-      DEFAULT_MARGIN,
+      margin,
       FIT_MAX_SCALE,
-      TOOLS_INSET,
+      Math.max(TOOLS_INSET, margin),
     );
   }
 
