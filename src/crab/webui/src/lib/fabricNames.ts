@@ -107,6 +107,9 @@ export function groupLabel(index: FabricIndex, group: number, hint?: string | nu
     return `${leafNoun(index)} ${ord.inLevel[group] + 1}`;
   }
   if (g.parent === -1) return "";
+  // A group the preset documents is named by its kind: "GPU island 4", not "cell 4".
+  const kind = index.physical?.kindOf[group] ?? -1;
+  if (kind >= 0) return `${index.physical!.kinds[kind].name} ${ord.inLevel[group] + 1}`;
   return `${levelNoun(index, g.level, hint)} ${ord.inLevel[group] + 1}`;
 }
 

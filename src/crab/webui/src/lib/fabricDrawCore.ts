@@ -4,6 +4,14 @@
 import { NODE_SIZE, type FabricLayout, type Layers, type Lod, type Rect } from "@/lib/fabricLayout";
 import type { LayoutCache } from "@/lib/fabricMapHit";
 import type { DrawFrame } from "@/lib/fabricDrawColors";
+import {
+  fanAnchor,
+  fanRowOf,
+  glyphsFit,
+  kindOfGroup,
+  switchRow,
+  type SwitchRow,
+} from "@/lib/fabricPhysical";
 
 export type Ctx = CanvasRenderingContext2D;
 
@@ -135,4 +143,50 @@ export function halo(p: Pass, text: string, x: number, y: number, color = p.f.co
 
 export function textWidth(p: Pass, text: string): number {
   return p.ctx.measureText(text).width;
+}
+
+/**
+ * The row of switch glyphs of a group when this frame draws it: the preset documents the group's
+ * switches, the level draws the group's own switch (a tile at machine level has none) and the
+ * glyphs have room at this zoom. Null draws the plain bar.
+ */
+export function rowShown(p: Pass, group: number): SwitchRow | null {
+  if (p.f.index.physical == null) return null;
+  if (p.lod === "machine" && p.cache.tileFlag[group] === 1) return null;
+  const row = switchRow(p.f.layout, p.f.index, group);
+  return row !== null && glyphsFit(row, p.k) ? row : null;
+}
+
+/** Most parallel lines a node's links are drawn as. */
+const NODE_LINES_MAX = 4;
+
+/** How many lines a node's cable is drawn as: its documented link count (at most four), else one. */
+export function nodeLineCount(p: Pass, node: number): number {
+  if (p.f.index.physical == null) return 1;
+  const leaf = p.f.index.leafOf[node];
+  const count = leaf < 0 ? 1 : (kindOfGroup(p.f.index, leaf)?.node_links?.count ?? 1);
+  return Math.max(1, Math.min(NODE_LINES_MAX, count));
+}
+
+/** One leaf's uplink bundle drawn as a fan: from the leaf's top to the row of spines above it. */
+export interface Fan {
+  cable: number;
+  x1: number;
+  y1: number;
+  /** Where the bundle meets the glyph row, in world units. */
+  ax: number;
+  ay: number;
+  row: SwitchRow;
+}
+
+/** The fan of an uplink cable of a leaf at this zoom, or null when it is the plain bus line. */
+export function fanOfCable(p: Pass, cable: number): Fan | null {
+  if (p.f.index.physical == null || p.lod === "machine") return null;
+  const c = p.f.layout.cables[cable];
+  const leaf = p.cache.cableFrom[cable];
+  if (c.kind !== "uplink" || leaf < 0) return null;
+  const row = fanRowOf(p.f.layout, p.f.index, leaf, p.k);
+  if (row === null) return null;
+  const anchor = fanAnchor(row, c.x1);
+  return { cable, x1: c.x1, y1: c.y1, ax: anchor.x, ay: anchor.y, row };
 }

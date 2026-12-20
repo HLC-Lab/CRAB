@@ -14,6 +14,8 @@ export interface ZoomCrumb {
   group: number;
   /** "cell 7", "leaf 7.4": the label the rest of the page uses. */
   label: string;
+  /** The last crumb of the node level: the open node (its `group` is -1). */
+  node?: string;
 }
 
 /** The map is zoomed in when its scale is this many times the fit view's. */

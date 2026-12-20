@@ -22,8 +22,10 @@ const props = withDefaults(
     mode?: FabricMode;
     /** Traffic mode: where the numbers on the cables come from. */
     source?: TrafficSource;
+    /** The preset documents the real network: a node has one line per documented link. */
+    physical?: boolean;
   }>(),
-  { mode: "state", source: "none" },
+  { mode: "state", source: "none", physical: false },
 );
 
 const STATE_NAMES: string[] = [...STATE_ORDER, "unknown"];
@@ -31,6 +33,8 @@ const STATE_NAMES: string[] = [...STATE_ORDER, "unknown"];
 const KIND_LABEL: Record<string, string> = {
   node: "node cable",
   uplink: "switch uplink",
+  bundle: "uplink bundle",
+  spine: "spine switch",
   local: "local link",
   global: "global link",
   torus: "torus link",
@@ -76,7 +80,8 @@ const shown = computed(() => {
       </template>
       <span v-if="kinds.length" class="fk-cables">
         <span v-for="kind in kinds" :key="kind" class="fk-cable">
-          <s :class="`k-${kind}`"></s>{{ KIND_LABEL[kind] }}
+          <s :class="`k-${kind}`"></s
+          >{{ kind === "node" && physical ? "node links" : KIND_LABEL[kind] }}
         </span>
       </span>
     </template>
@@ -162,6 +167,24 @@ const shown = computed(() => {
 }
 .fk-cable s.k-uplink {
   border-top: 3px solid var(--fab-uplink);
+}
+.fk-cable s.k-spine {
+  width: 14px;
+  height: 6px;
+  background: var(--fab-bar-cell);
+  border: 0;
+  border-radius: 2px;
+}
+.fk-cable s.k-bundle {
+  height: 6px;
+  border-top: 0;
+  background: linear-gradient(
+      to top right,
+      transparent 46%,
+      var(--fab-uplink) 46% 58%,
+      transparent 58%
+    )
+    0 0 / 7px 6px repeat-x;
 }
 .fk-cable s.k-local {
   border-top: 1px solid var(--fab-local);

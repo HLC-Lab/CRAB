@@ -141,6 +141,8 @@ const CABLE_FLAT = 2.8;
 // Groups: frame padding, switch bar, the gutter an uplink rail runs in, gaps between siblings.
 const PAD = 1.2;
 const SW_H = 0.9;
+// Room above the switch row of a group the preset documents, for its name and facts (world units).
+const TITLE_BAND = 5;
 const GUTTER = 3;
 const CHANNEL = 1.2;
 const GAP_LEAF = 1.6;
@@ -317,6 +319,8 @@ interface Item {
   w: number;
   h: number;
   hasSwitch: boolean;
+  /** Extra header above the switch bar: a documented group has its name there, over its glyph row. */
+  band: number;
   /** A group with no switch whose leaves are wired to each other (dragonfly local links). */
   mesh: boolean;
   framed: boolean;
@@ -353,6 +357,7 @@ function newItem(g: number, leaf: boolean): Item {
     w: 0,
     h: 0,
     hasSwitch: false,
+    band: 0,
     mesh: false,
     framed: false,
     cols: 1,
@@ -391,6 +396,7 @@ interface Arrangement {
   channel: number;
   switchW: number;
   header: number;
+  band: number;
   rowGap: number;
   w: number;
   h: number;
@@ -442,11 +448,12 @@ function arrange(item: Item, cols: number, pack = true): Arrangement {
   const bodyW = rowW.reduce((max, w) => Math.max(max, w), 0);
   const switchW = item.hasSwitch ? Math.min(26, Math.max(5, bodyW * 0.34)) : 0;
   const channel = item.hasSwitch && rows.length > 1 ? CHANNEL : 0;
-  const header = pad + (item.hasSwitch ? SW_H + GUTTER : item.mesh ? ARCH : 0);
+  const band = item.hasSwitch ? item.band : 0;
+  const header = pad + band + (item.hasSwitch ? SW_H + GUTTER : item.mesh ? ARCH : 0);
   const rowGap = item.hasSwitch ? GUTTER : ROW_GAP;
   const w = Math.max(bodyW, switchW) + 2 * pad + channel;
   const h = header + rowH.reduce((sum, v) => sum + v, 0) + rowGap * (rows.length - 1) + pad;
-  return { rows, rowW, rowH, gap, pad, channel, switchW, header, rowGap, w, h };
+  return { rows, rowW, rowH, gap, pad, channel, switchW, header, band, rowGap, w, h };
 }
 
 /** Column counts worth trying for `n` kids: a few small ones, a spread around the square root, all in one row. */
@@ -548,7 +555,12 @@ function commit(ctx: Context, item: Item, X: number, Y: number): void {
   let swBottom = 0;
   let trunkX = 0;
   if (item.hasSwitch && group) {
-    group.bar = { x: bodyLeft + (inner - a.switchW) / 2, y: Y + a.pad, w: a.switchW, h: SW_H };
+    group.bar = {
+      x: bodyLeft + (inner - a.switchW) / 2,
+      y: Y + a.pad + a.band,
+      w: a.switchW,
+      h: SW_H,
+    };
     swBottom = group.bar.y + SW_H;
     trunkX = group.bar.x + a.switchW / 2;
   }
@@ -729,6 +741,11 @@ function buildItems(ctx: Context, input: LayoutInput, soleRoot: number, flat: bo
     item.hasSwitch = item.kids.length > 0 && (declared ? declared.has(i) : true);
     item.mesh = !item.hasSwitch && (ctx.localLinks.get(i)?.length ?? 0) > 0;
     item.framed = i !== soleRoot;
+    // A documented group under another one (an island, not the top) has its name in a band.
+    const kind = index.physical?.kindOf[i] ?? -1;
+    if (kind >= 0 && g.parent !== -1 && (index.physical!.kinds[kind].switches ?? 0) >= 2) {
+      item.band = TITLE_BAND;
+    }
   });
   return items;
 }

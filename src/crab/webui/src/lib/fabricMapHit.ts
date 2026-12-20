@@ -10,6 +10,7 @@ import {
   type Lod,
   type Rect,
 } from "@/lib/fabricLayout";
+import { fanAnchor, fanRowOf } from "@/lib/fabricPhysical";
 import { NodeSelection, type IndexRange, type SelectMode } from "@/lib/selection";
 
 export const CABLE_SLOP_PX = 4;
@@ -175,7 +176,11 @@ function cableDistance2(cable: LayoutCable, x: number, y: number): number {
   return Math.min(best, segmentDistance2(x, y, lx, ly, cable.x2, cable.y2));
 }
 
-/** Index of the drawn cable within `tol` world units of a point, or -1. Only cables the level draws count. */
+/**
+ * Index of the drawn cable within `tol` world units of a point, or -1. Only cables the level draws
+ * count. At scale `k` (pixels per world unit, 0 when unknown) a leaf's uplink that the map draws as a
+ * fan toward documented spines is hit along its straight bundle line, not the bus line it replaced.
+ */
 export function hitCable(
   layout: FabricLayout,
   index: FabricIndex,
@@ -183,6 +188,7 @@ export function hitCable(
   y: number,
   tol: number,
   lod: Lod,
+  k = 0,
 ): number {
   const layers = layersAt(lod);
   const cache = cacheOf(layout, index);
@@ -198,6 +204,18 @@ export function hitCable(
       if (!layers.leaves) continue;
     } else if (!layers.links || cache.bundled[i] === 1 || cable.wrap) {
       continue;
+    }
+    if (k > 0 && cable.kind === "uplink" && index.physical != null && lod !== "machine") {
+      const row = fanRowOf(layout, index, cache.cableFrom[i], k);
+      if (row !== null) {
+        const anchor = fanAnchor(row, cable.x1);
+        const d2 = segmentDistance2(x, y, cable.x1, cable.y1, anchor.x, anchor.y);
+        if (d2 <= tol2 && d2 < foundDistance) {
+          found = i;
+          foundDistance = d2;
+        }
+        continue;
+      }
     }
     let minX = Math.min(cable.x1, cable.x2);
     let maxX = Math.max(cable.x1, cable.x2);

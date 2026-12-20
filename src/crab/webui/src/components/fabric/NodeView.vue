@@ -12,6 +12,8 @@ import {
   buildNodeModel,
   fitText,
   formatKb,
+  formatRate,
+  layerName,
   formatMib,
   gpuDetailLine,
   nicRateLine,
@@ -43,6 +45,13 @@ const props = defineProps<{
   initialMatrix?: boolean;
   /** Start with this part hovered (`gpu0`, `nic1`, `numa0`). */
   initialHover?: string | null;
+  /**
+   * The node level of the map: the interior fills the map's area under its leaf switch, drawn as a
+   * bar on top with one cable per NIC port, and the parts are also listed as text for screen readers.
+   */
+  inMap?: boolean;
+  /** The leaf's facts for the bar ("16 nodes · 4 × 200 Gb/s each · 32 × 400 Gb/s up"); empty when none. */
+  leafFacts?: string;
 }>();
 
 const emit = defineEmits<{ close: [] }>();
@@ -105,7 +114,9 @@ const model = computed(() =>
     ? buildNodeModel(entry.value.answer, { leaf: leaf.value })
     : null,
 );
-const layout = computed(() => (model.value !== null ? layoutNode(model.value) : null));
+const layout = computed(() =>
+  model.value !== null ? layoutNode(model.value, { leafBar: props.inMap === true }) : null,
+);
 const matrix = computed(() => (model.value !== null ? matrixView(model.value) : null));
 const related = computed<Related>(() =>
   layout.value !== null
@@ -151,7 +162,9 @@ const counts = computed(() => {
   } else {
     bits.push("no GPUs");
   }
-  if (m.hasProbe) bits.push(`${m.nics.length} NIC${m.nics.length === 1 ? "" : "s"}`);
+  if (m.hasProbe || m.documented) {
+    bits.push(`${m.nics.length} NIC${m.nics.length === 1 ? "" : "s"}`);
+  }
   const cores = m.domains.reduce((a, d) => a + d.cores, 0);
   if (cores > 0) bits.push(`${cores} cores`);
   if (m.totalMemKb !== null) bits.push(formatKb(m.totalMemKb));
@@ -218,9 +231,51 @@ function domainTitle(d: DomainPart): string {
   );
 }
 
+const leafBarTitle = computed(() =>
+  [model.value?.leaf ?? "leaf switch", props.leafFacts ?? ""].filter((t) => t !== "").join(" · "),
+);
+
+/** The node level's parts as plain lines, for a screen reader: one list in place of the picture. */
+const textSummary = computed<string[]>(() => {
+  const m = model.value;
+  if (m === null) return [];
+  const lines: string[] = [summary.value];
+  if (m.documented) lines.push("Documented by the preset, not measured on this node.");
+  const leaf = m.leaf ?? "the leaf switch";
+  for (const s of m.sockets) lines.push(`Socket ${s.id}: ${s.cores} cores`);
+  for (const d of m.domains) {
+    lines.push(
+      `${m.domainsKnown ? `NUMA ${d.id}` : "Cores"}: ${d.cores} cores${
+        d.memKb !== null ? `, ${formatKb(d.memKb)} memory` : ""
+      }`,
+    );
+  }
+  for (const g of m.gpus) {
+    lines.push(`GPU${g.index}: ${gpuLine2(g)}${g.numa !== null ? `, NUMA ${g.numa}` : ""}`);
+  }
+  for (const p of m.nvPairs) lines.push(`GPU${p.a} to GPU${p.b}: ${p.label}`);
+  if (m.nvswitch !== null) lines.push(`NVSwitch: every GPU pair ${m.nvswitch.label}`);
+  for (const c of m.nics) {
+    for (const port of c.ports) {
+      const rate = [formatRate(port.rateMbps), layerName(port.layer)].join(" ").trim();
+      lines.push(
+        `NIC${c.index} ${port.dev}: ${rate || "rate unknown"}, ${
+          port.layer === "Ethernet" ? "to Ethernet" : `to ${leaf}`
+        }${c.dist !== null && c.gpus.length > 0 ? `, ${c.dist} to ${gpuRange(c.gpus)}` : ""}`,
+      );
+    }
+  }
+  return lines;
+});
+
+function gpuRange(list: number[]): string {
+  return list.map((i) => `GPU${i}`).join(", ");
+}
+
 const probeLine = computed(() => {
   const m = model.value;
   if (m === null) return "";
+  if (m.documented) return "Documented by the preset, not measured on this node";
   if (!m.hasProbe) return "No probe: the numbers are Slurm's";
   const when = m.probedAt !== null ? ` · ${m.probedAt}` : "";
   return `Topology from ${m.probeSource ?? "probe"}${when}`;
@@ -345,6 +400,9 @@ const KEY_LABEL: Record<string, string> = {
     <div v-if="model !== null" class="nv-strip">
       <span class="nv-state">
         <i :style="{ background: stateColor(model.state) }"></i>{{ model.state ?? "state unknown" }}
+      </span>
+      <span v-if="model.documented" class="nv-tag" data-testid="node-documented">
+        documented, not measured
       </span>
       <span v-if="jobInfo !== null" class="nv-job">
         <em>job {{ jobInfo.id }}</em> · {{ jobInfo.name
@@ -554,6 +612,39 @@ const KEY_LABEL: Record<string, string> = {
           {{ layout.nvNote }}
         </text>
 
+        <!-- The leaf switch as a bar over the node (the node level), and the Ethernet boxes -->
+        <g v-if="layout.leafBar !== null" class="lbar" data-part="leafbar">
+          <title>{{ leafBarTitle }}</title>
+          <rect
+            :x="layout.leafBar.leaf.x"
+            :y="layout.leafBar.leaf.y"
+            :width="layout.leafBar.leaf.w"
+            :height="layout.leafBar.leaf.h"
+            rx="5"
+          />
+          <text class="t1" :x="layout.leafBar.leaf.x + 12" :y="layout.leafBar.leaf.y + 18">
+            {{ model.leaf ?? "leaf switch" }}
+          </text>
+          <text
+            v-if="leafFacts"
+            class="t3 tr"
+            :x="layout.leafBar.leaf.x + layout.leafBar.leaf.w - 12"
+            :y="layout.leafBar.leaf.y + 18"
+          >
+            {{
+              fitText(
+                leafFacts,
+                layout.leafBar.leaf.w - 36 - (model.leaf ?? "leaf switch").length * 8,
+              )
+            }}
+          </text>
+        </g>
+        <g v-for="b in layout.leafBar?.ethernet ?? []" :key="b.id" class="ebox">
+          <title>Ethernet: this port does not go to the InfiniBand leaf switch</title>
+          <rect :x="b.x" :y="b.y" :width="b.w" :height="b.h" rx="4" />
+          <text class="t3 tc" :x="b.x + b.w / 2" :y="b.y + 15">Ethernet</text>
+        </g>
+
         <!-- Leaf stubs -->
         <g
           v-for="s in layout.stubs"
@@ -565,7 +656,7 @@ const KEY_LABEL: Record<string, string> = {
           <path class="stub" :d="`M${s.x} ${s.y0}L${s.x} ${s.y1}`" />
           <rect class="jack" :x="s.x - 4" :y="layout.chassis.y - 2" width="8" height="4" rx="1" />
           <circle class="stub-end" :cx="s.x" :cy="s.y1" r="2.5" />
-          <text v-if="s.label !== ''" class="t2 tc" :x="s.x" :y="s.y1 - 12">{{ s.label }}</text>
+          <text v-if="s.label !== ''" class="t2 tc halo" :x="s.x" :y="s.labelY">{{ s.label }}</text>
         </g>
 
         <!-- NICs -->
@@ -599,7 +690,12 @@ const KEY_LABEL: Record<string, string> = {
         <g
           v-for="g in layout.gpus"
           :key="g.id"
-          :class="['part', 'gpu', { missing: !model.hasProbe }, partClass(g.id)]"
+          :class="[
+            'part',
+            'gpu',
+            { missing: !model.hasProbe && !model.documented },
+            partClass(g.id),
+          ]"
           :data-part="g.id"
           tabindex="0"
           @mouseenter="setHover(g.id)"
@@ -614,11 +710,24 @@ const KEY_LABEL: Record<string, string> = {
             {{ fitText(model.gpus[g.index].name ?? "type unknown", g.w - 24) }}
           </text>
           <text class="t3" :x="g.x + 12" :y="g.y + 66">
-            {{ fitText(gpuDetailLine(model.gpus[g.index], model.hasProbe), g.w - 24) }}
+            {{
+              fitText(
+                gpuDetailLine(model.gpus[g.index], model.hasProbe, model.documented),
+                g.w - 24,
+              )
+            }}
           </text>
         </g>
       </svg>
     </div>
+
+    <ul
+      v-if="inMap && model !== null && layout !== null"
+      class="nv-sr"
+      aria-label="Inside the node, as a list"
+    >
+      <li v-for="line in textSummary" :key="line">{{ line }}</li>
+    </ul>
 
     <footer v-if="model !== null && layout !== null" class="nv-foot">
       <div class="nv-read" aria-live="polite">
@@ -731,6 +840,12 @@ const KEY_LABEL: Record<string, string> = {
 .nv-job em {
   font-style: normal;
   color: var(--text);
+}
+.nv-tag {
+  color: var(--text);
+  padding: 1px 8px;
+  border: 1px dashed var(--text3);
+  border-radius: 3px;
 }
 .nv-none {
   color: var(--text3);
@@ -923,6 +1038,27 @@ const KEY_LABEL: Record<string, string> = {
 }
 .jack {
   fill: var(--text3);
+}
+.lbar rect {
+  fill: var(--bg2);
+  stroke: var(--border2);
+  stroke-width: 1;
+}
+.ebox rect {
+  fill: var(--bg1);
+  stroke: var(--text3);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.nv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  list-style: none;
 }
 .stub-end {
   fill: var(--text3);

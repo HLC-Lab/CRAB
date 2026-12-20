@@ -3,7 +3,7 @@
 // per-group counts. Pure: no Vue, no fetch. Node indices follow `expandHostlist(fabric.hosts)`;
 // ranges are half-open `[start, end)` and merged, as `lib/selection.ts` expects.
 
-import type { Fabric, FabricLevel, FabricProfile } from "@/api/types";
+import type { Fabric, FabricLevel, FabricPhysicalKind, FabricProfile } from "@/api/types";
 import { expandHostlist } from "@/lib/hostlist";
 import { rangesFromIndices, type IndexRange } from "@/lib/selection";
 
@@ -41,8 +41,20 @@ export interface IndexedGroup {
   count: number;
 }
 
+/** The preset's documented network: its source, its kinds and the kind of each group. */
+export interface PhysicalIndex {
+  source: string;
+  kinds: FabricPhysicalKind[];
+  /** Index into `kinds` of each group of `FabricIndex.groups`, or -1 when no kind describes it. */
+  kindOf: Int16Array;
+}
+
 export interface FabricIndex {
   hash: string;
+  /** Where the fabric came from (`slurm-topology`, `preset`, `flat`...). */
+  source?: string;
+  /** Set only when the preset documents the real network (`fabric_physical`). */
+  physical?: PhysicalIndex | null;
   /** Host names in node order. */
   hosts: string[];
   indexOf: Map<string, number>;
@@ -119,8 +131,21 @@ export function buildFabricIndex(fabric: Fabric): FabricIndex {
     for (const node of indicesOf(profile.hosts, indexOf)) profileOf[node] = i;
   });
 
+  let physical: PhysicalIndex | null = null;
+  if (fabric.physical) {
+    const kinds = fabric.physical.kinds;
+    const kindOf = new Int16Array(groups.length).fill(-1);
+    fabric.groups.forEach((group, i) => {
+      const k = group.physical;
+      if (typeof k === "number" && k >= 0 && k < kinds.length) kindOf[i] = k;
+    });
+    physical = { source: fabric.physical.source, kinds, kindOf };
+  }
+
   return {
     hash: fabric.hash,
+    source: fabric.source,
+    physical,
     hosts,
     indexOf,
     levels: fabric.levels,

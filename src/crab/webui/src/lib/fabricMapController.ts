@@ -45,6 +45,8 @@ const ANIMATION_MS = 200;
 const ZOOM_STEP = 1.5;
 const PAN_STEP = 60;
 const CLICK_SLOP = 4;
+/** Zooming in on a node past this scale (pixels per world unit: a node about 100 px wide) opens its interior. */
+export const NODE_ENTER_K = 100;
 
 export type { KeyInput, MapListener, PointerInput, SelectionChange } from "@/lib/fabricMapInput";
 
@@ -175,7 +177,15 @@ export class FabricMapController {
     const lod = this.lod;
     const hit = hitTest(this.layout, w.x, w.y, lod);
     if (hit) return hit;
-    const cable = hitCable(this.layout, this.index, w.x, w.y, CABLE_SLOP_PX / this.view.k, lod);
+    const cable = hitCable(
+      this.layout,
+      this.index,
+      w.x,
+      w.y,
+      CABLE_SLOP_PX / this.view.k,
+      lod,
+      this.view.k,
+    );
     return cable >= 0 ? { kind: "cable", cable } : null;
   }
 
@@ -284,6 +294,10 @@ export class FabricMapController {
     this.last = { x: p.x, y: p.y };
     this.refreshHover();
     this.listener.invalidate();
+    // Keep zooming in on a node and the map goes one level deeper: into the node.
+    if (deltaY < 0 && this.view.k >= NODE_ENTER_K && this.hover?.kind === "node") {
+      this.listener.openNode(this.hover.node);
+    }
   }
 
   doubleClick(p: PointerInput): void {

@@ -2,7 +2,7 @@
 // each kind batched into one path per style and coloured by load when a load is given.
 
 import type { LayoutCable, Stub } from "@/lib/fabricLayout";
-import { crisp, halo, sx, sy, textWidth, type Pass } from "@/lib/fabricDrawCore";
+import { crisp, fanOfCable, halo, sx, sy, textWidth, type Pass } from "@/lib/fabricDrawCore";
 import { addArrow, loadBin, loadWidth, stubSeen, stubsOf } from "@/lib/fabricDrawTraffic";
 
 // ---------------------------------------------------------------------------------------------
@@ -68,6 +68,8 @@ export function traceCable(p: Pass, c: LayoutCable, stub: Stub | null = null): v
 /** Whether this level draws the cable on its own. */
 function cableDrawn(p: Pass, c: LayoutCable, i: number): boolean {
   if (c.kind === "uplink") {
+    // A leaf's bundle drawn as a fan is drawn by `drawFans`, not as a bus line.
+    if (fanOfCable(p, i) !== null) return false;
     if (p.layers.uplinks) return true;
     return p.lod === "machine" && p.cache.tileFlag[p.cache.cableFrom[i]] === 1;
   }

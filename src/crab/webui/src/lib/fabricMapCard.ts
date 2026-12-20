@@ -13,6 +13,7 @@ import {
 } from "@/lib/fabricIndex";
 import { type FabricLayout, type LayoutCable, type LayoutInput } from "@/lib/fabricLayout";
 import { groupTitle, layoutHint, levelNoun } from "@/lib/fabricNames";
+import { bundleCard, kindRows, nodeLinkRows } from "@/lib/fabricPhysical";
 import { compressHostlist } from "@/lib/hostlist";
 import { NodeSelection, type IndexRange } from "@/lib/selection";
 import { cacheOf, type HoverTarget } from "@/lib/fabricMapHit";
@@ -115,6 +116,7 @@ function describeNode(
         .join(", "),
     });
   }
+  rows.push(...nodeLinkRows(index, node));
   if (selection) rows.push({ label: "selected", value: selection.has(node) ? "yes" : "no" });
   return {
     kind: "node",
@@ -160,6 +162,7 @@ function describeGroup(
     rows.push({ label: "nodes", value: String(g.count) });
     if (g.parent !== -1) rows.push({ label: "in", value: groupTitle(index, g.parent, hint) });
   }
+  rows.push(...kindRows(index, group));
   rows.push(...countRows(index, states, group));
   rows.push(...selectedRow(selection, g.ranges, g.count));
   const title = groupTitle(index, group, hint);
@@ -196,6 +199,12 @@ export function describeTarget(
       { label: "to", value: endName(cable.to) },
     ];
     if (cable.mult > 1) rows.push({ label: "links", value: String(cable.mult) });
+    const from = cable.kind === "uplink" ? index.groupIndexOf.get(cable.from) : undefined;
+    const bundle =
+      from === undefined
+        ? null
+        : bundleCard(index, from, (g) => groupTitle(index, g, layoutHint(layout)));
+    if (bundle !== null) return { kind: "cable", ...bundle, rows, hosts: "" };
     return { kind: "cable", title: KIND_LABEL[cable.kind], subtitle: "", rows, hosts: "" };
   }
   return describeGroup(index, layout, states, selection, target.group, target.kind === "leaf");

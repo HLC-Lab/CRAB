@@ -26,6 +26,7 @@ import {
 import { describeTarget, mapSummary, type CardRow } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import { layoutHint } from "@/lib/fabricNames";
+import { networkTag } from "@/lib/fabricPhysical";
 import { zoomPath, type ZoomCrumb } from "@/lib/fabricZoomPath";
 import { buildHighlight } from "@/lib/jobOverlay";
 import type { NodeSelection } from "@/lib/selection";
@@ -72,6 +73,8 @@ const size = ref({ w: 0, h: 0 });
 // Counts our own selection changes, so the card follows even if the parent is slow.
 const tick = ref(0);
 const announcement = ref("");
+// The zoom scale in half steps: the key lists the glyphs and bundles only while they are drawn.
+const scaleStep = ref(0);
 
 const layout = computed(() => props.layout ?? markRaw(layoutFabric(props.input)));
 const summary = computed(() =>
@@ -117,6 +120,8 @@ const painter = new MapCanvas({
       box: ctl.box,
     });
     reportPath(ctl);
+    const step = Math.round(ctl.view.k * 2) / 2;
+    if (step !== scaleStep.value) scaleStep.value = step;
   },
   resized: (w, h) => (size.value = { w, h }),
   lodChanged: (next) => (lod.value = next),
@@ -296,7 +301,10 @@ const cardPos = computed(() => {
 const totals = computed(() => {
   return props.states === null ? null : stateCounts(props.states, props.match ?? null);
 });
-const keyKinds = computed(() => cableKinds(layout.value, props.input.index, lod.value));
+const keyKinds = computed(() =>
+  cableKinds(layout.value, props.input.index, lod.value, scaleStep.value || undefined),
+);
+const tag = computed(() => networkTag(props.input.index));
 
 onMounted(() => {
   build();
@@ -361,6 +369,8 @@ defineExpose({
         <button type="button" title="Fit the whole map (0)" @click="fit">Fit</button>
       </div>
 
+      <p v-if="tag" class="fm-tag" data-testid="network-tag">{{ tag }}</p>
+
       <FabricHoverCard v-if="card" :card="card" :left="cardPos.left" :top="cardPos.top" />
     </div>
 
@@ -369,6 +379,7 @@ defineExpose({
       :kinds="keyKinds"
       :mode="mode ?? 'state'"
       :source="source ?? 'none'"
+      :physical="input.index.physical != null"
     />
 
     <div class="fm-sr" aria-live="polite">{{ announcement }}</div>
@@ -434,6 +445,20 @@ defineExpose({
 .fm-tools button:hover {
   color: var(--text);
   background: var(--bg2);
+}
+/* Where the picture of the network comes from, in the stage's lower left corner. */
+.fm-tag {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  margin: 0;
+  padding: 3px 8px;
+  font: var(--t-sm) var(--mono);
+  color: var(--text2);
+  background: var(--bg1);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  pointer-events: none;
 }
 .fm-sr {
   position: absolute;

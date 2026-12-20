@@ -7,12 +7,18 @@ import {
   BAR_PX_MIN,
   crisp,
   frameRadius,
+  nodeLineCount,
   roundedPath,
+  rowShown,
   seen,
   sx,
   sy,
   type Pass,
 } from "@/lib/fabricDrawCore";
+
+/** Node pitch in a leaf (world units) and the gap between the parallel lines of one node's links (pixels). */
+const PX_NODE = 1.6;
+const LINE_GAP_PX = 2.4;
 
 export function computeSelection(p: Pass): void {
   const selection = p.f.selection;
@@ -117,6 +123,8 @@ export function drawBars(p: Pass): void {
   for (let i = 0; i < count; i++) {
     const g = source[i];
     if (p.lod === "machine" && p.cache.tileFlag[g] === 1) continue;
+    // A row of documented switches is drawn as glyphs in place of the bar.
+    if (rowShown(p, g) !== null) continue;
     (layout.groups[g].level >= 2 ? tops : mids).push(g);
   }
   fill(colors.barTop, tops, tops.length, 9);
@@ -156,8 +164,14 @@ export function drawNodeCables(p: Pass): void {
     const bar = layout.groups[p.f.index.leafOf[node]].bar;
     const y0 = bar ? sy(p, bar.y) + barPx(p, bar, 7) : sy(p, layout.portY[node]);
     const px = crisp(p, sx(p, x));
-    ctx.moveTo(px, y0);
-    ctx.lineTo(px, sy(p, layout.nodeY[node] - NODE_SIZE / 2));
+    const y1 = sy(p, layout.nodeY[node] - NODE_SIZE / 2);
+    // A node with several documented links has that many lines side by side, where there is room.
+    const lines = p.k * PX_NODE >= 16 ? nodeLineCount(p, node) : 1;
+    for (let line = 0; line < lines; line++) {
+      const dx = (line - (lines - 1) / 2) * LINE_GAP_PX;
+      ctx.moveTo(px + dx, y0);
+      ctx.lineTo(px + dx, y1);
+    }
     any = true;
   }
   if (!any) return;

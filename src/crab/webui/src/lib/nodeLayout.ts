@@ -161,6 +161,8 @@ export interface NodeModel {
   nvOmitted: boolean;
   links: LinksTable | null;
   hasProbe: boolean;
+  /** The facts are the preset's documented description, not measured on this node (`sources.probe` is "documented"). */
+  documented: boolean;
   /** `sources.probe` of the payload (`probe-live`, `probe-cache-host`...), or null. */
   probeSource: string | null;
   probedAt: string | null;
@@ -460,7 +462,13 @@ export function buildNodeModel(
 
   // What is missing, with the reason
   const hasProbe = probe !== null;
-  if (!hasProbe) {
+  const documented = !hasProbe && detail.sources?.probe === "documented";
+  if (documented) {
+    // Said once in the strip as "documented, not measured"; what the preset cannot know is named here.
+    if (gpus.length > 0) {
+      missing.push("GPU links (NVLink, PCIe distance between GPUs) are not documented.");
+    }
+  } else if (!hasProbe) {
     missing.push(
       "No probe yet: run a job on this node, or run `crab probe --save` there. " +
         "Cores, memory and GPU counts below come from Slurm; NICs, NUMA domains and wiring are unknown.",
@@ -472,7 +480,7 @@ export function buildNodeModel(
     if (nics.length === 0)
       missing.push("NICs unknown: the probe found none, and the preset lists none.");
   }
-  if (gpus.length > 0 && !hasProbe) {
+  if (gpus.length > 0 && !hasProbe && !documented) {
     missing.push("GPU links and NUMA placement unknown without a probe.");
   }
   if (nvOmitted) {
@@ -504,6 +512,7 @@ export function buildNodeModel(
     nvOmitted,
     links,
     hasProbe,
+    documented,
     probeSource: detail.sources?.probe ?? null,
     probedAt: detail.probed_at ?? null,
     leaf: opts?.leaf ?? null,
@@ -572,8 +581,8 @@ export function gpuNameLine(g: GpuPart): string {
   return g.name ?? "type unknown";
 }
 /** A GPU's third line: memory and NUMA domain, or why there is no more. */
-export function gpuDetailLine(g: GpuPart, hasProbe: boolean): string {
-  if (!hasProbe) return "no probe yet";
+export function gpuDetailLine(g: GpuPart, hasProbe: boolean, documented = false): string {
+  if (!hasProbe && !documented) return "no probe yet";
   // The NUMA domain is the column the box sits in, so it is said only when it is not known.
   const bits: string[] = [g.memMib !== null ? formatMib(g.memMib) : "memory unknown"];
   if (g.numa === null) bits.push("NUMA ?");
@@ -623,6 +632,10 @@ export interface LinkGeom {
 export interface StubGeom {
   id: string;
   ends: string[];
+  /** The port's link layer: InfiniBand goes to the leaf bar, Ethernet to its own bar. */
+  layer: "ib" | "eth" | "other";
+  /** Where the cable's label sits (its text is centred on `x`). */
+  labelY: number;
   x: number;
   y0: number;
   y1: number;
@@ -635,6 +648,11 @@ export interface SocketGeom {
   y: number;
   cores: number;
 }
+/** The leaf switch, drawn as a bar above the chassis, and the Ethernet bar when a port is Ethernet. */
+export interface LeafBarGeom {
+  leaf: Box;
+  ethernet: Box[];
+}
 export interface NodeLayout {
   width: number;
   height: number;
@@ -645,6 +663,8 @@ export interface NodeLayout {
   groups: GroupGeom[];
   links: LinkGeom[];
   stubs: StubGeom[];
+  /** Set with `layoutNode(model, { leafBar: true })`. */
+  leafBar: LeafBarGeom | null;
   nvswitch: Box | null;
   /** Said once when every NVLink pair has the same label. */
   nvNote: string | null;
@@ -676,6 +696,14 @@ const SOCK_H = 22;
 const BOT = 20;
 /** Least space between two NIC boxes of a row, and between the row's ends and the column's. */
 const NIC_GAP = 12;
+/** Height the leaf bar and its cables add above the chassis, and the bar's own height. */
+const LEAF_BAR_ROOM = 84;
+const LEAF_BAR_H = 26;
+const LEAF_BAR_Y = 12;
+/** An Ethernet port ends in a small box of its own between the leaf bar and the chassis. */
+const ETH_BOX_W = 92;
+const ETH_BOX_H = 22;
+const ETH_BOX_Y = LEAF_BAR_Y + LEAF_BAR_H + 30;
 
 function gridFor(n: number, w: number, h: number, cap: number) {
   let best: { rows: number; cols: number; size: number } | null = null;
@@ -701,7 +729,7 @@ interface Group {
   gap: number;
 }
 
-export function layoutNode(model: NodeModel): NodeLayout {
+export function layoutNode(model: NodeModel, opts?: { leafBar?: boolean }): NodeLayout {
   const domains = model.domains;
   const n = Math.max(1, domains.length);
   const hasG = model.gpus.length > 0;
@@ -777,7 +805,7 @@ export function layoutNode(model: NodeModel): NodeLayout {
       Math.max(
         a,
         textBoxWidth(gpuNameLine(g)),
-        textBoxWidth(gpuDetailLine(g, model.hasProbe)),
+        textBoxWidth(gpuDetailLine(g, model.hasProbe, model.documented)),
         textBoxWidth(`GPU${g.index}`),
       ),
     0,
@@ -1003,7 +1031,9 @@ export function layoutNode(model: NodeModel): NodeLayout {
   });
 
   // Vertical stack
-  const CT = hasNic ? 56 : 16;
+  // The node level draws the leaf switch as a bar over the chassis: room for it, above the cables.
+  const bars = opts?.leafBar === true && hasNic;
+  const CT = (hasNic ? 56 : 16) + (bars ? LEAF_BAR_ROOM : 0);
   const nicY = CT + (hasNic ? 40 : 0);
   const gpuY = hasNic ? nicY + NH + GAP_NG : CT + 40;
   const bandTop = hasG ? gpuY + GH : hasNic ? nicY + NH : CT;
@@ -1189,23 +1219,54 @@ export function layoutNode(model: NodeModel): NodeLayout {
 
   // Stubs: one per NIC port, up to the leaf
   const stubs: StubGeom[] = [];
-  // Every port goes to the node's one leaf: the name is said once, on the first stub.
+  // Every port goes to the node"s one leaf: the name is said once, on the first stub.
   let named = false;
+  const barBottom = LEAF_BAR_Y + LEAF_BAR_H;
   for (const c of model.nics) {
     const b = nicBoxes[c.index];
     const ports = Math.max(1, c.ports.length);
     for (let k = 0; k < ports; k += 1) {
-      const label = model.leaf !== null && !named ? `→ ${model.leaf}` : "";
-      if (label !== "") named = true;
+      const port = c.ports[k];
+      const layer: StubGeom["layer"] =
+        port?.layer === "InfiniBand" ? "ib" : port?.layer === "Ethernet" ? "eth" : "other";
+      let label = model.leaf !== null && !named ? `→ ${model.leaf}` : "";
+      if (bars) {
+        // The node level labels each cable with its own rate and layer.
+        const rate = port !== undefined ? formatRate(port.rateMbps) : "";
+        label = `${rate} ${layerName(port?.layer ?? null)}`.trim();
+      } else if (label !== "") named = true;
+      // The node level draws an Ethernet port to a small Ethernet box of its own, never to the leaf.
+      const y1 = !bars ? CT - 14 : layer === "eth" ? ETH_BOX_Y + ETH_BOX_H : barBottom;
       stubs.push({
         id: `stub-nic${c.index}-${k}`,
         ends: [`nic${c.index}`],
+        layer,
         x: b.x + b.w / 2 + (k - (ports - 1) / 2) * pitch,
         y0: b.y,
-        y1: CT - 14,
+        y1,
+        labelY: bars ? y1 + 18 : y1 - 12,
         label,
       });
     }
+  }
+  let leafBar: LeafBarGeom | null = null;
+  if (bars) {
+    const ib = stubs.filter((st) => st.layer !== "eth");
+    const xs = ib.map((st) => st.x);
+    const x0 = ib.length > 0 ? Math.max(CX0, Math.min(...xs) - 36) : CX0;
+    const x1 = ib.length > 0 ? Math.min(CX1, Math.max(...xs) + 36) : CX1;
+    leafBar = {
+      leaf: { id: "leafbar", x: x0, y: LEAF_BAR_Y, w: x1 - x0, h: LEAF_BAR_H },
+      ethernet: stubs
+        .filter((st) => st.layer === "eth")
+        .map((st, i) => ({
+          id: `ethbar${i}`,
+          x: st.x - ETH_BOX_W / 2,
+          y: ETH_BOX_Y,
+          w: ETH_BOX_W,
+          h: ETH_BOX_H,
+        })),
+    };
   }
 
   const sockets: SocketGeom[] = model.sockets.map((s) => ({
@@ -1240,6 +1301,7 @@ export function layoutNode(model: NodeModel): NodeLayout {
     groups,
     links,
     stubs,
+    leafBar,
     nvswitch,
     nvNote,
     nvNoteAt: nvNote !== null ? { x: AX0 + 44, y: gpuY + GH + nvH - 8 } : null,

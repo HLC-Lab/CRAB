@@ -14,13 +14,19 @@ import {
 import { BUCKET_COUNT, UNKNOWN_BUCKET } from "@/lib/fabricIndex";
 import { barPx } from "@/lib/fabricDrawGroups";
 import { groupTitle, layoutHint } from "@/lib/fabricNames";
+import { fitLine, leafFactOptions, physicalFacts } from "@/lib/fabricPhysical";
 
 /** Line height of the two-line tile label (name, then count). */
 const LINE_PX = 14;
 /** Gap between a tile and a name placed outside it on a ring. */
 const RING_LABEL_GAP = 6;
+/** The gap between two leaves, in world units: a leaf's header may reach into it. */
+const LEAF_GAP = 1.6;
 /** A tile shorter than this has no room for a name: it would run through the frame. */
 const HEADER_MIN_PX = 20;
+/** A documented group's name goes in the band above its switch row when the band is this tall. */
+const BAND_MIN_PX = 14;
+const BAND_TEXT_PX = 14;
 /** Distance from a frame's top edge to the middle of its name at the least. */
 const NAME_TOP_PX = 4.5;
 
@@ -98,8 +104,14 @@ export function drawGroupLabels(p: Pass): void {
       }
       // The name goes where its text fits the tile; no zoom or size threshold decides it.
       const room = g.w * p.k - 12;
-      if (g.h * p.k < HEADER_MIN_PX || textWidth(p, id) > room) continue;
-      halo(p, id, sx(p, g.x) + 6, sy(p, g.y) + 12, hot);
+      // A documented group adds its facts to its name when the tile is wide enough for both.
+      const facts = physicalFacts(index, t);
+      const title = fitLine(
+        facts ? [`${id} · ${facts}`, id] : [id],
+        (s) => textWidth(p, s) <= room,
+      );
+      if (g.h * p.k < HEADER_MIN_PX || title === null) continue;
+      halo(p, title, sx(p, g.x) + 6, sy(p, g.y) + 12, hot);
       if (g.h * p.k >= 40) {
         // "39 idle" where it fits, else the bare number: every tile keeps its count.
         const short = count.split(" ")[0];
@@ -128,17 +140,28 @@ export function drawGroupLabels(p: Pass): void {
     // drawn over the bar's row instead, as long as it fits inside the tile and clear of other
     // names. Leaf names that would touch it are dropped.
     const left = sx(p, g.x) + 6;
-    const id = groupTitle(index, p.sc.groups[i], layoutHint(layout));
-    const width = textWidth(p, id);
+    const name = groupTitle(index, p.sc.groups[i], layoutHint(layout));
     const frameRoom = sx(p, g.x + g.w) - left - 6;
-    if (width > frameRoom) continue;
+    const facts = physicalFacts(index, p.sc.groups[i]);
+    const id = fitLine(
+      facts ? [`${name} · ${facts}`, name] : [name],
+      (s) => textWidth(p, s) <= frameRoom,
+    );
+    if (id === null) continue;
+    const width = textWidth(p, id);
     let y = sy(p, g.y) - 8;
     if (g.bar) {
       if (g.h * p.k < HEADER_MIN_PX) continue;
       // Centred on the bar, but never so high that the text pokes through the frame's top edge.
       y = Math.max(sy(p, g.bar.y) + barPx(p, g.bar, 9) / 2, sy(p, g.y) + NAME_TOP_PX);
-      const overBar = width > sx(p, g.bar.x) - left - 6;
-      if (overBar && touchesLabel(p, left, y - 7, left + width, y + 7)) continue;
+      // A documented group has a band above its switch row: the name goes in the band.
+      const band = (g.bar.y - g.y) * p.k;
+      if (facts !== "" && band >= BAND_MIN_PX) {
+        y = sy(p, g.y) + Math.min(BAND_TEXT_PX, band / 2);
+      } else {
+        const overBar = width > sx(p, g.bar.x) - left - 6;
+        if (overBar && touchesLabel(p, left, y - 7, left + width, y + 7)) continue;
+      }
     }
     halo(p, id, left, y, groupSel(p, p.sc.groups[i]) === 2 ? colors.text : colors.text2);
     p.labels.push(left, y - 7, left + width, y + 7);
@@ -165,9 +188,16 @@ export function drawLeafLabels(p: Pass): void {
     const g = p.sc.leaves[i];
     const group = layout.groups[g];
     if (!group.bar) continue;
-    const id = groupTitle(index, g, layoutHint(layout));
+    const name = groupTitle(index, g, layoutHint(layout));
+    // A documented leaf adds its facts where they fit over the leaf and the gap beside it.
+    const room = (group.bar.w + LEAF_GAP) * p.k - 4;
+    const id = fitLine(
+      [...leafFactOptions(index, g).map((f) => `${name} · ${f}`), name],
+      (s) => textWidth(p, s) <= room,
+    );
+    if (id === null) continue;
     const width = textWidth(p, id);
-    if (width + 4 > group.bar.w * p.k) continue;
+    if (width + 4 > group.bar.w * p.k + (id === name ? 0 : LEAF_GAP * p.k)) continue;
     const x = sx(p, group.bar.x) + 1;
     const y = sy(p, group.bar.y) - 8;
     if (touchesLabel(p, x, y - 7, x + width, y + 7)) continue;

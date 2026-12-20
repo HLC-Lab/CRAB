@@ -16,8 +16,10 @@
 //
 // Jobs mode adds the queue (`stores/queue.ts`, polled only while the mode or the node view needs
 // it): the map colours the nodes by job, and the side panel is the jobs rail. The node interior
-// view opens from a node (double-click, or Enter on the hovered or only selected node) and lives
-// in the URL as `?node=HOST`: a drawer over the map, a full-screen sheet on a narrow window.
+// view is the node level of the map: it opens from a node (double-click, Enter on the hovered or
+// only selected node, or zooming right in on it) and lives in the URL as `?node=HOST`. Its interior
+// fills the map's area under the leaf switch drawn as a bar, the header's path ends at the node, and
+// Esc or a crumb goes back out; a full-screen sheet on a narrow window.
 import {
   computed,
   inject,
@@ -60,6 +62,8 @@ import {
 import type { CableLoad, Overlay } from "@/lib/fabricDraw";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
+import { levelCrumbs } from "@/lib/fabricNodeLevel";
+import { leafFacts } from "@/lib/fabricPhysical";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import {
@@ -217,7 +221,13 @@ function setMode(next: FabricMode) {
 
 // The groups the map is zoomed into, for the header's path; a crumb zooms back out to its group.
 const zoomed = ref<ZoomCrumb[]>([]);
+/** The header's path: the zoomed groups, or the way down to the node whose interior is open. */
+const crumbs = computed<ZoomCrumb[]>(() =>
+  levelCrumbs(zoomed.value, nodeHost.value, store.index, hint.value),
+);
+/** A crumb leaves the node level, if it is open, and zooms the map to its group. */
 function zoomTo(group: number | null) {
+  if (nodeHost.value !== null) closeNode();
   if (group === null) map.value?.fit();
   else map.value?.zoomToGroup(group);
 }
@@ -423,6 +433,16 @@ const nodeJob = computed<NodeJobInfo | null>(() => {
   return { id: job.job.id, name: job.job.name, user: job.job.user, timeLeft: job.job.left ?? null };
 });
 
+/** The leaf's documented facts for the bar above the open node; empty without `fabric_physical`. */
+const nodeLeafFacts = computed(() => {
+  const host = nodeHost.value;
+  const index = store.index;
+  if (host === null || index === null) return "";
+  const at = index.indexOf.get(host);
+  const leaf = at === undefined ? -1 : index.leafOf[at];
+  return leaf < 0 ? "" : leafFacts(index, leaf);
+});
+
 let returnFocus: HTMLElement | null = null;
 
 function withNode(query: Record<string, unknown>, host: string | null): LocationQueryRaw {
@@ -562,7 +582,7 @@ watch(name, (next) => {
       :loading="store.status === 'loading'"
       :has-fabric="hasFabric"
       @update:mode="setMode"
-      :path="zoomed"
+      :path="crumbs"
       @toggle-panel="panelOpen = !panelOpen"
       @refresh="retry"
       @zoom-to="zoomTo"
@@ -634,7 +654,7 @@ watch(name, (next) => {
           </p>
           <aside
             v-if="nodeHost"
-            class="fv-node"
+            class="fv-node level"
             role="dialog"
             aria-label="Node details"
             data-testid="fabric-node"
@@ -645,6 +665,8 @@ watch(name, (next) => {
               :index="store.index"
               :job="nodeJob"
               :hint="hint"
+              :in-map="true"
+              :leaf-facts="nodeLeafFacts"
               @close="closeNode"
             />
           </aside>
@@ -849,18 +871,13 @@ watch(name, (next) => {
   color: var(--text3);
   cursor: pointer;
 }
-/* The node view: a drawer over the right side of the map; a full-screen sheet on a narrow window. */
+/* The node level: the node's interior fills the map's own area, under its leaf switch drawn as a
+   bar on top; a full-screen sheet on a narrow window. */
 .fv-node {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   z-index: 7;
-  /* As wide as the diagram's own view box (lib/nodeLayout), so its text is drawn at 12 px. */
-  width: min(1000px, 94%);
   background: var(--bg);
-  border-left: 1px solid var(--border2);
-  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.4);
 }
 @media (max-width: 899.98px) {
   /* Above the app's top bar (z-index 100): the sheet's own header has the Close button. */

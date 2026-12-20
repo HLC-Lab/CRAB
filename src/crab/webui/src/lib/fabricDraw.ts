@@ -9,6 +9,7 @@
 import type { FabricIndex } from "@/lib/fabricIndex";
 import { layersAt, lodAt, type FabricLayout, type Lod } from "@/lib/fabricLayout";
 import { cacheOf } from "@/lib/fabricMapHit";
+import { glyphsFit, switchRow } from "@/lib/fabricPhysical";
 import type { DrawFrame } from "@/lib/fabricDrawColors";
 import { collect, scratchOf, type Ctx, type Pass } from "@/lib/fabricDrawCore";
 import { drawBundles, drawCables, drawLocalArcs } from "@/lib/fabricDrawCables";
@@ -22,6 +23,12 @@ import {
   drawTiles,
 } from "@/lib/fabricDrawGroups";
 import { drawNodes } from "@/lib/fabricDrawNodes";
+import {
+  drawFans,
+  drawNodeLinkLabels,
+  drawSwitchRows,
+  drawUplinkLabels,
+} from "@/lib/fabricDrawPhysical";
 import { drawNodeLoadCables } from "@/lib/fabricDrawTraffic";
 import {
   drawJobBands,
@@ -45,7 +52,12 @@ import {
 } from "@/lib/fabricDrawLabels";
 
 /** Which kinds of cable a level draws, for the key: the ones that exist and are on screen. */
-export function cableKinds(layout: FabricLayout, index: FabricIndex, lod: Lod): string[] {
+export function cableKinds(
+  layout: FabricLayout,
+  index: FabricIndex,
+  lod: Lod,
+  k?: number,
+): string[] {
   const layers = layersAt(lod);
   const cache = cacheOf(layout, index);
   const kinds = new Set<string>();
@@ -61,7 +73,18 @@ export function cableKinds(layout: FabricLayout, index: FabricIndex, lod: Lod): 
     }
   });
   if (layers.nodeCables && layout.strategy !== "lattice") kinds.add("node");
-  return ["node", "uplink", "local", "global", "torus"].filter((k) => kinds.has(k));
+  // A documented network adds its marks: spine glyphs, and the fan of a leaf's bundle under them.
+  if (index.physical != null) {
+    for (let g = 0; g < index.groups.length; g++) {
+      const row = switchRow(layout, index, g);
+      if (row === null || (k !== undefined && !glyphsFit(row, k))) continue;
+      if (lod !== "machine" || cache.tileFlag[g] !== 1) kinds.add("spine");
+      if (lod !== "machine" && row.groups === 1 && row.count > 1) kinds.add("bundle");
+    }
+  }
+  return ["node", "uplink", "bundle", "spine", "local", "global", "torus"].filter((kind) =>
+    kinds.has(kind),
+  );
 }
 
 export function drawFabric(ctx: Ctx, f: DrawFrame): void {
@@ -107,10 +130,12 @@ export function drawFabric(ctx: Ctx, f: DrawFrame): void {
     drawFrames(p, p.sc.groups, p.groupCount);
   }
   drawCables(p, "uplink");
+  drawFans(p);
   drawLocalArcs(p);
   if (f.cableLoad?.node) drawNodeLoadCables(p);
   else drawNodeCables(p);
   drawBars(p);
+  drawSwitchRows(p);
   if (p.lod === "cell" && jobsOf(p) !== null) drawJobBands(p);
   drawPorts(p);
   drawNodes(p);
@@ -124,7 +149,9 @@ export function drawFabric(ctx: Ctx, f: DrawFrame): void {
   drawJobCurves(p);
 
   drawGroupLabels(p);
+  drawUplinkLabels(p);
   drawLeafLabels(p);
+  drawNodeLinkLabels(p);
   drawPlaneLabels(p);
   drawRingNote(p);
   drawBox(p);
