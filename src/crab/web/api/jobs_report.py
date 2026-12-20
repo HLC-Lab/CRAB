@@ -10,6 +10,8 @@ order of the `/api/jobs` routes stays the same as before the split.
 
 from __future__ import annotations
 
+import json
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -19,11 +21,17 @@ from crab.web.api.jobs import _jobs_store, _live_or_cached, _profiles
 from crab.web.connections.manager import ConnectionManager
 from crab.web.connections.transport import Transport
 from crab.web.errors import NotFoundError, RemoteConnectionError
-from crab.web.remoteops.crab_cli import run_crab_json
+from crab.web.models.placement import JobPlacement, placement_from_record
+from crab.web.remoteops.crab_cli import remote_path_expr, run_crab_json
 from crab.web.store.jobs import JobRecord
 from crab.web.store.profiles import Profile
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
+logger = logging.getLogger(__name__)
+
+# The engine writes the job's layout record into this file of the job folder.
+_RUN_RECORD = "crab_run.json"
+_RUN_RECORD_MAX_BYTES = 4_000_000
 
 
 def _manager(request: Request) -> ConnectionManager:
@@ -114,6 +122,40 @@ class JobDetail(BaseModel):
     rerun_of: JobRecord | None = None
     rerun_experiments: list[str] | None = None
     reruns: list[JobRecord]
+    # Where the job's nodes landed; null when it used no `layout` or the record is unreadable.
+    placement: JobPlacement | None = None
+
+
+async def _job_placement(request: Request, rec: JobRecord) -> JobPlacement | None:
+    """The job's placement from its `crab_run.json`, never raising: a job page works without it.
+
+    Read from the cluster and cached like the history, so a disconnected cluster shows the last
+    copy. A missing file, a job without a `layout`, a malformed file or a cluster that cannot be
+    reached all give None.
+    """
+
+    async def fetch() -> dict:
+        transport = _live_transport(rec.cluster, request)
+        path = remote_path_expr(f"{rec.data_dir.rstrip('/')}/{_RUN_RECORD}")
+        result = await transport.run(f"head -c {_RUN_RECORD_MAX_BYTES} {path}", timeout=30.0)
+        if not result.ok:
+            return {"placement": None}
+        try:
+            record = json.loads(result.stdout)
+        except ValueError as error:
+            logger.warning("ignoring an unreadable %s of job %s: %s", _RUN_RECORD, rec.id, error)
+            return {"placement": None}
+        layout = record.get("layout") if isinstance(record, dict) else None
+        placement = placement_from_record(layout) if layout is not None else None
+        return {"placement": placement.model_dump() if placement is not None else None}
+
+    try:
+        data, _stale, _cached_at = await _live_or_cached(request, "placement", rec.id, fetch)
+    except Exception as error:  # noqa: BLE001 - an extra: the job page must load without it
+        logger.warning("could not read the placement of job %s: %s", rec.id, error)
+        return None
+    raw = data.get("placement")
+    return JobPlacement.model_validate(raw) if raw is not None else None
 
 
 @router.get("/{record_id}/experiments")
@@ -158,6 +200,7 @@ async def job_experiments(record_id: str, request: Request) -> JobDetail:
         for row in history["experiments"]
         if _job_basename(row.get("relative_path", "")) == basename
     ]
+    placement = await _job_placement(request, rec)
 
     return JobDetail(
         record_id=rec.id,
@@ -172,6 +215,7 @@ async def job_experiments(record_id: str, request: Request) -> JobDetail:
         rerun_of=parent,
         rerun_experiments=rec.rerun_experiments,
         reruns=reruns,
+        placement=placement,
     )
 
 

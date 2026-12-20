@@ -1,0 +1,36 @@
+{
+  "layout": {
+    "requested": {
+      "groups": {
+        "victim": { "nodes": 3, "switch": "a" },
+        "noise": { "nodes": 2, "within": "near" },
+        "pinned": { "nodes": 1, "hosts": ["node0009"] }
+      },
+      "switches": { "b": { "from": "a", "distance": "far" } },
+      "strict": false
+    },
+    "groups": {
+      "victim": ["node0001", "node0002", "node0003"],
+      "noise": ["node0004", "node0017"],
+      "pinned": ["node0009"]
+    },
+    "met": false,
+    "reasons": ["group noise spans 2 switches one level above the leaves (cell1, cell2), expected one (within near)"],
+    "achieved": {
+      "groups": {
+        "victim": [
+          { "host": "node0001", "switch": "leaf1", "above": "cell1" },
+          { "host": "node0002", "switch": "leaf1", "above": "cell1" },
+          { "host": "node0003", "switch": "leaf1", "above": "cell1" }
+        ],
+        "noise": [
+          { "host": "node0004", "switch": "leaf2", "above": "cell1" },
+          { "host": "node0017", "switch": "leaf5", "above": "cell2" }
+        ],
+        "pinned": [{ "host": "node0009", "switch": "leaf3", "above": "cell1" }]
+      },
+      "distances": {}
+    },
+    "facts": "slurm"
+  }
+}
