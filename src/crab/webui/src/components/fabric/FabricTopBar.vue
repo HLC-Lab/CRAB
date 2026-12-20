@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The fabric page's top bar: where you are (remote and the fabric's size), how fresh the data is,
-// the State | Jobs | Traffic switch and the button that opens the side panel, which is named for
-// what the panel shows in the mode (Groups, Jobs, Traffic). It holds no state: the page owns the
-// mode and the panel, and says which modes and whether the panel apply to this fabric.
+// the State | Jobs | Traffic switch and the button that shows or hides the side panel (the group
+// list, the jobs rail or the traffic panel, by mode). The button says what it does, not the mode
+// name the switch already says. It holds no state: the page owns the mode and the panel, and says
+// which modes and whether the panel apply to this fabric.
 import { RouterLink } from "vue-router";
 import { FABRIC_MODES, type FabricMode } from "@/lib/fabricFacets";
 
@@ -33,11 +34,11 @@ const emit = defineEmits<{
 }>();
 
 const LABELS: Record<FabricMode, string> = { state: "State", jobs: "Jobs", traffic: "Traffic" };
-/** The side panel holds the group list, the jobs rail or the traffic panel, by mode. */
-const PANEL_LABELS: Record<FabricMode, string> = {
-  state: "Groups",
-  jobs: "Jobs",
-  traffic: "Traffic",
+/** What the panel button opens, by mode: its tooltip (the button itself says show or hide). */
+const PANEL_TITLES: Record<FabricMode, string> = {
+  state: "the group list",
+  jobs: "the jobs rail",
+  traffic: "the traffic panel",
 };
 </script>
 
@@ -78,11 +79,12 @@ const PANEL_LABELS: Record<FabricMode, string> = {
         v-if="hasFabric && panelAvailable"
         type="button"
         class="fv-btn"
-        :aria-pressed="panelOpen"
+        :aria-expanded="panelOpen"
+        :title="`${panelOpen ? 'Hide' : 'Show'} ${PANEL_TITLES[mode]}`"
         aria-controls="fabric-panel"
         @click="emit('toggle-panel')"
       >
-        {{ PANEL_LABELS[mode] }}
+        {{ panelOpen ? "Hide panel" : "Show panel" }}
       </button>
     </div>
   </header>
@@ -176,7 +178,7 @@ const PANEL_LABELS: Record<FabricMode, string> = {
   cursor: pointer;
 }
 .fv-btn:hover:not(:disabled),
-.fv-btn[aria-pressed="true"] {
+.fv-btn[aria-expanded="true"] {
   color: var(--text);
   background: var(--bg2);
 }

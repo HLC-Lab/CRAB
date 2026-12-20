@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import type { Fabric } from "@/api/types";
 import { DEFAULT_COLORS, drawFabric, type DrawFrame, type FabColors } from "@/lib/fabricDraw";
 import { applyStates, buildFabricIndex } from "@/lib/fabricIndex";
+import { groupTitle } from "@/lib/fabricNames";
 import { layoutFabric, lodAt } from "@/lib/fabricLayout";
 import { fitRect, fitView, zoomLimits, type View } from "@/lib/fabricMapView";
 import { layoutInputOf } from "@/lib/fabricMapCard";
@@ -401,7 +402,7 @@ describe("the dfly fixture at machine level", () => {
     const boxes: { x0: number; y0: number; x1: number; y1: number }[] = [];
     for (const t of s.layout.tiles) {
       const g = s.layout.groups[t];
-      const name = texts.find((x) => x.text === s.index.groups[t].id);
+      const name = texts.find((x) => x.text === groupTitle(s.index, t, "dragonfly"));
       expect(name, s.index.groups[t].id).toBeDefined();
       const cx = (g.x + g.w / 2) * big.k + big.x;
       const cy = (g.y + g.h / 2) * big.k + big.y;
@@ -479,8 +480,8 @@ describe("no bar of state anywhere in the overview", () => {
     expect(counts).toHaveLength(23);
     expect(counts.every((t) => t.style === COLORS.text3)).toBe(true);
     // The name is its own line, without the node count appended to it.
-    expect(texts.filter((t) => /^cell\d+$/.test(t.text))).toHaveLength(23);
-    expect(texts.filter((t) => /^cell\d+ \d+$/.test(t.text))).toHaveLength(0);
+    expect(texts.filter((t) => /^cell \d+$/.test(t.text))).toHaveLength(23);
+    expect(texts.filter((t) => /^cell \d+ \d+$/.test(t.text))).toHaveLength(0);
   });
 
   it("says the size of a tile when there is no state to count", () => {
@@ -604,5 +605,37 @@ describe("a flat fabric and a torus", () => {
     const { ctx, strokes } = fakeCtx();
     expect(() => drawFabric(ctx, frameOf(s, view))).not.toThrow();
     expect(strokes.some((st) => st.style === COLORS.torus && st.moves > 0)).toBe(true);
+  });
+});
+
+describe("torus bundle labels where two bundles cross in a narrow gap", () => {
+  // The 2 x 2 planes at the size of the page's map: the two diagonal bundles cross in the 72 px gap.
+  const s = setup("torus");
+  // 72 px between the planes, as on the page at 1440 px.
+  const [top, , below] = s.layout.panels;
+  const k = 72 / (below.y - (top.y + top.h));
+  const view: View = { k, x: 100 - top.x * k, y: 100 - top.y * k };
+
+  it("names the line it belongs to: the own line is at least twice as near as any other", () => {
+    const { ctx, texts } = fakeCtx();
+    drawFabric(ctx, frameOf(s, view, { width: 1440, height: 634 }));
+    const bundles = cacheOf(s.layout, s.index).bundles;
+    const labels = texts.filter((t) => /×/.test(t.text));
+    expect(labels).toHaveLength(bundles.length);
+    const distanceTo = (x: number, y: number, b: (typeof bundles)[number]) => {
+      const x1 = b.x1 * view.k + view.x;
+      const y1 = b.y1 * view.k + view.y;
+      const dx = (b.x2 - b.x1) * view.k;
+      const dy = (b.y2 - b.y1) * view.k;
+      const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy));
+    };
+    for (const label of labels) {
+      const ds = bundles.map((b) => distanceTo(label.x, label.y, b)).sort((a, b) => a - b);
+      expect(
+        ds[1],
+        `${label.text} at ${label.x.toFixed(0)},${label.y.toFixed(0)}: own ${ds[0].toFixed(1)}, next ${ds[1].toFixed(1)}`,
+      ).toBeGreaterThanOrEqual(Math.max(2 * ds[0], 11));
+    }
   });
 });

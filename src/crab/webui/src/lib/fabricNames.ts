@@ -4,6 +4,12 @@
 // or group on a dragonfly. Pure: no Vue, no fetch.
 
 import type { FabricIndex } from "@/lib/fabricIndex";
+import type { FabricLayout } from "@/lib/fabricLayout";
+
+/** The layout hint the names need: a ring layout is a dragonfly, whose cells are groups. */
+export function layoutHint(layout: FabricLayout): string | null {
+  return layout.strategy === "ring" ? "dragonfly" : null;
+}
 
 /** A name that says nothing: empty, or just the level's number (`level1`). */
 export function isGenericName(name: string | null | undefined): boolean {

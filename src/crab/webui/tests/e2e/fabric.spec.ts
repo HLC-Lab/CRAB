@@ -190,8 +190,8 @@ test("a flat cluster without node state still opens", async ({ page }) => {
   // One banner says there is no node state; the key does not repeat it.
   await expect(page.locator(".fv-notice")).toBeVisible();
   await expect(page.getByText("No live node state")).toHaveCount(0);
-  // One group, a local scheduler: no Groups button and no side panel, and no Jobs or Traffic.
-  await expect(page.getByRole("button", { name: "Groups" })).toHaveCount(0);
+  // One group, a local scheduler: no panel button and no side panel, and no Jobs or Traffic.
+  await expect(page.getByRole("button", { name: /panel$/ })).toHaveCount(0);
   await expect(page.locator("#fabric-panel")).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Map mode" })).toHaveCount(0);
   // The empty result bar is short; the how-to is in its tooltip.

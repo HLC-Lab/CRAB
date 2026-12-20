@@ -13,6 +13,7 @@ import {
 } from "@/lib/fabricDrawCore";
 import { BUCKET_COUNT, UNKNOWN_BUCKET } from "@/lib/fabricIndex";
 import { barPx } from "@/lib/fabricDrawGroups";
+import { groupTitle, layoutHint } from "@/lib/fabricNames";
 
 /** Line height of the two-line tile label (name, then count). */
 const LINE_PX = 14;
@@ -77,7 +78,7 @@ export function drawGroupLabels(p: Pass): void {
     for (const t of layout.tiles) {
       const g = layout.groups[t];
       if (!g.placed || !seen(p, g)) continue;
-      const id = index.groups[t].id;
+      const id = groupTitle(index, t, layoutHint(layout));
       const count = tileCount(p, t);
       const hot = groupSel(p, t) === 2 ? colors.text : colors.text2;
       if (layout.ring !== null) {
@@ -108,7 +109,7 @@ export function drawGroupLabels(p: Pass): void {
     const g = layout.groups[p.sc.groups[i]];
     if (!g.framed) continue;
     if (!g.bar && layout.ring !== null) {
-      const id = index.groups[p.sc.groups[i]].id;
+      const id = groupTitle(index, p.sc.groups[i], layoutHint(layout));
       const w = textWidth(p, id);
       const at = ringLabelBox(p, p.sc.groups[i], w, LINE_PX);
       if (at === null) continue;
@@ -122,7 +123,7 @@ export function drawGroupLabels(p: Pass): void {
     // header: its name goes just above the frame. Leaf names that would touch it are dropped.
     const left = sx(p, g.x) + 6;
     const room = (g.bar ? sx(p, g.bar.x) : sx(p, g.x + g.w)) - left - 6;
-    const id = index.groups[p.sc.groups[i]].id;
+    const id = groupTitle(index, p.sc.groups[i], layoutHint(layout));
     if (room < 18 || textWidth(p, id) > room) continue;
     const y = g.bar ? sy(p, g.bar.y) + barPx(p, g.bar, 9) / 2 : sy(p, g.y) - 8;
     halo(p, id, left, y, groupSel(p, p.sc.groups[i]) === 2 ? colors.text : colors.text2);
@@ -150,7 +151,7 @@ export function drawLeafLabels(p: Pass): void {
     const g = p.sc.leaves[i];
     const group = layout.groups[g];
     if (!group.bar) continue;
-    const id = index.groups[g].id;
+    const id = groupTitle(index, g, layoutHint(layout));
     const width = textWidth(p, id);
     if (width + 4 > group.bar.w * p.k) continue;
     const x = sx(p, group.bar.x) + 1;

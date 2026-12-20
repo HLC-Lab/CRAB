@@ -2,8 +2,10 @@
 // The facet row: partition, GPU type and feature chips and an "Idle now" switch. They dim the
 // nodes that do not match and recount the key; they never add map levels. A chip is a toggle: the
 // values chosen inside one facet add up (any of them), the facets together narrow (all of them).
-// A facet with a single value on this cluster would filter nothing, so it is left out. On a phone
-// (36rem or less) the whole row folds into one "Filters" disclosure, closed until it is opened.
+// A facet with a single value on this cluster would filter nothing, so it is left out. The count of
+// matching nodes and "Select matching" are in the result bar, so turning a facet on adds one link
+// ("Clear filters") to this row and the map does not move. On a phone (36rem or less) the whole row
+// folds into one "Filters" disclosure, closed until it is opened.
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   NO_FACETS,
@@ -25,7 +27,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   "update:facets": [facets: Facets];
-  "select-matching": [];
 }>();
 
 const NARROW = "(max-width: 36rem)";
@@ -106,20 +107,14 @@ function toggleIdle() {
         >
           Idle now
         </button>
-      </div>
-      <div class="fx-status" :class="{ reserved: !narrow }">
-        <template v-if="active">
-          <span v-if="!narrow" class="fx-count" role="status">
-            {{ matching.toLocaleString("en-US") }} of {{ total.toLocaleString("en-US") }} nodes
-            match
-          </span>
-          <button type="button" class="fx-link" @click="emit('select-matching')">
-            Select matching
-          </button>
-          <button type="button" class="fx-link" @click="emit('update:facets', NO_FACETS())">
-            Clear filters
-          </button>
-        </template>
+        <button
+          v-if="active"
+          type="button"
+          class="fx-link"
+          @click="emit('update:facets', NO_FACETS())"
+        >
+          Clear filters
+        </button>
       </div>
     </component>
   </div>
@@ -135,17 +130,6 @@ function toggleIdle() {
   align-items: flex-start;
   gap: 6px;
   min-width: 0;
-}
-/* The count and the two links sit on a line of their own, which a wide window keeps free: turning
-   a filter on fills it and the map does not move down. */
-.fx-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-}
-.fx-status.reserved {
-  min-height: 20px;
 }
 .fx-body {
   display: flex;
@@ -203,10 +187,6 @@ details.fx-fold > .fx-body {
 .fx-n {
   margin-left: 4px;
   color: var(--text3);
-}
-.fx-count {
-  font: var(--t-sm) var(--mono);
-  color: var(--text2);
 }
 .fx-link {
   padding: 0;

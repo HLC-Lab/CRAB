@@ -47,6 +47,7 @@ import {
   fabricCounts,
   facetMask,
   facetOptions,
+  facetsActive,
   hasLiveState,
   summarizeSelection,
   summaryLine,
@@ -183,6 +184,12 @@ const options = computed(() =>
     : { partitions: [], gpuTypes: [], features: [] },
 );
 const matching = computed(() => countMask(mask.value, store.index?.hosts.length ?? 0));
+/** What the result bar says while a facet is on: how many nodes pass it. */
+const filterNote = computed(() =>
+  facetsActive(facets.value) && store.index
+    ? `${matching.value.toLocaleString("en-US")} of ${store.index.hosts.length.toLocaleString("en-US")} nodes match`
+    : "",
+);
 
 // The selection: the bitset is not reactive, `store.version` is.
 const summary = computed(() => {
@@ -580,7 +587,6 @@ watch(name, (next) => {
           :has-states="states !== null && !store.statePartial"
           :matching="matching"
           :total="store.index.hosts.length"
-          @select-matching="selectMatching"
         />
         <FabricHostlistBox
           ref="hostlistBox"
@@ -713,10 +719,12 @@ watch(name, (next) => {
         :redo-label="redoLabel"
         :copy-note="copyNote"
         :can-copy="!picker"
+        :filter-note="filterNote"
         @copy="copy"
         @undo="undo"
         @redo="redo"
         @clear="clearSelection"
+        @select-matching="selectMatching"
       />
     </template>
   </section>

@@ -214,8 +214,8 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     // The how-to is a tooltip and a description, not a line on screen.
     expect(html).not.toContain("Nothing selected. Click");
     expect(html).toContain('aria-describedby="rb-how"');
-    // The panel button is named for what the panel shows.
-    expect(html).toMatch(/aria-controls="fabric-panel"[^>]*>\s*Groups\s*</);
+    // The panel button says what it does, not the mode name the switch already says.
+    expect(html).toMatch(/aria-controls="fabric-panel"[^>]*>\s*(Show|Hide) panel\s*</);
     // The map's canvas is named by its summary, and the key counts the states.
     expect(html).toContain('aria-label="23 cells, 396 leaves, 4248 nodes, 1538 idle"');
     expect(html).toContain("1,538");
@@ -247,7 +247,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     // The page's notice says it, once: the map's key keeps quiet about it.
     expect(html.split("A local preset has no node state.").length - 1).toBe(1);
     expect(html).not.toContain("No live node state");
-    // One group only: no Groups button and no side panel.
+    // One group only: no panel button and no side panel.
     expect(html).not.toContain('aria-controls="fabric-panel"');
     expect(html).not.toContain('id="fabric-panel"');
   });
@@ -484,7 +484,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(html).toContain('data-testid="traffic-pick-estimated"');
     // The payload's own words: the failed node, and the link the map has no cable for.
     expect(html).toContain("1 node gave no counters.");
-    expect(html).toContain("sw0029 ↔ cell001");
+    expect(html).toContain("leaf 2.11 ↔ cell 1");
     expect(html).toContain("12 nodes, busiest NIC 11.0 Gb/s");
   });
 

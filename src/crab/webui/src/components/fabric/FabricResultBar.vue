@@ -19,12 +19,20 @@ const props = withDefaults(
     redoLabel: string | null;
     /** "copied", "failed" or empty: the outcome of the last copy. */
     copyNote: string;
+    /** "1,538 of 4,248 nodes match" while a filter is on, else empty; with it, "Select matching". */
+    filterNote?: string;
     /** Whether the hostlist can be copied: the node picker has no use for it. */
     canCopy?: boolean;
   }>(),
-  { canCopy: true },
+  { canCopy: true, filterNote: "" },
 );
-const emit = defineEmits<{ copy: []; undo: []; redo: []; clear: [] }>();
+const emit = defineEmits<{
+  copy: [];
+  undo: [];
+  redo: [];
+  clear: [];
+  "select-matching": [];
+}>();
 
 /** How to select: the empty bar says it in its tooltip and to a screen reader, not on screen. */
 const HOW = "Click a cell or a leaf, shift-drag a box, or type a hostlist.";
@@ -54,6 +62,7 @@ const chips = computed(() =>
       </template>
       <span v-else class="rb-empty" :title="HOW">Nothing selected</span>
     </p>
+    <p v-if="filterNote" class="rb-filter" role="status">{{ filterNote }}</p>
     <span id="rb-how" class="rb-sr">{{ HOW }}</span>
 
     <ul v-if="selected > 0 && chips.length" class="rb-mix" aria-label="State of the selected nodes">
@@ -67,6 +76,9 @@ const chips = computed(() =>
 
     <div class="rb-actions">
       <span v-if="copyNote" class="rb-copied" role="status">{{ copyNote }}</span>
+      <button v-if="filterNote" type="button" @click="emit('select-matching')">
+        Select matching
+      </button>
       <button v-if="canCopy" type="button" :disabled="selected === 0" @click="emit('copy')">
         Copy hostlist
       </button>
@@ -109,6 +121,16 @@ const chips = computed(() =>
 .rb-dot {
   margin: 0 7px;
   color: var(--text3);
+}
+.rb-filter {
+  margin: 0;
+  color: var(--text2);
+}
+/* On a phone the Filters summary already says how many match. */
+@media (max-width: 36rem) {
+  .rb-filter {
+    display: none;
+  }
 }
 .rb-empty {
   color: var(--text3);

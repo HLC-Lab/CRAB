@@ -13,8 +13,9 @@ import {
   fitText,
   formatKb,
   formatMib,
-  formatRate,
-  layerName,
+  gpuDetailLine,
+  nicRateLine,
+  nicStatusLine,
   layoutNode,
   matrixView,
   relatedParts,
@@ -153,38 +154,9 @@ function pieces(text: string): { code: boolean; text: string }[] {
     .filter((p) => p.text !== "");
 }
 
-function rate(c: NicPart): string {
-  const p = c.ports[0];
-  if (p === undefined || p.rateMbps === null)
-    return c.ports.length > 0 ? "rate unknown" : "ports unknown";
-  const count = c.ports.length > 1 ? `${c.ports.length} × ` : "";
-  return `${count}${formatRate(p.rateMbps)} ${layerName(p.layer)}`.trim();
-}
-function nicLine3(c: NicPart): string {
-  const down = c.ports.filter((p) => p.up === false).length;
-  if (down > 0) return `${down} port${down > 1 ? "s" : ""} down`;
-  if (!c.known) return "links unknown";
-  if (c.gpus.length === 0) return "no GPU on its switch";
-  return `${c.dist ?? "PIX"} · ${gpuRange(c.gpus)}`;
-}
-/** `0,1,2,3` to `GPU0-3`, `0,2` to `GPU0,2`. */
-function gpuRange(list: number[]): string {
-  const sorted = [...list].sort((a, b) => a - b);
-  const consecutive = sorted.every((v, i) => i === 0 || v === sorted[i - 1] + 1);
-  if (sorted.length > 2 && consecutive) return `GPU${sorted[0]}-${sorted[sorted.length - 1]}`;
-  return `GPU${sorted.join(",")}`;
-}
 function gpuLine2(g: GpuPart): string {
   const bits = [g.name ?? "type unknown"];
   if (g.memMib !== null) bits.push(formatMib(g.memMib));
-  return bits.join(" · ");
-}
-/** The box's third line: memory and NUMA domain, or why there is no more. */
-function gpuLine3(g: GpuPart): string {
-  if (!model.value?.hasProbe) return "no probe yet";
-  const bits: string[] = [];
-  if (g.memMib !== null) bits.push(formatMib(g.memMib));
-  bits.push(g.numa !== null ? `NUMA ${g.numa}` : "NUMA unknown");
   return bits.join(" · ");
 }
 function domainRight(d: DomainPart): string {
@@ -207,10 +179,10 @@ function gpuTitle(g: GpuPart): string {
 function nicTitle(c: NicPart): string {
   return title(
     [
-      `NIC${c.index} ${c.name} ${rate(c)}`,
+      `NIC${c.index} ${c.name} ${nicRateLine(c)}`,
       c.pci !== null ? `PCI ${c.pci}` : "PCI address unknown",
       c.numa !== null ? `NUMA ${c.numa}` : "NUMA unknown",
-      nicLine3(c),
+      nicStatusLine(c),
     ],
     c.source,
   );
@@ -272,8 +244,10 @@ const readout = computed<[string, string, string]>(() => {
     if (c === undefined) return [probeLine.value, "", ""];
     const label = m.links?.nics.find((l) => m.links!.nicNames[l] === c.name);
     return [
-      `NIC${c.index} ${c.name} · ${rate(c)}${c.pci !== null ? ` · ${c.pci}` : ""}`,
-      label !== undefined && rowText(label) !== "" ? `topo -m: ${rowText(label)}` : nicLine3(c),
+      `NIC${c.index} ${c.name} · ${nicRateLine(c)}${c.pci !== null ? ` · ${c.pci}` : ""}`,
+      label !== undefined && rowText(label) !== ""
+        ? `topo -m: ${rowText(label)}`
+        : nicStatusLine(c),
       `source: ${c.source}`,
     ];
   }
@@ -596,10 +570,10 @@ const KEY_LABEL: Record<string, string> = {
             {{ model.nics[n.index].name }}
           </text>
           <text class="t2" :x="n.x + 12" :y="n.y + 44">
-            {{ fitText(rate(model.nics[n.index]), n.w - 24) }}
+            {{ fitText(nicRateLine(model.nics[n.index]), n.w - 24) }}
           </text>
           <text class="t3" :x="n.x + 12" :y="n.y + 62">
-            {{ fitText(nicLine3(model.nics[n.index]), n.w - 24) }}
+            {{ fitText(nicStatusLine(model.nics[n.index]), n.w - 24) }}
           </text>
         </g>
 
@@ -622,7 +596,7 @@ const KEY_LABEL: Record<string, string> = {
             {{ fitText(model.gpus[g.index].name ?? "type unknown", g.w - 24) }}
           </text>
           <text class="t3" :x="g.x + 12" :y="g.y + 66">
-            {{ fitText(gpuLine3(model.gpus[g.index]), g.w - 24) }}
+            {{ fitText(gpuDetailLine(model.gpus[g.index], model.hasProbe), g.w - 24) }}
           </text>
         </g>
       </svg>

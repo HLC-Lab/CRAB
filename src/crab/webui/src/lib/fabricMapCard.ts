@@ -12,7 +12,7 @@ import {
   type FabricIndex,
 } from "@/lib/fabricIndex";
 import { type FabricLayout, type LayoutCable, type LayoutInput } from "@/lib/fabricLayout";
-import { groupTitle, levelNoun } from "@/lib/fabricNames";
+import { groupTitle, layoutHint, levelNoun } from "@/lib/fabricNames";
 import { compressHostlist } from "@/lib/hostlist";
 import { NodeSelection, type IndexRange } from "@/lib/selection";
 import { cacheOf, type HoverTarget } from "@/lib/fabricMapHit";
@@ -41,11 +41,6 @@ const HOSTLIST_LIMIT = 3000;
 
 export function stateName(code: number): string {
   return code === UNKNOWN_BUCKET ? "unknown" : STATE_ORDER[code];
-}
-
-/** The layout hint the names need: a ring layout is a dragonfly, whose cells are groups. */
-function hintOf(layout: FabricLayout): string | null {
-  return layout.strategy === "ring" ? "dragonfly" : null;
 }
 
 function leavesUnder(index: FabricIndex, group: number): number {
@@ -149,7 +144,7 @@ function describeGroup(
   leaf: boolean,
 ): HoverCard {
   const g = index.groups[group];
-  const hint = hintOf(layout);
+  const hint = layoutHint(layout);
   const rows: CardRow[] = [];
   if (leaf) {
     rows.push({ label: "ports to nodes", value: String(layout.groups[group].portCount) });
@@ -187,13 +182,18 @@ export function describeTarget(
   target: HoverTarget,
 ): HoverCard {
   if (target.kind === "node") {
-    return describeNode(index, states, selection, target.node, hintOf(layout));
+    return describeNode(index, states, selection, target.node, layoutHint(layout));
   }
   if (target.kind === "cable") {
     const cable = layout.cables[target.cable];
+    // A cable end is a switch id; a group the map knows is named as the list names it.
+    const endName = (id: string): string => {
+      const at = index.groupIndexOf.get(id);
+      return at === undefined ? id : groupTitle(index, at, layoutHint(layout));
+    };
     const rows: CardRow[] = [
-      { label: "from", value: cable.from },
-      { label: "to", value: cable.to },
+      { label: "from", value: endName(cable.from) },
+      { label: "to", value: endName(cable.to) },
     ];
     if (cable.mult > 1) rows.push({ label: "links", value: String(cable.mult) });
     return { kind: "cable", title: KIND_LABEL[cable.kind], subtitle: "", rows, hosts: "" };

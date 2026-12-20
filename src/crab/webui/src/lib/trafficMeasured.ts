@@ -10,6 +10,7 @@ import type { TrafficAnswer } from "@/api/types";
 import type { CableLoad } from "@/lib/fabricDrawColors";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import type { FabricLayout } from "@/lib/fabricLayout";
+import { groupTitle, layoutHint } from "@/lib/fabricNames";
 import { percent, summarizeTiers, type TierSummary } from "@/lib/trafficEstimate";
 
 /** A port waits "high" when it is at least this share of the busiest port of the answer ... */
@@ -171,10 +172,16 @@ export function measureTraffic(
     if (isRate(link.xmit_wait)) maxWaitLink = Math.max(maxWaitLink, link.xmit_wait);
   }
   const known = new Uint8Array(layout.cables.length);
+  // A switch the map knows is named as the map names it; one it does not know keeps its raw id.
+  const hint = layoutHint(layout);
+  const nameOf = (id: string): string => {
+    const at = index.groupIndexOf.get(id);
+    return at === undefined ? id : groupTitle(index, at, hint);
+  };
   for (const link of answer.links ?? []) {
     const cables = byPair.get(`${link.a}\u0000${link.b}`);
     if (!cables || !Number.isFinite(link.load)) {
-      out.unmatched.push(`${link.a} ↔ ${link.b}`);
+      out.unmatched.push(`${nameOf(link.a)} ↔ ${nameOf(link.b)}`);
       continue;
     }
     out.matched += 1;

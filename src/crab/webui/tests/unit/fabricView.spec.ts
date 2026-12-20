@@ -197,8 +197,9 @@ describe("what the map says in words", () => {
     expect(found).toBe(cable);
     const card = describeTarget(index, layout, applied, null, { kind: "cable", cable });
     expect(card.title).toBe("uplink");
-    expect(card.rows.find((r) => r.label === "from")!.value).toBe("sw0001");
-    expect(card.rows.find((r) => r.label === "to")!.value).toBe("cell001");
+    // Named as the list names them; the raw switch ids stay in the cable.
+    expect(card.rows.find((r) => r.label === "from")!.value).toBe("leaf 1.1");
+    expect(card.rows.find((r) => r.label === "to")!.value).toBe("cell 1");
     expect(g).toBeGreaterThanOrEqual(0);
     // Far from every cable: none. At machine level the leaf uplinks are not drawn, so not found.
     expect(hitCable(layout, index, c.x1, c.y1 - 0.2, 0.5, "machine")).toBe(-1);

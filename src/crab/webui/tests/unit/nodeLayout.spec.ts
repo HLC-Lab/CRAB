@@ -9,8 +9,13 @@ import type { NodeDetailAnswer } from "@/api/types";
 import {
   boxesOverlap,
   buildNodeModel,
+  fitText,
+  gpuDetailLine,
+  gpuNameLine,
   layoutNode,
   matrixView,
+  nicRateLine,
+  nicStatusLine,
   parseCpuList,
   relatedParts,
   type NodeLayout,
@@ -257,4 +262,64 @@ describe("nodes with only part of a probe", () => {
     expect(layout.links.filter((l) => l.kind !== "numa")).toHaveLength(0);
     expect(noOverlap(layout)).toEqual([]);
   });
+});
+
+describe("the boxes use the room they have (the drawer is 1000 units wide)", () => {
+  const probe = SWITCH.probe as Record<string, unknown>;
+  const cpuOnly = {
+    ...SWITCH,
+    profile: { ...SWITCH.profile!, gpus: 0, gres: "(null)", gpu_type: null },
+    probe: { ...probe, gpus: [], gpu_info: [], gpu_links: null },
+  } as NodeDetailAnswer;
+  const cases: [string, NodeDetailAnswer][] = [
+    ["node-live", LIVE],
+    ["node-nvswitch", SWITCH],
+    ["node-cpu", CPU],
+    ["a CPU-only node with four NICs", cpuOnly],
+  ];
+
+  for (const [name, detail] of cases) {
+    it(`${name}: no line of a NIC or GPU box is cut, and nothing overlaps`, () => {
+      const model = buildNodeModel(detail, { leaf: "leaf 7.4" });
+      const layout = layoutNode(model);
+      for (const box of layout.nics) {
+        const nic = model.nics[box.index];
+        for (const line of [nicRateLine(nic), nicStatusLine(nic)]) {
+          expect(fitText(line, box.w - 24), `${box.id}: ${line}`).toBe(line);
+        }
+      }
+      for (const box of layout.gpus) {
+        const gpu = model.gpus[box.index];
+        for (const line of [gpuNameLine(gpu), gpuDetailLine(gpu, model.hasProbe)]) {
+          expect(fitText(line, box.w - 24), `${box.id}: ${line}`).toBe(line);
+        }
+      }
+      expect(noOverlap(layout)).toEqual([]);
+    });
+
+    it(`${name}: NIC boxes stay apart and inside the chassis`, () => {
+      const layout = layoutNode(buildNodeModel(detail, { leaf: "leaf 7.4" }));
+      for (const a of layout.nics) {
+        expect(a.x).toBeGreaterThanOrEqual(layout.chassis.x);
+        expect(a.x + a.w).toBeLessThanOrEqual(layout.chassis.x + layout.chassis.w);
+        for (const b of layout.nics) {
+          if (a.id < b.id) expect(boxesOverlap(a, b), `${a.id}/${b.id}`).toBe(false);
+        }
+      }
+    });
+
+    it(`${name}: a host-bridge line runs down outside every GPU box`, () => {
+      const layout = layoutNode(buildNodeModel(detail, { leaf: "leaf 7.4" }));
+      for (const link of layout.links.filter((l) => l.kind === "host")) {
+        // M x y L x' y L x' y2: the vertical leg is the second coordinate pair of the path.
+        const m = link.path.match(/^M[\d.]+ [\d.]+L([\d.]+) [\d.]+L([\d.]+) ([\d.]+)$/);
+        expect(m, link.path).not.toBeNull();
+        const x = Number(m![2]);
+        for (const gpu of layout.gpus) {
+          const inside = x > gpu.x && x < gpu.x + gpu.w;
+          expect(inside, `${link.id} crosses ${gpu.id}`).toBe(false);
+        }
+      }
+    });
+  }
 });

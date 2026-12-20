@@ -147,13 +147,14 @@ describe("admin link loads", () => {
   it("lists links the map has no cable for as unmatched, and does not draw them", () => {
     // sw0029 hangs under cell002 in this fabric, so "sw0029 ↔ cell001" is no cable.
     expect(m.matched).toBe(3);
-    expect(m.unmatched).toEqual(["sw0029 ↔ cell001"]);
+    // Switches the map knows are named as the map names them; "nowhere" keeps its raw id.
+    expect(m.unmatched).toEqual(["leaf 2.11 ↔ cell 1"]);
     const unknown: TrafficAnswer = {
       ...answer,
       links: [{ a: "nowhere", b: "cell001", load: 0.5, xmit_wait: null }],
     };
     const u = measureTraffic(index, layout, unknown);
-    expect(u.unmatched).toEqual(["nowhere ↔ cell001"]);
+    expect(u.unmatched).toEqual(["nowhere ↔ cell 1"]);
     expect(u.load.dashed.every((d) => d === 1)).toBe(true);
   });
 

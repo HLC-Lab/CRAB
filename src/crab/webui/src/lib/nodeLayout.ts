@@ -68,10 +68,18 @@ function portUp(state: string | null): boolean | null {
   if (state === null) return null;
   return /ACTIVE/i.test(state);
 }
+/** Width of one character of the 12 px mono face, in view units. */
+export const CHAR_PX = 7.3;
+/** Space kept clear on each side of a text inside a box. */
+const TEXT_PAD = 12;
 /** Cut a label to what fits `px` pixels of the 12 px mono face, with an ellipsis. */
 export function fitText(text: string, px: number): string {
-  const max = Math.max(3, Math.floor(px / 7.3));
+  const max = Math.max(3, Math.floor(px / CHAR_PX));
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+/** The width a box needs to show `text` whole: the text and the padding on both sides. */
+export function textBoxWidth(text: string): number {
+  return Math.ceil(text.length * CHAR_PX) + 2 * TEXT_PAD;
 }
 
 // The model
@@ -534,6 +542,44 @@ export function matrixView(model: NodeModel): MatrixView | null {
   return { labels, rows, nicNames: links.nicNames };
 }
 
+// The lines a box says. The layout sizes the boxes from them, so they are built here.
+
+/** A NIC's second line: its rate and layer, or why there is none. */
+export function nicRateLine(c: NicPart): string {
+  const p = c.ports[0];
+  if (p === undefined || p.rateMbps === null)
+    return c.ports.length > 0 ? "rate unknown" : "ports unknown";
+  const count = c.ports.length > 1 ? `${c.ports.length} × ` : "";
+  return `${count}${formatRate(p.rateMbps)} ${layerName(p.layer)}`.trim();
+}
+/** `0,1,2,3` to `GPU0-3`, `0,2` to `GPU0,2`. */
+function gpuRange(list: number[]): string {
+  const sorted = [...list].sort((a, b) => a - b);
+  const consecutive = sorted.every((v, i) => i === 0 || v === sorted[i - 1] + 1);
+  if (sorted.length > 2 && consecutive) return `GPU${sorted[0]}-${sorted[sorted.length - 1]}`;
+  return `GPU${sorted.join(",")}`;
+}
+/** A NIC's third line: ports down, or how it relates to the GPUs. */
+export function nicStatusLine(c: NicPart): string {
+  const down = c.ports.filter((p) => p.up === false).length;
+  if (down > 0) return `${down} port${down > 1 ? "s" : ""} down`;
+  if (!c.known) return "links unknown";
+  if (c.gpus.length === 0) return "no GPU on its switch";
+  return `${c.dist ?? "PIX"} · ${gpuRange(c.gpus)}`;
+}
+/** A GPU's second line: its name. */
+export function gpuNameLine(g: GpuPart): string {
+  return g.name ?? "type unknown";
+}
+/** A GPU's third line: memory and NUMA domain, or why there is no more. */
+export function gpuDetailLine(g: GpuPart, hasProbe: boolean): string {
+  if (!hasProbe) return "no probe yet";
+  // The NUMA domain is the column the box sits in, so it is said only when it is not known.
+  const bits: string[] = [g.memMib !== null ? formatMib(g.memMib) : "memory unknown"];
+  if (g.numa === null) bits.push("NUMA ?");
+  return bits.join(" · ");
+}
+
 // Geometry
 
 export interface Box {
@@ -628,6 +674,8 @@ const MEMH = 28;
 const GAP_NG = 72;
 const SOCK_H = 22;
 const BOT = 20;
+/** Least space between two NIC boxes of a row, and between the row's ends and the column's. */
+const NIC_GAP = 12;
 
 function gridFor(n: number, w: number, h: number, cap: number) {
   let best: { rows: number; cols: number; size: number } | null = null;
@@ -718,40 +766,76 @@ export function layoutNode(model: NodeModel): NodeLayout {
     (a, b) => a.col - b.col || (a.gpus[0] ?? 1000 + a.nics[0]) - (b.gpus[0] ?? 1000 + b.nics[0]),
   );
 
-  // Sizes: shrink the GPU boxes and gaps until every column's groups fit.
+  // Sizes. The GPU row and the NIC row are sized apart: a card that shares no switch with a GPU
+  // (a lone NIC) takes room in the NIC row only. Every box is first sized to show its lines whole;
+  // when no size fits the column, the boxes shrink and the view cuts the lines (last resort).
   let GW = 144;
   let GG = 90;
   let pitch = 96;
-  const nicWidth = (c: NicPart) => Math.max(GW, c.ports.length * pitch + 8);
-  const sizeOf = (g: Group) => {
-    const gSpan = g.gpus.length > 0 ? g.gpus.length * GW + (g.gpus.length - 1) * GG : 0;
-    const nSpan =
-      g.nics.reduce((a, i) => a + nicWidth(model.nics[i]), 0) + Math.max(0, g.nics.length - 1) * 24;
-    return Math.max(gSpan, nSpan);
-  };
+  const gpuNeed = model.gpus.reduce(
+    (a, g) =>
+      Math.max(
+        a,
+        textBoxWidth(gpuNameLine(g)),
+        textBoxWidth(gpuDetailLine(g, model.hasProbe)),
+        textBoxWidth(`GPU${g.index}`),
+      ),
+    0,
+  );
+  const nicNeed = (c: NicPart) =>
+    Math.max(textBoxWidth(nicRateLine(c)), textBoxWidth(nicStatusLine(c)));
+  let whole = true;
+  const nicWidth = (c: NicPart) => Math.max(whole ? nicNeed(c) : GW, c.ports.length * pitch + 8);
+  /** The width of a group's GPU boxes side by side; a group without GPUs has none. */
+  const sizeOf = (g: Group) =>
+    g.gpus.length > 0 ? g.gpus.length * GW + (g.gpus.length - 1) * GG : 0;
+  const nicsOfCol = (c: number) =>
+    order.filter((g) => g.col === c).flatMap((g) => g.nics.map((i) => model.nics[i]));
   const fits = () => {
     for (let c = 0; c < n; c += 1) {
-      const gs = order.filter((g) => g.col === c);
-      const total = gs.reduce((a, g) => a + sizeOf(g), 0) + (gs.length + 1) * 24;
-      if (total > colW) return false;
+      const gs = order.filter((g) => g.col === c && g.gpus.length > 0);
+      if (gs.length > 0 && gs.reduce((a, g) => a + sizeOf(g), 0) + (gs.length + 1) * 24 > colW) {
+        return false;
+      }
+      const ns = nicsOfCol(c);
+      if (
+        ns.length > 0 &&
+        ns.reduce((a, c2) => a + nicWidth(c2), 0) + (ns.length + 1) * NIC_GAP > colW
+      ) {
+        return false;
+      }
     }
     return true;
   };
-  search: for (const gw of [144, 132, 120, 108, 96, 88, 80]) {
-    for (const p of [96, 80, 64, 52, 44]) {
-      for (const gg of [90, 64, 40, 24, 16]) {
-        GW = gw;
-        GG = gg;
-        pitch = p;
-        if (fits()) break search;
+  const GPU_WIDTHS = [144, 132, 120, 108, 96, 88, 80, 72, 64];
+  const search = (widths: number[]): boolean => {
+    for (const gw of widths) {
+      for (const p of [96, 80, 64, 52, 44]) {
+        for (const gg of [90, 64, 40, 24, 16]) {
+          GW = gw;
+          GG = gg;
+          pitch = p;
+          if (fits()) return true;
+        }
       }
+    }
+    return false;
+  };
+  const wholeWidths = GPU_WIDTHS.filter((w) => w >= gpuNeed);
+  if (wholeWidths.length === 0) wholeWidths.push(gpuNeed);
+  if (!search(wholeWidths)) {
+    whole = false;
+    if (!search([144, 132, 120, 108, 96, 88, 80])) {
+      GW = 80;
+      GG = 16;
+      pitch = 44;
     }
   }
   for (const g of order) g.w = sizeOf(g);
 
-  // Place groups evenly in their column.
+  // Place the groups that have GPUs evenly in their column.
   for (let c = 0; c < n; c += 1) {
-    const gs = order.filter((g) => g.col === c);
+    const gs = order.filter((g) => g.col === c && g.gpus.length > 0);
     const free = colW - gs.reduce((a, g) => a + g.w, 0);
     const gap = free / (gs.length + 1);
     let x = cols[c].x + gap;
@@ -771,14 +855,76 @@ export function layoutNode(model: NodeModel): NodeLayout {
       const cx = g.cx + (k - (g.gpus.length - 1) / 2) * (GW + GG);
       gpuBoxes[gi] = { id: `gpu${gi}`, index: gi, x: cx - GW / 2, y: 0, w: GW, h: GH };
     });
-    const total =
-      g.nics.reduce((a, i) => a + nicWidth(model.nics[i]), 0) + (g.nics.length - 1) * 24;
-    let nx = g.cx - total / 2;
-    for (const i of g.nics) {
-      const w = nicWidth(model.nics[i]);
-      nicBoxes[i] = { id: `nic${i}`, index: i, x: nx, y: 0, w, h: NH };
-      nx += w + 24;
+  }
+  // The NIC row of a column: a card on a GPU switch sits over its group; the lone cards flank
+  // them, half on the left and half on the right, so a lone card's dotted line to its NUMA box
+  // runs down outside every GPU. A column with no GPU spreads its cards evenly.
+  const nicSpace = new Map<number, { side: "left" | "right"; space: number }>();
+  for (let c = 0; c < n; c += 1) {
+    const gpuGroups = order.filter((g) => g.col === c && g.gpus.length > 0);
+    const lone = order.filter((g) => g.col === c && g.gpus.length === 0).flatMap((g) => g.nics);
+    const L = cols[c].x;
+    const R = L + colW;
+    const slots: { i: number; w: number; want: number; side: "left" | "right" | null }[] = [];
+    const wOf = (i: number) => nicWidth(model.nics[i]);
+    if (gpuGroups.length === 0) {
+      const free = colW - lone.reduce((a, i) => a + wOf(i), 0);
+      const gap = free / (lone.length + 1);
+      let x = L + gap;
+      for (const i of lone) {
+        slots.push({ i, w: wOf(i), want: x, side: "left" });
+        x += wOf(i) + gap;
+      }
+    } else {
+      const nLeft = Math.floor(lone.length / 2);
+      let x = L + NIC_GAP;
+      for (const i of lone.slice(0, nLeft)) {
+        slots.push({ i, w: wOf(i), want: x, side: "left" });
+        x += wOf(i) + NIC_GAP;
+      }
+      for (const g of gpuGroups) {
+        const total = g.nics.reduce((a, i) => a + wOf(i), 0) + (g.nics.length - 1) * NIC_GAP;
+        let nx = g.cx - total / 2;
+        for (const i of g.nics) {
+          slots.push({ i, w: wOf(i), want: nx, side: null });
+          nx += wOf(i) + NIC_GAP;
+        }
+      }
+      const right = lone.slice(nLeft);
+      let rx = R - NIC_GAP;
+      const placed: typeof slots = [];
+      for (const i of [...right].reverse()) {
+        rx -= wOf(i);
+        placed.unshift({ i, w: wOf(i), want: rx, side: "right" });
+        rx -= NIC_GAP;
+      }
+      slots.push(...placed);
     }
+    // Pack the row: keep each card near where it wants to be, in order, `NIC_GAP` apart, inside
+    // the column.
+    const xs = slots.map((s) => s.want);
+    for (let k = 0; k < slots.length; k += 1) {
+      xs[k] = Math.max(xs[k], k === 0 ? L : xs[k - 1] + slots[k - 1].w + NIC_GAP);
+    }
+    for (let k = slots.length - 1; k >= 0; k -= 1) {
+      xs[k] = Math.min(
+        xs[k],
+        k === slots.length - 1 ? R - slots[k].w : xs[k + 1] - NIC_GAP - slots[k].w,
+      );
+    }
+    for (let k = 0; k < slots.length; k += 1) {
+      xs[k] = Math.max(xs[k], k === 0 ? L : xs[k - 1] + slots[k - 1].w + NIC_GAP);
+    }
+    slots.forEach((s, k) => {
+      nicBoxes[s.i] = { id: `nic${s.i}`, index: s.i, x: xs[k], y: 0, w: s.w, h: NH };
+      if (s.side === "left") {
+        const prevEnd = k === 0 ? L : xs[k - 1] + slots[k - 1].w;
+        nicSpace.set(s.i, { side: "left", space: xs[k] - prevEnd });
+      } else if (s.side === "right") {
+        const nextStart = k === slots.length - 1 ? R : xs[k + 1];
+        nicSpace.set(s.i, { side: "right", space: nextStart - (xs[k] + s.w) });
+      }
+    });
   }
   const gx = (i: number) => gpuBoxes[i].x + GW / 2;
 
@@ -909,7 +1055,7 @@ export function layoutNode(model: NodeModel): NodeLayout {
       const xs = [...g.gpus.map(gx), ...g.nics.map((i) => nicBoxes[i].x + nicBoxes[i].w / 2)];
       const x0 = Math.min(...xs);
       const x1 = Math.max(...xs);
-      geom.junction = { x: g.cx, y: jy };
+      geom.junction = { x: Math.min(x1, Math.max(x0, g.cx)), y: jy };
       if (x1 > x0)
         addLink({
           kind: "switch",
@@ -950,9 +1096,23 @@ export function layoutNode(model: NodeModel): NodeLayout {
       // Alone on its host bridge: a dotted line from the left side down to the domain.
       const b = g.gpus.length > 0 ? gpuBoxes[g.gpus[0]] : nicBoxes[g.nics[0]];
       const my = b.y + b.h / 2;
+      // A lone card on the right of its column leaves from its right side, so its line runs down
+      // outside the GPUs; every other lone box leaves from its left side.
+      const lone = g.gpus.length === 0 ? nicSpace.get(g.nics[0]) : undefined;
+      let edge = b.x;
+      let down = xUp;
+      if (lone?.side === "right") {
+        edge = b.x + b.w;
+        down = Math.min(
+          dom !== undefined ? dom.x + dom.w : Infinity,
+          edge + Math.min(14, Math.max(0, lone.space) / 2),
+        );
+      } else if (lone !== undefined) {
+        down = Math.max(dom?.x ?? b.x, b.x - Math.min(14, Math.max(0, lone.space) / 2));
+      }
       addLink({
         kind: "host",
-        path: `M${b.x} ${my}L${xUp} ${my}L${xUp} ${boxTop}`,
+        path: `M${edge} ${my}L${down} ${my}L${down} ${boxTop}`,
         ends: [id, numaId!],
         label: null,
         labelAt: null,

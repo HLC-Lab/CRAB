@@ -216,14 +216,23 @@ const WRAP_LABEL_AT = [0.3, 0.7, 0.2, 0.8, 0.5];
 const LABEL_CLEAR_PX = 16;
 /** A label (its middle and both ends) keeps at least this far from the line of any other bundle. */
 const LINE_CLEAR_PX = 11;
+/** A label sits this far above its own line, and centred on it where that would be ambiguous. */
+const LABEL_RISE_PX = 10;
 
 type Bundle = Pass["cache"]["bundles"][number];
 
 /**
  * Whether a label centred on the screen point, `half` wide each way, strikes the line of a bundle
- * other than `own`: its middle or either end is within `LINE_CLEAR_PX` of it.
+ * other than `own`: its middle or either end is within `clear` pixels of it.
  */
-function onOtherBundle(p: Pass, own: Bundle, x: number, y: number, half: number): boolean {
+function onOtherBundle(
+  p: Pass,
+  own: Bundle,
+  x: number,
+  y: number,
+  half: number,
+  clear = LINE_CLEAR_PX,
+): boolean {
   const ends = [x - half + 4, x, x + half - 4];
   for (const o of p.cache.bundles) {
     if (o === own) continue;
@@ -234,7 +243,7 @@ function onOtherBundle(p: Pass, own: Bundle, x: number, y: number, half: number)
     const len2 = dx * dx + dy * dy;
     for (const px of ends) {
       const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * dx + (y - y1) * dy) / len2));
-      if (Math.hypot(px - (x1 + t * dx), y - (y1 + t * dy)) < LINE_CLEAR_PX) return true;
+      if (Math.hypot(px - (x1 + t * dx), y - (y1 + t * dy)) < clear) return true;
     }
   }
   return false;
@@ -279,24 +288,31 @@ export function drawBundles(p: Pass): void {
     let done = false;
     for (let level = 0; level < 3 && !done; level++) {
       for (const t of b.wrap ? WRAP_LABEL_AT : BUNDLE_LABEL_AT) {
-        const x = sx(p, b.x1 + (b.x2 - b.x1) * t);
-        const y = sy(p, b.y1 + (b.y2 - b.y1) * t) - 10;
-        if (x < 0 || x > p.f.width || y < 0 || y > p.f.height) continue;
-        if (level === 0 && (onOtherBundle(p, b, x, y, half) || overPanel(p, x, y, half))) continue;
-        if (level === 1 && onOtherBundle(p, b, x, y, 4)) continue;
-        let free = true;
-        for (let i = 0; i < placed.length; i += 3) {
-          if (
-            Math.abs(x - placed[i]) < half + placed[i + 2] &&
-            Math.abs(y - placed[i + 1]) < LABEL_CLEAR_PX
-          )
-            free = false;
+        // Above its own line; where another line comes nearly as close as its own (a crossing),
+        // centred on its own line instead, so it is plain which line it names.
+        for (const rise of [LABEL_RISE_PX, 0]) {
+          const x = sx(p, b.x1 + (b.x2 - b.x1) * t);
+          const y = sy(p, b.y1 + (b.y2 - b.y1) * t) - rise;
+          if (x < 0 || x > p.f.width || y < 0 || y > p.f.height) continue;
+          if (rise > 0 && onOtherBundle(p, b, x, y, 4, 2 * LABEL_RISE_PX)) continue;
+          if (level === 0 && (onOtherBundle(p, b, x, y, half) || overPanel(p, x, y, half)))
+            continue;
+          if (level === 1 && onOtherBundle(p, b, x, y, 4)) continue;
+          let free = true;
+          for (let i = 0; i < placed.length; i += 3) {
+            if (
+              Math.abs(x - placed[i]) < half + placed[i + 2] &&
+              Math.abs(y - placed[i + 1]) < LABEL_CLEAR_PX
+            )
+              free = false;
+          }
+          if (!free) continue;
+          halo(p, text, x, y);
+          placed.push(x, y, half);
+          done = true;
+          break;
         }
-        if (!free) continue;
-        halo(p, text, x, y);
-        placed.push(x, y, half);
-        done = true;
-        break;
+        if (done) break;
       }
     }
   }

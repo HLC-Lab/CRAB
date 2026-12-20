@@ -154,7 +154,7 @@ test("on a phone the Jobs rail fits the window and opens only from the button", 
   // The side panel starts closed below 900 px, in every mode: the map is not covered.
   await expect(page.getByTestId("jobs-rail")).toHaveCount(0);
   await shot(page, "cells23", "jobs-closed", "dark");
-  await page.getByRole("button", { name: "Jobs", exact: true }).last().click();
+  await page.getByRole("button", { name: "Show panel" }).click();
   const rail = page.getByTestId("jobs-rail");
   await expect(rail).toBeVisible();
   const panel = page.locator("#fabric-panel");
@@ -263,31 +263,35 @@ test("on a phone the filters fold into one disclosure, and the panel waits for i
   await expect(filters.locator("summary")).toContainText("match");
   await shot(page, "cells23", "facet-open", "dark");
   await shot(page, "cells23", "facet-open", "light");
-  await page.getByRole("button", { name: "Groups", exact: true }).click();
+  await page.getByRole("button", { name: "Show panel" }).click();
   await expect(page.locator("#fabric-panel")).toBeVisible();
 });
 
-test("the panel button is named for what the panel shows in each mode", async ({ page }) => {
+test("the panel button says what it does in every mode, never the mode name", async ({ page }) => {
   await serve(page, "cells23");
   await page.goto("/remotes/lab/fabric");
   const panelButton = page.locator("button[aria-controls=fabric-panel]");
-  await expect(panelButton).toHaveText("Groups");
-  await page.getByRole("group", { name: "Map mode" }).getByRole("button", { name: "Jobs" }).click();
-  await expect(panelButton).toHaveText("Jobs");
-  await page
-    .getByRole("group", { name: "Map mode" })
-    .getByRole("button", { name: "Traffic" })
-    .click();
-  await expect(panelButton).toHaveText("Traffic");
+  const modes = page.getByRole("group", { name: "Map mode" });
+  for (const mode of ["State", "Jobs", "Traffic"]) {
+    await modes.getByRole("button", { name: mode }).click();
+    await expect(panelButton).toHaveText("Hide panel");
+    await expect(panelButton).toHaveAttribute("aria-expanded", "true");
+    await panelButton.click();
+    await expect(panelButton).toHaveText("Show panel");
+    await expect(panelButton).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#fabric-panel")).toHaveCount(0);
+    await panelButton.click();
+    await expect(page.locator("#fabric-panel")).toBeVisible();
+  }
 });
 
-test("a fabric with one group starts with no side panel and no Groups button", async ({ page }) => {
+test("a fabric with one group starts with no side panel and no panel button", async ({ page }) => {
   for (const name of ["lab4", "torus"] as const) {
     await page.unrouteAll();
     await serve(page, name);
     await page.goto("/remotes/lab/fabric");
     await expect(page.getByTestId("fabric-summary")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Groups", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /panel$/ })).toHaveCount(0);
     await expect(page.locator("#fabric-panel")).toHaveCount(0);
     await expect(page.getByTestId("fabric-result")).toHaveText("Nothing selected");
     await expect(page.getByTestId("fabric-result")).toHaveAttribute("aria-describedby", "rb-how");
