@@ -34,7 +34,7 @@ from fabric_synth import QUEUE_FORMAT, QUEUE_ME, SHAPES, squeue_text
 LOADER = "crab.cli.orchestrator.load_environment_config"
 FIXTURES = Path(__file__).resolve().parent.parent / "src/crab/webui/tests/fixtures/fabric"
 FIXED_NOW = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
-SQUEUE_CMD = ["squeue", "-h", "-t", "R,PD", "-o", QUEUE_FORMAT, "-u", QUEUE_ME]
+SQUEUE_CMD = ["squeue", "-h", "-t", "R,PD", "-o", "%A|" + QUEUE_FORMAT, "-u", QUEUE_ME]
 GB = 1_250_000_000  # bytes per second at 10 Gb/s
 
 
@@ -43,7 +43,11 @@ def queue_line(job: str, nodes: str, count: int, state: str = "RUNNING") -> str:
 
 
 class Squeue:
-    """A Slurm runner that answers the one `squeue -u` call and records every call."""
+    """A Slurm runner that answers the one `squeue -u` call and records every call.
+
+    `text` has the queue format; the answer puts each job's own id in front, as `%A|` does
+    (these jobs are no array tasks, so `%A` equals `%i`).
+    """
 
     def __init__(self, text: str | Exception) -> None:
         self.text = text
@@ -55,7 +59,7 @@ class Squeue:
             raise AssertionError(f"unexpected command {cmd}")
         if isinstance(self.text, Exception):
             raise self.text
-        return self.text
+        return "\n".join(f"{line.split('|')[0]}|{line}" for line in self.text.splitlines())
 
 
 class Srun:
@@ -134,9 +138,10 @@ def test_two_jobs_make_two_overlap_steps_and_a_row_per_host() -> None:
     assert data["measured"] is True
     assert runner.calls == [SQUEUE_CMD]
     argv = sample_argv(2.0)
+    step = ["srun", "--overlap", "--time=1", "--kill-on-bad-exit=1"]
     expected = [
-        ["srun", "--overlap", "--jobid", "7001", "--ntasks-per-node=1", "-N", "2", *argv],
-        ["srun", "--overlap", "--jobid", "7002", "--ntasks-per-node=1", "-N", "1", *argv],
+        [*step, "--jobid", "7001", "--ntasks-per-node=1", "-N", "2", *argv],
+        [*step, "--jobid", "7002", "--ntasks-per-node=1", "-N", "1", *argv],
     ]
     assert sorted(cmd for cmd, _ in srun.calls) == expected
     assert {timeout for _, timeout in srun.calls} == {32.0}
@@ -150,6 +155,32 @@ def test_two_jobs_make_two_overlap_steps_and_a_row_per_host() -> None:
     assert data["hosts"]["node0002"]["nics"][0]["gbps_out"] == pytest.approx(5.0)
     assert data["links"] == [] and data["links_source"] is None
     assert data["failed"] == [] and data["skipped_jobs"] == 0 and data["notes"] == []
+
+
+def test_an_array_task_runs_its_step_by_unique_id_and_a_het_job_is_noted() -> None:
+    lines = [
+        queue_line("7_3", "node0001", 1),
+        queue_line("123+0", "node0002", 1),
+        queue_line("123+1", "node0003", 1),
+    ]
+    uniques = ("7103", "123", "124")
+    text = "\n".join(f"{unique}|{line}" for unique, line in zip(uniques, lines, strict=True))
+
+    def squeue(cmd: list[str]) -> str:
+        assert cmd == SQUEUE_CMD
+        return text
+
+    srun = Srun({"7103": sample_text("node0001", 4)})
+
+    data = contract.gather_traffic(
+        runner=squeue, timed_runner=srun, user=QUEUE_ME, now=lambda: FIXED_NOW
+    )
+
+    assert [cmd[cmd.index("--jobid") + 1] for cmd, _ in srun.calls] == ["7103"]
+    assert sorted(data["hosts"]) == ["node0001"]
+    assert data["hosts"]["node0001"]["job"] == "7103"
+    assert data["failed"] == []
+    assert data["notes"] == ["Heterogeneous jobs are not sampled (2 skipped)."]
 
 
 def test_without_a_running_job_nothing_is_measured_and_no_srun_runs() -> None:

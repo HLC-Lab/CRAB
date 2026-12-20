@@ -397,7 +397,8 @@ is JSON, written by a job the administrators run (CRAB never writes it):
 | `links` | The links. Each needs `a` and `b`, non-empty text naming the two ends (a group id of `crab fabric`, or a switch name), and `load`, a number from 0 (idle) to 1 (saturated). `xmit_wait` is optional: the link's congestion counter rate, a number of 0 or more. |
 
 A link that does not meet this is skipped, and one note counts how many. A missing, unreadable,
-oversized (over 8 MiB) or malformed file gives a note and no links: it never fails the command.
+oversized (over 8 MiB), malformed file, or a path that is not a regular file (a directory or a
+pipe), gives a note and no links: it never fails the command.
 
 ### Repeating a random layout
 

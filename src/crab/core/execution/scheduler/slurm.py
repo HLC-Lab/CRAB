@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -580,34 +581,57 @@ class SlurmScheduler:
     def own_running_jobs(self, user: str) -> list[QueueJob] | None:
         """The running jobs of `user`, largest first, or None when `squeue` fails.
 
-        The command is the queue call with ``-u USER`` (see `queue_text`); a job that is pending,
-        still starting or completing, or that belongs to another user, is left out. No job gives
-        an empty list.
+        The command is the queue call with ``-u USER`` and the job's unique id `%A` in front of
+        each line (``%A|`` + `SQUEUE_FORMAT`). A job that is pending, still starting or
+        completing, or that belongs to another user, is left out. No job gives an empty list.
+
+        `QueueJob.id` is the unique id `%A`, the only form `srun --jobid` takes: an array task
+        listed as ``7_3`` by `%i` comes back with its own id. A heterogeneous job component
+        (``123+0``) keeps its `%i` id, with its ``+``, so the caller can tell and skip it.
         """
-        text = self.queue_text(user)
-        if text is None:
+        command = ["squeue", "-h", "-t", "R,PD", "-o", f"%A|{SQUEUE_FORMAT}", "-u", user]
+        try:
+            text = self._run(command)
+        except (OSError, subprocess.SubprocessError):
             return None
-        return [
-            job
-            for job in parse_squeue(text, user).running
-            if job.mine and job.slurm_state == "RUNNING"
-        ]
+        unique: dict[str, str] = {}
+        lines: list[str] = []
+        for line in text.splitlines():
+            unique_id, _, rest = line.partition("|")
+            if not rest.strip():
+                continue
+            unique[rest.partition("|")[0].strip()] = unique_id.strip()
+            lines.append(rest)
+        found = []
+        for job in parse_squeue("\n".join(lines), user).running:
+            if not job.mine or job.slurm_state != "RUNNING":
+                continue
+            if "+" not in job.id and unique.get(job.id):
+                job = replace(job, id=unique[job.id])
+            found.append(job)
+        return found
 
     def sample_via_job(self, job: str, nodes: int, argv: list[str], timeout: float) -> str:
         """Run `argv` once on every node of the user's running job, and return its stdout.
 
-        The command is ``srun --overlap --jobid JOB --ntasks-per-node=1 -N NODES <argv>``: one
-        task per node that shares the job's resources, so it starts at once and takes none from
-        the job. It submits nothing.
+        The command is ``srun --overlap --time=MINUTES --kill-on-bad-exit=1 --jobid JOB
+        --ntasks-per-node=1 -N NODES <argv>``: one task per node that shares the job's resources,
+        so it starts at once and takes none from the job. It submits nothing. `--time` is
+        `timeout` rounded up to whole minutes (Slurm's own limit on the step, so a step the login
+        side gave up on does not linger on the nodes); `--kill-on-bad-exit=1` ends the step when
+        one task fails.
 
         Raises:
             subprocess.TimeoutExpired: it did not finish in `timeout` seconds.
             subprocess.CalledProcessError: it exited non-zero (its `stdout` holds what some nodes printed).
             OSError: `srun` is missing.
         """
+        minutes = max(1, math.ceil(timeout / 60))
         command = [
             "srun",
             "--overlap",
+            f"--time={minutes}",
+            "--kill-on-bad-exit=1",
             "--jobid",
             job,
             "--ntasks-per-node=1",

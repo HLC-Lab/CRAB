@@ -10,6 +10,7 @@ besides the admin file.
 
 At most `MAX_JOBS` jobs are sampled (largest first), `POOL_SIZE` steps at a time, each with a time
 limit of the interval plus `STEP_SLACK_S`; `total_timeout_s` is the bound for the whole call.
+Heterogeneous jobs (their id has a ``+``) are not sampled, and a note says so.
 
 The admin file is published by the cluster's administrators and named by the preset's
 `fabric_counters` key. It holds per-link loads they can read from the switches::
@@ -22,7 +23,7 @@ with `stale` set; a missing or damaged file gives a note and no links, never an 
 
 The payload, `traffic_version` 1: ``{"traffic_version", "generated_at", "interval_s", "measured",
 "hosts", "links", "links_source", "links_generated_at", "links_stale", "failed", "skipped_jobs",
-"notes"}``. `hosts` maps a host to ``{"nics": [{name, kind, gbps_out, gbps_in, xmit_wait_per_s,
+"notes"}``. `measured` is true when at least one NIC of one host has a rate. `hosts` maps a host to ``{"nics": [{name, kind, gbps_out, gbps_in, xmit_wait_per_s,
 link_layer}], "job"}``; `links_source` is "admin-file" when a file was read, else None.
 """
 
@@ -31,6 +32,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import stat
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -56,6 +58,11 @@ SOURCE_ADMIN_FILE = "admin-file"
 _ADMIN_FILE_MAX_BYTES = 8 * 1024 * 1024
 _NOTE_NAMES_SHOWN = 5
 _ERROR_TAIL_CHARS = 200
+_HET_NOTE = "Heterogeneous jobs are not sampled ({count} skipped)."
+_NO_RATE_NOTE = (
+    "No NIC gave a rate: the nodes answered, but none of their NICs has counters that can be "
+    "turned into one."
+)
 
 
 class TrafficScheduler(Protocol):
@@ -164,16 +171,21 @@ def measure_jobs(
     """Sample every node of the first `MAX_JOBS` of `jobs` (largest first), `POOL_SIZE` at a time.
 
     A node that two jobs share is reported once, for the first (larger) job. A step that fails
-    puts its silent nodes under `failed` with the reason and keeps the nodes that answered.
+    puts its silent nodes under `failed` with the reason and keeps the nodes that answered. A host
+    is never in both `hosts` and `failed`: one that any step reached is measured, and a host that
+    several steps missed is listed once. A heterogeneous job (id with a ``+``) is not sampled and
+    is not counted in `skipped_jobs`; a note names how many were left out.
     """
-    chosen = list(jobs[:MAX_JOBS])
+    plain = [job for job in jobs if "+" not in job.id]
+    het = len(jobs) - len(plain)
+    chosen = plain[:MAX_JOBS]
     argv = sample_argv(interval_s)
     timeout = interval_s + STEP_SLACK_S
     with ThreadPoolExecutor(max_workers=POOL_SIZE) as pool:
         futures = [pool.submit(_run_step, scheduler, job, argv, timeout) for job in chosen]
         steps = [future.result() for future in futures]
     hosts: dict[str, dict[str, Any]] = {}
-    failed: list[dict[str, Any]] = []
+    missed: list[dict[str, Any]] = []
     problems: dict[str, list[str]] = {}
     for step in steps:
         answered: set[str] = set()
@@ -197,12 +209,25 @@ def measure_jobs(
                 for note in rate.notes:
                     problems.setdefault(note, []).append(f"{host} {rate.name}")
             hosts[host] = {"nics": nics, "job": step.job.id}
-        silent = [host for host in step.expected if host not in answered and host not in hosts]
+        silent = [host for host in step.expected if host not in answered]
         reason = step.reason or "it printed no counters"
-        failed.extend({"host": host, "job": step.job.id, "reason": reason} for host in silent)
+        missed.extend({"host": host, "job": step.job.id, "reason": reason} for host in silent)
         if not step.expected and not step.samples:
-            failed.append({"host": None, "job": step.job.id, "reason": reason})
-    return Measurement(hosts, failed, max(0, len(jobs) - MAX_JOBS), _nic_notes(problems))
+            missed.append({"host": None, "job": step.job.id, "reason": reason})
+    # A later step may have reached a host an earlier one missed: build `failed` only now.
+    failed: list[dict[str, Any]] = []
+    listed: set[str] = set()
+    for entry in missed:
+        host = entry["host"]
+        if host is not None and (host in hosts or host in listed):
+            continue
+        if host is not None:
+            listed.add(host)
+        failed.append(entry)
+    notes = _nic_notes(problems)
+    if het:
+        notes.insert(0, _HET_NOTE.format(count=het))
+    return Measurement(hosts, failed, max(0, len(plain) - MAX_JOBS), notes)
 
 
 # --------------------------------------------------------------------------- #
@@ -262,7 +287,16 @@ def _link(entry: object) -> dict[str, Any] | None:
 
 
 def _read_limited(path: Path) -> str | None:
-    """The file's text, or None when it holds more than the size cap."""
+    """The file's text, or None when it holds more than the size cap.
+
+    Raises:
+        OSError: the path cannot be read, or is not a regular file (a FIFO would block on open).
+    """
+    info = os.stat(path)
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError("not a regular file")
+    if info.st_size > _ADMIN_FILE_MAX_BYTES:
+        return None
     with path.open("rb") as handle:
         data = handle.read(_ADMIN_FILE_MAX_BYTES + 1)
     if len(data) > _ADMIN_FILE_MAX_BYTES:
@@ -274,7 +308,8 @@ def read_admin_links(path: str, now: datetime) -> AdminLinks:
     """Read the admin link file at `path` (`~` is expanded) as of `now`. Never raises.
 
     A link needs non-empty text `a` and `b` and a `load` from 0 to 1; others are skipped and
-    counted in one note. An unusable `xmit_wait` is dropped from its link.
+    counted in one note. An unusable `xmit_wait` is dropped from its link. Only a regular file
+    under the size cap is read (checked with `stat`, before the file is opened).
     """
     resolved = Path(os.path.expanduser(path))
     try:
@@ -315,6 +350,16 @@ def read_admin_links(path: str, now: datetime) -> AdminLinks:
 # --------------------------------------------------------------------------- #
 # the payload
 # --------------------------------------------------------------------------- #
+def _has_rate(hosts: dict[str, dict[str, Any]]) -> bool:
+    """Whether any NIC of any host has a rate (zero counts: an idle NIC was measured)."""
+    return any(
+        nic.get(key) is not None
+        for host in hosts.values()
+        for nic in host.get("nics", [])
+        for key in ("gbps_out", "gbps_in", "xmit_wait_per_s")
+    )
+
+
 def traffic_payload(
     generated_at: str,
     interval_s: float,
@@ -326,15 +371,18 @@ def traffic_payload(
 
     `measurement` is None when no node was sampled (no job of the user, or `squeue` failed);
     `notes` then says why. `admin` is None when the preset names no admin file. `measured` is true
-    when at least one node gave its counters.
+    when at least one NIC of one node has a rate; nodes that answered with no usable counter
+    (a Slingshot NIC, saturated or missing counters) are still in `hosts`, and a note says so.
     """
     measured = measurement if measurement is not None else Measurement()
     admin_notes = admin.notes if admin is not None else []
+    has_rate = _has_rate(measured.hosts)
+    rate_notes = [_NO_RATE_NOTE] if measured.hosts and not has_rate else []
     return {
         "traffic_version": TRAFFIC_VERSION,
         "generated_at": generated_at,
         "interval_s": interval_s,
-        "measured": bool(measured.hosts),
+        "measured": has_rate,
         "hosts": measured.hosts,
         "links": admin.links if admin is not None else [],
         "links_source": SOURCE_ADMIN_FILE if admin is not None and admin.parsed else None,
@@ -342,5 +390,5 @@ def traffic_payload(
         "links_stale": admin.stale if admin is not None else False,
         "failed": measured.failed,
         "skipped_jobs": measured.skipped_jobs,
-        "notes": [*notes, *measured.notes, *admin_notes],
+        "notes": [*notes, *measured.notes, *rate_notes, *admin_notes],
     }

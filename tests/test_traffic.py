@@ -9,6 +9,7 @@ The admin file is written under `tmp_path`. Expected Gb/s are worked out by hand
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -18,10 +19,11 @@ from typing import Any
 
 import pytest
 
-from crab.core.allocation.queue import QueueJob, parse_squeue
+from crab.core.allocation.queue import SQUEUE_FORMAT, QueueJob, parse_squeue
 from crab.core.allocation.traffic import (
     MAX_JOBS,
     STALE_AFTER_S,
+    Measurement,
     measure_jobs,
     read_admin_links,
     sample_argv,
@@ -41,6 +43,15 @@ GB = 1_250_000_000  # bytes per second at 10 Gb/s
 def queue_line(job: str, nodes: str, count: int, state: str = "RUNNING", user: str = USER) -> str:
     """One `squeue -o %i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b` line."""
     return f"{job}|{user}|name|{state}|{count}|{nodes}|1:00|1:00:00|59:00|None|N/A|N/A|gpu|N/A"
+
+
+def squeue_answer(*lines: str, unique: dict[str, str] | None = None) -> str:
+    """What `squeue -o %A|<queue format>` prints: each line gets its unique job id first.
+
+    `unique` maps a `%i` id (`7_3`) to its `%A`; any other id is its own unique id.
+    """
+    ids = unique or {}
+    return "\n".join(f"{ids.get(line.split('|')[0], line.split('|')[0])}|{line}" for line in lines)
 
 
 def jobs(*lines: str) -> list[QueueJob]:
@@ -105,14 +116,12 @@ def scheduler(runner: Recorder | None = None, timed: Any = None) -> SlurmSchedul
 
 
 def test_own_running_jobs_asks_squeue_for_the_user_and_keeps_running_ones() -> None:
-    text = "\n".join(
-        [
-            queue_line("7001", "node[0001-0004]", 4),
-            queue_line("7002", "node0009", 1),
-            queue_line("7003", "", 2, state="PENDING"),
-            queue_line("7004", "node0020", 1, state="COMPLETING"),
-            queue_line("7005", "node0030", 1, user="bob"),
-        ]
+    text = squeue_answer(
+        queue_line("7001", "node[0001-0004]", 4),
+        queue_line("7002", "node0009", 1),
+        queue_line("7003", "", 2, state="PENDING"),
+        queue_line("7004", "node0020", 1, state="COMPLETING"),
+        queue_line("7005", "node0030", 1, user="bob"),
     )
     runner = Recorder(text)
 
@@ -120,10 +129,35 @@ def test_own_running_jobs_asks_squeue_for_the_user_and_keeps_running_ones() -> N
 
     assert found is not None
     assert [job.id for job in found] == ["7001", "7002"]  # largest first
-    (call,) = runner.calls
-    assert call[:4] == ["squeue", "-h", "-t", "R,PD"]
-    assert call[-2:] == ["-u", USER]
-    assert "--me" not in call
+    assert runner.calls == [["squeue", "-h", "-t", "R,PD", "-o", "%A|" + SQUEUE_FORMAT, "-u", USER]]
+
+
+def test_a_running_array_task_is_sampled_by_its_unique_job_id() -> None:
+    text = squeue_answer(
+        queue_line("7_3", "node0001", 1),
+        queue_line("8001", "node0002", 1),
+        unique={"7_3": "7103"},
+    )
+
+    found = scheduler(Recorder(text)).own_running_jobs(USER)
+
+    assert found is not None
+    assert sorted(job.id for job in found) == ["7103", "8001"]  # never `7_3`: srun cannot take it
+    assert {job.id: job.nodes for job in found}["7103"] == "node0001"
+
+
+def test_a_het_job_component_keeps_its_plus_id_so_the_measurement_can_skip_it() -> None:
+    text = squeue_answer(
+        queue_line("123+0", "node0001", 1),
+        queue_line("123+1", "node0002", 1),
+        queue_line("8001", "node0003", 1),
+        unique={"123+0": "123", "123+1": "124"},
+    )
+
+    found = scheduler(Recorder(text)).own_running_jobs(USER)
+
+    assert found is not None
+    assert sorted(job.id for job in found) == ["123+0", "123+1", "8001"]
 
 
 def test_own_running_jobs_is_none_when_squeue_fails() -> None:
@@ -151,6 +185,8 @@ def test_sample_via_job_runs_one_overlap_step_on_every_node_of_the_job() -> None
             [
                 "srun",
                 "--overlap",
+                "--time=1",
+                "--kill-on-bad-exit=1",
                 "--jobid",
                 "7001",
                 "--ntasks-per-node=1",
@@ -163,6 +199,19 @@ def test_sample_via_job_runs_one_overlap_step_on_every_node_of_the_job() -> None
             32.0,
         )
     ]
+
+
+def test_the_step_has_a_slurm_time_limit_that_covers_its_python_timeout() -> None:
+    commands: list[list[str]] = []
+
+    def timed(cmd: list[str], timeout: float) -> str:
+        commands.append(cmd)
+        return ""
+
+    scheduler(timed=timed).sample_via_job("7001", 1, ["x"], 90.0)  # a 60 s interval: 90 s
+
+    assert "--time=2" in commands[0]  # Slurm counts whole minutes: 90 s needs 2
+    assert "--kill-on-bad-exit=1" in commands[0]
 
 
 def test_sample_argv_is_this_interpreters_crab_in_sample_mode() -> None:
@@ -252,6 +301,59 @@ def test_a_step_that_exits_non_zero_still_gives_the_hosts_that_answered() -> Non
     assert failed["host"] == "node0002"
     assert "status 1" in failed["reason"]
     assert "boom" in failed["reason"]
+
+
+def test_a_host_is_never_both_measured_and_failed() -> None:
+    fake = FakeScheduler(
+        {
+            "7001": subprocess.TimeoutExpired(["srun"], 32.0),  # node0001 and node0002
+            "7002": steady("node0002"),  # the smaller job still reaches node0002
+        }
+    )
+
+    result = measure_jobs(
+        fake, jobs(queue_line("7001", "node[0001-0002]", 2), queue_line("7002", "node0002", 1)), 2.0
+    )
+
+    assert sorted(result.hosts) == ["node0002"]
+    assert [entry["host"] for entry in result.failed] == ["node0001"]
+
+
+def test_a_host_that_two_failing_jobs_share_is_listed_once() -> None:
+    fake = FakeScheduler(
+        {
+            "7001": subprocess.TimeoutExpired(["srun"], 32.0),
+            "7002": subprocess.TimeoutExpired(["srun"], 32.0),
+        }
+    )
+
+    result = measure_jobs(
+        fake, jobs(queue_line("7001", "node[0001-0002]", 2), queue_line("7002", "node0002", 1)), 2.0
+    )
+
+    assert [(entry["host"], entry["job"]) for entry in result.failed] == [
+        ("node0001", "7001"),
+        ("node0002", "7001"),
+    ]
+
+
+def test_het_job_components_are_not_sampled_and_a_note_says_so() -> None:
+    fake = FakeScheduler({"8001": steady("node0003")})
+    lines = [
+        queue_line("123+0", "node0001", 1),
+        queue_line("123+1", "node0002", 1),
+        queue_line("8001", "node0003", 1),
+    ]
+
+    result = measure_jobs(fake, jobs(*lines), 2.0)
+
+    assert [job for job, _, _, _ in fake.calls] == ["8001"]
+    assert sorted(result.hosts) == ["node0003"]
+    assert result.failed == []
+    assert result.skipped_jobs == 0
+    (note,) = result.notes
+    assert "Heterogeneous" in note
+    assert "not sampled" in note
 
 
 def test_a_host_that_prints_nothing_is_failed_with_a_reason() -> None:
@@ -505,6 +607,52 @@ def test_an_oversized_admin_file_is_refused(tmp_path: Path) -> None:
     assert any("too large" in note for note in admin.notes)
 
 
+def test_a_fifo_as_admin_file_is_refused_without_blocking(tmp_path: Path) -> None:
+    fifo = tmp_path / "links.json"
+    os.mkfifo(fifo)
+    answers: list[Any] = []
+    worker = threading.Thread(
+        target=lambda: answers.append(read_admin_links(str(fifo), NOW)), daemon=True
+    )
+
+    worker.start()
+    worker.join(timeout=5)
+    blocked = worker.is_alive()
+    if blocked:  # let a blocked open() return so the test run can end
+        os.close(os.open(fifo, os.O_RDWR))
+        worker.join(timeout=5)
+
+    assert not blocked, "read_admin_links opened a FIFO and waited for a writer"
+    (admin,) = answers
+    assert not admin.parsed
+    assert any("not a regular file" in note for note in admin.notes)
+
+
+def test_a_directory_as_admin_file_is_refused(tmp_path: Path) -> None:
+    admin = read_admin_links(str(tmp_path), NOW)
+
+    assert not admin.parsed
+    assert any("not a regular file" in note for note in admin.notes)
+
+
+def test_the_size_cap_is_checked_from_stat_before_the_file_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    big = tmp_path / "big.json"
+    with big.open("wb") as handle:
+        handle.truncate(9 * 1024 * 1024)  # a sparse file over the 8 MiB cap
+
+    def never_open(*args: object, **kwargs: object) -> None:
+        raise AssertionError("an oversized file must not be opened")
+
+    monkeypatch.setattr(Path, "open", never_open)
+
+    admin = read_admin_links(str(big), NOW)
+
+    assert not admin.parsed
+    assert any("too large" in note for note in admin.notes)
+
+
 # --------------------------------------------------------------------------- #
 # the payload
 # --------------------------------------------------------------------------- #
@@ -571,3 +719,62 @@ def test_a_measurement_with_every_host_failed_is_not_measured() -> None:
 
     assert payload["measured"] is False
     assert payload["failed"][0]["host"] == "node0001"
+
+
+def _host(*nics: dict[str, Any]) -> dict[str, Any]:
+    return {"nics": list(nics), "job": "7001"}
+
+
+def _rate_nic(name: str, kind: str = "infiniband", **rates: float | None) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "name": name,
+        "kind": kind,
+        "gbps_out": None,
+        "gbps_in": None,
+        "xmit_wait_per_s": None,
+        "link_layer": None,
+    }
+    return {**base, **rates}
+
+
+def test_measured_needs_one_nic_with_a_rate_not_just_an_answering_host() -> None:
+    nothing = Measurement(
+        hosts={
+            "node0001": _host(_rate_nic("cxi0", "cxi")),  # listed, no counters
+            "node0002": _host(),  # no NIC at all
+            "node0003": _host(_rate_nic("mlx5_0:1")),  # saturated: every rate null
+        }
+    )
+
+    payload = traffic_payload("t", 2.0, nothing, None, [])
+
+    assert payload["measured"] is False
+    assert any("No NIC gave a rate" in note for note in payload["notes"])
+    assert sorted(payload["hosts"]) == ["node0001", "node0002", "node0003"]  # still passed on
+
+
+def test_an_idle_nic_with_rate_zero_counts_as_measured() -> None:
+    idle = Measurement(hosts={"node0001": _host(_rate_nic("mlx5_0:1", gbps_out=0, gbps_in=0))})
+
+    payload = traffic_payload("t", 2.0, idle, None, [])
+
+    assert payload["measured"] is True
+    assert not any("No NIC gave a rate" in note for note in payload["notes"])
+
+
+def test_one_rate_on_one_host_is_enough() -> None:
+    mixed = Measurement(
+        hosts={
+            "node0001": _host(_rate_nic("cxi0", "cxi")),
+            "node0002": _host(_rate_nic("eth0", "ethernet", gbps_in=0.5)),
+        }
+    )
+
+    assert traffic_payload("t", 2.0, mixed, None, [])["measured"] is True
+
+
+def test_no_host_at_all_is_not_measured_and_adds_no_rate_note() -> None:
+    payload = traffic_payload("t", 2.0, Measurement(), None, ["none"])
+
+    assert payload["measured"] is False
+    assert payload["notes"] == ["none"]  # the failure notes already say why

@@ -10,9 +10,11 @@ What is read, all from files a normal user may read (no privileged tool):
   `port_xmit_data` and `port_rcv_data` (counted in 4-byte words, so they are multiplied by 4) and
   `port_xmit_wait` (clock ticks the port had data but no credit to send: congestion
   back-pressure). The NIC is named `<dev>:<p>`, like `crab probe` names it.
+  Omni-Path (`hfi1_*`) counts flits, not 4-byte words: its ports are listed with no counters and
+  a note, never a wrong rate.
 * Ethernet interfaces: `<sysfs>/class/net/<if>/statistics/{tx_bytes,rx_bytes}`. Loopback, virtual
-  devices (no `device` link) and IPoIB interfaces (their traffic is already in the port counters)
-  are skipped.
+  devices (no `device` link), IPoIB interfaces and the netdev of a RoCE port (their traffic is
+  already in the port counters, and both resolve to the same PCI device) are skipped.
 * Slingshot: `<sysfs>/class/cxi/<dev>` is listed with no counters and a note. The counter files
   of a cxi device are not verified on a real system, so none is guessed.
 
@@ -44,6 +46,10 @@ CXI_NOTE = (
     "Slingshot (cxi) counters are not read: their file format is not verified on a real system."
 )
 _NO_COUNTERS_NOTE = "no readable counters"
+_OMNI_PATH_PREFIX = "hfi1"  # the kernel driver and device name of Omni-Path
+OMNI_PATH_NOTE = (
+    "Omni-Path counters are not converted: they count flits, not 4-byte words, so no rate is given."
+)
 _SATURATED_NOTE = (
     "32-bit legacy counters stopped at 4294967295: no rate (read the 64-bit counters instead)."
 )
@@ -130,12 +136,43 @@ def _words_to_bytes(words: int | None) -> int | None:
     return None if words is None else words * _IB_WORD_BYTES
 
 
+def _device_path(link: Path) -> Path | None:
+    """Where a `device` link ends (the PCI device), or None when it is missing or cannot resolve."""
+    if not link.exists():
+        return None
+    try:
+        return link.resolve()
+    except (OSError, RuntimeError):
+        return None
+
+
+def _infiniband_devices(sysfs: Path) -> set[Path]:
+    """The PCI devices behind the InfiniBand and RoCE devices."""
+    root = sysfs / "class" / "infiniband"
+    found = (_device_path(root / dev / "device") for dev in _names(root))
+    return {path for path in found if path is not None}
+
+
 def _read_infiniband(sysfs: Path) -> list[NicReading]:
     root = sysfs / "class" / "infiniband"
     nics: list[NicReading] = []
     for dev in _names(root):
         for port in _names(root / dev / "ports"):
             base = root / dev / "ports" / port
+            if dev.startswith(_OMNI_PATH_PREFIX):
+                nics.append(
+                    NicReading(
+                        f"{dev}:{port}",
+                        KIND_INFINIBAND,
+                        _text(base / "link_layer"),
+                        None,
+                        None,
+                        None,
+                        False,
+                        OMNI_PATH_NOTE,
+                    )
+                )
+                continue
             xmit = _counter(base / "counters" / "port_xmit_data")
             rcv = _counter(base / "counters" / "port_rcv_data")
             wait = _counter(base / "counters" / "port_xmit_wait")
@@ -157,6 +194,7 @@ def _read_infiniband(sysfs: Path) -> list[NicReading]:
 
 def _read_ethernet(sysfs: Path) -> list[NicReading]:
     root = sysfs / "class" / "net"
+    in_ports = _infiniband_devices(sysfs)
     nics: list[NicReading] = []
     for name in _names(root):
         base = root / name
@@ -164,6 +202,8 @@ def _read_ethernet(sysfs: Path) -> list[NicReading]:
             continue
         if _text(base / "type") == _ARPHRD_INFINIBAND:
             continue
+        if _device_path(base / "device") in in_ports:
+            continue  # the netdev of a RoCE port: its traffic is in the port counters
         tx = _counter(base / "statistics" / "tx_bytes")
         rx = _counter(base / "statistics" / "rx_bytes")
         nics.append(
@@ -192,6 +232,8 @@ def read_nics(sysfs: Path) -> list[NicReading]:
     """Every NIC under `sysfs` with its counters: InfiniBand ports, then Ethernet, then cxi.
 
     A missing folder gives no NICs; an unreadable or non-numeric counter file is a missing counter.
+    A netdev on the same PCI device as an InfiniBand device (a RoCE port) is left out, so one NIC
+    is read once.
     """
     sysfs = Path(sysfs)
     return [*_read_infiniband(sysfs), *_read_ethernet(sysfs), *_read_cxi(sysfs)]

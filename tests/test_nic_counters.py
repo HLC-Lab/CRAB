@@ -144,6 +144,63 @@ def test_cxi_devices_are_listed_without_counters(tmp_path: Path) -> None:
     assert first.note is not None and "not verified" in first.note
 
 
+def pci_device(sysfs: Path, address: str) -> Path:
+    path = sysfs / "devices" / "pci0000:00" / address
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def link_device(sysfs: Path, class_dir: str, name: str, device: Path) -> None:
+    """Point `class/<class_dir>/<name>/device` at a PCI device, as the kernel does."""
+    base = sysfs / "class" / class_dir / name
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "device").symlink_to(device)
+
+
+def test_a_roce_port_and_its_netdev_are_one_nic_not_two(tmp_path: Path) -> None:
+    pci = pci_device(tmp_path, "0000:01:00.0")
+    ib_port(tmp_path, "mlx5_0", "1", 10, 10, 0, link_layer="Ethernet")
+    link_device(tmp_path, "infiniband", "mlx5_0", pci)
+    net_if(tmp_path, "eth2", tx=40, rx=40, physical=False)
+    link_device(tmp_path, "net", "eth2", pci)
+
+    assert [nic.name for nic in read_nics(tmp_path)] == ["mlx5_0:1"]
+
+
+def test_a_netdev_on_another_pci_device_is_still_read(tmp_path: Path) -> None:
+    roce = pci_device(tmp_path, "0000:01:00.0")
+    other = pci_device(tmp_path, "0000:02:00.0")
+    ib_port(tmp_path, "mlx5_0", "1", 10, 10, 0, link_layer="Ethernet")
+    link_device(tmp_path, "infiniband", "mlx5_0", roce)
+    net_if(tmp_path, "eth2", tx=40, rx=40, physical=False)
+    link_device(tmp_path, "net", "eth2", roce)
+    net_if(tmp_path, "eth0", tx=5, rx=6, physical=False)
+    link_device(tmp_path, "net", "eth0", other)
+
+    assert [nic.name for nic in read_nics(tmp_path)] == ["mlx5_0:1", "eth0"]
+
+
+def test_a_netdev_is_kept_when_the_infiniband_device_has_no_device_link(tmp_path: Path) -> None:
+    ib_port(tmp_path, "mlx5_0", "1", 10, 10, 0)
+    net_if(tmp_path, "eth0", tx=5, rx=6)  # its `device` is its own folder
+
+    assert [nic.name for nic in read_nics(tmp_path)] == ["mlx5_0:1", "eth0"]
+
+
+def test_omni_path_counters_are_not_converted(tmp_path: Path) -> None:
+    ib_port(tmp_path, "hfi1_0", "1", xmit=1000, rcv=250, wait=77)
+
+    (nic,) = read_nics(tmp_path)
+
+    assert nic.name == "hfi1_0:1"
+    assert (nic.xmit_bytes, nic.rcv_bytes, nic.xmit_wait) == (None, None, None)
+    assert nic.note is not None and "Omni-Path counters are not converted" in nic.note
+
+    (rate,) = nic_rates([nic], [nic], 1.0)
+    assert (rate.gbps_out, rate.gbps_in, rate.xmit_wait_per_s) == (None, None, None)
+    assert any("Omni-Path" in note for note in rate.notes)
+
+
 def test_the_32_bit_saturation_value_marks_the_reading(tmp_path: Path) -> None:
     ib_port(tmp_path, "mlx5_0", "1", xmit=4294967295, rcv=10, wait=0)
 

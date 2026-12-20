@@ -476,25 +476,31 @@ A normal user cannot read switch counters. What you can read are the counters of
 
 1. `squeue -h -t R,PD -o ... -u YOU` lists your jobs. Only jobs in the state `RUNNING` are used; with
    none, the answer is `measured: false` with the note `No measurement: no running job of yours.`
-   and no `srun` runs.
+   and no `srun` runs. A job array task is sampled by its own job id (`srun` does not take the
+   `7_3` form). Heterogeneous jobs (ids such as `123+0`) are not sampled, and a note says how many
+   were left out.
 2. For each of up to 16 jobs (the largest first; `skipped_jobs` counts the rest), CRAB runs
-   `srun --overlap --jobid JOB --ntasks-per-node=1 -N NODES python -m crab traffic --sample
-   --interval SECONDS`. `--overlap` shares the job's resources, so the step starts at once and takes
-   none from the job. Four steps run at a time. Each step has a limit of `SECONDS + 30` seconds, so
-   the whole call takes at most `ceil(jobs / 4) * (SECONDS + 30)` seconds.
+   `srun --overlap --time=MINUTES --kill-on-bad-exit=1 --jobid JOB --ntasks-per-node=1 -N NODES
+   python -m crab traffic --sample --interval SECONDS`. `--overlap` shares the job's resources, so
+   the step starts at once and takes none from the job. Four steps run at a time. Each step has a
+   limit of `SECONDS + 30` seconds, so the whole call takes at most `ceil(jobs / 4) * (SECONDS +
+   30)` seconds. `--time` is the same limit given to Slurm, in whole minutes and at least 1, so a
+   step that CRAB gave up on does not keep running on the nodes; `--kill-on-bad-exit=1` ends the
+   step when one node's task fails.
 3. On every node the step reads the NIC counters, sleeps `SECONDS`, reads them again and prints one
    JSON line. CRAB turns each pair of readings into rates.
 
 A node that two of your jobs share is reported once, for the larger job. A step that fails (a
 timeout, a non-zero exit, no `srun`) puts the nodes that gave nothing under `failed` with the reason
-and keeps the nodes that answered.
+and keeps the nodes that answered. A node is never in both `hosts` and `failed`: if one step
+answered for it, it is measured, even when another step missed it.
 
 What is read, from files every user can read:
 
 | NIC | Counters | Notes |
 |-----|----------|-------|
-| InfiniBand and RoCE ports (`kind` `"infiniband"`) | `/sys/class/infiniband/<dev>/ports/<p>/counters/`: `port_xmit_data`, `port_rcv_data` and `port_xmit_wait` | Named `<dev>:<p>`, such as `mlx5_0:1`. The data counters count 4-byte words; CRAB multiplies by 4. `link_layer` says `"InfiniBand"` or `"Ethernet"` (RoCE). |
-| Ethernet interfaces (`kind` `"ethernet"`) | `/sys/class/net/<if>/statistics/`: `tx_bytes` and `rx_bytes` | Loopback, virtual devices (no `device` link) and IPoIB interfaces (their traffic is in the port counters) are skipped. There is no `port_xmit_wait`: `xmit_wait_per_s` is `null`. |
+| InfiniBand and RoCE ports (`kind` `"infiniband"`) | `/sys/class/infiniband/<dev>/ports/<p>/counters/`: `port_xmit_data`, `port_rcv_data` and `port_xmit_wait` | Named `<dev>:<p>`, such as `mlx5_0:1`. The data counters count 4-byte words; CRAB multiplies by 4. `link_layer` says `"InfiniBand"` or `"Ethernet"` (RoCE). Omni-Path ports (`hfi1_*`) count flits, not words: they are listed with `null` rates and the note `Omni-Path counters are not converted`. |
+| Ethernet interfaces (`kind` `"ethernet"`) | `/sys/class/net/<if>/statistics/`: `tx_bytes` and `rx_bytes` | Loopback, virtual devices (no `device` link), IPoIB interfaces and the interface of a RoCE port (it is on the same PCI device as an InfiniBand device, and its traffic is in the port counters) are skipped. There is no `port_xmit_wait`: `xmit_wait_per_s` is `null`. |
 | Slingshot (`kind` `"cxi"`) | none | `/sys/class/cxi/<dev>` is listed so you see the NIC, but no counter is read: the file format is not verified on a real system. The note says so. |
 
 `port_xmit_wait` counts clock ticks in which the port had data to send but no credit to send it:
@@ -517,7 +523,7 @@ The JSON has these keys, always all of them:
 | `traffic_version` | Version of this payload, `1`. |
 | `generated_at` | When the answer was made (UTC, such as `2026-01-01T00:00:00Z`). |
 | `interval_s` | The seconds between the readings. |
-| `measured` | `true` when at least one node gave its counters. |
+| `measured` | `true` when at least one NIC of one node has a rate (zero counts: an idle NIC was measured). A node that answered but has no usable counter (a Slingshot NIC, a saturated counter, no NIC) is still in `hosts`; when no NIC at all gave a rate, `measured` is `false` and a note says so. |
 | `hosts` | One entry per node that answered: `{"nics": [...], "job": "<id>"}`. A NIC has `name`, `kind`, `gbps_out`, `gbps_in` (gigabits per second), `xmit_wait_per_s` and `link_layer`. |
 | `links` | The links of the admin file, as `{"a", "b", "load", "xmit_wait"}`, else an empty list. |
 | `links_source` | `"admin-file"` when the file was read and understood, else `null`. |
@@ -525,11 +531,12 @@ The JSON has these keys, always all of them:
 | `links_stale` | `true` when the file is older than 10 minutes or its age is unknown. The links are still passed on. |
 | `failed` | `{"host", "job", "reason"}` for each node that gave no counters; `host` is `null` when a job's node list could not be read. |
 | `skipped_jobs` | How many running jobs beyond the first 16 were not sampled. |
-| `notes` | Plain-text remarks: no running job, a NIC problem (naming the first five NICs it hit), an unreadable or stale admin file. |
+| `notes` | Plain-text remarks: no running job, heterogeneous jobs left out, a NIC problem (naming the first five NICs it hit), no NIC with a rate, an unreadable or stale admin file. |
 
 A preset that does not exist or does not parse is an error: exit 1, and `--json` gives
-`{"schema": 2, "error": "..."}`. When `squeue` or the login name is unavailable the note says so; a
-local preset gives `{"schema": 2, "available": false, "note": "..."}`.
+`{"schema": 2, "error": "..."}`. A failed `squeue` gives the normal answer with `measured: false`
+and the note `No measurement: squeue is unavailable or failed.`. A login name that cannot be
+determined gives `{"schema": 2, "available": false, "note": "..."}`, and so does a local preset.
 
 ```bash
 crab traffic
