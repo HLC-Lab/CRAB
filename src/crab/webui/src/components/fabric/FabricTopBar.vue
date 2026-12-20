@@ -51,8 +51,18 @@ const PANEL_TITLES: Record<FabricMode, string> = {
       <span class="fv-remote">{{ remote }}</span>
     </h1>
     <p v-if="summary" class="fv-summary" data-testid="fabric-summary">{{ summary }}</p>
-    <p v-if="savedAt" class="fv-time warn">Saved copy from {{ savedAt }}</p>
-    <p v-else-if="stateTime" class="fv-time">State from {{ stateTime }}</p>
+    <!-- A saved switch tree is the normal case (it rarely changes): the live state's time is what
+         matters, and the tree's date stays in the tooltip, not in a warning colour. -->
+    <p
+      v-if="stateTime"
+      class="fv-time"
+      :title="savedAt ? `Switch tree saved ${savedAt}; Refresh reads it again` : undefined"
+    >
+      State from {{ stateTime }}
+    </p>
+    <p v-else-if="savedAt" class="fv-time" title="Refresh reads it again">
+      Switch tree saved {{ savedAt }}
+    </p>
 
     <div class="fv-right">
       <div v-if="hasFabric && modes.length > 1" class="fv-modes" role="group" aria-label="Map mode">
@@ -130,9 +140,6 @@ const PANEL_TITLES: Record<FabricMode, string> = {
 }
 .fv-time {
   color: var(--text3);
-}
-.fv-time.warn {
-  color: var(--warn);
 }
 .fv-right {
   display: flex;
