@@ -6,9 +6,10 @@
 // tree stays the layout; the facts label it. Pure: no Vue, no canvas. Without `physical` every
 // function answers "nothing" and the map is what it was.
 
+import { countOf } from "@/lib/plural";
 import type { FabricNodeLinks, FabricPhysicalKind, FabricUpLinks } from "@/api/types";
 import type { FabricIndex } from "@/lib/fabricIndex";
-import type { FabricLayout, Rect } from "@/lib/fabricLayout";
+import { CORE_BAND, type FabricLayout, type Rect } from "@/lib/fabricLayout";
 
 /** The documented kind of a group, or null when the fabric documents nothing or none fits it. */
 export function kindOfGroup(index: FabricIndex, group: number): FabricPhysicalKind | null {
@@ -93,7 +94,7 @@ export function leafFactOptions(index: FabricIndex, group: number): string[] {
   const full = leafFacts(index, group);
   const kind = kindOfGroup(index, group);
   if (full === "" || kind === null) return [];
-  const nodes = `${index.groups[group].count} nodes`;
+  const nodes = countOf(index.groups[group].count, "node");
   const options = [full];
   if (kind.up_links) options.push(`${nodes} · ${upLinksText(kind.up_links)} up`);
   options.push(nodes);
@@ -104,7 +105,7 @@ export function leafFactOptions(index: FabricIndex, group: number): string[] {
 export function leafFacts(index: FabricIndex, group: number): string {
   const kind = kindOfGroup(index, group);
   if (kind === null || index.groups[group].level !== 0) return "";
-  const parts = [`${index.groups[group].count} nodes`];
+  const parts = [countOf(index.groups[group].count, "node")];
   const nl = kind.node_links;
   if (nl) {
     if (nl.shared_by != null && nl.shared_by > 1) {
@@ -242,6 +243,25 @@ export function switchRow(
   return made;
 }
 
+/** Whether the group is the top of its tree with the band for its switches above its bar. */
+function hasCoreBand(layout: FabricLayout, group: number): boolean {
+  const g = layout.groups[group];
+  return (
+    g !== undefined &&
+    g.placed &&
+    !g.framed &&
+    g.parent === -1 &&
+    g.bar !== null &&
+    g.bar.y - g.y >= CORE_BAND - 1e-6
+  );
+}
+
+/** Where in the core band (world units from its top) the blocks start and the glyph rows sit. */
+const BLOCK_TOP = 5.5;
+const CORE_ROW_Y = 11.5;
+/** How much of the top group's width a core band's glyph rows take. */
+const CORE_FILL = 0.96;
+
 function buildRow(layout: FabricLayout, index: FabricIndex, group: number): SwitchRow | null {
   const kind = kindOfGroup(index, group);
   const g = layout.groups[group];
@@ -251,11 +271,100 @@ function buildRow(layout: FabricLayout, index: FabricIndex, group: number): Swit
   const clusters = Math.max(1, Math.min(count, kind.switch_groups ?? 1));
   const wanted = count * GLYPH_PITCH + (clusters - 1) * GROUP_SLOTS * GLYPH_PITCH;
   const room = Math.max(g.bar.w, g.w - 2 * EDGE);
-  // At most four fifths of the group: the fans of the leaves at its edges stay steep.
-  const w = Math.max(g.bar.w, Math.min(wanted, room * 0.8));
+  const band = hasCoreBand(layout, group);
+  // At most four fifths of the group: the fans of the leaves at its edges stay steep. The core
+  // band spreads its blocks across the group, so each has room for its name.
+  const w = Math.max(g.bar.w, band ? room * CORE_FILL : Math.min(wanted, room * 0.8));
   const centre = g.bar.x + g.bar.w / 2;
   const x = Math.max(g.x + 1, Math.min(centre - w / 2, g.x + g.w - 1 - w));
-  return { x, y: g.bar.y, w, h: g.bar.h, group, kind, count, groups: clusters };
+  return {
+    x,
+    y: band ? g.y + CORE_ROW_Y : g.bar.y,
+    w,
+    h: g.bar.h,
+    group,
+    kind,
+    count,
+    groups: clusters,
+  };
+}
+
+/** One group of switches of a row: where its glyphs span and how many there are (world units). */
+export interface ClusterSpan {
+  x: number;
+  w: number;
+  count: number;
+}
+
+/** The spans of the clusters of a row, left to right, from the same slots `glyphCentres` uses. */
+export function clusterSpans(row: SwitchRow): ClusterSpan[] {
+  const per = Math.ceil(row.count / row.groups);
+  const last = row.count - (row.groups - 1) * per;
+  const slots = (row.groups - 1) * (per + GROUP_SLOTS) + last;
+  const unit = row.w / slots;
+  const spans: ClusterSpan[] = [];
+  for (let c = 0; c < row.groups; c++) {
+    const count = c === row.groups - 1 ? last : per;
+    spans.push({ x: row.x + c * (per + GROUP_SLOTS) * unit, w: count * unit, count });
+  }
+  return spans;
+}
+
+export interface CoreBlock extends Rect {
+  /** Switches in the block. */
+  count: number;
+  /** "core group 2 · 9 switches", or "core · 8 switches" for a single block. */
+  label: string;
+}
+
+export interface CoreBand extends Rect {
+  group: number;
+  /** The band's facts: "core · 45 switches in 5 groups · model". */
+  title: string;
+  /** Where the glyph row sits (world y), under the blocks' names. */
+  rowY: number;
+  blocks: CoreBlock[];
+}
+
+/**
+ * The band the top group of a documented tree draws for its switches: one labelled block per group
+ * of switches, the glyph row inside the blocks, the whole above the bar the uplinks reach. Null for
+ * any other group, and for a tree whose top kind documents no switches.
+ */
+export function coreBand(layout: FabricLayout, index: FabricIndex, group: number): CoreBand | null {
+  if (!hasCoreBand(layout, group)) return null;
+  const row = switchRow(layout, index, group);
+  if (row === null) return null;
+  const g = layout.groups[group];
+  const bar = g.bar as Rect;
+  const top = g.y + 0.4;
+  const h = bar.y - g.y - 0.8;
+  const noun = (n: number) => (n === 1 ? "switch" : "switches");
+  const name = row.kind.name;
+  const pad = 0.6;
+  const blocks: CoreBlock[] = clusterSpans(row).map((s, c) => ({
+    x: s.x - pad * 2,
+    y: top + BLOCK_TOP,
+    w: s.w + pad * 4,
+    h: h - BLOCK_TOP - 0.4,
+    count: s.count,
+    label:
+      row.groups > 1
+        ? `${name} group ${c + 1} · ${s.count} ${noun(s.count)}`
+        : `${name} · ${s.count} ${noun(s.count)}`,
+  }));
+  const groups = row.groups > 1 ? ` in ${row.groups} groups` : "";
+  const model = row.kind.model ? ` · ${row.kind.model}` : "";
+  return {
+    group,
+    x: g.x,
+    y: top,
+    w: g.w,
+    h,
+    title: `${name} · ${row.count} ${noun(row.count)}${groups}${model}`,
+    rowY: row.y,
+    blocks,
+  };
 }
 
 /** World x of the centre of each glyph of a row, left to right; clusters are set apart by a wider gap. */

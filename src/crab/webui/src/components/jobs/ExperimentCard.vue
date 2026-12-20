@@ -3,6 +3,7 @@
 // per-job detail view): status, per-app logs toggle, rerun selection.
 // Extracted from ReportView.vue so a future per-job view can
 // reuse the same card without duplicating this markup.
+import { countOf } from "@/lib/plural";
 import { useReportStore } from "@/stores/report";
 import { runFailureNote, stateClass } from "@/lib/jobStatus";
 import { ansiToHtml } from "@/lib/ansi";
@@ -61,7 +62,8 @@ function toggleLogs(recordId: string, experimentName: string) {
       </div>
     </div>
     <p class="meta">
-      {{ experiment.timestamp }} · {{ experiment.numnodes }} node(s) · ppn {{ experiment.ppn }}
+      {{ experiment.timestamp }} · {{ countOf(experiment.numnodes, "node") }} · ppn
+      {{ experiment.ppn }}
       <span v-if="experiment.seed"> · random · seed {{ experiment.seed }}</span>
       <span v-if="experiment.job_id"> · job {{ experiment.job_id }}</span>
     </p>

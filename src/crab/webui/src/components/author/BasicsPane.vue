@@ -3,6 +3,7 @@
 // reference of the source cluster's Slurm partitions, to help size `Nodes`.
 // `sourceCluster` is shared with ExperimentPane (which owns picking it) so
 // it lives in AuthorView; this pane only reads it.
+import { countOf } from "@/lib/plural";
 import { computed, ref } from "vue";
 import { useAuthorStore } from "@/stores/author";
 import { useCatalogStore } from "@/stores/catalog";
@@ -56,7 +57,8 @@ function toggleNodes() {
         </p>
         <template v-else>
           <p class="hint">
-            {{ nodesInfo.nodes.length }} nodes · {{ nodesInfo.partitions.length }} partition{{
+            {{ countOf(nodesInfo.nodes.length, "node") }} ·
+            {{ nodesInfo.partitions.length }} partition{{
               nodesInfo.partitions.length === 1 ? "" : "s"
             }}
           </p>

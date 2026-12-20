@@ -56,6 +56,14 @@ export interface LayoutGroup extends Rect {
   portCount: number;
 }
 
+/** The heading of one block of kids of a group that holds kids of several documented kinds. */
+export interface LayoutSection extends Rect {
+  /** The group the kids belong to. */
+  group: number;
+  /** "GPU island · 7": the kind's name and how many of it. */
+  label: string;
+}
+
 export interface LayoutCable {
   kind: CableKind;
   /** Group ids (uplink, local, global) or host names (torus). */
@@ -106,6 +114,8 @@ export interface FabricLayout {
   cables: LayoutCable[];
   /** Lattice: one rect per plane of the third dimension, side by side in a grid. */
   panels: Rect[];
+  /** Headings over the blocks a group's kids are sorted into by documented kind; usually none. */
+  sections: LayoutSection[];
   /** Ring: centre and radius of the circle the root groups sit on. */
   ring: { cx: number; cy: number; r: number } | null;
   lod: LodThresholds;
@@ -143,6 +153,15 @@ const PAD = 1.2;
 const SW_H = 0.9;
 // Room above the switch row of a group the preset documents, for its name and facts (world units).
 const TITLE_BAND = 5;
+/**
+ * Room above the switch bar of the top group of a documented tree, for the band that shows its
+ * switches (the core): a title, then a block per group of switches with its glyphs (world units).
+ */
+export const CORE_BAND = 20;
+/** Height of a block heading over a row of kids sorted by kind (world units). */
+const SECTION_H = 6;
+/** The widest a block-per-kind arrangement may be, as a multiple of its height, to keep each block in one row. */
+const SECTION_ASPECT_MAX = 3;
 const GUTTER = 3;
 const CHANNEL = 1.2;
 const GAP_LEAF = 1.6;
@@ -323,6 +342,10 @@ interface Item {
   band: number;
   /** A group with no switch whose leaves are wired to each other (dragonfly local links). */
   mesh: boolean;
+  /** Kids sorted into blocks by documented kind, each with a heading; null when one kind or none. */
+  sections: { label: string; count: number }[] | null;
+  /** Section index of each kid, parallel to `kids`; empty without sections. */
+  kidSection: number[];
   framed: boolean;
   /** Columns the kids (or, for a leaf, the nodes) are packed into. */
   cols: number;
@@ -347,6 +370,7 @@ interface Context {
   uplinkMult: Map<string, number>;
   /** Local links per parent group: `[childA, childB, mult]`. */
   localLinks: Map<number, [number, number, number][]>;
+  sections: LayoutSection[];
 }
 
 function newItem(g: number, leaf: boolean): Item {
@@ -359,6 +383,8 @@ function newItem(g: number, leaf: boolean): Item {
     hasSwitch: false,
     band: 0,
     mesh: false,
+    sections: null,
+    kidSection: [],
     framed: false,
     cols: 1,
     stagger: 1,
@@ -388,6 +414,9 @@ function shapeLeaf(item: Item, count: number, flat: boolean): void {
 
 interface Arrangement {
   rows: Item[][];
+  /** Section index of each row (-1 without sections), and the heading height over each row. */
+  rowSection: number[];
+  rowHead: number[];
   rowW: number[];
   rowH: number[];
   gap: number;
@@ -442,9 +471,27 @@ function arrange(item: Item, cols: number, pack = true): Arrangement {
   const kids = item.kids;
   const gap = kids.every((k) => k.leaf) ? GAP_LEAF : GAP_GROUP;
   const pad = item.framed ? PAD : 0;
-  const rows = splitRows(kids, cols, gap, pack);
+  let rows: Item[][];
+  const rowSection: number[] = [];
+  if (item.sections !== null) {
+    // Each block of kids has its own rows: a row never mixes kinds.
+    rows = [];
+    item.sections.forEach((_, s) => {
+      const mine = kids.filter((_k, i) => item.kidSection[i] === s);
+      for (const row of splitRows(mine, cols, gap, pack)) {
+        rows.push(row);
+        rowSection.push(s);
+      }
+    });
+  } else {
+    rows = splitRows(kids, cols, gap, pack);
+    rows.forEach(() => rowSection.push(-1));
+  }
+  const rowHead = rows.map((_row, r) =>
+    item.sections !== null && (r === 0 || rowSection[r] !== rowSection[r - 1]) ? SECTION_H : 0,
+  );
   const rowW = rows.map((row) => row.reduce((sum, k) => sum + k.w, 0) + gap * (row.length - 1));
-  const rowH = rows.map((row) => row.reduce((max, k) => Math.max(max, k.h), 0));
+  const rowH = rows.map((row, r) => row.reduce((max, k) => Math.max(max, k.h), 0) + rowHead[r]);
   const bodyW = rowW.reduce((max, w) => Math.max(max, w), 0);
   const switchW = item.hasSwitch ? Math.min(26, Math.max(5, bodyW * 0.34)) : 0;
   const channel = item.hasSwitch && rows.length > 1 ? CHANNEL : 0;
@@ -453,7 +500,22 @@ function arrange(item: Item, cols: number, pack = true): Arrangement {
   const rowGap = item.hasSwitch ? GUTTER : ROW_GAP;
   const w = Math.max(bodyW, switchW) + 2 * pad + channel;
   const h = header + rowH.reduce((sum, v) => sum + v, 0) + rowGap * (rows.length - 1) + pad;
-  return { rows, rowW, rowH, gap, pad, channel, switchW, header, band, rowGap, w, h };
+  return {
+    rows,
+    rowSection,
+    rowHead,
+    rowW,
+    rowH,
+    gap,
+    pad,
+    channel,
+    switchW,
+    header,
+    band,
+    rowGap,
+    w,
+    h,
+  };
 }
 
 /** Column counts worth trying for `n` kids: a few small ones, a spread around the square root, all in one row. */
@@ -480,8 +542,14 @@ function size(item: Item, target: number): void {
   }
   // A mesh is drawn as arcs over one row of leaves, so it never wraps.
   const options = item.mesh ? [n] : candidateCols(n);
+  // Kids sorted into blocks by kind read best with each block in one row: that many columns, when
+  // the whole is still no wider than `SECTION_ASPECT_MAX` times its height.
+  const wide = item.sections === null ? 0 : Math.max(...item.sections.map((x) => x.count));
+  if (wide > 1 && !options.includes(wide)) options.push(wide);
   let best = -1;
   let bestScore = Infinity;
+  let bestWide = -1;
+  let bestWideScore = Infinity;
   for (const cols of options) {
     const a = arrange(item, cols, false);
     const score = Math.abs(Math.log(a.w / a.h / target));
@@ -489,7 +557,12 @@ function size(item: Item, target: number): void {
       bestScore = score;
       best = cols;
     }
+    if (cols >= wide && a.w / a.h <= SECTION_ASPECT_MAX && score < bestWideScore) {
+      bestWideScore = score;
+      bestWide = cols;
+    }
   }
+  if (wide > 1 && bestWide > 0) best = bestWide;
   const chosen = arrange(item, best);
   item.cols = best;
   item.w = chosen.w;
@@ -569,6 +642,18 @@ function commit(ctx: Context, item: Item, X: number, Y: number): void {
   let rowTop = Y + a.header;
   a.rows.forEach((row, r) => {
     let x = bodyLeft + (inner - a.rowW[r]) / 2;
+    if (a.rowHead[r] > 0 && item.sections !== null) {
+      const section = item.sections[a.rowSection[r]];
+      ctx.sections.push({
+        group: item.g,
+        label: `${section.label} · ${section.count}`,
+        x,
+        y: rowTop,
+        w: a.rowW[r],
+        h: a.rowHead[r],
+      });
+      rowTop += a.rowHead[r];
+    }
     const rail = rowTop - GUTTER / 2;
     if (r === 0) rail0 = rail;
     for (const kid of row) {
@@ -594,7 +679,7 @@ function commit(ctx: Context, item: Item, X: number, Y: number): void {
       }
       x += kid.w + a.gap;
     }
-    rowTop += a.rowH[r] + a.rowGap;
+    rowTop += a.rowH[r] - a.rowHead[r] + a.rowGap;
   });
   if (item.mesh && item.g >= 0) addMeshArcs(ctx, item.g);
 }
@@ -689,6 +774,7 @@ function newContext(input: LayoutInput): Context {
     cables: [],
     uplinkMult: new Map(),
     localLinks: new Map(),
+    sections: [],
   };
 }
 
@@ -725,6 +811,34 @@ function readLinks(ctx: Context, links: NonNullable<LayoutInput["links"]>): Set<
   return switches;
 }
 
+/** The heading of kids no documented kind describes. */
+const OTHER_SECTION = "other";
+
+/**
+ * A group whose kids are of several documented kinds sorts them into one block per kind (in the
+ * order the kinds first appear among the kids), the kids no kind describes last, under "other".
+ * Nothing changes for a fabric without `physical` or for kids all of one kind.
+ */
+function sortIntoSections(item: Item, children: number[], index: FabricIndex): void {
+  const physical = index.physical;
+  if (physical == null || item.kids.length < 2) return;
+  const kindOf = (c: number) => physical.kindOf[c] ?? -1;
+  const keys: number[] = [];
+  for (const c of children) if (kindOf(c) >= 0 && !keys.includes(kindOf(c))) keys.push(kindOf(c));
+  const hasOther = children.some((c) => kindOf(c) < 0);
+  if (hasOther) keys.push(-1);
+  if (keys.length < 2) return;
+  const order = children.map((c, i) => ({ c, i, s: keys.indexOf(kindOf(c)) }));
+  order.sort((p, q) => p.s - q.s || p.i - q.i);
+  const kids = order.map((o) => item.kids[o.i]);
+  item.kids = kids;
+  item.kidSection = order.map((o) => o.s);
+  item.sections = keys.map((k, s) => ({
+    label: k < 0 ? OTHER_SECTION : physical.kinds[k].name,
+    count: order.filter((o) => o.s === s).length,
+  }));
+}
+
 function buildItems(ctx: Context, input: LayoutInput, soleRoot: number, flat: boolean): Item[] {
   const { index } = ctx;
   const declared = input.links && input.links.length > 0 ? readLinks(ctx, input.links) : null;
@@ -740,11 +854,16 @@ function buildItems(ctx: Context, input: LayoutInput, soleRoot: number, flat: bo
     // With declared links a group is a switch only if something is wired up to it; without, every group with kids is.
     item.hasSwitch = item.kids.length > 0 && (declared ? declared.has(i) : true);
     item.mesh = !item.hasSwitch && (ctx.localLinks.get(i)?.length ?? 0) > 0;
+    if (!item.mesh) sortIntoSections(item, g.children, index);
     item.framed = i !== soleRoot;
     // A documented group under another one (an island, not the top) has its name in a band.
     const kind = index.physical?.kindOf[i] ?? -1;
     if (kind >= 0 && g.parent !== -1 && (index.physical!.kinds[kind].switches ?? 0) >= 2) {
       item.band = TITLE_BAND;
+    }
+    // The top of a documented tree has a band of its own for its switches.
+    if (kind >= 0 && i === soleRoot && (index.physical!.kinds[kind].switches ?? 0) >= 1) {
+      item.band = CORE_BAND;
     }
   });
   return items;
@@ -1117,6 +1236,7 @@ export function layoutFabric(input: LayoutInput): FabricLayout {
     leafNodes: ctx.leafNodes,
     cables: ctx.cables,
     panels,
+    sections: ctx.sections,
     ring,
     // With nothing to tile there is no machine view and no cell view: the nodes are always drawn.
     lod: tiles.length === 0 ? { cell: 0, leaf: 0 } : { cell: LOD_CELL, leaf: LOD_LEAF },

@@ -24,6 +24,8 @@ import {
 } from "@/lib/fabricDrawGroups";
 import { drawNodes } from "@/lib/fabricDrawNodes";
 import {
+  drawCoreBand,
+  drawCoreLabels,
   drawFans,
   drawNodeLinkLabels,
   drawSwitchRows,
@@ -49,6 +51,7 @@ import {
   drawLeafLabels,
   drawPlaneLabels,
   drawRingNote,
+  drawSectionLabels,
 } from "@/lib/fabricDrawLabels";
 
 /** Which kinds of cable a level draws, for the key: the ones that exist and are on screen. */
@@ -129,6 +132,7 @@ export function drawFabric(ctx: Ctx, f: DrawFrame): void {
   } else {
     drawFrames(p, p.sc.groups, p.groupCount);
   }
+  drawCoreBand(p);
   drawCables(p, "uplink");
   drawFans(p);
   drawLocalArcs(p);
@@ -149,6 +153,8 @@ export function drawFabric(ctx: Ctx, f: DrawFrame): void {
   drawJobCurves(p);
 
   drawGroupLabels(p);
+  drawSectionLabels(p);
+  drawCoreLabels(p);
   drawUplinkLabels(p);
   drawLeafLabels(p);
   drawNodeLinkLabels(p);

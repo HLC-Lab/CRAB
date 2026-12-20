@@ -370,6 +370,15 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(state.html).not.toContain('data-testid="jobs-rail"');
   });
 
+  it("the group list stays open under the jobs rail and the traffic panel", async () => {
+    const { pinia } = await loaded(cells);
+    fake.queue.mockResolvedValue(cellsQueue);
+    const jobs = await page(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
+    expect(jobs.html).toMatch(/<details[^>]*class="fv-groups"[^>]*\bopen\b/);
+    const traffic = await page(FabricView, "/remotes/lab/fabric?mode=traffic", pinia);
+    expect(traffic.html).toMatch(/<details[^>]*class="fv-groups"[^>]*\bopen\b/);
+  });
+
   it("a site that hides other users' jobs says so in the rail", async () => {
     const { pinia } = await loaded(cells);
     fake.queue.mockResolvedValue({ ...cellsQueue, visibility: "own" });

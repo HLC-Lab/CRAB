@@ -135,9 +135,12 @@ describe("the machine view of a documented fabric", () => {
     expect(titles.some((t) => /^cell \d+/.test(t))).toBe(false);
   });
 
-  it("says the core in words when its glyphs are too small", () => {
-    const { texts } = draw(s, view, 500, 320);
-    expect(texts.map((t) => t.text)).toContain("45 core switches · 5 groups");
+  it("says the core's facts above its blocks of switches", () => {
+    const wide = fitView(s.layout.world, 1440, 900, 24, 40, 48);
+    const { texts } = draw(s, wide);
+    expect(
+      texts.map((t) => t.text).some((t) => t.startsWith("core · 45 switches in 5 groups")),
+    ).toBe(true);
   });
 
   it("adds an island's facts to its name where the tile is wide enough", () => {
@@ -151,9 +154,8 @@ describe("the machine view of a documented fabric", () => {
     const wide = fitView(s.layout.world, 1440, 900, 24, 40, 48);
     const titles = draw(s, wide).texts.map((t) => t.text);
     expect(titles).toContain("360 × 400 Gb/s · 3:2");
-    // A label in a gutter too narrow for it, over a frame's edge, is left out: the GPU islands'
-    // 160 × 400 Gb/s labels are not here.
-    expect(titles).not.toContain("160 × 400 Gb/s · 2:1");
+    // Every island with room for its label has it, on its own bundle (see fabricDrawPlates.spec.ts).
+    expect(titles).toContain("160 × 400 Gb/s · 2:1");
   });
 
   it("keeps every label inside the canvas", () => {

@@ -20,6 +20,8 @@
 // only selected node, or zooming right in on it) and lives in the URL as `?node=HOST`. Its interior
 // fills the map's area under the leaf switch drawn as a bar, the header's path ends at the node, and
 // Esc or a crumb goes back out; a full-screen sheet on a narrow window.
+import { groupsFoldOpen, setGroupsFold } from "@/lib/groupsFold";
+import { countOf } from "@/lib/plural";
 import {
   computed,
   inject,
@@ -63,7 +65,7 @@ import type { CableLoad, Overlay } from "@/lib/fabricDraw";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
 import { levelCrumbs } from "@/lib/fabricNodeLevel";
-import { leafFacts } from "@/lib/fabricPhysical";
+import { kindOfGroup, leafFactOptions } from "@/lib/fabricPhysical";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import {
@@ -192,7 +194,7 @@ const matching = computed(() => countMask(mask.value, store.index?.hosts.length 
 /** What the result bar says while a facet is on: how many nodes pass it. */
 const filterNote = computed(() =>
   facetsActive(facets.value) && store.index
-    ? `${matching.value.toLocaleString("en-US")} of ${store.index.hosts.length.toLocaleString("en-US")} nodes match`
+    ? `${matching.value.toLocaleString("en-US")} of ${countOf(store.index.hosts.length, "node")} ${store.index.hosts.length === 1 ? "matches" : "match"}`
     : "",
 );
 
@@ -339,7 +341,7 @@ function cardExtra(target: HoverTarget): CardRow[] {
     if (job !== null) {
       return [
         { label: "job", value: jobText(job) },
-        { label: "job size", value: `${job.job.node_count} nodes` },
+        { label: "job size", value: countOf(job.job.node_count, "node") },
       ];
     }
     return [
@@ -433,15 +435,26 @@ const nodeJob = computed<NodeJobInfo | null>(() => {
   return { id: job.job.id, name: job.job.name, user: job.job.user, timeLeft: job.job.left ?? null };
 });
 
-/** The leaf's documented facts for the bar above the open node; empty without `fabric_physical`. */
-const nodeLeafFacts = computed(() => {
+/** The leaf of the open node, or -1. */
+const nodeLeaf = computed(() => {
   const host = nodeHost.value;
   const index = store.index;
-  if (host === null || index === null) return "";
+  if (host === null || index === null) return -1;
   const at = index.indexOf.get(host);
-  const leaf = at === undefined ? -1 : index.leafOf[at];
-  return leaf < 0 ? "" : leafFacts(index, leaf);
+  return at === undefined ? -1 : index.leafOf[at];
 });
+
+/** The leaf's documented facts for the bar above the open node, longest first; empty without `fabric_physical`. */
+const nodeLeafFacts = computed(() =>
+  store.index === null || nodeLeaf.value < 0 ? [] : leafFactOptions(store.index, nodeLeaf.value),
+);
+
+/** How many nodes share each NIC card of the open node's leaf kind (`node_links.shared_by`), or null. */
+const nodeSharedBy = computed(() =>
+  store.index === null || nodeLeaf.value < 0
+    ? null
+    : (kindOfGroup(store.index, nodeLeaf.value)?.node_links?.shared_by ?? null),
+);
 
 let returnFocus: HTMLElement | null = null;
 
@@ -667,6 +680,7 @@ watch(name, (next) => {
               :hint="hint"
               :in-map="true"
               :leaf-facts="nodeLeafFacts"
+              :shared-by="nodeSharedBy"
               @close="closeNode"
             />
           </aside>
@@ -690,7 +704,11 @@ watch(name, (next) => {
                 :error="traffic.error"
                 @pick="preferred = $event"
               />
-              <details class="fv-groups">
+              <details
+                class="fv-groups"
+                :open="groupsFoldOpen"
+                @toggle="setGroupsFold(($event.target as HTMLDetailsElement).open)"
+              >
                 <summary>Groups</summary>
                 <FabricGroupList
                   :index="store.index"
@@ -715,7 +733,11 @@ watch(name, (next) => {
                 @hover="onRailHover"
                 @select="selectJobRow"
               />
-              <details class="fv-groups">
+              <details
+                class="fv-groups"
+                :open="groupsFoldOpen"
+                @toggle="setGroupsFold(($event.target as HTMLDetailsElement).open)"
+              >
                 <summary>Groups</summary>
                 <FabricGroupList
                   :index="store.index"

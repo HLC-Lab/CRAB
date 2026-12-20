@@ -26,6 +26,8 @@ const LIVE = fixture<NodeDetailAnswer>("node-live.json");
 const SWITCH = fixture<NodeDetailAnswer>("node-nvswitch.json");
 const CPU = fixture<NodeDetailAnswer>("node-cpu.json");
 const HIDDEN = fixture<NodeDetailAnswer>("node-hidden.json");
+const DOC_CPU = fixture<NodeDetailAnswer>("node-documented-cpu.json");
+const DOC_GPU = fixture<NodeDetailAnswer>("node-documented.json");
 const NO_JOB: NodeDetailAnswer = {
   schema: 2,
   node_detail_version: 1,
@@ -214,5 +216,67 @@ describe("the node view, rendered on the server", () => {
     const stale = await render({ answer: LIVE, error: "timed out" });
     expect(stale).toContain("timed out");
     expect(stale).toContain('data-part="gpu0"');
+  });
+
+  describe("at the node level of the map", () => {
+    const FACTS = [
+      "72 nodes · 200 Gb/s per 2 nodes · 160 × 400 Gb/s up",
+      "72 nodes · 160 × 400 Gb/s up",
+      "72 nodes",
+    ];
+
+    /** The text of the leaf bar group. */
+    function barText(html: string): string {
+      const m = html.match(/<g class="lbar"[\s\S]*?<\/g>/);
+      return m === null ? "" : m[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    }
+
+    it("says the leaf's longest facts whole, with no ellipsis, when the bar has room", async () => {
+      const html = await render(
+        { answer: DOC_CPU },
+        { inMap: true, leafFacts: FACTS, index: buildFabricIndex(CELLS) },
+      );
+      expect(barText(html)).toContain(FACTS[0]);
+      expect(barText(html)).not.toContain("…");
+    });
+
+    it("says that a NIC card is shared on the card and on its cable", async () => {
+      const html = await render({ answer: DOC_CPU }, { inMap: true, sharedBy: 2 });
+      const card = html.match(/<g[^>]*data-part="nic0"[\s\S]*?<\/g>/)![0];
+      expect(card).toContain("shared by 2 nodes");
+      const stub = html.match(/<g[^>]*data-kind="stub"[\s\S]*?<\/g>/)![0];
+      expect(stub).toContain("shared by 2 nodes");
+    });
+
+    it("says nothing of sharing for a card one node uses", async () => {
+      const html = await render({ answer: DOC_CPU }, { inMap: true });
+      expect(html).not.toContain("shared by");
+    });
+
+    it("keeps the last line of a NIC card clear of its bottom edge", async () => {
+      for (const answer of [DOC_CPU, DOC_GPU, LIVE]) {
+        const html = await render({ answer }, { inMap: true });
+        for (const card of html.match(/<g[^>]*data-part="nic\d"[\s\S]*?<\/g>/g) ?? []) {
+          const rect = card.match(/<rect[^>]*class="body"[^>]*>/)![0];
+          const y = Number(/ y="([\d.]+)"/.exec(rect)![1]);
+          const h = Number(/height="([\d.]+)"/.exec(rect)![1]);
+          const lines = [...card.matchAll(/<text[^>]* y="([\d.]+)"/g)].map((m) => Number(m[1]));
+          expect(Math.max(...lines)).toBeLessThanOrEqual(y + h - 8);
+        }
+      }
+    });
+
+    it("puts a plate in the chassis colour behind each socket header", async () => {
+      const html = await render({ answer: DOC_CPU }, { inMap: true });
+      expect(html.match(/class="plate"/g)).toHaveLength(2);
+    });
+
+    it("the footer says the first note's first sentence whole and offers the rest", async () => {
+      const html = await render({ answer: DOC_CPU }, { inMap: true });
+      const read = html.match(/<span[^>]*class="nv-read2-t"[^>]*>([\s\S]*?)<\/span>/)![1];
+      const text = read.replace(/<[^>]+>/g, "").trim();
+      expect(text).toMatch(/[.!?]$/);
+      expect(html).toContain('class="nv-more"');
+    });
   });
 });

@@ -8,7 +8,10 @@ import {
   crisp,
   fanOfCable,
   halo,
+  plate,
+  roundedPath,
   rowShown,
+  seen,
   sx,
   sy,
   textWidth,
@@ -19,6 +22,7 @@ import { baseWidth } from "@/lib/fabricDrawCables";
 import { loadBin, loadWidth } from "@/lib/fabricDrawTraffic";
 import {
   contentionOf,
+  coreBand,
   fanWindow,
   glyphCentres,
   kindOfGroup,
@@ -213,38 +217,46 @@ function touches(p: Pass, x0: number, y0: number, x1: number, y1: number): boole
 }
 
 /**
- * The label of the uplink of an island (or any group of a documented kind that is not a leaf):
- * "160 × 400 Gb/s · 2:1", at the foot of its first stretch, only where it fits the tile and clear
- * of other labels.
+ * Whether a pixel box touches a group other than `own` and its ancestors: the island beside it, the
+ * row above it. A label that would read as belonging to one of those is left out.
  */
-/** Whether a pixel box touches a row of glyphs drawn on this frame. */
-function overRow(p: Pass, x0: number, y0: number, x1: number, y1: number): boolean {
-  for (const g of barGroups(p)) {
-    const row = rowShown(p, g);
-    if (row === null) continue;
-    const top = sy(p, row.y);
-    const [, h] = glyphSize(p, row, glyphCentres(row));
-    if (sx(p, row.x) < x1 && sx(p, row.x + row.w) > x0 && top < y1 && top + h > y0) return true;
+function crossesOthers(
+  p: Pass,
+  own: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): boolean {
+  const { layout, index } = p.f;
+  const skip = new Set<number>([own]);
+  for (let a = index.groups[own].parent; a !== -1; a = index.groups[a].parent) skip.add(a);
+  const list: ArrayLike<number> = p.lod === "machine" ? layout.tiles : p.sc.groups;
+  const count = p.lod === "machine" ? layout.tiles.length : p.groupCount;
+  for (let i = 0; i < count; i++) {
+    const g = list[i];
+    if (skip.has(g)) continue;
+    const r = layout.groups[g];
+    if (!r.placed) continue;
+    if (sx(p, r.x) < x1 && sx(p, r.x + r.w) > x0 && sy(p, r.y) < y1 && sy(p, r.y + r.h) > y0) {
+      return true;
+    }
   }
   return false;
 }
 
-/** Whether a pixel box sits over the top or bottom edge of a group's frame, which would strike its words. */
-function onFrameEdge(p: Pass, x0: number, y0: number, x1: number, y1: number): boolean {
-  if (p.lod === "machine") return false;
-  const { layout } = p.f;
-  for (let i = 0; i < p.groupCount; i++) {
-    const g = layout.groups[p.sc.groups[i]];
-    if (!g.placed || sx(p, g.x) > x1 || sx(p, g.x + g.w) < x0) continue;
-    for (const edge of [sy(p, g.y), sy(p, g.y + g.h)]) if (edge > y0 && edge < y1) return true;
-  }
-  return false;
-}
-
+/**
+ * The label of the uplink of an island (or any group of a documented kind that is not a leaf):
+ * "160 × 400 Gb/s · 2:1", on that group's own bundle at its top edge: in its header band where it
+ * fits beside the name, else just above the frame. It sits on a plate, so the rail and the bundle
+ * stop at it, and it is left out where it would touch another group or label: never next to a
+ * neighbour.
+ */
 export function drawUplinkLabels(p: Pass): void {
   if (p.f.index.physical == null || p.f.cableLoad != null) return;
   const { ctx } = p;
   const { layout, index, colors } = p.f;
+  const half = 7;
   ctx.font = `11px ${colors.mono}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -254,7 +266,7 @@ export function drawUplinkLabels(p: Pass): void {
     if (g < 0 || index.groups[g].level === 0) return;
     const kind = kindOfGroup(index, g);
     if (kind === null || !kind.up_links) return;
-    const tile = layout.groups[g];
+    const own = layout.groups[g];
     // At machine level an island is a tile; below it the label has the header's room.
     if (p.lod === "machine" ? p.cache.tileFlag[g] !== 1 : !p.layers.uplinks) return;
     const contention = contentionOf(index, g);
@@ -262,26 +274,91 @@ export function drawUplinkLabels(p: Pass): void {
       ? `${upLinksText(kind.up_links)} · ${contention}`
       : upLinksText(kind.up_links);
     const width = textWidth(p, text);
-    if (width + 12 > tile.w * p.k) return;
-    const rail = c.via && c.via.length >= 2 ? c.via[1] : c.y1;
     const x = sx(p, c.x1);
     if (x - width / 2 < 0 || x + width / 2 > p.f.width) return;
-    // Just above the rail. A row of glyphs there lifts the words above the row; the edge of a
-    // frame, or another label, leaves them out.
-    const free = (at: number) =>
-      at >= 8 &&
-      at <= p.f.height &&
-      !touches(p, x - width / 2, at - 7, x + width / 2, at + 7) &&
-      !onFrameEdge(p, x - width / 2, at - 7, x + width / 2, at + 7);
-    const onRow = (at: number) => overRow(p, x - width / 2, at - 7, x + width / 2, at + 7);
-    const base = sy(p, rail) - 8;
-    const at = onRow(base) ? base - 14 : base;
-    const y = free(at) && !onRow(at) ? at : undefined;
+    const at: number[] = [];
+    if (own.bar !== null) {
+      const bandPx = (own.bar.y - own.y) * p.k;
+      if (bandPx >= 2 * half && width + 12 <= own.w * p.k) at.push(sy(p, own.y) + bandPx / 2);
+    }
+    at.push(sy(p, own.y) - half - 2);
+    const x0 = x - width / 2 - 3;
+    const x1 = x + width / 2 + 3;
+    const y = at.find(
+      (v) =>
+        v >= half + 1 &&
+        v <= p.f.height - half &&
+        !touches(p, x0, v - half, x1, v + half) &&
+        !crossesOthers(p, g, x0, v - half, x1, v + half),
+    );
     if (y === undefined) return;
-    halo(p, text, x, y, colors.text2);
-    p.labels.push(x - width / 2, y - 7, x + width / 2, y + 7);
+    plate(p, text, x, y, colors.text2, half);
+    p.labels.push(x0, y - half, x1, y + half);
   });
   ctx.textAlign = "left";
+}
+
+// ---------------------------------------------------------------------------------------------
+// The core band
+
+/** The blocks of the top group's switches, under the cables that reach it. */
+export function drawCoreBand(p: Pass): void {
+  if (p.f.index.physical == null) return;
+  const { ctx } = p;
+  const { layout, index, colors } = p.f;
+  ctx.beginPath();
+  let any = false;
+  for (const g of layout.roots) {
+    const band = coreBand(layout, index, g);
+    if (band === null || !seen(p, band)) continue;
+    for (const b of band.blocks) {
+      if (b.h * p.k < 12) continue;
+      roundedPath(ctx, sx(p, b.x), sy(p, b.y), b.w * p.k, b.h * p.k, Math.min(6, 0.9 * p.k));
+      any = true;
+    }
+  }
+  if (!any) return;
+  ctx.fillStyle = colors.frame;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = colors.frameBorder;
+  ctx.stroke();
+}
+
+/** The band's title and the name of each block, where the zoom leaves room for them above the glyphs. */
+export function drawCoreLabels(p: Pass): void {
+  if (p.f.index.physical == null) return;
+  const { ctx } = p;
+  const { layout, index, colors } = p.f;
+  ctx.font = `11px ${colors.mono}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (const g of layout.roots) {
+    const band = coreBand(layout, index, g);
+    if (band === null || !seen(p, band) || band.blocks.length === 0) continue;
+    const blockTop = sy(p, band.blocks[0].y);
+    const gap = blockTop - sy(p, band.y);
+    if (gap >= 14) {
+      const x = Math.max(6, sx(p, band.x) + 6);
+      const y = sy(p, band.y) + gap / 2;
+      const w = textWidth(p, band.title);
+      if (x + w <= p.f.width && y >= 7) {
+        plate(p, band.title, x, y, colors.text2);
+        p.labels.push(x - 3, y - 7, x + w + 3, y + 7);
+      }
+    }
+    // A block's name needs the room between its top and the glyph row.
+    if (blockTop + 16 > sy(p, band.rowY)) continue;
+    for (const b of band.blocks) {
+      const x = sx(p, b.x) + 8;
+      const y = sy(p, b.y) + 10;
+      const w = textWidth(p, b.label);
+      if (w > b.w * p.k - 12 || x + w > p.f.width || x < 0 || y < 7) continue;
+      ctx.fillStyle = colors.text3;
+      ctx.fillText(b.label, x, y);
+      p.labels.push(x - 3, y - 7, x + w + 3, y + 7);
+    }
+  }
 }
 
 /** The words of a node's links beside its cable, where the nodes are far enough apart to hold them. */
@@ -306,7 +383,7 @@ export function drawNodeLinkLabels(p: Pass): void {
     const x = sx(p, layout.portX[node]);
     const y = (sy(p, layout.portY[node]) + sy(p, layout.nodeY[node] - 0.5)) / 2;
     if (x < 0 || x > p.f.width || y < 0 || y > p.f.height) continue;
-    halo(p, label, x, y, colors.text3);
+    plate(p, label, x, y, colors.text3);
   }
   ctx.textAlign = "left";
 }

@@ -616,8 +616,17 @@ function gpuRange(list: number[]): string {
   if (sorted.length > 2 && consecutive) return `GPU${sorted[0]}-${sorted[sorted.length - 1]}`;
   return `GPU${sorted.join(",")}`;
 }
-/** A NIC's third line: ports down, or how it relates to the GPUs. */
-export function nicStatusLine(c: NicPart): string {
+/** " · shared by 2 nodes" for a card more than one node uses (the preset's `node_links.shared_by`). */
+export function sharedNote(shared: number | null | undefined): string {
+  return shared != null && shared > 1 ? `shared by ${shared} nodes` : "";
+}
+/** A NIC's third line: ports down, or how it relates to the GPUs; `shared` adds who else uses the card. */
+export function nicStatusLine(c: NicPart, shared?: number | null): string {
+  const base = nicRelationLine(c);
+  const note = sharedNote(shared);
+  return note === "" ? base : base === "" ? note : `${base} · ${note}`;
+}
+function nicRelationLine(c: NicPart): string {
   const down = c.ports.filter((p) => p.up === false).length;
   if (down > 0) return `${down} port${down > 1 ? "s" : ""} down`;
   // A node with no GPUs has no wiring to say: the NUMA domain it hangs off is the fact.
@@ -766,7 +775,7 @@ const NIC_GAP = 12;
 /** The leaf bar's own height. */
 const LEAF_BAR_H = 26;
 const LEAF_BAR_Y = 12;
-const LEAF_BAR_MIN_W = 360;
+const LEAF_BAR_MIN_W = 520;
 /** An Ethernet port ends in a small box of its own between the leaf bar and the chassis. */
 const ETH_BOX_W = 92;
 const ETH_BOX_H = 22;
@@ -859,7 +868,7 @@ interface Group {
 
 export function layoutNode(
   model: NodeModel,
-  opts?: { leafBar?: boolean; compact?: boolean },
+  opts?: { leafBar?: boolean; compact?: boolean; sharedBy?: number | null },
 ): NodeLayout {
   const K = opts?.compact === true ? TIGHT : FULL;
   const { gh: GH, nh: NH, pad: PAD, head: HEAD, memh: MEMH, gapNg: GAP_NG, bot: BOT } = K;
@@ -944,7 +953,7 @@ export function layoutNode(
     0,
   );
   const nicNeed = (c: NicPart) =>
-    Math.max(textBoxWidth(nicRateLine(c)), textBoxWidth(nicStatusLine(c)));
+    Math.max(textBoxWidth(nicRateLine(c)), textBoxWidth(nicStatusLine(c, opts?.sharedBy)));
   let whole = true;
   const nicWidth = (c: NicPart) => Math.max(whole ? nicNeed(c) : GW, c.ports.length * pitch + 8);
   /** The width of a group's GPU boxes side by side; a group without GPUs has none. */
@@ -1099,14 +1108,17 @@ export function layoutNode(
   }
   const gx = (i: number) => gpuBoxes[i].x + GW / 2;
 
-  // NVLink lanes under the GPU row
-  interface Lane {
+  // NVLinks under the GPU row: one arc per pair, from the bottom of one GPU to the bottom of the
+  // other. A longer link goes deeper, so the arcs nest; arcs of an equal span share a depth and
+  // cross once instead of running side by side. Each GPU spreads its ends, nearest partner
+  // innermost, so arcs that leave the same GPU never cross each other.
+  interface Arc {
     a: number;
     b: number;
     label: string;
     xa: number;
     xb: number;
-    lane: number;
+    level: number;
   }
   const partners = model.gpus.map(() => [] as number[]);
   for (const p of model.nvPairs) {
@@ -1120,34 +1132,25 @@ export function layoutNode(
     const k = list.indexOf(partner);
     return gpuBoxes[g].x + 30 + ((GW - 30 - 12) * (k + 1)) / (list.length + 1);
   };
-  const lanes: Lane[][] = [];
-  const pairs: Lane[] = model.nvPairs.map((p) => ({
+  const pairs: Arc[] = model.nvPairs.map((p) => ({
     a: p.a,
     b: p.b,
     label: p.label,
     xa: endX(p.a, p.b),
     xb: endX(p.b, p.a),
-    lane: 0,
+    level: 0,
   }));
-  [...pairs]
-    .sort((p, q) => p.b - p.a - (q.b - q.a) || p.a - q.a)
-    .forEach((p) => {
-      let l = 0;
-      for (; ; l += 1) {
-        const clash = (lanes[l] ?? []).some((o) => !(p.xb + 8 < o.xa || o.xb + 8 < p.xa));
-        if (!clash) break;
-      }
-      (lanes[l] = lanes[l] ?? []).push(p);
-      p.lane = l;
-    });
+  // The levels are the distinct spans present, shortest first.
+  const spans = [...new Set(pairs.map((p) => p.b - p.a))].sort((x, y) => x - y);
+  for (const p of pairs) p.level = spans.indexOf(p.b - p.a);
   const sameLabel = pairs.length > 0 && new Set(pairs.map((p) => p.label)).size === 1;
   const nvNote = sameLabel ? `${pairs[0].label} between every pair` : null;
   const showLabels = pairs.length > 0 && !sameLabel;
-  const LANE0 = K.lane0[showLabels ? 0 : 1];
-  const LANEH = K.laneh[showLabels ? 0 : 1];
+  const ARC0 = K.lane0[showLabels ? 0 : 1];
+  const ARCH = K.laneh[showLabels ? 0 : 1];
   let nvH = 0;
   if (pairs.length > 0) {
-    nvH = LANE0 + (lanes.length - 1) * LANEH + K.nvTail + (nvNote !== null ? K.nvNote : 0);
+    nvH = ARC0 + (spans.length - 1) * ARCH + K.nvTail + (nvNote !== null ? K.nvNote : 0);
   }
   if (model.nvswitch !== null) nvH = K.nvSwitchH;
 
@@ -1341,17 +1344,16 @@ export function layoutNode(
   }
   for (const p of pairs) {
     const y0 = gpuY + GH;
-    const d = LANE0 + p.lane * LANEH;
-    const r = 9;
-    const path =
-      `M${p.xa} ${y0}L${p.xa} ${y0 + d - r}Q${p.xa} ${y0 + d} ${p.xa + r} ${y0 + d}` +
-      `L${p.xb - r} ${y0 + d}Q${p.xb} ${y0 + d} ${p.xb} ${y0 + d - r}L${p.xb} ${y0}`;
+    const depth = ARC0 + p.level * ARCH;
+    // A cubic that leaves and enters straight down and bottoms out `depth` below the GPUs.
+    const k = (depth * 4) / 3;
+    const path = `M${p.xa} ${y0}C${p.xa} ${y0 + k} ${p.xb} ${y0 + k} ${p.xb} ${y0}`;
     addLink({
       kind: "nvlink",
       path,
       ends: [`gpu${p.a}`, `gpu${p.b}`],
       label: p.label,
-      labelAt: showLabels ? { x: (p.xa + p.xb) / 2, y: y0 + d, boxed: true } : null,
+      labelAt: showLabels ? { x: (p.xa + p.xb) / 2, y: y0 + depth, boxed: true } : null,
     });
   }
 
@@ -1372,6 +1374,9 @@ export function layoutNode(
         // The node level labels each cable with its own rate and layer.
         const rate = port !== undefined ? formatRate(port.rateMbps) : "";
         label = `${rate} ${layerName(port?.layer ?? null)}`.trim();
+        // A card several nodes use says so on its cable too (the Ethernet box has no such note).
+        const shared = layer === "eth" ? "" : sharedNote(opts?.sharedBy);
+        if (shared !== "") label = `${label} · ${shared}`;
       } else if (label !== "") named = true;
       // The node level draws an Ethernet port to a small Ethernet box of its own, never to the leaf.
       const y1 = !bars ? CT - 14 : layer === "eth" ? K.ethY + ETH_BOX_H : barBottom;

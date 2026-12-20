@@ -1,10 +1,12 @@
 // Text on the map: group names, leaf names, plane names and the ring's link count. Labels keep
 // clear of each other and are dropped where they do not fit.
 
+import { countOf } from "@/lib/plural";
 import {
   FRAME_LABEL_PX,
   groupSel,
   halo,
+  plate,
   seen,
   sx,
   sy,
@@ -35,7 +37,7 @@ export function tileCount(p: Pass, group: number): string {
   const total = p.f.index.groups[group].count;
   const states = p.f.states;
   if (states === null || states.counts[group * BUCKET_COUNT + UNKNOWN_BUCKET] === total) {
-    return `${total.toLocaleString("en-US")} nodes`;
+    return countOf(total, "node");
   }
   return `${states.counts[group * BUCKET_COUNT].toLocaleString("en-US")} idle`;
 }
@@ -111,12 +113,12 @@ export function drawGroupLabels(p: Pass): void {
         (s) => textWidth(p, s) <= room,
       );
       if (g.h * p.k < HEADER_MIN_PX || title === null) continue;
-      halo(p, title, sx(p, g.x) + 6, sy(p, g.y) + 12, hot);
+      plate(p, title, sx(p, g.x) + 6, sy(p, g.y) + 12, hot);
       if (g.h * p.k >= 40) {
         // "39 idle" where it fits, else the bare number: every tile keeps its count.
         const short = count.split(" ")[0];
         const line = textWidth(p, count) <= room ? count : textWidth(p, short) <= room ? short : "";
-        if (line) halo(p, line, sx(p, g.x) + 6, sy(p, g.y) + 12 + LINE_PX, colors.text3);
+        if (line) plate(p, line, sx(p, g.x) + 6, sy(p, g.y) + 12 + LINE_PX, colors.text3);
       }
     }
     return;
@@ -150,6 +152,8 @@ export function drawGroupLabels(p: Pass): void {
     if (id === null) continue;
     const width = textWidth(p, id);
     let y = sy(p, g.y) - 8;
+    // A name drawn over its group's switch bar keeps the bar: only a halo, no plate.
+    let plated = true;
     if (g.bar) {
       if (g.h * p.k < HEADER_MIN_PX) continue;
       // Centred on the bar, but never so high that the text pokes through the frame's top edge.
@@ -161,9 +165,12 @@ export function drawGroupLabels(p: Pass): void {
       } else {
         const overBar = width > sx(p, g.bar.x) - left - 6;
         if (overBar && touchesLabel(p, left, y - 7, left + width, y + 7)) continue;
+        plated = !overBar;
       }
     }
-    halo(p, id, left, y, groupSel(p, p.sc.groups[i]) === 2 ? colors.text : colors.text2);
+    const nameColor = groupSel(p, p.sc.groups[i]) === 2 ? colors.text : colors.text2;
+    if (plated) plate(p, id, left, y, nameColor);
+    else halo(p, id, left, y, nameColor);
     p.labels.push(left, y - 7, left + width, y + 7);
   }
 }
@@ -201,8 +208,31 @@ export function drawLeafLabels(p: Pass): void {
     const x = sx(p, group.bar.x) + 1;
     const y = sy(p, group.bar.y) - 8;
     if (touchesLabel(p, x, y - 7, x + width, y + 7)) continue;
-    ctx.fillStyle = groupSel(p, g) === 2 ? colors.text : colors.text3;
-    ctx.fillText(id, x, y);
+    // On a plate: the fan and the uplink rail run behind the name and stop at it.
+    plate(p, id, x, y, groupSel(p, g) === 2 ? colors.text : colors.text3);
+    p.labels.push(x - 3, y - 7, x + width + 3, y + 7);
+  }
+}
+
+/** The headings of the blocks a group's kids are sorted into by documented kind ("GPU island · 7"). */
+export function drawSectionLabels(p: Pass): void {
+  const { sections } = p.f.layout;
+  if (sections.length === 0) return;
+  const { ctx } = p;
+  const { colors } = p.f;
+  ctx.font = `${FRAME_LABEL_PX}px ${colors.mono}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (const s of sections) {
+    if (!seen(p, s)) continue;
+    const px = s.h * p.k;
+    if (px < 14) continue;
+    const x = sx(p, s.x);
+    const y = sy(p, s.y) + Math.min(px, 20) / 2 - 2;
+    const width = textWidth(p, s.label);
+    if (x + width < 0 || x > p.f.width || y < 8 || y > p.f.height) continue;
+    plate(p, s.label, x, y, colors.text2);
+    p.labels.push(x - 3, y - 7, x + width + 3, y + 7);
   }
 }
 

@@ -146,6 +146,48 @@ export function textWidth(p: Pass, text: string): number {
 }
 
 /**
+ * The colour under a pixel: a frame's fill inside a frame (or a tile at machine level), the
+ * canvas's own colour elsewhere. A plate in it hides what runs behind a label without showing.
+ */
+export function backdropAt(p: Pass, x: number, y: number): string {
+  const { layout } = p.f;
+  const inside = (g: Rect) =>
+    x >= sx(p, g.x) && x <= sx(p, g.x + g.w) && y >= sy(p, g.y) && y <= sy(p, g.y + g.h);
+  if (p.lod === "machine" && layout.tiles.length > 0) {
+    for (const t of layout.tiles)
+      if (layout.groups[t].placed && inside(layout.groups[t])) return p.f.colors.frame;
+    return p.f.colors.bg;
+  }
+  for (let i = 0; i < p.groupCount; i++) {
+    const g = layout.groups[p.sc.groups[i]];
+    if (g.framed && inside(g)) return p.f.colors.frame;
+  }
+  return p.f.colors.bg;
+}
+
+/**
+ * Text on an opaque plate: what runs behind a label (uplink lines, fans, rails, frame edges) stops
+ * at the plate, so the words always read. `half` is half the plate's height in pixels; the plate
+ * follows the context's `textAlign` and the text's own width.
+ */
+export function plate(
+  p: Pass,
+  text: string,
+  x: number,
+  y: number,
+  color = p.f.colors.text2,
+  half = 7,
+): void {
+  const { ctx } = p;
+  const w = ctx.measureText(text).width;
+  const left = ctx.textAlign === "center" ? x - w / 2 : ctx.textAlign === "right" ? x - w : x;
+  ctx.fillStyle = backdropAt(p, x, y);
+  ctx.fillRect(left - 3, y - half, w + 6, 2 * half);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+/**
  * The row of switch glyphs of a group when this frame draws it: the preset documents the group's
  * switches, the level draws the group's own switch (a tile at machine level has none) and the
  * glyphs have room at this zoom. Null draws the plain bar.

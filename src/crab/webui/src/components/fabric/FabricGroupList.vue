@@ -2,6 +2,7 @@
 // The keyboard and screen reader twin of the fabric map: the groups as a tree with their node
 // counts. Arrow keys move and open, Space toggles a group's selection, Enter zooms the map to
 // it; a click on a row toggles it and a click on its caret opens or closes it. It never changes the selection itself: it asks the map (toggle, zoom), so both stay in step.
+import { countOf } from "@/lib/plural";
 import { computed, nextTick, ref } from "vue";
 import {
   BUCKET_COUNT,
@@ -46,7 +47,7 @@ function nameOf(group: number): string {
 /** The row's tooltip: the raw switch id and the size of the group. */
 function titleOf(group: number): string {
   const g = props.index.groups[group];
-  return `${g.id} · ${g.count.toLocaleString("en-US")} nodes`;
+  return `${g.id} · ${countOf(g.count, "node")}`;
 }
 
 /**
@@ -57,7 +58,7 @@ function titleOf(group: number): string {
 function figure(group: number): string {
   void props.version;
   const g = props.index.groups[group];
-  if (props.states === null) return `${g.count.toLocaleString("en-US")} nodes`;
+  if (props.states === null) return countOf(g.count, "node");
   const counts = props.states.counts;
   if (props.partial) {
     const known = g.count - counts[group * BUCKET_COUNT + UNKNOWN_BUCKET];

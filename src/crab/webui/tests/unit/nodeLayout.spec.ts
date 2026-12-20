@@ -326,3 +326,97 @@ describe("the boxes use the room they have (the drawer is 1000 units wide)", () 
     });
   }
 });
+
+describe("the NVLink mesh of a direct-linked node", () => {
+  /** The apex depth and end points of an arc path `M xa y0 C xa y1 xb y1 xb y0`. */
+  function arcOf(path: string) {
+    const m = /^M([\d.]+) ([\d.]+)C([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)$/.exec(
+      path,
+    );
+    if (m === null) return null;
+    const [xa, y0, , y1, , , xb] = m.slice(1).map(Number);
+    return { xa, xb, y0, apex: y0 + 0.75 * (y1 - y0) };
+  }
+
+  function meshOf(gpus: number, keep: (a: number, b: number) => boolean) {
+    const base = buildNodeModel(LIVE);
+    const model = {
+      ...base,
+      gpus: base.gpus.slice(0, gpus),
+      nvPairs: base.nvPairs.filter((p) => p.a < gpus && p.b < gpus && keep(p.a, p.b)),
+    };
+    const layout = layoutNode(model);
+    return { model, layout, nv: layout.links.filter((l) => l.kind === "nvlink") };
+  }
+
+  it.each([
+    ["2 GPUs", 2, () => true, 1],
+    ["4 GPUs, every pair", 4, () => true, 6],
+    ["4 GPUs, a ring of four", 4, (a: number, b: number) => b - a === 1 || (a === 0 && b === 3), 4],
+  ])("%s: one distinct arc per pair, ends spread on each GPU", (_n, gpus, keep, pairs) => {
+    const { nv } = meshOf(gpus, keep);
+    expect(nv).toHaveLength(pairs);
+    expect(new Set(nv.map((l) => l.path)).size).toBe(pairs);
+    const arcs = nv.map((l) => arcOf(l.path));
+    expect(arcs.every((a) => a !== null)).toBe(true);
+    // Two lines never leave a GPU from the same x, nor within 10 px of each other.
+    const ends = new Map<string, number[]>();
+    nv.forEach((l, i) => {
+      for (const [e, x] of [
+        [l.ends[0], arcs[i]!.xa],
+        [l.ends[1], arcs[i]!.xb],
+      ] as [string, number][]) {
+        ends.set(e, [...(ends.get(e) ?? []), x]);
+      }
+    });
+    for (const xs of ends.values()) {
+      const sorted = [...xs].sort((p, q) => p - q);
+      for (let i = 1; i < sorted.length; i += 1)
+        expect(sorted[i] - sorted[i - 1]).toBeGreaterThan(10);
+    }
+  });
+
+  it("a longer link goes deeper than a shorter one, so the arcs nest", () => {
+    const { nv } = meshOf(4, () => true);
+    const apex = (a: number, b: number) =>
+      arcOf(nv.find((l) => l.ends[0] === `gpu${a}` && l.ends[1] === `gpu${b}`)!.path)!.apex;
+    expect(apex(0, 2)).toBeGreaterThan(apex(0, 1) + 10);
+    expect(apex(0, 3)).toBeGreaterThan(apex(0, 2) + 10);
+    // Equal spans share a depth: the arcs of 0-2 and 1-3 cross once, they do not run side by side.
+    expect(apex(1, 3)).toBeCloseTo(apex(0, 2), 5);
+  });
+
+  it("says an equal link code once, and puts a label on every arc when the codes differ", () => {
+    const equal = meshOf(4, () => true);
+    expect(equal.layout.nvNote).toBe("NV4 between every pair");
+    expect(equal.nv.every((l) => l.labelAt === null)).toBe(true);
+
+    const base = buildNodeModel(LIVE);
+    const mixed = layoutNode({
+      ...base,
+      nvPairs: base.nvPairs.map((p, i) => (i === 0 ? { ...p, label: "NV2" } : p)),
+    });
+    const nv = mixed.links.filter((l) => l.kind === "nvlink");
+    expect(mixed.nvNote).toBeNull();
+    expect(nv.every((l) => l.labelAt !== null && l.labelAt.boxed)).toBe(true);
+    // Each label sits on the apex of its own arc, and no two label boxes (34 x 16) touch.
+    const boxes = nv.map((l) => ({
+      x: l.labelAt!.x - 17,
+      y: l.labelAt!.y - 8,
+      w: 34,
+      h: 16,
+      apex: arcOf(l.path)!.apex,
+    }));
+    for (const b of boxes) expect(b.y + 8).toBeCloseTo(b.apex, 5);
+    for (let i = 0; i < boxes.length; i += 1)
+      for (let j = i + 1; j < boxes.length; j += 1)
+        expect(boxesOverlap(boxes[i], boxes[j])).toBe(false);
+  });
+
+  it("the arcs and their labels stay inside the node's height", () => {
+    const { layout } = meshOf(4, () => true);
+    for (const l of layout.links.filter((x) => x.kind === "nvlink")) {
+      expect(arcOf(l.path)!.apex).toBeLessThan(layout.height);
+    }
+  });
+});

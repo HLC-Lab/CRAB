@@ -1,6 +1,7 @@
 // The words of the fabric map: the hover card, the one-line summary, the mapping from a fabric to
 // layout input, and the rows and keys of the group list (the map's keyboard twin).
 
+import { countOf } from "@/lib/plural";
 import type { Fabric } from "@/api/types";
 import {
   BUCKET_COUNT,
@@ -170,7 +171,9 @@ function describeGroup(
     kind: leaf ? "leaf" : "group",
     title,
     titleId: title !== g.id ? g.id : "",
-    subtitle: leaf ? "leaf switch" : `${levelNoun(index, g.level, hint)}, ${g.count} nodes`,
+    subtitle: leaf
+      ? "leaf switch"
+      : `${levelNoun(index, g.level, hint)}, ${countOf(g.count, "node")}`,
     rows,
     hosts: hostsOf(index, g.ranges, g.count),
   };

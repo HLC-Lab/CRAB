@@ -9,6 +9,7 @@
 //
 // `input` must be a stable object: the layout is rebuilt when it changes, which costs a few
 // hundred milliseconds at 50 000 nodes.
+import { countOf } from "@/lib/plural";
 import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import FabricHoverCard from "@/components/fabric/FabricHoverCard.vue";
 import FabricKey from "@/components/fabric/FabricKey.vue";
@@ -155,7 +156,7 @@ function build() {
       invalidate: () => painter.request(),
       select(change) {
         tick.value += 1;
-        announcement.value = `${change.selected} nodes selected`;
+        announcement.value = `${countOf(change.selected, "node")} selected`;
         emit("select", change);
       },
       hover(target) {

@@ -52,8 +52,13 @@ const props = defineProps<{
    * bar on top with one cable per NIC port, and the parts are also listed as text for screen readers.
    */
   inMap?: boolean;
-  /** The leaf's facts for the bar ("16 nodes · 4 × 200 Gb/s each · 32 × 400 Gb/s up"); empty when none. */
-  leafFacts?: string;
+  /**
+   * The leaf's facts for the bar ("16 nodes · 4 × 200 Gb/s each · 32 × 400 Gb/s up"), or a list of
+   * them longest first: the bar says the longest that fits. Empty when none.
+   */
+  leafFacts?: string | string[];
+  /** How many nodes use each NIC card (the preset's `node_links.shared_by`); said on the card and its cable. */
+  sharedBy?: number | null;
 }>();
 
 const emit = defineEmits<{ close: [] }>();
@@ -118,7 +123,11 @@ const model = computed(() =>
 );
 const layout = computed(() =>
   model.value !== null
-    ? layoutNode(model.value, { leafBar: props.inMap === true, compact: props.inMap === true })
+    ? layoutNode(model.value, {
+        leafBar: props.inMap === true,
+        compact: props.inMap === true,
+        sharedBy: props.sharedBy ?? null,
+      })
     : null,
 );
 const matrix = computed(() => (model.value !== null ? matrixView(model.value) : null));
@@ -138,6 +147,33 @@ watch(
 function plain(text: string): string {
   return text.replace(/`/g, "");
 }
+/** The note's first sentence, whole: the footer's one line never stops in the middle of one. */
+function firstSentence(text: string): string {
+  const m = /^.*?[.!?](?=\s|$)/s.exec(text);
+  return m === null ? text : m[0];
+}
+/** The footer's note: the first sentence of the first note. The rest is one tap away. */
+const footNote = computed(() =>
+  noteLines.value.length > 0 ? firstSentence(plain(noteLines.value[0])) : "",
+);
+/** Whether the footer hides words: another note, or the rest of the first one. */
+const noteHidden = computed(
+  () =>
+    noteLines.value.length > 1 ||
+    (noteLines.value.length === 1 && footNote.value !== plain(noteLines.value[0])),
+);
+/** The line is cut by the window's width: the expanded text is the way to read it whole. */
+const noteClipped = ref(false);
+const noteText = ref<HTMLElement | null>(null);
+function measureNote() {
+  const el = noteText.value;
+  noteClipped.value = el !== null && el.scrollWidth > el.clientWidth + 1;
+}
+onMounted(measureNote);
+onUpdated(measureNote);
+const moreLabel = computed(() =>
+  noteLines.value.length > 1 ? `+${noteLines.value.length - 1} more` : "full text",
+);
 const related = computed<Related>(() =>
   layout.value !== null
     ? relatedParts(layout.value, hovered.value)
@@ -236,7 +272,7 @@ function nicTitle(c: NicPart): string {
       `NIC${c.index} ${c.name} ${nicRateLine(c)}`,
       c.pci !== null ? `PCI ${c.pci}` : "PCI address unknown",
       c.numa !== null ? `NUMA ${c.numa}` : "NUMA unknown",
-      nicStatusLine(c),
+      nicStatusLine(c, props.sharedBy),
     ],
     c.source,
   );
@@ -254,8 +290,22 @@ function domainTitle(d: DomainPart): string {
   );
 }
 
+/** The leaf's facts, longest first. */
+const leafOptions = computed<string[]>(() => {
+  const f = props.leafFacts;
+  return (Array.isArray(f) ? f : f ? [f] : []).filter((t) => t !== "");
+});
+/** The longest of the leaf's facts that fits the bar beside its name; never cut with an ellipsis. */
+const leafBarFacts = computed(() => {
+  const bar = layout.value?.leafBar;
+  if (bar == null) return "";
+  const room = bar.leaf.w - 36 - (model.value?.leaf ?? "leaf switch").length * 8;
+  return leafOptions.value.find((t) => t.length * CHAR_PX <= room) ?? "";
+});
 const leafBarTitle = computed(() =>
-  [model.value?.leaf ?? "leaf switch", props.leafFacts ?? ""].filter((t) => t !== "").join(" · "),
+  [model.value?.leaf ?? "leaf switch", leafOptions.value[0] ?? ""]
+    .filter((t) => t !== "")
+    .join(" · "),
 );
 
 /** The node level's parts as plain lines, for a screen reader: one list in place of the picture. */
@@ -329,11 +379,7 @@ const readout = computed<[string, string, string]>(() => {
   const id = hovered.value;
   if (m === null) return ["", "", ""];
   if (id === null) {
-    return [
-      probeLine.value,
-      props.inMap && noteLines.value.length > 0 ? plain(noteLines.value[0]) : "",
-      "",
-    ];
+    return [probeLine.value, props.inMap ? footNote.value : "", ""];
   }
   if (id.startsWith("gpu")) {
     const g = m.gpus[Number(id.slice(3))];
@@ -354,7 +400,7 @@ const readout = computed<[string, string, string]>(() => {
       `NIC${c.index} ${c.name} · ${nicRateLine(c)}${c.pci !== null ? ` · ${c.pci}` : ""}`,
       label !== undefined && rowText(label) !== ""
         ? `topo -m: ${rowText(label)}`
-        : nicStatusLine(c),
+        : nicStatusLine(c, props.sharedBy),
       `source: ${c.source}`,
     ];
   }
@@ -384,6 +430,12 @@ const readout = computed<[string, string, string]>(() => {
 
 // SVG helpers
 
+/** The width of a socket header's plate: "socket 0", the CPU model and the core count, and a margin. */
+function socketPlateWidth(cores: number): number {
+  const cpu = model.value?.cpuModel ?? "";
+  const text = `${cpu}${cpu ? " · " : ""}${cores} cores`;
+  return Math.ceil(4 + 9 * 7.8 + 8 + text.length * CHAR_PX + 6);
+}
 function coreX(d: { grid: { x: number; size: number; cols: number } }, c: number): number {
   return d.grid.x + (c % d.grid.cols) * (d.grid.size + 3);
 }
@@ -538,6 +590,14 @@ const KEY_LABEL: Record<string, string> = {
 
         <!-- Socket headers, over the wires that run down to the domains -->
         <g v-for="s in layout.sockets" :key="`sock${s.id}`">
+          <!-- A plate in the chassis colour: a line that runs down through the header stops at it. -->
+          <rect
+            class="plate"
+            :x="s.x0 + 2"
+            :y="s.y + 2"
+            :width="socketPlateWidth(s.cores)"
+            height="18"
+          />
           <text class="t1 halo" :x="s.x0 + 4" :y="s.y + 15">socket {{ s.id }}</text>
           <text class="t3 halo" :x="s.x0 + 4 + 9 * 7.8 + 8" :y="s.y + 15">
             {{ model.cpuModel ?? "" }}{{ model.cpuModel ? " · " : "" }}{{ s.cores }} cores
@@ -686,20 +746,12 @@ const KEY_LABEL: Record<string, string> = {
             {{ model.leaf ?? "leaf switch" }}
           </text>
           <text
-            v-if="
-              leafFacts &&
-              layout.leafBar.leaf.w - 36 - (model.leaf ?? 'leaf switch').length * 8 >= 90
-            "
+            v-if="leafBarFacts !== ''"
             class="t3 tr"
             :x="layout.leafBar.leaf.x + layout.leafBar.leaf.w - 12"
             :y="layout.leafBar.leaf.y + 18"
           >
-            {{
-              fitText(
-                leafFacts,
-                layout.leafBar.leaf.w - 36 - (model.leaf ?? "leaf switch").length * 8,
-              )
-            }}
+            {{ leafBarFacts }}
           </text>
         </g>
         <g v-for="b in layout.leafBar?.ethernet ?? []" :key="b.id" class="ebox">
@@ -741,11 +793,11 @@ const KEY_LABEL: Record<string, string> = {
           <text v-if="n.w >= 124" class="t3 tr" :x="n.x + n.w - 12" :y="n.y + 24">
             {{ model.nics[n.index].name }}
           </text>
-          <text class="t2" :x="n.x + 12" :y="n.y + 44">
+          <text class="t2" :x="n.x + 12" :y="n.y + n.h - 27">
             {{ fitText(nicRateLine(model.nics[n.index]), n.w - 24) }}
           </text>
-          <text class="t3" :x="n.x + 12" :y="n.y + 62">
-            {{ fitText(nicStatusLine(model.nics[n.index]), n.w - 24) }}
+          <text class="t3" :x="n.x + 12" :y="n.y + n.h - 9">
+            {{ fitText(nicStatusLine(model.nics[n.index], sharedBy), n.w - 24) }}
           </text>
         </g>
 
@@ -803,17 +855,17 @@ const KEY_LABEL: Record<string, string> = {
           class="nv-read2"
           :title="inMap && hovered === null ? noteLines.map(plain).join('\n') : ''"
         >
-          <span class="nv-read2-t"
+          <span ref="noteText" class="nv-read2-t"
             >{{ readout[1] }}<template v-if="readout[2]"> · {{ readout[2] }}</template></span
           >
           <button
-            v-if="inMap && hovered === null && noteLines.length > 1"
+            v-if="inMap && hovered === null && noteLines.length > 0 && (noteHidden || noteClipped)"
             type="button"
             class="nv-more"
             :aria-expanded="notesOpen ? 'true' : 'false'"
             @click="notesOpen = !notesOpen"
           >
-            +{{ noteLines.length - 1 }} more
+            {{ moreLabel }}
           </button>
         </div>
       </div>
@@ -858,7 +910,7 @@ const KEY_LABEL: Record<string, string> = {
   gap: 12px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
-  white-space: nowrap;
+  flex-wrap: wrap;
 }
 .nv-title {
   font: 600 var(--t-lg) var(--sans);
@@ -866,8 +918,6 @@ const KEY_LABEL: Record<string, string> = {
 }
 .nv-counts {
   color: var(--text3);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .nv-sp {
   flex: 1;
@@ -907,8 +957,7 @@ const KEY_LABEL: Record<string, string> = {
   gap: 26px;
   padding: 8px 24px;
   color: var(--text2);
-  white-space: nowrap;
-  overflow: hidden;
+  flex-wrap: wrap;
 }
 .nv-state {
   display: flex;
@@ -988,7 +1037,7 @@ const KEY_LABEL: Record<string, string> = {
    Below 1280x800 the diagram keeps its size and the body scrolls. */
 .nv.inmap .nv-top {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
   padding: 8px 16px;
@@ -1022,8 +1071,7 @@ const KEY_LABEL: Record<string, string> = {
 }
 .nv.inmap .nv-job,
 .nv.inmap .nv-none {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
 }
 .nv.inmap .nv-sp {
   order: 3;
@@ -1066,11 +1114,6 @@ const KEY_LABEL: Record<string, string> = {
   border: 1px solid var(--border2);
   border-radius: 6px;
 }
-@media (max-width: 1279px) {
-  .nv.inmap .nv-top {
-    flex-wrap: wrap;
-  }
-}
 @media (min-width: 1280px) and (min-height: 800px) {
   .nv.inmap .nv-body {
     overflow: hidden;
@@ -1098,6 +1141,9 @@ const KEY_LABEL: Record<string, string> = {
   fill: var(--text3) !important;
 }
 /* Text that wires run across: a ring of the chassis colour keeps it readable. */
+.plate {
+  fill: var(--bg1);
+}
 .halo {
   paint-order: stroke;
   stroke: var(--bg1);
@@ -1282,6 +1328,15 @@ const KEY_LABEL: Record<string, string> = {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* In the map the note's first sentence wraps rather than stopping at an ellipsis. */
+.nv.inmap .nv-read > .nv-read2 {
+  overflow: visible;
+  white-space: normal;
+}
+.nv.inmap .nv-read2-t {
+  overflow: visible;
+  text-overflow: clip;
 }
 .nv-key {
   display: flex;

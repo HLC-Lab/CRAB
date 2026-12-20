@@ -4,6 +4,7 @@
 // list is the keyboard and screen reader twin of the map's colours. Hovering or focusing a job
 // lights its nodes on the map; a click selects them (shift adds, alt takes them out). The logic
 // of order, filters and search is in `lib/jobOverlay.ts`.
+import { countOf } from "@/lib/plural";
 import { computed, ref } from "vue";
 import {
   NO_RAIL_FILTERS,
@@ -64,7 +65,7 @@ const summary = computed(() => {
   if (m === null) return "";
   let busy = 0;
   for (const r of m.running) busy += r.nodes.length;
-  return `${m.running.length} running · ${m.pending.length} pending · ${busy.toLocaleString("en-US")} nodes busy`;
+  return `${m.running.length} running · ${m.pending.length} pending · ${countOf(busy, "node")} busy`;
 });
 
 const filtered = computed(() => {
@@ -189,7 +190,7 @@ function startText(job: PendingJob): string {
               :data-testid="`job-row-${p.job.id}`"
               :title="
                 p.expected.length > 0
-                  ? `${p.job.name}: Slurm plans ${p.expected.length} nodes for it (dashed on the map)`
+                  ? `${p.job.name}: Slurm plans ${countOf(p.expected.length, 'node')} for it (dashed on the map)`
                   : `${p.job.name}: no nodes planned yet`
               "
               @mouseenter="lightPending(p)"
