@@ -175,6 +175,54 @@ def handle_fabric(args):
         sys.exit(1)
 
 
+_JOBS_TABLE_ROWS = 40
+
+
+def _jobs_human(d):
+    """Print the short table of a `crab jobs` answer: running jobs, then pending ones."""
+    if "error" in d:
+        return
+    if d.get("available") is False:
+        print(f"queue unavailable: {d.get('note', 'n/a')}")
+        return
+    counts = d["counts"]
+    print(
+        f"running: {counts['running']}, pending: {counts['pending']}, "
+        f"nodes busy: {counts['nodes_busy']}"
+    )
+    if d["visibility"] == "own":
+        print("the site hides other users' jobs: own jobs only")
+    elif d["visibility"] == "mine":
+        print(f"jobs of {d['user']} only")
+    elif d["visibility"] == "unknown":
+        print("could not tell whether the site hides other users' jobs")
+    rows = d["running"] + d["pending"]
+    print(f"{'id':<16} {'user':<10} {'state':<8} {'nodes':>5}  {'left / start':<20} name")
+    for job in rows[:_JOBS_TABLE_ROWS]:
+        when = job["left"] if job["state"] == "RUNNING" else job["start"]
+        print(
+            f"{job['id']:<16} {job['user']:<10} {job['state']:<8} {job['node_count']:>5}  "
+            f"{when or '-':<20} {job['name']}"
+        )
+    if len(rows) > _JOBS_TABLE_ROWS:
+        print(f"{len(rows) - _JOBS_TABLE_ROWS} more")
+
+
+def handle_jobs(args):
+    import json
+
+    from crab.cli import contract
+
+    data = contract.gather_jobs(preset=args.preset, mine=args.mine)
+    if args.json:
+        print(json.dumps(data, separators=(",", ":")))
+    else:
+        _jobs_human(data)
+    if "error" in data:
+        print(f"crab: {data['error']}", file=sys.stderr)
+        sys.exit(1)
+
+
 def handle_status(args):
     from crab.cli import contract
 
@@ -449,6 +497,20 @@ def cli_router():
         help="Print only the node states (one sinfo call).",
     )
     _add_json_flag(parser_fabric).set_defaults(func=handle_fabric)
+
+    parser_jobs = subparsers.add_parser(
+        "jobs",
+        help="Show the cluster's running and pending jobs (one squeue call)",
+    )
+    parser_jobs.add_argument(
+        "-p", "--preset", default=None, help="Use this preset (a local preset has no queue)."
+    ).completer = _preset_completer
+    parser_jobs.add_argument(
+        "--mine",
+        action="store_true",
+        help="Show only your own jobs.",
+    )
+    _add_json_flag(parser_jobs).set_defaults(func=handle_jobs)
 
     parser_status = subparsers.add_parser(
         "status", help="Show the state of local-<n> and Slurm job ids"

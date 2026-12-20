@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from crab.core.allocation.hostlist import expand_hostlist
+from crab.core.allocation.queue import SQUEUE_FORMAT
 from crab.core.execution.scheduler.base import CancelResult, JobStatus, worker_command
 from crab.log import CrabLogger
 
@@ -302,6 +303,34 @@ class SlurmScheduler:
         """
         try:
             text = self._run(["sinfo", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"])
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return text if text.strip() else None
+
+    def queue_text(self, user: str | None = None) -> str | None:
+        """The running and pending jobs from one `squeue` call, or None when it fails.
+
+        The command is ``squeue -h -t R,PD -o %i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b`` (id,
+        user, name, state, node count, nodes, elapsed, limit, time left, reason, start time,
+        scheduled nodes, partition, GRES per node), plus ``-u <user>`` when `user` is given. An
+        empty queue prints nothing: that is ``""``, not a failure. A missing `squeue` or a
+        non-zero exit gives None.
+        """
+        command = ["squeue", "-h", "-t", "R,PD", "-o", SQUEUE_FORMAT]
+        if user is not None:
+            command += ["-u", user]
+        try:
+            return self._run(command)
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    def config_text(self) -> str | None:
+        """The output of `scontrol show config`, or None when it is unreadable or empty.
+
+        The queue reads its ``PrivateData`` line to learn whether other users' jobs are hidden.
+        """
+        try:
+            text = self._run(["scontrol", "show", "config"])
         except (OSError, subprocess.SubprocessError):
             return None
         return text if text.strip() else None

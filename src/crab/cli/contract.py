@@ -17,6 +17,7 @@ Every gatherer:
 from __future__ import annotations
 
 import csv
+import getpass
 import glob
 import importlib.util
 import json
@@ -41,6 +42,7 @@ from crab.core.allocation.fabric import (
 )
 from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
 from crab.core.allocation.node_facts import parse_sinfo_facts
+from crab.core.allocation.queue import parse_squeue, private_data_hides_jobs, queue_to_json
 from crab.core.allocation.topology import (
     TopologyFacts,
     facts_from_switch_map,
@@ -589,6 +591,68 @@ def gather_fabric(
         "schema": CONTRACT_SCHEMA,
         "scheduler": scheduler_name,
         "fabric": fabric_to_json(fabric),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# jobs (the cluster queue: one squeue, one scontrol show config)
+# --------------------------------------------------------------------------- #
+def _login_user() -> str:
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError):
+        return ""
+
+
+def _queue_visibility(scheduler: SlurmScheduler, mine: bool) -> str:
+    """What the queue call could see: "mine", "own" (site hides other users' jobs), "all", "unknown"."""
+    if mine:
+        return "mine"
+    config = scheduler.config_text()
+    hidden = private_data_hides_jobs(config) if config is not None else None
+    if hidden is None:
+        return "unknown"
+    return "own" if hidden else "all"
+
+
+def gather_jobs(
+    runner: CommandRunner | None = None,
+    preset: str | None = None,
+    crab_root: Path | None = None,
+    mine: bool = False,
+    user: str | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> dict[str, Any]:
+    """The cluster's running and pending jobs from one ``squeue`` call.
+
+    The answer is ``{"schema", "queue_version", "generated_at", "user", "visibility", "running",
+    "pending", "counts", "skipped"}``; see `crab.core.allocation.queue` for the job fields.
+    `user` is the current user (the login user by default): it marks the jobs that are `mine`,
+    and with `mine` it narrows the ``squeue`` call to that user (visibility ``"mine"``).
+    Otherwise one ``scontrol show config`` call tells whether the site hides other users' jobs
+    (``PrivateData`` lists `jobs`: visibility ``"own"``; unreadable: ``"unknown"``; else ``"all"``).
+
+    A missing or failing ``squeue`` gives ``available: false`` with a note, and a local preset
+    (no Slurm) ``available: false`` too, without running any command. A preset that is unknown
+    or does not parse gives ``{"schema", "error"}``.
+    """
+    if preset is not None:
+        try:
+            settings = _preset_settings(preset, Path(crab_root) if crab_root else _CRAB_ROOT)
+        except (KeyError, ValueError, OSError) as exc:
+            return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
+        if settings.scheduler == "local":
+            return _fabric_unavailable("local cluster: no queue")
+    current_user = user if user is not None else _login_user()
+    scheduler = _slurm_scheduler(runner)
+    text = scheduler.queue_text(current_user if mine else None)
+    if text is None:
+        return _fabric_unavailable("squeue is unavailable or failed.")
+    visibility = _queue_visibility(scheduler, mine)
+    queue = parse_squeue(text, current_user)
+    return {
+        "schema": CONTRACT_SCHEMA,
+        **queue_to_json(queue, current_user, visibility, _taken_at(now)),
     }
 
 

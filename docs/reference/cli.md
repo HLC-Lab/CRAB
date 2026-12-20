@@ -329,6 +329,78 @@ crab fabric -p PRESET --json
 crab fabric -p PRESET --state
 ```
 
+## `crab jobs`
+
+Shows the cluster's running and pending jobs, from one `squeue` call.
+
+```bash
+crab jobs [-p PRESET] [--mine] [--json]
+```
+
+| Flag | Meaning | Default |
+|------|---------|---------|
+| `-p`, `--preset` | Use this preset. A Slurm preset still asks Slurm. A local preset has no queue: the answer is `available: false`, and no command runs. A preset with an unset `<YOUR_...>` mark is refused, as in `crab run`. | none: ask Slurm |
+| `--mine` | Ask `squeue` for your own jobs only (`-u <your login name>`). | off: ask for every job the site shows you |
+| `--json` | Print compact JSON on one line instead of a table. | off |
+
+CRAB runs `squeue -h -t R,PD -o '%i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b'`: the id, user, name,
+state, node count, nodes, time used, time limit, time left, reason, start time, planned nodes,
+partition and GRES per node of every running and pending job. Without `--mine` it also reads
+`scontrol show config` once, to learn whether the site hides other users' jobs.
+
+- A site can set `PrivateData=jobs`: `squeue` then shows you only your own jobs, and the machine
+  looks emptier than it is. The answer says so in `visibility` instead of hiding it.
+- A job name that contains `|` cannot be split: Slurm does not escape it. CRAB skips that line and
+  counts it in `skipped`. A line with a bad node count or a state other than `RUNNING` or
+  `PENDING` is skipped the same way.
+- When `squeue` is missing or fails, the answer is `{"schema": 2, "available": false, "note": "..."}`.
+  An empty queue is not a failure: both lists are empty.
+- A preset that does not exist or does not parse is an error: the command exits 1, and `--json`
+  gives `{"schema": 2, "error": "..."}`.
+
+Without `--json` the answer is a line with the counts, a line about `visibility` when it is not
+`all`, then a table of the running jobs (largest first) and the pending ones: id, user, state,
+node count, the time left (running) or the start time (pending), and the name. The table has at
+most 40 rows; a last line says how many more there are.
+
+The JSON has the keys `schema`, `queue_version` (`1`; it changes on its own, not with `schema`),
+`generated_at` (UTC, such as `2026-01-01T00:00:00Z`), `user` (the login name `mine` compares
+with), `visibility`, `running`, `pending`, `counts` and `skipped`.
+
+| Key | Meaning |
+|-----|---------|
+| `visibility` | What the call could see: `"all"`, `"own"` (the site hides other users' jobs), `"mine"` (you passed `--mine`) or `"unknown"` (`scontrol show config` was unreadable or has no `PrivateData` line). |
+| `running` | The running jobs, the largest `node_count` first, then by id. |
+| `pending` | The pending jobs, by `start` (soonest first, jobs with no `start` last), then by id. |
+| `counts` | `running` and `pending` (the list lengths) and `nodes_busy` (the number of distinct hosts the running jobs hold; a job with an unreadable host list adds none). |
+| `skipped` | How many lines CRAB could not read. |
+
+Each job has:
+
+| Field | Meaning |
+|-------|---------|
+| `id` | The job id as Slurm prints it, a string: an array task is `1000001_7`, a pending array is `1000001_[1-9]`. |
+| `user` | The user who owns the job. |
+| `name` | The job name. Jobs that CRAB submits are named `crab_<info>`. |
+| `state` | `"RUNNING"` or `"PENDING"`. |
+| `nodes` | The hosts of a running job, as one compressed host list such as `node[0001-0004]`, as printed. Empty text for a pending job. |
+| `node_count` | The number of nodes the job holds or asks for. |
+| `elapsed`, `limit`, `left` | Time used, time limit and time left, as Slurm prints them (`1:02:03`, `1-00:00:00`). `null` when Slurm prints nothing for them: a pending job has no `left`. |
+| `reason` | Why the job waits (`Resources`, `Priority`, ...), or `None` for a running job. |
+| `start` | The start time (a running job's real one, a pending job's estimate) as ISO 8601 in the cluster's local time, such as `2026-01-01T10:00:00`. `null` when Slurm has no start time. |
+| `expected_nodes` | The hosts Slurm plans to give a pending job, as a host list. Empty text when it has not planned any. |
+| `partition` | The partition. |
+| `gres` | GRES per node, such as `gres/gpu:4`. `null` when there is none. |
+| `mine` | `true` when `user` is the login name that ran the command. |
+| `crab` | `true` when `name` starts with `crab_`. |
+
+A reader ignores keys it does not know: `queue_version` stays `1` when a key is added.
+
+```bash
+crab jobs
+crab jobs -p PRESET --mine --json
+```
+
 ## `crab status`
 
 Shows the state of jobs by id.

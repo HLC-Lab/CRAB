@@ -1,0 +1,204 @@
+"""The cluster's job queue: `squeue` text in, running and pending jobs out.
+
+Pure logic with no Slurm call, so tests need no cluster. The text is what
+``squeue -h -t R,PD -o SQUEUE_FORMAT`` prints, one job per line, fields split on ``|``. Slurm cannot
+escape a ``|`` in a job name: such a line has the wrong number of fields and is skipped and counted
+in `Queue.skipped`.
+
+A running job keeps the hostlist exactly as printed (compressed). A pending job has no `nodes`;
+when Slurm has planned it, `expected_nodes` holds the hosts it expects to use. Times stay as
+Slurm prints them (`1:02:03`, `1-00:00:00`); `start` is ISO 8601 in the cluster's local time, or
+None when Slurm has no start time yet.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from typing import Any
+
+from crab.core.allocation.hostlist import expand_hostlist
+
+QUEUE_VERSION = 1
+
+# id, user, name, state, node count, nodes, elapsed, limit, time left, reason, start time,
+# scheduled nodes, partition, GRES per node.
+SQUEUE_FORMAT = "%i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b"
+_FIELDS = 14
+
+# squeue prints these where a value is missing or does not apply.
+_BLANK = frozenset({"", "N/A", "(null)", "INVALID"})
+_CRAB_PREFIX = "crab_"
+_ID = re.compile(r"^(\d+)(.*)$")
+_PRIVATE_DATA = re.compile(r"^\s*PrivateData\s*=\s*(.*?)\s*$", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class QueueJob:
+    """One queued job.
+
+    `nodes` is empty for a pending job; `expected_nodes` is empty when Slurm has not planned one.
+    `elapsed`, `limit`, `left`, `start` and `gres` are None when squeue printed nothing for them.
+    `mine` is true for the current user's jobs, `crab` for a job CRAB submitted (`crab_` name).
+    """
+
+    id: str
+    user: str
+    name: str
+    state: str
+    nodes: str
+    node_count: int
+    elapsed: str | None
+    limit: str | None
+    left: str | None
+    reason: str
+    start: str | None
+    expected_nodes: str
+    partition: str
+    gres: str | None
+    mine: bool
+    crab: bool
+
+
+@dataclass(frozen=True)
+class Queue:
+    """The jobs of one `squeue` call: running by size (largest first), pending by start, then id."""
+
+    running: tuple[QueueJob, ...]
+    pending: tuple[QueueJob, ...]
+    skipped: int
+
+
+def _nodes(raw: str) -> str:
+    return "" if raw in _BLANK else raw
+
+
+def _text(raw: str) -> str | None:
+    return None if raw in _BLANK else raw
+
+
+def _start(raw: str) -> str | None:
+    """The start time as ISO 8601 text, or None when it is blank or not a time."""
+    if raw in _BLANK:
+        return None
+    try:
+        return datetime.fromisoformat(raw).isoformat(timespec="seconds")
+    except ValueError:
+        return None
+
+
+def _job_from_line(line: str, user: str) -> QueueJob | None:
+    parts = [part.strip() for part in line.split("|")]
+    if len(parts) != _FIELDS:
+        return None
+    (job_id, owner, name, state, count, nodes, elapsed, limit, left, reason) = parts[:10]
+    (start, expected, partition, gres) = parts[10:]
+    if not job_id or state not in ("RUNNING", "PENDING"):
+        return None
+    try:
+        node_count = int(count)
+    except ValueError:
+        return None
+    return QueueJob(
+        id=job_id,
+        user=owner,
+        name=name,
+        state=state,
+        nodes=_nodes(nodes),
+        node_count=node_count,
+        elapsed=_text(elapsed),
+        limit=_text(limit),
+        left=_text(left),
+        reason=reason,
+        start=_start(start),
+        expected_nodes=_nodes(expected),
+        partition=partition,
+        gres=_text(gres),
+        mine=owner == user,
+        crab=name.startswith(_CRAB_PREFIX),
+    )
+
+
+def _id_key(job_id: str) -> tuple[int, str]:
+    """Order ids by their number, then by the array part: `7_9` before `7_10`."""
+    match = _ID.match(job_id)
+    if match is None:
+        return (0, job_id)
+    rest = match.group(2)
+    digits = re.search(r"\d+", rest)
+    return (int(match.group(1)), f"{int(digits.group()):012d}{rest}" if digits else rest)
+
+
+def parse_squeue(text: str, user: str) -> Queue:
+    """Parse squeue text into running and pending jobs.
+
+    Args:
+        text: the output of ``squeue -h -t R,PD -o SQUEUE_FORMAT``.
+        user: the current user, for `QueueJob.mine`.
+
+    A line with the wrong field count, a bad node count or a state other than RUNNING or PENDING
+    is skipped and counted; a blank line is ignored.
+    """
+    running: list[QueueJob] = []
+    pending: list[QueueJob] = []
+    skipped = 0
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        job = _job_from_line(line, user)
+        if job is None:
+            skipped += 1
+        elif job.state == "RUNNING":
+            running.append(job)
+        else:
+            pending.append(job)
+    running.sort(key=lambda job: (-job.node_count, _id_key(job.id)))
+    pending.sort(key=lambda job: (job.start is None, job.start or "", _id_key(job.id)))
+    return Queue(tuple(running), tuple(pending), skipped)
+
+
+def private_data_hides_jobs(config_text: str) -> bool | None:
+    """Whether ``PrivateData`` in ``scontrol show config`` hides other users' jobs.
+
+    True when the value lists `jobs` (or `all`), False when it does not, None when the text has
+    no ``PrivateData`` line.
+    """
+    match = _PRIVATE_DATA.search(config_text)
+    if match is None:
+        return None
+    values = {value.strip().lower() for value in match.group(1).split(",")}
+    return "jobs" in values or "all" in values
+
+
+def _busy_hosts(running: tuple[QueueJob, ...]) -> int:
+    """How many distinct hosts the running jobs hold; a job with an unreadable hostlist adds none."""
+    hosts: set[str] = set()
+    for job in running:
+        try:
+            hosts.update(expand_hostlist(job.nodes))
+        except ValueError:
+            continue
+    return len(hosts)
+
+
+def queue_to_json(queue: Queue, user: str, visibility: str, generated_at: str) -> dict[str, Any]:
+    """The queue payload `crab jobs --json` prints (without the contract `schema`).
+
+    `visibility` says what the call could see: ``"all"``, ``"own"`` (the site hides other users'
+    jobs), ``"mine"`` (only the user's jobs were asked for) or ``"unknown"``.
+    """
+    return {
+        "queue_version": QUEUE_VERSION,
+        "generated_at": generated_at,
+        "user": user,
+        "visibility": visibility,
+        "running": [asdict(job) for job in queue.running],
+        "pending": [asdict(job) for job in queue.pending],
+        "counts": {
+            "running": len(queue.running),
+            "pending": len(queue.pending),
+            "nodes_busy": _busy_hosts(queue.running),
+        },
+        "skipped": queue.skipped,
+    }

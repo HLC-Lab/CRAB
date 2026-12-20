@@ -16,6 +16,9 @@ None is named after a cluster. Each shape in `SHAPES` is a layout that exists:
 
 `preset_for(shape)` gives the preset keys a shape's layout hint needs.
 `topology_text(shape)` and `sinfo_text(shape, seed)` return what the two Slurm calls would print.
+`squeue_text(shape, seed)` returns what the queue call (`QUEUE_FORMAT`) would print for the same
+cluster state: running jobs only on hosts `sinfo_text` shows as allocated or mixed, pending jobs
+after them, from the users in `QUEUE_USERS` (the current user is `QUEUE_ME`).
 The state pattern is seeded: about 3 % of the hosts drained, 1 % down, the first cell (when the
 shape has cells) fully allocated, and the rest idle, mixed or allocated one leaf at a time.
 """
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from functools import cache
 
 from crab.core.allocation.hostlist import compress_hostlist
@@ -36,6 +40,23 @@ GPU_FEATURES = "gpu,a100"
 GPU_GRES = "gpu:a100:4(S:0-1)"
 BASE_STATES = ("idle", "mixed", "allocated")
 BASE_WEIGHTS = (4, 3, 3)
+
+QUEUE_FORMAT = "%i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b"
+QUEUE_ME = "alice"
+QUEUE_USERS = (QUEUE_ME, "bob", "carol", "dave", "erin", "frank")
+QUEUE_USER_WEIGHTS = (20, 30, 20, 15, 10, 5)
+QUEUE_NOW = datetime(2026, 1, 1, 0, 0, 0)  # the clock of the synthetic queue
+QUEUE_FIRST_JOB = 1_000_001
+_JOB_SIZES = (1, 2, 4, 8, 16, 32, 64, 128)
+_JOB_WEIGHTS = (30, 20, 15, 10, 8, 6, 3, 1)
+_PENDING_SIZES = (1, 2, 4, 8, 16, 32, 64, 128, 256)
+_PENDING_WEIGHTS = (20, 15, 15, 15, 12, 10, 8, 4, 1)
+_LIMITS_S = (3600, 4 * 3600, 12 * 3600, 24 * 3600, 48 * 3600)
+_APPS = ("lammps", "gromacs", "osu_bw", "hpl", "stream", "qe")
+_PLAIN_NAMES = ("train_model", "sim_run", "postproc", "mpi_bench", "analysis", "batch_01")
+_UNICODE_NAME = "simulación_α"
+_PENDING_REASONS = ("Resources", "Priority")
+_HELD_REASONS = ("Priority", "Dependency", "QOSMaxJobsPerUserLimit", "JobHeldUser")
 
 
 @dataclass(frozen=True)
@@ -264,3 +285,139 @@ def _switch_line(name: str, level: int, nodes: str, switches: str) -> str:
 def _sinfo_line(hosts: list[str], key: tuple[str, str, str, str]) -> str:
     features, gres, partition, state = key
     return f"{compress_hostlist(hosts)}|{features}|{gres}|{CPUS}|{MEMORY_MB}|{partition}|{state}"
+
+
+def squeue_text(shape: Shape, seed: int = 0) -> str:
+    """What `squeue -h -t R,PD -o QUEUE_FORMAT` prints for the shape, on the state of `sinfo_text`.
+
+    Running jobs take consecutive allocated or mixed hosts of one segment (so a big one spans
+    leaves and, on the first cell, two cells); no host holds two jobs. Pending jobs ask for hosts of
+    a segment: about half carry a start estimate and the hosts Slurm expects, a few only the
+    estimate, the rest neither. Some ids are array tasks, some names are `crab_<app>` or unicode.
+    Lines are shuffled, as `squeue` sorts by priority and not by state.
+    """
+    cells = _layout(shape)
+    state = _states(shape, cells, random.Random(seed))  # the same draws as sinfo_text
+    rng = random.Random(seed + 1)
+    by_segment: dict[Segment, list[str]] = {}
+    all_hosts: dict[Segment, list[str]] = {}
+    for cell in cells:
+        for leaf in cell.leaves:
+            for host in leaf.hosts:
+                all_hosts.setdefault(leaf.segment, []).append(host)
+                if state[host] in ("allocated", "mixed"):
+                    by_segment.setdefault(leaf.segment, []).append(host)
+
+    lines: list[str] = []
+    next_id = QUEUE_FIRST_JOB
+    first_cell = shape.cells[0].leaves * shape.cells[0].hosts_per_leaf if shape.cell_level else 0
+    for segment, busy in by_segment.items():
+        position = 0
+        while position < len(busy):
+            size = rng.choices(_JOB_SIZES, weights=_JOB_WEIGHTS)[0]
+            if first_cell and next_id == QUEUE_FIRST_JOB:
+                size = first_cell + 60  # a job across two cells
+            hosts = busy[position : position + size]
+            position += len(hosts)
+            lines.append(_running_line(rng, next_id, segment, hosts))
+            next_id += 1
+    pending = max(2, len(lines) // 6)
+    for _ in range(pending):
+        segment = rng.choice(list(all_hosts))
+        lines.append(_pending_line(rng, next_id, segment, all_hosts[segment]))
+        next_id += 1
+    rng.shuffle(lines)
+    return "\n".join(lines) + "\n"
+
+
+def _job_user_and_name(rng: random.Random, job_id: int) -> tuple[str, str]:
+    user = rng.choices(QUEUE_USERS, weights=QUEUE_USER_WEIGHTS)[0]
+    crab_share = 0.6 if user == QUEUE_ME else 0.05
+    if job_id == QUEUE_FIRST_JOB + 2:
+        return user, _UNICODE_NAME
+    if rng.random() < crab_share:
+        return user, f"crab_{rng.choice(_APPS)}"
+    return user, rng.choice(_PLAIN_NAMES)
+
+
+def _duration(seconds: int) -> str:
+    """Slurm's time print: `M:SS`, `H:MM:SS` or `D-HH:MM:SS`."""
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes, secs = divmod(rest, 60)
+    if days:
+        return f"{days}-{hours:02d}:{minutes:02d}:{secs:02d}"
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
+
+def _iso(moment: datetime) -> str:
+    return moment.isoformat(timespec="seconds")
+
+
+def _gres(segment: Segment) -> str:
+    return f"gres/gpu:{segment.gpus}" if segment.gpus else "N/A"
+
+
+def _running_line(rng: random.Random, number: int, segment: Segment, hosts: list[str]) -> str:
+    user, name = _job_user_and_name(rng, number)
+    job_id = f"{number}_{rng.randint(1, 9)}" if len(hosts) == 1 and rng.random() < 0.08 else number
+    elapsed = rng.randint(60, 20 * 3600)
+    limit = rng.choice([value for value in _LIMITS_S if value > elapsed + 300])
+    start = _iso(QUEUE_NOW - timedelta(seconds=elapsed))
+    fields = (
+        str(job_id),
+        user,
+        name,
+        "RUNNING",
+        str(len(hosts)),
+        compress_hostlist(hosts),
+        _duration(elapsed),
+        _duration(limit),
+        _duration(limit - elapsed),
+        "None",
+        start,
+        "(null)",
+        segment.partition,
+        _gres(segment),
+    )
+    return "|".join(fields)
+
+
+def _pending_line(rng: random.Random, number: int, segment: Segment, hosts: list[str]) -> str:
+    user, name = _job_user_and_name(rng, number)
+    size = min(rng.choices(_PENDING_SIZES, weights=_PENDING_WEIGHTS)[0], len(hosts))
+    job_id = f"{number}_[1-{rng.randint(2, 9)}]" if size == 1 and rng.random() < 0.15 else number
+    limit = rng.choice(_LIMITS_S)
+    roll = rng.random()
+    if roll < 0.45:
+        offset = rng.randint(0, len(hosts) - size)
+        expected = compress_hostlist(hosts[offset : offset + size])
+        start = _iso(QUEUE_NOW + timedelta(seconds=rng.randint(600, 36 * 3600)))
+        reason = rng.choice(_PENDING_REASONS)
+    elif roll < 0.55:
+        expected = ""
+        start = _iso(QUEUE_NOW + timedelta(seconds=rng.randint(600, 36 * 3600)))
+        reason = rng.choice(_PENDING_REASONS)
+    else:
+        expected = ""
+        start = "N/A"
+        reason = rng.choice(_HELD_REASONS)
+    fields = (
+        str(job_id),
+        user,
+        name,
+        "PENDING",
+        str(size),
+        "",
+        "0:00",
+        _duration(limit),
+        "INVALID",
+        reason,
+        start,
+        expected,
+        segment.partition,
+        _gres(segment),
+    )
+    return "|".join(fields)
