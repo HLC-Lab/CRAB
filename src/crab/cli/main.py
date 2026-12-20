@@ -369,9 +369,22 @@ def handle_cancel(args):
 
 
 def handle_logs(args):
+    import json
+
     from crab.cli import contract
 
-    if args.experiment:
+    if args.layout:
+        data = contract.gather_layout_record(args.data_dir)
+
+        def human(d):
+            if d["layout"] is not None:
+                print(json.dumps(d["layout"], indent=2))
+            elif d["note"]:
+                print(f"No layout record in this job: {d['note']}")
+            else:
+                print("No layout record in this job.")
+
+    elif args.experiment:
         data = contract.gather_experiment_logs(args.data_dir, args.experiment)
 
         def human(d):
@@ -670,10 +683,16 @@ def cli_router():
         "logs", help="Read a job's captured stdout/stderr from its data directory"
     )
     parser_logs.add_argument("--data-dir", required=True, help="Job's data directory.")
-    parser_logs.add_argument(
+    logs_mode = parser_logs.add_mutually_exclusive_group()
+    logs_mode.add_argument(
         "--experiment",
         default=None,
         help="Read this experiment's per-app error logs instead of the job's slurm logs.",
+    )
+    logs_mode.add_argument(
+        "--layout",
+        action="store_true",
+        help="Print the layout record saved in the job's crab_run.json instead of its logs.",
     )
     _add_json_flag(parser_logs).set_defaults(func=handle_logs)
 

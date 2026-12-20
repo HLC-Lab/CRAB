@@ -680,6 +680,78 @@ def test_gather_logs_caps_to_last_max_bytes(tmp_path: Path):
 
 
 # --------------------------------------------------------------------------- #
+# layout record (the `layout` of crab_run.json in a job's data_dir)
+# --------------------------------------------------------------------------- #
+_LAYOUT_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "crab_run_layout.json"
+
+
+def test_gather_layout_record_returns_the_saved_layout(tmp_path: Path):
+    saved = json.loads(_LAYOUT_FIXTURE.read_text())
+    (tmp_path / "crab_run.json").write_text(_LAYOUT_FIXTURE.read_text())
+
+    data = contract.gather_layout_record(tmp_path)
+
+    assert data["schema"] == contract.CONTRACT_SCHEMA
+    assert data["data_dir"] == str(tmp_path)
+    assert data["layout"] == saved["layout"]
+    assert data["note"] is None
+
+
+def test_gather_layout_record_without_a_file_is_null_without_a_note(tmp_path: Path):
+    data = contract.gather_layout_record(tmp_path)
+
+    assert data["layout"] is None
+    assert data["note"] is None
+
+
+def test_gather_layout_record_without_a_layout_key_is_null_without_a_note(tmp_path: Path):
+    (tmp_path / "crab_run.json").write_text(json.dumps({"crab_version": "1.8.0"}))
+
+    data = contract.gather_layout_record(tmp_path)
+
+    assert data["layout"] is None
+    assert data["note"] is None
+
+
+def test_gather_layout_record_malformed_json_gives_a_note(tmp_path: Path):
+    (tmp_path / "crab_run.json").write_text("{not json")
+
+    data = contract.gather_layout_record(tmp_path)
+
+    assert data["layout"] is None
+    assert "could not be read" in data["note"]
+
+
+def test_gather_layout_record_over_the_cap_gives_a_note(tmp_path: Path):
+    (tmp_path / "crab_run.json").write_text(json.dumps({"layout": {"met": True, "pad": "x" * 200}}))
+
+    data = contract.gather_layout_record(tmp_path, max_bytes=100)
+
+    assert data["layout"] is None
+    assert "over the 100 limit" in data["note"]
+
+
+def test_gather_layout_record_over_the_default_cap_gives_a_note(tmp_path: Path):
+    with open(tmp_path / "crab_run.json", "wb") as fh:
+        fh.truncate(4_000_001)  # sparse: no real disk use
+
+    data = contract.gather_layout_record(tmp_path)
+
+    assert data["layout"] is None
+    assert "over the 4000000 limit" in data["note"]
+
+
+def test_gather_layout_record_non_object_gives_a_note(tmp_path: Path):
+    (tmp_path / "crab_run.json").write_text("[1, 2]")
+    assert "not a JSON object" in contract.gather_layout_record(tmp_path)["note"]
+
+    (tmp_path / "crab_run.json").write_text(json.dumps({"layout": "oops"}))
+    data = contract.gather_layout_record(tmp_path)
+    assert data["layout"] is None
+    assert "not a JSON object" in data["note"]
+
+
+# --------------------------------------------------------------------------- #
 # experiment logs (error_app_<id>.log inside one experiment's directory,
 # written by ExperimentRunner.execute on a non-zero app exit — runner.py:344-350)
 # --------------------------------------------------------------------------- #

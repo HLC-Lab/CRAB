@@ -659,13 +659,14 @@ crab cancel local-3 --json
 Prints the end of a job's captured logs.
 
 ```bash
-crab logs --data-dir DIR [--experiment NAME] [--json]
+crab logs --data-dir DIR [--experiment NAME | --layout] [--json]
 ```
 
 | Flag | Meaning | Default |
 |------|---------|---------|
 | `--data-dir` | The job's data directory. Required. | none |
 | `--experiment` | Read this experiment's per-app error logs (`error_app_<i>.log`) instead of the job's Slurm logs. | the job's `slurm_output.log` and `slurm_error.log` |
+| `--layout` | Print the `layout` record saved in the job's `crab_run.json` (where each group's nodes landed) instead of the logs. Cannot be combined with `--experiment`. | the job's `slurm_output.log` and `slurm_error.log` |
 | `--json` | Print JSON instead of text. | off |
 
 Each file is cut to its last 200,000 bytes, and the text output marks a cut. A job log that is not
@@ -673,16 +674,23 @@ written yet is reported as such, not as an error. With `--experiment`, an experi
 `error_app_<i>.log` files prints that nothing failed, and a folder that does not exist under `DIR`
 is an error (exit 1).
 
+With `--layout`, a job folder with no `crab_run.json`, or a file with no `layout` in it (the job used
+no `layout` block), is a normal answer and exits 0. So does a file that is over 4,000,000 bytes, cannot
+be read or is not a JSON object: the record is reported as missing, with the reason. The text output is
+the record pretty-printed, or one line saying there is none.
+
 With `--json`:
 
 | Mode | Fields |
 |------|--------|
 | job logs | `data_dir`, and `stdout` and `stderr`, each with `path`, `exists`, `content` and `truncated`. |
 | `--experiment` | `data_dir` (the experiment's folder) and `files`, one entry per error log: `app_id`, `path`, `exists`, `content` and `truncated`. |
+| `--layout` | `data_dir`; `layout`, the record as the engine wrote it (`requested`, `groups`, `met`, `reasons`, `achieved`, `facts` and, for a random order, `seed`) or `null` when there is none; and `note`, `null` unless a `crab_run.json` exists but could not be used, then a sentence saying why. |
 
 ```bash
 crab logs --data-dir data/leonardo/interference_2026-06-09_14-30-05-123456
 crab logs --data-dir data/leonardo/interference_2026-06-09_14-30-05-123456 --experiment a2a_vs_g500
+crab logs --data-dir data/leonardo/interference_2026-06-09_14-30-05-123456 --layout --json
 ```
 
 See [Reading results](../using/results.md#read-from-the-command-line).

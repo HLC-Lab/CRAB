@@ -11,11 +11,15 @@ the parser here.
 
 from __future__ import annotations
 
+import json
 import sys
+from pathlib import Path
 
 import pytest
 
 from crab.cli import main
+
+LAYOUT_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "crab_run_layout.json"
 
 
 def _run_cli(monkeypatch: pytest.MonkeyPatch, argv: list[str], handler_name: str) -> object:
@@ -39,6 +43,105 @@ def test_logs_experiment_flag_parses(monkeypatch: pytest.MonkeyPatch):
     assert args.data_dir == "/tmp/job"
     assert args.experiment == "01_baseline"
     assert args.json is True
+
+
+def test_logs_layout_flag_parses(monkeypatch: pytest.MonkeyPatch):
+    args = _run_cli(
+        monkeypatch,
+        ["logs", "--data-dir", "/tmp/job", "--layout", "--json"],
+        "handle_logs",
+    )
+    assert args.layout is True
+    assert args.experiment is None
+    assert args.json is True
+
+
+def test_logs_layout_and_experiment_together_are_rejected(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["crab", "logs", "--data-dir", "/tmp/job", "--layout", "--experiment", "01_a"],
+    )
+    with pytest.raises(SystemExit) as exc:
+        main.cli_router()
+    assert exc.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+def _run_logs_layout(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    data_dir: Path,
+    *flags: str,
+) -> str:
+    monkeypatch.setattr(
+        sys, "argv", ["crab", "logs", "--data-dir", str(data_dir), "--layout", *flags]
+    )
+    main.cli_router()
+    return capsys.readouterr().out
+
+
+def test_logs_layout_json_prints_the_record(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+):
+    (tmp_path / "crab_run.json").write_text(LAYOUT_FIXTURE.read_text())
+
+    out = json.loads(_run_logs_layout(monkeypatch, capsys, tmp_path, "--json"))
+
+    assert out["layout"] == json.loads(LAYOUT_FIXTURE.read_text())["layout"]
+    assert out["note"] is None
+    assert out["data_dir"] == str(tmp_path)
+
+
+def test_logs_layout_json_without_a_file_exits_zero_with_null(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+):
+    out = json.loads(_run_logs_layout(monkeypatch, capsys, tmp_path, "--json"))
+
+    assert out["layout"] is None
+    assert out["note"] is None
+
+
+def test_logs_layout_json_malformed_file_exits_zero_with_a_note(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+):
+    (tmp_path / "crab_run.json").write_text("{not json")
+
+    out = json.loads(_run_logs_layout(monkeypatch, capsys, tmp_path, "--json"))
+
+    assert out["layout"] is None
+    assert "could not be read" in out["note"]
+
+
+def test_logs_layout_text_prints_the_record_pretty(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+):
+    (tmp_path / "crab_run.json").write_text(LAYOUT_FIXTURE.read_text())
+
+    out = _run_logs_layout(monkeypatch, capsys, tmp_path)
+
+    assert json.loads(out) == json.loads(LAYOUT_FIXTURE.read_text())["layout"]
+    assert out.startswith("{\n  ")
+
+
+def test_logs_layout_text_without_a_record_says_so(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+):
+    out = _run_logs_layout(monkeypatch, capsys, tmp_path)
+
+    assert out.strip() == "No layout record in this job."
+
+
+def test_logs_layout_text_with_a_note_prints_the_note(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+):
+    (tmp_path / "crab_run.json").write_text("{not json")
+
+    out = _run_logs_layout(monkeypatch, capsys, tmp_path)
+
+    assert out.startswith("No layout record in this job: crab_run.json could not be read")
 
 
 def test_run_only_flag_parses(monkeypatch: pytest.MonkeyPatch):

@@ -969,6 +969,54 @@ def gather_logs(data_dir: str | Path, max_bytes: int = _DEFAULT_LOG_MAX_BYTES) -
     }
 
 
+_RUN_RECORD_FILENAME = "crab_run.json"
+_RUN_RECORD_MAX_BYTES = 4_000_000
+
+
+def gather_layout_record(
+    data_dir: str | Path, max_bytes: int = _RUN_RECORD_MAX_BYTES
+) -> dict[str, Any]:
+    """Read the ``layout`` record the engine saved in a job's ``crab_run.json``.
+
+    ``layout`` is the record as written (``core/engine.py``'s ``_layout_record``), or None
+    when there is nothing to show. A job folder without the file, or a file without a
+    ``layout`` key, is normal (the job used no ``layout``) and gives ``note: None``. A file
+    that is too big, cannot be read or is not a JSON object gives ``layout: None`` and a
+    ``note`` saying why; none of these raises, so a caller can treat a missing placement as
+    an ordinary answer.
+    """
+    base = Path(data_dir)
+    path = base / _RUN_RECORD_FILENAME
+    result: dict[str, Any] = {
+        "schema": CONTRACT_SCHEMA,
+        "data_dir": str(base),
+        "layout": None,
+        "note": None,
+    }
+    if not path.is_file():
+        return result
+    try:
+        size = path.stat().st_size
+        if size > max_bytes:
+            result["note"] = f"{_RUN_RECORD_FILENAME} is {size} bytes, over the {max_bytes} limit"
+            return result
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        result["note"] = f"{_RUN_RECORD_FILENAME} could not be read: {exc}"
+        return result
+    if not isinstance(record, dict):
+        result["note"] = f"{_RUN_RECORD_FILENAME} is not a JSON object"
+        return result
+    layout = record.get("layout")
+    if layout is None:
+        return result
+    if not isinstance(layout, dict):
+        result["note"] = f"the layout in {_RUN_RECORD_FILENAME} is not a JSON object"
+        return result
+    result["layout"] = layout
+    return result
+
+
 def gather_experiment_logs(
     data_dir: str | Path, experiment_name: str, max_bytes: int = _DEFAULT_LOG_MAX_BYTES
 ) -> dict[str, Any]:
