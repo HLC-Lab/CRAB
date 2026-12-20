@@ -4,7 +4,21 @@
 // selection, and the group list in a side panel. The page owns no data of its own: the fabric,
 // the polled node states and the selection live in `stores/fabric.ts`; the logic of the controls
 // is in `lib/fabricFacets.ts`. The mode (State, Jobs, Traffic) lives in the URL as `?mode=`.
-import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+//
+// Jobs mode adds the queue (`stores/queue.ts`, polled only while the mode or the node view needs
+// it): the map colours the nodes by job, and the side panel is the jobs rail. The node interior
+// view opens from a node (double-click, or Enter on the hovered or only selected node) and lives
+// in the URL as `?node=HOST`: a drawer over the map, a full-screen sheet on a narrow window.
+import {
+  computed,
+  markRaw,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { useRoute, useRouter, type LocationQueryRaw } from "vue-router";
 import FabricFacets from "@/components/fabric/FabricFacets.vue";
 import FabricGroupList from "@/components/fabric/FabricGroupList.vue";
@@ -12,6 +26,8 @@ import FabricHostlistBox from "@/components/fabric/FabricHostlistBox.vue";
 import FabricMap from "@/components/fabric/FabricMap.vue";
 import FabricResultBar from "@/components/fabric/FabricResultBar.vue";
 import FabricTopBar from "@/components/fabric/FabricTopBar.vue";
+import JobsRail from "@/components/fabric/JobsRail.vue";
+import NodeView from "@/components/fabric/NodeView.vue";
 import {
   NO_FACETS,
   copyHostlist,
@@ -30,13 +46,26 @@ import {
   type FabricMode,
   type Facets,
 } from "@/lib/fabricFacets";
+import type { Overlay } from "@/lib/fabricDraw";
 import type { LayoutInput } from "@/lib/fabricLayout";
-import { layoutInputOf } from "@/lib/fabricMapCard";
+import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
+import type { HoverTarget } from "@/lib/fabricMapHit";
+import {
+  jobAtNode,
+  leafDominance,
+  selectJob,
+  type HoveredJob,
+  type RunningJob,
+} from "@/lib/jobOverlay";
+import type { NodeJobInfo } from "@/lib/nodeLayout";
+import type { SelectMode } from "@/lib/selection";
 import { useFabricStore } from "@/stores/fabric";
+import { useQueueStore } from "@/stores/queue";
 
 const route = useRoute();
 const router = useRouter();
 const store = useFabricStore();
+const queue = useQueueStore();
 
 const name = computed(() => String(route.params.name ?? ""));
 const mode = computed(() => modeFromQuery(route.query.mode));
@@ -147,8 +176,156 @@ async function copy() {
   copyTimer = setTimeout(() => (copyNote.value = ""), 2500);
 }
 
-// "/" jumps to the hostlist box, as in the keyboard rules of the picker.
+// Jobs on the map
+
+const jobsOn = computed(() => mode.value === "jobs");
+const dominance = computed(() =>
+  queue.model !== null && store.index !== null ? leafDominance(store.index, queue.model) : null,
+);
+/** What the map draws in Jobs mode; null in the other modes and until the queue has answered. */
+const overlay = computed<Overlay | null>(() => {
+  const model = queue.model;
+  const dom = dominance.value;
+  if (!jobsOn.value || model === null || dom === null) return null;
+  return markRaw({
+    colors: model.colors,
+    outline: model.outline,
+    expected: model.expected,
+    leafColor: dom.color,
+    leafShare: dom.share,
+    leafMine: dom.mine,
+    leafExpected: dom.expected,
+  });
+});
+
+// The job lit from the map's pointer, and the one lit from the rail's: the rail wins.
+const mapJob = shallowRef<RunningJob | null>(null);
+const railJob = shallowRef<HoveredJob | null>(null);
+const lit = computed<ArrayLike<number> | null>(
+  () => railJob.value?.nodes ?? mapJob.value?.nodes ?? null,
+);
+const activeJobId = computed(() => railJob.value?.id ?? mapJob.value?.job.id ?? null);
+
+/** The running job a hover target stands for: the job of a node, the main job of a leaf. */
+function jobOfTarget(target: HoverTarget | null): RunningJob | null {
+  const model = queue.model;
+  if (!jobsOn.value || model === null || target === null) return null;
+  if (target.kind === "node") return jobAtNode(model, target.node);
+  if (target.kind === "leaf") {
+    const at = dominance.value?.job[target.group] ?? -1;
+    return at >= 0 ? model.running[at] : null;
+  }
+  return null;
+}
+
+function onMapHover(target: HoverTarget | null) {
+  mapJob.value = jobOfTarget(target);
+}
+
+function onRailHover(job: HoveredJob | null) {
+  railJob.value = job;
+}
+
+function selectJobRow(job: RunningJob, mode: SelectMode) {
+  if (!store.selection) return;
+  selectJob(store.selection, job, mode);
+  store.selectionChanged();
+}
+
+function jobText(job: RunningJob): string {
+  return `${job.job.id} · ${job.job.mine ? "you" : job.job.user} · ${job.job.name}`;
+}
+
+/** The hover card's job rows. */
+function cardExtra(target: HoverTarget): CardRow[] {
+  const model = queue.model;
+  if (!jobsOn.value || model === null) return [];
+  if (target.kind === "node") {
+    const job = jobAtNode(model, target.node);
+    if (job !== null) {
+      return [
+        { label: "job", value: jobText(job) },
+        { label: "job size", value: `${job.job.node_count} nodes` },
+      ];
+    }
+    return [
+      {
+        label: "job",
+        value: model.expected[target.node] === 1 ? "planned for a pending job" : "none",
+      },
+    ];
+  }
+  const main = jobOfTarget(target);
+  return main !== null ? [{ label: "main job", value: jobText(main) }] : [];
+}
+
+// The node view
+
+const nodeHost = computed<string | null>(() => {
+  const raw = route.query.node;
+  const host = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof host !== "string" || host === "" || store.index === null) return null;
+  return store.index.indexOf.has(host) ? host : null;
+});
+
+const nodeJob = computed<NodeJobInfo | null>(() => {
+  const model = queue.model;
+  const host = nodeHost.value;
+  if (model === null || host === null || store.index === null) return null;
+  const at = store.index.indexOf.get(host);
+  const job = at === undefined ? null : jobAtNode(model, at);
+  if (job === null) return null;
+  return { id: job.job.id, name: job.job.name, user: job.job.user, timeLeft: job.job.left ?? null };
+});
+
+let returnFocus: HTMLElement | null = null;
+
+function withNode(query: Record<string, unknown>, host: string | null): LocationQueryRaw {
+  const next: Record<string, unknown> = { ...query };
+  if (host === null) delete next.node;
+  else next.node = host;
+  return next as LocationQueryRaw;
+}
+
+/** Open the interior of the node at this index of the fabric's node order. */
+function openNode(at: number) {
+  const host = store.index?.hosts[at];
+  if (host === undefined) return;
+  if (nodeHost.value === null && typeof document !== "undefined") {
+    returnFocus = document.activeElement as HTMLElement | null;
+  }
+  void router.replace({ query: withNode(route.query, host) });
+}
+
+function closeNode() {
+  void router.replace({ query: withNode(route.query, null) });
+  void nextTick(() => {
+    returnFocus?.focus?.({ preventScroll: true });
+    returnFocus = null;
+  });
+}
+
+// The queue is polled only while something shows it: Jobs mode, or an open node view.
+const queueActive = computed(() => hasFabric.value && (jobsOn.value || nodeHost.value !== null));
+
+function syncQueue() {
+  if (queueActive.value) queue.start(name.value);
+  else queue.stop();
+}
+
+watch(queueActive, syncQueue);
+watch(jobsOn, () => {
+  mapJob.value = null;
+  railJob.value = null;
+});
+
+// "/" jumps to the hostlist box, as in the keyboard rules of the picker; Esc closes the node view.
 function onKey(event: KeyboardEvent) {
+  if (event.key === "Escape" && nodeHost.value !== null) {
+    event.preventDefault?.();
+    closeNode();
+    return;
+  }
   if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
   const target = event.target as HTMLElement | null;
   if (target && /^(input|textarea|select)$/i.test(target.tagName)) return;
@@ -164,22 +341,27 @@ function start(remote: string) {
 
 onMounted(() => {
   start(name.value);
+  syncQueue();
   window.addEventListener("keydown", onKey);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKey);
   store.stopPolling();
+  queue.stop();
   if (copyTimer !== null) clearTimeout(copyTimer);
 });
 
 watch(name, (next) => {
-  if (next) start(next);
+  if (!next) return;
+  queue.stop();
+  start(next);
+  syncQueue();
 });
 
 const MODE_NOTE: Record<FabricMode, string> = {
   state: "",
-  jobs: "Jobs on the map come in the next step.",
+  jobs: "",
   traffic: "Traffic on the map comes in the next step.",
 };
 </script>
@@ -251,15 +433,65 @@ const MODE_NOTE: Record<FabricMode, string> = {
             :selection="store.selection"
             :version="store.version"
             :match="mask"
+            :overlay="overlay"
+            :lit="lit"
+            :card-extra="jobsOn ? cardExtra : null"
             @select="changed"
+            @hover="onMapHover"
+            @open-node="openNode"
           />
+          <aside
+            v-if="nodeHost"
+            class="fv-node"
+            role="dialog"
+            aria-label="Node details"
+            data-testid="fabric-node"
+          >
+            <NodeView
+              :remote="name"
+              :host="nodeHost"
+              :index="store.index"
+              :job="nodeJob"
+              @close="closeNode"
+            />
+          </aside>
         </div>
-        <aside v-if="panelOpen" id="fabric-panel" class="fv-panel" aria-label="Groups">
+        <aside
+          v-if="panelOpen"
+          id="fabric-panel"
+          class="fv-panel"
+          :class="{ jobs: jobsOn }"
+          :aria-label="jobsOn ? 'Jobs' : 'Groups'"
+        >
           <div class="fv-panel-body">
             <p v-if="MODE_NOTE[mode]" class="fv-soon" data-testid="fabric-mode-note">
               {{ MODE_NOTE[mode] }}
             </p>
+            <template v-if="jobsOn">
+              <JobsRail
+                :model="queue.model"
+                :banner="queue.banner"
+                :error="queue.error"
+                :unavailable="queue.unavailable"
+                :loading="queue.loading"
+                :active-id="activeJobId"
+                @hover="onRailHover"
+                @select="selectJobRow"
+              />
+              <details class="fv-groups">
+                <summary>Groups</summary>
+                <FabricGroupList
+                  :index="store.index"
+                  :states="states"
+                  :selection="store.selection"
+                  :version="store.version"
+                  @toggle="map?.toggleGroup($event)"
+                  @zoom="map?.zoomToGroup($event)"
+                />
+              </details>
+            </template>
             <FabricGroupList
+              v-else
               :index="store.index"
               :states="states"
               :selection="store.selection"
@@ -363,6 +595,44 @@ const MODE_NOTE: Record<FabricMode, string> = {
   flex-direction: column;
   padding: 10px;
   overflow-y: auto;
+}
+.fv-panel.jobs {
+  width: 410px;
+}
+.fv-groups {
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.fv-groups > summary {
+  margin-bottom: 8px;
+  font: var(--t-xs) var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text3);
+  cursor: pointer;
+}
+/* The node view: a drawer over the right side of the map; a full-screen sheet on a narrow window. */
+.fv-node {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 7;
+  width: min(920px, 92%);
+  background: var(--bg);
+  border-left: 1px solid var(--border2);
+  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.4);
+}
+@media (max-width: 899.98px) {
+  .fv-node {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    width: auto;
+    border-left: 0;
+    box-shadow: none;
+  }
 }
 .fv-soon {
   margin: 0 0 10px;

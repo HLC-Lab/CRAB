@@ -32,6 +32,8 @@ export interface FabColors {
   states: string[];
   /** Cable load, low to high. */
   ramp: string[];
+  /** The job palette, indexed by colour id: [0] is unused, 1..12 the hues, 13 "other". */
+  jobs: string[];
   mono: string;
 }
 
@@ -68,6 +70,22 @@ export const DEFAULT_COLORS: FabColors = {
     "#242840",
   ],
   ramp: ["#3b4a8a", "#4a78c9", "#4fc9c0", "#ecc94b", "#f56565"],
+  jobs: [
+    "",
+    "#4ea8ff",
+    "#ffb454",
+    "#7bd88f",
+    "#b794f6",
+    "#f2e05b",
+    "#4fd6d0",
+    "#ff8a5c",
+    "#e57fe0",
+    "#9ad04f",
+    "#c0a16b",
+    "#8aa0b8",
+    "#ff6f6f",
+    "#8790b4",
+  ],
   mono: 'ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace',
 };
 
@@ -110,6 +128,9 @@ export function readColors(get: (name: string) => string): FabColors {
     text3: pick("--text3", d.text3),
     states: STATE_TOKENS.map((name, i) => pick(`--fab-${name}`, d.states[i])),
     ramp: d.ramp.map((color, i) => pick(`--fab-load-${i}`, color)),
+    jobs: d.jobs.map((color, i) =>
+      i === 0 ? "" : pick(i === d.jobs.length - 1 ? "--fab-job-other" : `--fab-job-${i}`, color),
+    ),
     mono: pick("--mono", d.mono),
   };
 }
@@ -122,8 +143,39 @@ export interface Overlay {
   colors: Uint16Array;
   /** Nonzero draws a ring in the "mine" colour round the node. */
   outline?: Uint8Array;
-  /** CSS colour per id; ids past the end get a generated hue. */
+  /** CSS colour per id; without it the theme's job palette (`FabColors.jobs`) is used. */
   palette?: string[];
+  /**
+   * The hovered job: its nodes (1 = in the job) and the leaves it touches (per group index). The
+   * rest of the map is dimmed, and `curves` join the parts of a job that spans several groups.
+   */
+  highlight?: Highlight | null;
+  /** Per node: 1 on the planned nodes of pending jobs, drawn dashed. */
+  expected?: Uint8Array;
+  /**
+   * Per group index (leaves only): the colour id of the job that holds most of the leaf, the share
+   * of the leaf's nodes it holds, whether the leaf has nodes of your own jobs, and whether it has
+   * planned nodes of a pending job. Drawn where a node is too small to show by itself.
+   */
+  leafColor?: Uint16Array;
+  leafShare?: Float32Array;
+  leafMine?: Uint8Array;
+  leafExpected?: Uint8Array;
+}
+
+export interface Curve {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface Highlight {
+  nodes: Uint8Array;
+  /** Per group index: 1 on the leaves that hold a node of the job. */
+  leaves: Uint8Array;
+  /** World coordinates, from the biggest part of the job to each other part. */
+  curves: Curve[];
 }
 
 export interface CableLoad {

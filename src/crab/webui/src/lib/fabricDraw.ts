@@ -23,6 +23,13 @@ import {
 } from "@/lib/fabricDrawGroups";
 import { drawNodes } from "@/lib/fabricDrawNodes";
 import {
+  drawJobBands,
+  drawJobCurves,
+  drawJobLeaves,
+  drawJobMarks,
+  jobsOf,
+} from "@/lib/fabricDrawJobs";
+import {
   drawBox,
   drawGroupRings,
   drawHover,
@@ -102,14 +109,20 @@ export function drawFabric(ctx: Ctx, f: DrawFrame): void {
   drawLocalArcs(p);
   drawNodeCables(p);
   drawBars(p);
-  if (p.lod === "cell") drawLeafBands(p);
+  if (p.lod === "cell") {
+    if (jobsOf(p) !== null) drawJobBands(p);
+    else drawLeafBands(p);
+  }
   drawPorts(p);
   drawNodes(p);
+  drawJobLeaves(p);
 
   drawGroupRings(p);
   drawNodeRings(p);
   drawOutlines(p);
   drawHover(p);
+  drawJobMarks(p);
+  drawJobCurves(p);
 
   drawGroupLabels(p);
   drawLeafLabels(p);

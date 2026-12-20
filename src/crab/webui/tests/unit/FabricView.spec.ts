@@ -16,7 +16,7 @@ import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { FabricAnswer, FabricStateAnswer, RemoteListItem } from "@/api/types";
+import type { FabricAnswer, FabricStateAnswer, QueueAnswer, RemoteListItem } from "@/api/types";
 import { applyHostlistText } from "@/lib/fabricFacets";
 
 function fixture<T>(name: string): T {
@@ -32,6 +32,7 @@ const cells = {
   },
   state: fixture<FabricStateAnswer>("cells23.state.json"),
 };
+const cellsQueue = fixture<QueueAnswer>("cells23.queue.json");
 const lab = {
   fabric: {
     ...fixture<FabricAnswer>("lab4.json"),
@@ -45,6 +46,7 @@ const lab = {
 const fake = {
   fabric: vi.fn<(name: string, opts?: { refresh?: boolean }) => Promise<FabricAnswer>>(),
   fabricState: vi.fn<(name: string) => Promise<FabricStateAnswer>>(),
+  queue: vi.fn<(name: string) => Promise<QueueAnswer>>(),
 };
 (globalThis as Record<string, unknown>).__fabricFakeApi = { remotes: fake };
 
@@ -64,6 +66,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
   let RemotesView: Component;
   let useFabricStore: () => ReturnType<typeof import("@/stores/fabric").useFabricStore>;
   let useRemotesStore: () => ReturnType<typeof import("@/stores/remotes").useRemotesStore>;
+  let useQueueStore: () => ReturnType<typeof import("@/stores/queue").useQueueStore>;
 
   beforeAll(async () => {
     server = await createServer({
@@ -92,6 +95,8 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     useRemotesStore = (
       await load<{ useRemotesStore: typeof useRemotesStore }>("/src/stores/remotes.ts")
     ).useRemotesStore;
+    useQueueStore = (await load<{ useQueueStore: typeof useQueueStore }>("/src/stores/queue.ts"))
+      .useQueueStore;
   });
 
   afterAll(async () => {
@@ -116,6 +121,28 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     app.use(pinia);
     app.use(router);
     return { html: await renderToString(app), router };
+  }
+
+  /** The view's own top-level bindings (handlers, computeds), reached through `setup` in an app. */
+  async function pageBindings(component: Component, path: string, pinia: Pinia) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/remotes/:name/fabric", component }],
+    });
+    await router.push(path);
+    await router.isReady();
+    let bindings: any = null; // eslint-disable-line @typescript-eslint/no-explicit-any -- the compiled view's bindings
+    const setup = (component as unknown as { setup: (p: unknown, c: unknown) => unknown }).setup;
+    const app = createSSRApp({
+      setup() {
+        bindings = setup({}, { emit() {}, expose() {}, attrs: {}, slots: {} });
+        return () => null;
+      },
+    });
+    app.use(pinia);
+    app.use(router);
+    await renderToString(app);
+    return { router, bindings };
   }
 
   async function loaded(answer: typeof cells) {
@@ -213,16 +240,117 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(html).toContain('role="alert"');
   });
 
-  it("the mode comes from the URL: jobs shows its note in the side panel, and a reload keeps it", async () => {
+  it("the mode comes from the URL: jobs shows the rail, traffic its note, and a reload keeps it", async () => {
     const { pinia } = await loaded(cells);
     const jobs = await page(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
-    expect(jobs.html).toContain("Jobs on the map come in the next step.");
+    expect(jobs.html).toContain('data-testid="jobs-rail"');
+    expect(jobs.html).not.toContain("come in the next step");
     expect(jobs.html).toContain('id="fabric-panel"');
     const traffic = await page(FabricView, "/remotes/lab/fabric?mode=traffic", pinia);
     expect(traffic.html).toContain("Traffic on the map comes in the next step.");
+    expect(traffic.html).not.toContain('data-testid="jobs-rail"');
     // Switching the mode is a router replace: the URL gains `?mode=`, and loses it for State.
     await jobs.router.replace({ query: { mode: "traffic" } });
     expect(jobs.router.currentRoute.value.fullPath).toBe("/remotes/lab/fabric?mode=traffic");
+  });
+
+  it("jobs mode fills the rail from the queue store, and State mode has no rail", async () => {
+    const { pinia } = await loaded(cells);
+    fake.queue.mockResolvedValue(cellsQueue);
+    const queue = useQueueStore();
+    queue.start("lab");
+    await vi.waitFor(() => expect(queue.model).not.toBeNull());
+    queue.stop();
+    const jobs = await page(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
+    expect(jobs.html).toContain("264 running · 44 pending · 2,541 nodes busy");
+    expect(jobs.html).toContain('data-testid="job-row-1000001"');
+    const state = await page(FabricView, "/remotes/lab/fabric", pinia);
+    expect(state.html).not.toContain('data-testid="jobs-rail"');
+  });
+
+  it("a site that hides other users' jobs says so in the rail", async () => {
+    const { pinia } = await loaded(cells);
+    fake.queue.mockResolvedValue({ ...cellsQueue, visibility: "own" });
+    const queue = useQueueStore();
+    queue.start("lab");
+    await vi.waitFor(() => expect(queue.model).not.toBeNull());
+    queue.stop();
+    const jobs = await page(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
+    expect(jobs.html).toContain("This cluster shows only your jobs");
+  });
+
+  it("?node= opens the node view as a dialog beside the map, and an unknown host opens nothing", async () => {
+    const { pinia } = await loaded(cells);
+    const open = await page(FabricView, "/remotes/lab/fabric?node=node0001", pinia);
+    expect(open.html).toContain('aria-label="Node node0001"');
+    expect(open.html).toContain('role="dialog"');
+    expect(open.html).toContain("fv-node");
+    const none = await page(FabricView, "/remotes/lab/fabric?node=not-a-node", pinia);
+    expect(none.html).not.toContain("fv-node");
+    const closed = await page(FabricView, "/remotes/lab/fabric", pinia);
+    expect(closed.html).not.toContain("fv-node");
+  });
+
+  it("opening a node (double-click, Enter) puts it in the URL; Esc and Close take it out", async () => {
+    const { pinia, store } = await loaded(cells);
+    const { router, bindings } = await pageBindings(
+      FabricView,
+      "/remotes/lab/fabric?mode=jobs",
+      pinia,
+    );
+    const at = store.index!.indexOf.get("node0007")!;
+    bindings.openNode(at);
+    await vi.waitFor(() => expect(router.currentRoute.value.query.node).toBe("node0007"));
+    // The mode stays.
+    expect(router.currentRoute.value.query.mode).toBe("jobs");
+    // Esc elsewhere on the page closes it.
+    bindings.onKey({ key: "Escape", target: null, ctrlKey: false, metaKey: false, altKey: false });
+    await vi.waitFor(() => expect(router.currentRoute.value.query.node).toBeUndefined());
+    expect(router.currentRoute.value.query.mode).toBe("jobs");
+    bindings.openNode(at);
+    await vi.waitFor(() => expect(router.currentRoute.value.query.node).toBe("node0007"));
+    bindings.closeNode();
+    await vi.waitFor(() => expect(router.currentRoute.value.query.node).toBeUndefined());
+  });
+
+  it("clicking a job in the rail selects its nodes through the selection, and undo takes them back", async () => {
+    const { pinia, store } = await loaded(cells);
+    fake.queue.mockResolvedValue(cellsQueue);
+    const queue = useQueueStore();
+    queue.start("lab");
+    await vi.waitFor(() => expect(queue.model).not.toBeNull());
+    queue.stop();
+    const { bindings } = await pageBindings(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
+    const job = queue.model!.running[3];
+    bindings.selectJobRow(job, "replace");
+    expect(store.selection!.count()).toBe(job.nodes.length);
+    expect(store.selection!.undoLabel()).toContain(job.job.id);
+    store.selection!.undo();
+    expect(store.selection!.count()).toBe(0);
+  });
+
+  it("hovering a node of a job lights the whole job and its rail row, a node of no job lights nothing", async () => {
+    const { pinia } = await loaded(cells);
+    fake.queue.mockResolvedValue(cellsQueue);
+    const queue = useQueueStore();
+    queue.start("lab");
+    await vi.waitFor(() => expect(queue.model).not.toBeNull());
+    queue.stop();
+    const { bindings } = await pageBindings(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
+    const model = queue.model!;
+    const job = model.running[0];
+    bindings.onMapHover({ kind: "node", node: job.nodes[2] });
+    expect(bindings.lit.value).toEqual(job.nodes);
+    expect(bindings.activeJobId.value).toBe(job.job.id);
+    const free = model.colors.findIndex((c) => c === 0);
+    bindings.onMapHover({ kind: "node", node: free });
+    expect(bindings.lit.value).toBeNull();
+    expect(bindings.activeJobId.value).toBeNull();
+    // A job hovered in the rail wins over the map.
+    bindings.onRailHover({ id: "7", nodes: [1, 2, 3] });
+    expect(bindings.activeJobId.value).toBe("7");
+    bindings.onRailHover(null);
+    expect(bindings.activeJobId.value).toBeNull();
   });
 
   it("each remote's row has a Fabric link to its page", async () => {

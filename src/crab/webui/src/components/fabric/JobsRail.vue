@@ -1,0 +1,388 @@
+<script setup lang="ts">
+// The jobs rail beside the fabric map: the running jobs largest first, then the pending ones with
+// how long they wait and why, four filters (mine, crab, running, pending) and a search box. The
+// list is the keyboard and screen reader twin of the map's colours. Hovering or focusing a job
+// lights its nodes on the map; a click selects them (shift adds, alt takes them out). The logic
+// of order, filters and search is in `lib/jobOverlay.ts`.
+import { computed, ref } from "vue";
+import {
+  NO_RAIL_FILTERS,
+  type HoveredJob,
+  OTHER_COLOR,
+  railRows,
+  waitText,
+  type JobModel,
+  type PendingJob,
+  type RailFilters,
+  type RunningJob,
+} from "@/lib/jobOverlay";
+import type { SelectMode } from "@/lib/selection";
+
+const props = defineProps<{
+  model: JobModel | null;
+  /** The banner when the site shows only your jobs. */
+  banner?: string | null;
+  /** The last poll's failure; the list shows the previous answer under it. */
+  error?: string | null;
+  /** Why there is no queue at all. */
+  unavailable?: string | null;
+  loading?: boolean;
+  /** The job lit from the map (its row is marked). */
+  activeId?: string | null;
+  /** Start with these filters and this search (the page does not keep them). */
+  initialFilters?: Partial<RailFilters>;
+  initialSearch?: string;
+}>();
+
+const emit = defineEmits<{
+  hover: [job: HoveredJob | null];
+  select: [job: RunningJob, mode: SelectMode];
+}>();
+
+const filters = ref<RailFilters>({ ...NO_RAIL_FILTERS, ...props.initialFilters });
+const search = ref(props.initialSearch ?? "");
+
+const rows = computed(() =>
+  props.model !== null
+    ? railRows(props.model, filters.value, search.value)
+    : { running: [] as RunningJob[], pending: [] as PendingJob[] },
+);
+
+const FILTERS: { key: keyof RailFilters; label: string; title: string }[] = [
+  { key: "mine", label: "mine", title: "Only your own jobs" },
+  { key: "crab", label: "crab", title: "Only jobs CRAB submitted" },
+  { key: "running", label: "running", title: "Only running jobs" },
+  { key: "pending", label: "pending", title: "Only pending jobs" },
+];
+
+function toggle(key: keyof RailFilters) {
+  filters.value = { ...filters.value, [key]: !filters.value[key] };
+}
+
+const summary = computed(() => {
+  const m = props.model;
+  if (m === null) return "";
+  let busy = 0;
+  for (const r of m.running) busy += r.nodes.length;
+  return `${m.running.length} running · ${m.pending.length} pending · ${busy.toLocaleString("en-US")} nodes busy`;
+});
+
+const filtered = computed(() => {
+  const f = filters.value;
+  return f.mine || f.crab || f.running || f.pending || search.value.trim() !== "";
+});
+
+function swatch(job: RunningJob): Record<string, string> {
+  const id = job.color === OTHER_COLOR ? "other" : String(job.color);
+  return { background: `var(--fab-job-${id})` };
+}
+
+function owner(job: { user: string; mine: boolean }): string {
+  return job.mine ? "you" : job.user;
+}
+
+function clear() {
+  emit("hover", null);
+}
+
+function lightRunning(job: RunningJob) {
+  emit("hover", { id: job.job.id, nodes: job.nodes });
+}
+
+function lightPending(job: PendingJob) {
+  emit("hover", { id: job.job.id, nodes: job.expected });
+}
+
+function pick(job: RunningJob, event: MouseEvent) {
+  emit("select", job, event.altKey ? "subtract" : event.shiftKey ? "add" : "replace");
+}
+
+function startText(job: PendingJob): string {
+  return props.model ? waitText(job.job, props.model.generatedAt) : "";
+}
+</script>
+
+<template>
+  <div class="jobs-rail" data-testid="jobs-rail" @mouseleave="clear">
+    <p v-if="banner" class="jr-banner" role="note" data-testid="jobs-banner">{{ banner }}</p>
+    <p v-if="error" class="jr-error" role="alert">
+      {{ error }}<template v-if="model"> Showing the last answer.</template>
+    </p>
+
+    <p v-if="unavailable" class="jr-empty" role="status">{{ unavailable }}</p>
+    <p v-else-if="model === null" class="jr-empty" role="status">
+      {{ loading ? "Reading the queue…" : "No queue answer yet." }}
+    </p>
+
+    <template v-else>
+      <div class="jr-filters" role="group" aria-label="Filter jobs">
+        <button
+          v-for="f in FILTERS"
+          :key="f.key"
+          type="button"
+          class="jr-chip"
+          :aria-pressed="filters[f.key]"
+          :title="f.title"
+          @click="toggle(f.key)"
+        >
+          {{ f.label }}
+        </button>
+        <input
+          v-model="search"
+          class="jr-search"
+          type="search"
+          aria-label="Search jobs"
+          placeholder="id, user, name"
+          autocomplete="off"
+        />
+      </div>
+      <p class="jr-summary" data-testid="jobs-summary">{{ summary }}</p>
+      <p class="jr-legend" aria-hidden="true">
+        <span><i class="jr-key own"></i>yours</span>
+        <span><i class="jr-key plan"></i>planned for a pending job</span>
+      </p>
+
+      <p v-if="filtered && rows.running.length + rows.pending.length === 0" class="jr-empty">
+        No job matches.
+      </p>
+
+      <section v-if="rows.running.length > 0" aria-labelledby="jr-running">
+        <h3 id="jr-running" class="jr-head">
+          Running <span class="jr-n">{{ rows.running.length }}</span>
+          <span class="jr-cols">nodes · elapsed</span>
+        </h3>
+        <ul class="jr-list">
+          <li v-for="r in rows.running" :key="r.job.id">
+            <button
+              type="button"
+              class="jr-row"
+              :class="{ lit: activeId === r.job.id, mine: r.job.mine }"
+              :data-testid="`job-row-${r.job.id}`"
+              :title="`${r.job.name}, ${r.job.partition}${r.missing > 0 ? `, ${r.missing} hosts not on this map` : ''}`"
+              @mouseenter="lightRunning(r)"
+              @focus="lightRunning(r)"
+              @blur="clear"
+              @click="pick(r, $event)"
+            >
+              <i class="jr-sw" :style="swatch(r)" aria-hidden="true"></i>
+              <span class="jr-id">{{ r.job.id }}</span>
+              <span class="jr-user">{{ owner(r.job) }}</span>
+              <span class="jr-num">{{ r.job.node_count }}</span>
+              <span class="jr-time">{{ r.job.elapsed ?? "" }}</span>
+              <span class="jr-name" :class="{ crab: r.job.crab }">{{ r.job.name }}</span>
+            </button>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="rows.pending.length > 0" aria-labelledby="jr-pending">
+        <h3 id="jr-pending" class="jr-head">
+          Pending <span class="jr-n">{{ rows.pending.length }}</span>
+          <span class="jr-cols">nodes · wait · reason</span>
+        </h3>
+        <ul class="jr-list">
+          <li v-for="p in rows.pending" :key="p.job.id">
+            <button
+              type="button"
+              class="jr-row pending"
+              :class="{ lit: activeId === p.job.id, mine: p.job.mine }"
+              :data-testid="`job-row-${p.job.id}`"
+              :title="
+                p.expected.length > 0
+                  ? `${p.job.name}: Slurm plans ${p.expected.length} nodes for it (dashed on the map)`
+                  : `${p.job.name}: no nodes planned yet`
+              "
+              @mouseenter="lightPending(p)"
+              @focus="lightPending(p)"
+              @blur="clear"
+            >
+              <i class="jr-sw dashed" aria-hidden="true"></i>
+              <span class="jr-id">{{ p.job.id }}</span>
+              <span class="jr-user">{{ owner(p.job) }}</span>
+              <span class="jr-num">{{ p.job.node_count }}</span>
+              <span class="jr-time">{{ startText(p) }}</span>
+              <span class="jr-name" :class="{ crab: p.job.crab }">{{ p.job.name }}</span>
+              <span class="jr-reason">{{ p.job.reason }}</span>
+            </button>
+          </li>
+        </ul>
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.jobs-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font: var(--t-sm) var(--mono);
+  color: var(--text2);
+}
+.jr-banner,
+.jr-error,
+.jr-empty,
+.jr-summary {
+  margin: 0;
+}
+.jr-banner {
+  padding: 6px 9px;
+  color: var(--text);
+  background: var(--bg1);
+  border: 1px solid var(--border2);
+  border-radius: 4px;
+}
+.jr-error {
+  padding: 6px 9px;
+  color: var(--warn);
+  border: 1px solid var(--warn);
+  border-radius: 4px;
+}
+.jr-empty,
+.jr-summary {
+  color: var(--text3);
+}
+.jr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  color: var(--text3);
+}
+.jr-key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  vertical-align: -1px;
+  border-radius: 2px;
+}
+.jr-key.own {
+  border: 1.5px solid var(--fab-mine);
+}
+.jr-key.plan {
+  border: 1.5px dashed var(--text2);
+}
+.jr-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.jr-chip {
+  height: 24px;
+  padding: 0 9px;
+  font: inherit;
+  color: var(--text2);
+  background: var(--bg1);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.jr-chip:hover {
+  color: var(--text);
+  border-color: var(--border2);
+}
+.jr-chip[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--bg3);
+  border-color: var(--accent);
+}
+.jr-search {
+  flex: 1 1 100%;
+  height: 26px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.jr-search:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.jr-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0 2px;
+  font: var(--t-xs) var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+.jr-n {
+  color: var(--text2);
+}
+.jr-cols {
+  margin-left: auto;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.jr-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.jr-row {
+  display: grid;
+  grid-template-columns: 10px 8ch 8ch 4ch 11ch 1fr;
+  align-items: center;
+  gap: 0 7px;
+  width: 100%;
+  padding: 3px 4px;
+  font: inherit;
+  text-align: left;
+  color: var(--text2);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.jr-row.pending .jr-reason {
+  grid-column: 2 / -1;
+  color: var(--text3);
+}
+.jr-row:hover,
+.jr-row.lit {
+  color: var(--text);
+  background: var(--bg2);
+}
+.jr-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.jr-row.mine .jr-user {
+  color: var(--text);
+}
+.jr-sw {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+.jr-sw.dashed {
+  border: 1px dashed var(--text2);
+}
+.jr-num {
+  text-align: right;
+  color: var(--text);
+}
+.jr-time {
+  color: var(--text3);
+  white-space: nowrap;
+}
+.jr-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jr-name.crab {
+  color: var(--accent);
+}
+.jr-id,
+.jr-user {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

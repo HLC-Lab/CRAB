@@ -2,17 +2,8 @@
 
 import { BUCKET_COUNT, UNKNOWN_BUCKET } from "@/lib/fabricIndex";
 import { NODE_SIZE } from "@/lib/fabricLayout";
-import type { Overlay } from "@/lib/fabricDrawColors";
+import { jobColor } from "@/lib/fabricDrawJobs";
 import { roundedPath, sx, sy, type Ctx, type Pass } from "@/lib/fabricDrawCore";
-
-const overlayHues: string[] = [];
-
-function overlayColor(overlay: Overlay, id: number): string {
-  const given = overlay.palette?.[id];
-  if (given) return given;
-  if (!overlayHues[id]) overlayHues[id] = `hsl(${(id * 137.508) % 360}, 62%, 58%)`;
-  return overlayHues[id];
-}
 
 function chipPath(p: Pass, node: number, size: number, radius: number): void {
   const { layout } = p.f;
@@ -112,8 +103,11 @@ export function drawNodes(p: Pass): void {
   const { ctx } = p;
   const { colors } = p.f;
   const overlay = p.f.overlay ?? null;
+  const light = overlay?.highlight ?? null;
   const size = Math.max(1, p.k * NODE_SIZE);
   const radius = p.k >= 10 ? Math.min(p.k * 0.16, 6) : 0;
+  // With jobs on the map the nodes of no job step back, and a lit job pushes the others back too.
+  ctx.globalAlpha = light !== null ? 0.2 : overlay !== null ? 0.5 : 1;
   for (let b = 0; b < BUCKET_COUNT; b++) {
     ctx.beginPath();
     let any = false;
@@ -128,20 +122,27 @@ export function drawNodes(p: Pass): void {
     ctx.fillStyle = colors.states[b];
     ctx.fill();
   }
+  ctx.globalAlpha = 1;
   if (overlay !== null) {
-    let current = 0;
-    for (let i = 0; i < p.nodeCount; i++) {
-      const node = p.sc.nodes[i];
-      const id = overlay.colors[node];
-      if (id === 0) continue;
-      if (id !== current) {
-        ctx.fillStyle = overlayColor(overlay, id);
-        current = id;
+    // Jobs outside the lit one first, faded; then the lit job (or every job) at full strength.
+    for (const lit of light !== null ? [false, true] : [true]) {
+      ctx.globalAlpha = lit ? 1 : 0.3;
+      let current = 0;
+      for (let i = 0; i < p.nodeCount; i++) {
+        const node = p.sc.nodes[i];
+        const id = overlay.colors[node];
+        if (id === 0) continue;
+        if (light !== null && (light.nodes[node] === 1) !== lit) continue;
+        if (id !== current) {
+          ctx.fillStyle = jobColor(p, id);
+          current = id;
+        }
+        ctx.beginPath();
+        chipPath(p, node, size, radius);
+        ctx.fill();
       }
-      ctx.beginPath();
-      chipPath(p, node, size, radius);
-      ctx.fill();
     }
+    ctx.globalAlpha = 1;
   }
   if (p.k >= 9 && p.nodeCount <= 6000) drawGlyphs(p);
   if (p.k >= 28) drawNodeNames(p);

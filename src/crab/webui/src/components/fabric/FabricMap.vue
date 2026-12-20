@@ -22,8 +22,9 @@ import {
   type PointerInput,
   type SelectionChange,
 } from "@/lib/fabricMapController";
-import { describeTarget, mapSummary } from "@/lib/fabricMapCard";
+import { describeTarget, mapSummary, type CardRow } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
+import { buildHighlight } from "@/lib/jobOverlay";
 import type { NodeSelection } from "@/lib/selection";
 
 const props = defineProps<{
@@ -34,6 +35,10 @@ const props = defineProps<{
   version?: number;
   /** Job colours and outlines per node; drawn when given. */
   overlay?: Overlay | null;
+  /** Nodes to light up (a job's): the rest of the map is dimmed and the job's parts are joined. */
+  lit?: ArrayLike<number> | null;
+  /** Extra rows for the hover card of a target, such as the job on a node. */
+  cardExtra?: ((target: HoverTarget) => CardRow[]) | null;
   /** Load and dashed flag per cable; drawn when given. */
   cableLoad?: CableLoad | null;
   /** The nodes that pass the page's facets (1 = matches); the others are dimmed. Null: all match. */
@@ -65,6 +70,15 @@ const drawn = computed<AppliedStates | null>(() => {
     : props.states;
 });
 
+/** The overlay as drawn: the page's job overlay plus the lit job, built against this layout. */
+const drawnOverlay = computed<Overlay | null>(() => {
+  const overlay = props.overlay ?? null;
+  if (overlay === null) return null;
+  const lit = props.lit ?? null;
+  if (lit === null || lit.length === 0) return overlay;
+  return { ...overlay, highlight: buildHighlight(props.input.index, layout.value, lit) };
+});
+
 let controller: FabricMapController | null = null;
 
 const painter = new MapCanvas({
@@ -83,7 +97,7 @@ const painter = new MapCanvas({
       states: drawn.value,
       selection: props.selection,
       hover: ctl.hover,
-      overlay: props.overlay ?? null,
+      overlay: drawnOverlay.value,
       cableLoad: props.cableLoad ?? null,
       box: ctl.box,
     });
@@ -198,7 +212,15 @@ const card = computed(() => {
   void stamp.value;
   const target = hoverTarget.value;
   if (target === null) return null;
-  return describeTarget(props.input.index, layout.value, props.states, props.selection, target);
+  const base = describeTarget(
+    props.input.index,
+    layout.value,
+    props.states,
+    props.selection,
+    target,
+  );
+  const extra = props.cardExtra ? props.cardExtra(target) : [];
+  return extra.length > 0 ? { ...base, rows: [...extra, ...base.rows] } : base;
 });
 
 const cardPos = computed(() => {
@@ -236,7 +258,7 @@ watch(
   },
 );
 watch(
-  () => [props.states, props.version, props.overlay, props.cableLoad, props.match, tick.value],
+  () => [props.states, props.version, drawnOverlay.value, props.cableLoad, props.match, tick.value],
   () => painter.request(),
 );
 

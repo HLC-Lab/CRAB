@@ -79,7 +79,8 @@ export function drawTiles(p: Pass): void {
   ctx.strokeStyle = colors.frameBorder;
   ctx.stroke();
   const states = p.f.states;
-  if (states === null) return;
+  // With jobs on the map the leaves carry the colour, not a bar of state fractions.
+  if (states === null || p.f.overlay?.leafColor) return;
   // The state fractions: one stacked bar along the foot of each tile.
   for (const t of layout.tiles) {
     const g = layout.groups[t];

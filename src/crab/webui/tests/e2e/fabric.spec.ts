@@ -1,7 +1,9 @@
 /**
  * The fabric page, smoke only: open it from a remote's row, read the summary, type a hostlist and
  * see the selection, dim with a facet, switch the mode and reload, and see an unavailable fabric
- * say why. The fabric and its node states are the real cells23 and lab4 fixtures, served through
+ * say why, then Jobs mode (the rail, its filters, a click that selects a job) and the node view
+ * (`?node=`, Esc, Close, a sheet on a narrow window). The fabric, its node states, its queue and
+ * the node detail are the real cells23, lab4 and node fixtures, served through
  * `page.route`: no cluster is needed. M12 extends this with keyboard and accessibility flows.
  *
  * With CRAB_SHOTS_DIR set, it saves screenshots there (render-verify).
@@ -31,7 +33,11 @@ const REMOTE = {
 };
 
 /** Serve the remotes list and the fabric of every remote from fixtures. */
-async function serve(page: Page, name: "cells23" | "lab4" | "unavailable"): Promise<void> {
+async function serve(
+  page: Page,
+  name: "cells23" | "lab4" | "unavailable",
+  queue: Record<string, unknown> = fixture("cells23.queue.json"),
+): Promise<void> {
   await page.route(/\/api\/remotes$/, (route) => route.fulfill({ json: [REMOTE] }));
   await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) => {
     if (name === "unavailable") {
@@ -53,6 +59,13 @@ async function serve(page: Page, name: "cells23" | "lab4" | "unavailable"): Prom
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/state$/, (route) =>
     route.fulfill({ json: fixture(`${name === "lab4" ? "lab4" : "cells23"}.state.json`) }),
   );
+  await page.route(/\/api\/remotes\/[^/]+\/queue(\?.*)?$/, (route) =>
+    route.fulfill({ json: queue }),
+  );
+  await page.route(/\/api\/remotes\/[^/]+\/fabric\/node\/[^/]+$/, (route) => {
+    const host = decodeURIComponent(route.request().url().split("/fabric/node/")[1]);
+    return route.fulfill({ json: { ...fixture("node-live.json"), host } });
+  });
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -113,9 +126,7 @@ test("the mode lives in the URL and survives a reload", async ({ page }) => {
   await page.goto("/remotes/lab/fabric");
   await page.getByRole("group", { name: "Map mode" }).getByRole("button", { name: "Jobs" }).click();
   await expect(page).toHaveURL(/\?mode=jobs$/);
-  await expect(page.getByTestId("fabric-mode-note")).toHaveText(
-    "Jobs on the map come in the next step.",
-  );
+  await expect(page.getByTestId("jobs-rail")).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("group", { name: "Map mode" }).getByRole("button", { name: "Jobs" }),
@@ -140,4 +151,86 @@ test("an unavailable fabric says why and offers a retry", async ({ page }) => {
   await page.goto("/remotes/lab/fabric");
   await expect(page.locator(".fv-message")).toContainText("crab is not installed on this cluster");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test("Jobs mode lists the queue in a rail, and its filters and search narrow it", async ({
+  page,
+}) => {
+  await serve(page, "cells23");
+  await page.goto("/remotes/lab/fabric?mode=jobs");
+  const rail = page.getByTestId("jobs-rail");
+  await expect(page.getByTestId("jobs-summary")).toHaveText(
+    "264 running · 44 pending · 2,541 nodes busy",
+  );
+  // The biggest running job comes first.
+  await expect(rail.getByRole("button").filter({ hasText: "1000001" }).first()).toBeVisible();
+  await shot(page, "fabric-jobs");
+  await rail.getByRole("button", { name: "pending", exact: true }).click();
+  await expect(rail.getByRole("heading", { name: /Running/ })).toHaveCount(0);
+  await expect(rail.getByRole("heading", { name: /Pending/ })).toContainText("44");
+  await expect(rail).toContainText("Resources");
+  await shot(page, "fabric-jobs-pending");
+  await rail.getByRole("button", { name: "pending", exact: true }).click();
+  await rail.getByLabel("Search jobs").fill("1000001");
+  await expect(rail.locator("[data-testid^=job-row-]")).toHaveCount(1);
+  await rail.getByLabel("Search jobs").fill("no such job anywhere");
+  await expect(rail).toContainText("No job matches.");
+});
+
+test("a click on a job in the rail selects its nodes, and Undo takes them back", async ({
+  page,
+}) => {
+  await serve(page, "cells23");
+  await page.goto("/remotes/lab/fabric?mode=jobs");
+  await page.getByTestId("job-row-1000001").click();
+  await expect(page.getByTestId("fabric-result")).toContainText("240 nodes");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByTestId("fabric-result")).toContainText("Nothing selected");
+});
+
+test("a site that hides other users' jobs says so", async ({ page }) => {
+  await serve(page, "cells23", { ...fixture("cells23.queue.json"), visibility: "own" });
+  await page.goto("/remotes/lab/fabric?mode=jobs");
+  await expect(page.getByTestId("jobs-banner")).toHaveText("This cluster shows only your jobs");
+});
+
+test("?node= opens the node view over the map, Esc and Close close it and clear the URL", async ({
+  page,
+}) => {
+  await serve(page, "cells23");
+  await page.goto("/remotes/lab/fabric?mode=jobs&node=node0001");
+  const drawer = page.getByTestId("fabric-node");
+  await expect(drawer.getByRole("heading", { name: "node0001" })).toBeVisible();
+  // The job on the node comes from the queue: id, name and the time left.
+  await expect(drawer).toContainText("job 1000001");
+  await expect(drawer).toContainText("19:41:25 left");
+  await shot(page, "fabric-node-drawer");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(/\?mode=jobs$/);
+  await page.goto("/remotes/lab/fabric?node=node0001");
+  await drawer.getByRole("button", { name: "Close node view" }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(/\/fabric$/);
+});
+
+test("a host that is not on the map opens nothing", async ({ page }) => {
+  await serve(page, "cells23");
+  await page.goto("/remotes/lab/fabric?node=not-a-node");
+  await expect(page.getByTestId("fabric-summary")).toBeVisible();
+  await expect(page.getByTestId("fabric-node")).toHaveCount(0);
+});
+
+test("on a narrow window the node view is a full-screen sheet", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await serve(page, "cells23");
+  await page.goto("/remotes/lab/fabric?node=node0001");
+  const sheet = page.getByTestId("fabric-node");
+  await expect(sheet.getByRole("heading", { name: "node0001" })).toBeVisible();
+  const box = await sheet.boundingBox();
+  expect(box?.width).toBeGreaterThanOrEqual(790);
+  expect(box?.height).toBeGreaterThanOrEqual(890);
+  await shot(page, "fabric-node-sheet");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
 });
