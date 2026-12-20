@@ -57,6 +57,8 @@ interface Ordinals {
   inLevel: Int32Array;
   /** Position of the group among the children of its parent (or among the roots), from 0. */
   inParent: Int32Array;
+  /** Leaves only: position among the leaves that sit under no cell (their parent is above level 1), from 0. */
+  bare: Int32Array;
 }
 
 const cache = new WeakMap<FabricIndex, Ordinals>();
@@ -66,24 +68,29 @@ function ordinalsOf(index: FabricIndex): Ordinals {
   if (found === undefined) {
     const inLevel = new Int32Array(index.groups.length);
     const inParent = new Int32Array(index.groups.length);
+    const bare = new Int32Array(index.groups.length);
     const seen = new Map<number, number>();
+    let bareSeen = 0;
     index.groups.forEach((g, i) => {
       const n = seen.get(g.level) ?? 0;
       inLevel[i] = n;
       seen.set(g.level, n + 1);
+      if (g.level === 0 && g.parent !== -1 && index.groups[g.parent].level > 1)
+        bare[i] = bareSeen++;
     });
     for (const siblings of [index.roots, ...index.groups.map((g) => g.children)]) {
       siblings.forEach((g, n) => (inParent[g] = n));
     }
-    found = { inLevel, inParent };
+    found = { inLevel, inParent, bare };
     cache.set(index, found);
   }
   return found;
 }
 
 /**
- * The label of a group: "cell 7" for a cell, "leaf 7.4" for a leaf of a cell, "" for the root (it
- * has no name worth showing) and for a leaf that has no parent. `hint` is the fabric's layout hint.
+ * The label of a group: "cell 7" for a cell, "leaf 7.4" for a leaf of a cell, "leaf 0.1" for a leaf
+ * that sits straight under the top switch (in no cell), "" for the root (it has no name worth
+ * showing) and for a leaf that has no parent. `hint` is the fabric's layout hint.
  */
 export function groupLabel(index: FabricIndex, group: number, hint?: string | null): string {
   const g = index.groups[group];
@@ -95,6 +102,8 @@ export function groupLabel(index: FabricIndex, group: number, hint?: string | nu
     if (parent.level === 1 && hasCells(index)) {
       return `${leafNoun(index)} ${ord.inLevel[g.parent] + 1}.${ord.inParent[group] + 1}`;
     }
+    // A leaf straight under the top switch (a login leaf) is in no cell: "leaf 0.1", cell 0 meaning none.
+    if (parent.level > 1 && hasCells(index)) return `${leafNoun(index)} 0.${ord.bare[group] + 1}`;
     return `${leafNoun(index)} ${ord.inLevel[group] + 1}`;
   }
   if (g.parent === -1) return "";

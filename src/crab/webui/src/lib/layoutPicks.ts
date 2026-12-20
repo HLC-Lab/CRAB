@@ -290,6 +290,12 @@ export interface PreviewContext {
   leafName: string;
   /** The fabric's name for the level above the leaves ("cell"), or null for a fabric without one. */
   unitName: string | null;
+  /**
+   * The ids of the fabric's cells. The engine answers the switch above each leaf, which for a leaf
+   * straight under the top switch is the top switch itself: only ids in this set count as cells.
+   * Without it every switch above counts.
+   */
+  cellIds?: ReadonlySet<string> | null;
 }
 
 /** The names the fabric gives its levels, with plain fallbacks. */
@@ -315,7 +321,8 @@ function clockOf(iso: string): string {
 function wouldRun(group: LayoutPickGroup, pick: LayoutPick, ctx: PreviewContext): string {
   let text = `Would run on ${counted(group.count, "node")}`;
   const leaves = group.leaves ?? [];
-  const above = group.above ?? [];
+  const cellIds = ctx.cellIds ?? null;
+  const above = (group.above ?? []).filter((id) => cellIds === null || cellIds.has(id));
   if (leaves.length > 0) text += `, ${counted(leaves.length, ctx.leafName)}`;
   if (leaves.length > 0 && ctx.unitName !== null && above.length > 0) {
     text += ` in ${counted(above.length, ctx.unitName)}`;

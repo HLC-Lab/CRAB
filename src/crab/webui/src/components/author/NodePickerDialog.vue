@@ -138,6 +138,13 @@ watch([candidateKey, form], () => emit("update:applyError", ""));
 onMounted(ask);
 onBeforeUnmount(() => runner.cancel());
 
+// The cells of the fabric: a leaf straight under the top switch is in none of them.
+const cellIds = computed<ReadonlySet<string> | null>(() =>
+  fabric.index === null
+    ? null
+    : new Set(fabric.index.groups.filter((g) => g.level === 1).map((g) => g.id)),
+);
+
 const line = computed(
   () =>
     props.applyError ||
@@ -147,6 +154,7 @@ const line = computed(
       groupName: props.groupName.trim(),
       leafName: names.value?.leaf ?? "leaf",
       unitName: names.value?.unit ?? null,
+      cellIds: cellIds.value,
     }),
 );
 const lineIsError = computed(() => Boolean(props.applyError || candidate.value.error));

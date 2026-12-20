@@ -80,26 +80,36 @@ export function levelWord(index: FabricIndex, level: number): string {
   return stem !== "" ? stem : `level ${level}`;
 }
 
-/** The tier key of one cable. */
+/**
+ * The tier key of one cable: `up:<level>` for an uplink to the next level, `up:<level>:<parent>`
+ * for one that skips levels (a leaf straight under the top switch).
+ */
 export function tierKey(index: FabricIndex, cable: LayoutCable): string {
   if (cable.kind !== "uplink") return cable.kind;
   const at = index.groupIndexOf.get(cable.from);
-  return `up:${at === undefined ? 0 : index.groups[at].level}`;
+  const level = at === undefined ? 0 : index.groups[at].level;
+  const to = index.groupIndexOf.get(cable.to);
+  const above = to === undefined ? level + 1 : index.groups[to].level;
+  return above === level + 1 ? `up:${level}` : `up:${level}:${above}`;
 }
 
 export function tierLabel(index: FabricIndex, key: string): string {
   if (key.startsWith("up:")) {
-    const level = Number(key.slice(3));
-    return `${levelWord(index, level)} → ${levelWord(index, level + 1)}`;
+    const [level, above] = key.slice(3).split(":").map(Number);
+    return `${levelWord(index, level)} → ${levelWord(index, above ?? level + 1)}`;
   }
   return key === "global" ? "global" : key === "local" ? "local" : "torus";
 }
 
 const TIER_ORDER = ["up:0", "up:1", "up:2", "up:3", "up:4", "local", "global", "torus"];
 
+/** A level-skipping uplink ranks just after the plain uplink of its level. */
 function tierRank(key: string): number {
   const at = TIER_ORDER.indexOf(key);
-  return at === -1 ? TIER_ORDER.length : at;
+  if (at !== -1) return at;
+  const skipping = key.match(/^up:(\d+):\d+$/);
+  const base = skipping ? TIER_ORDER.indexOf(`up:${skipping[1]}`) : -1;
+  return base === -1 ? TIER_ORDER.length : base + 0.5;
 }
 
 /**

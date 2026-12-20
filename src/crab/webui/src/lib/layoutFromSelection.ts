@@ -33,16 +33,22 @@ function normalized(nodes: number[]): number[] {
   return [...new Set(nodes)].sort((a, b) => a - b);
 }
 
-/** The cell of a leaf: its parent group, or -1 on a leaf without one (the engine's `_cell_key`). */
+/**
+ * The cell of a leaf: its parent group when that is one level above the leaves, else -1. A leaf with
+ * no parent, or one that hangs straight under a higher switch (a login leaf under the top, with no
+ * level-1 switch of its own), is in no cell, so "within one cell" is never offered for it.
+ */
 function cellOf(index: FabricIndex, leaf: number): number {
-  return index.groups[leaf].parent;
+  const parent = index.groups[leaf].parent;
+  return parent !== -1 && index.groups[parent].level === 1 ? parent : -1;
 }
 
-/** How many different cells the fabric's leaves sit under. */
+/** How many different cells the fabric's leaves sit under (a leaf in no cell is not a cell). */
 function cellCount(index: FabricIndex): number {
   const cells = new Set<number>();
   index.groups.forEach((group, g) => {
-    if (group.level === 0 && group.count > 0) cells.add(cellOf(index, g));
+    const cell = group.level === 0 && group.count > 0 ? cellOf(index, g) : -1;
+    if (cell !== -1) cells.add(cell);
   });
   return cells.size;
 }
@@ -57,7 +63,7 @@ export function availableForms(index: FabricIndex, nodes: number[]): Form[] {
   if (leaves.size === 1) return ["leaf", "pin", "count"];
   const cells = new Set<number>();
   for (const leaf of leaves) cells.add(cellOf(index, leaf));
-  if (cells.size === 1 && cellCount(index) > 1) return ["within", "pin", "count"];
+  if (cells.size === 1 && !cells.has(-1) && cellCount(index) > 1) return ["within", "pin", "count"];
   return ["pin", "count"];
 }
 

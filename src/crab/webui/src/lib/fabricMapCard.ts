@@ -217,7 +217,9 @@ export function mapSummary(
     if (layout.panels.length > 1) parts.push(plural(layout.panels.length, "plane", "planes"));
   } else if (layout.tiles.length > 0) {
     const noun = layout.strategy === "ring" ? ["group", "groups"] : ["cell", "cells"];
-    parts.push(plural(layout.tiles.length, noun[0], noun[1]));
+    // A leaf that hangs straight under the top switch is a tile too, but it is no cell.
+    const cells = layout.tiles.filter((t) => index.groups[t].level > 0).length;
+    parts.push(plural(cells > 0 ? cells : layout.tiles.length, noun[0], noun[1]));
   }
   const leaves = index.groups.filter((g) => g.level === 0).length;
   if (leaves > 0) parts.push(plural(leaves, "leaf", "leaves"));

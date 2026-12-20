@@ -331,7 +331,10 @@ export function summarizeSelection(
 export function summaryParts(summary: SelectionSummary, counts: FabricCounts): string[] {
   const parts = [plural(summary.nodes, ["node", "nodes"])];
   if (summary.nodes === 0) return parts;
-  if (counts.groups > 0) parts.push(plural(summary.cells, counts.groupNoun));
+  // Leaves straight under the top switch are in no cell: "0 cells" next to a leaf would be odd.
+  if (counts.groups > 0 && (summary.cells > 0 || summary.leaves === 0)) {
+    parts.push(plural(summary.cells, counts.groupNoun));
+  }
   if (counts.leaves > 0) parts.push(plural(summary.leaves, ["leaf", "leaves"]));
   const { gpusMin: lo, gpusMax: hi } = summary;
   if (summary.gpusUnknown) parts.push("GPUs unknown");

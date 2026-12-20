@@ -15,8 +15,9 @@ None is named after a cluster. Each shape in `SHAPES` is a layout that exists:
   the preset declares `fabric_hint: torus` and `fabric_torus_dims: [8, 8, 4]`.
 - `hidden7k`: a large production cluster whose Slurm runs with `PrivateData=nodes`: `sinfo` and
   `scontrol show node` fail for a normal user, only `scontrol show topology` works (3 levels: 161
-  leaves, 90 of 72 hosts, 70 of 16 and one of 12, under 11 level-1 switches (3 of 30 leaves, 7 of
-  10 and one of 1), one top switch; 7 612 hosts). `HiddenRunner` is the command runner for it.
+  leaves, 90 of 72 hosts, 70 of 16 and one of 12, under 10 level-1 switches (3 of 30 leaves and 7 of
+  10), one top switch; the 12-host login leaf hangs straight under the top switch with no level-1
+  switch of its own; 7 612 hosts). `HiddenRunner` is the command runner for it.
 
 `preset_for(shape)` gives the preset keys a shape's layout hint needs.
 `topology_text(shape)` and `sinfo_text(shape, seed)` return what the two Slurm calls would print.
@@ -74,6 +75,7 @@ class Segment:
     hosts_per_leaf: int
     gpus: int
     partition: str
+    bare: bool = False  # leaves straight under the top switch, no level-1 switch
 
 
 @dataclass(frozen=True)
@@ -150,7 +152,7 @@ SHAPES: dict[str, Shape] = {
         cells=(
             Segment(3, 30, 72, 0, "main"),
             Segment(7, 10, 16, 0, "main"),
-            Segment(1, 1, 12, 0, "main"),
+            Segment(1, 1, 12, 0, "main", bare=True),
         ),
         top=True,
         topology=True,
@@ -203,7 +205,9 @@ def _layout(shape: Shape) -> tuple[_Cell, ...]:
                 )
                 host_number += segment.hosts_per_leaf
                 leaves.append(_Leaf(f"sw{leaf_number:04d}", names, segment))
-            if shape.cell_level:
+            if shape.cell_level and segment.bare:
+                cells.append(_Cell(None, tuple(leaves)))
+            elif shape.cell_level:
                 cell_number += 1
                 cells.append(_Cell(f"cell{cell_number:03d}", tuple(leaves)))
             else:
@@ -221,12 +225,12 @@ def topology_text(shape: Shape) -> str:
     top_level = 2 if shape.cell_level else 1
     lines: list[str] = []
     if shape.top:
-        children = [cell.name for cell in cells] if shape.cell_level else _leaf_names(cells)
+        children = _top_children(shape, cells)
         lines.append(_switch_line("top", top_level, "", compress_hostlist(_names(children))))
     if shape.cell_level:
         for cell in cells:
-            assert cell.name is not None
-            lines.append(_switch_line(cell.name, 1, "", compress_hostlist(_leaf_names([cell]))))
+            if cell.name is not None:  # a bare cell has no level-1 switch
+                lines.append(_switch_line(cell.name, 1, "", compress_hostlist(_leaf_names([cell]))))
     for cell in cells:
         for leaf in cell.leaves:
             lines.append(_switch_line(leaf.name, 0, compress_hostlist(leaf.hosts), ""))
@@ -286,6 +290,19 @@ def _states(shape: Shape, cells: tuple[_Cell, ...], rng: random.Random) -> dict[
     for host in picked[drained:]:
         state[host] = "down*"
     return state
+
+
+def _top_children(shape: Shape, cells: tuple[_Cell, ...]) -> list[str]:
+    """The switches the top switch lists: each cell, a bare cell's leaves, or every leaf without cells."""
+    if not shape.cell_level:
+        return _leaf_names(cells)
+    children: list[str] = []
+    for cell in cells:
+        if cell.name is not None:
+            children.append(cell.name)
+        else:
+            children.extend(leaf.name for leaf in cell.leaves)
+    return children
 
 
 def _leaf_names(cells: list[_Cell] | tuple[_Cell, ...]) -> list[str]:

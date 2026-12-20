@@ -380,7 +380,7 @@ test("a site that hides node details opens its map with one note, and unknown is
   await serve(page, "hidden7k", ownQueue());
   await page.goto("/remotes/lab/fabric");
   await expect(page.getByTestId("fabric-summary")).toHaveText(
-    "7,612 nodes · 11 cells · 161 leaves",
+    "7,612 nodes · 10 cells · 161 leaves",
   );
   // One notice line, one sentence; the parser's own notes never reach the page.
   const notice = page.locator(".fv-notice");
@@ -392,7 +392,7 @@ test("a site that hides node details opens its map with one note, and unknown is
   await expect(page.getByText("hides node details")).toHaveCount(1);
   // Your own jobs' nodes are allocated, all the others unknown; nothing is idle.
   await expect(
-    page.getByRole("img", { name: /11 cells, 161 leaves, 7612 nodes, 7610 unknown/ }),
+    page.getByRole("img", { name: /10 cells, 161 leaves, 7612 nodes, 7610 unknown/ }),
   ).toBeVisible();
   const key = page.getByTestId("fabric-key-state");
   await expect(key).toContainText("allocated");

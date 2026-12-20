@@ -109,6 +109,11 @@ export function buildFabricIndex(fabric: Fabric): FabricIndex {
     }
   });
 
+  // A leaf can hang straight under a higher switch (a login leaf under the top, with no level-1
+  // switch of its own): the groups of a higher level come first and such a leaf last, as the
+  // scheduler lists them. The sort is stable, so equal levels keep the fabric's order.
+  for (const group of groups) group.children.sort((a, b) => groups[b].level - groups[a].level);
+
   const profileOf = new Uint16Array(hosts.length).fill(NO_PROFILE);
   fabric.profiles.forEach((profile, i) => {
     for (const node of indicesOf(profile.hosts, indexOf)) profileOf[node] = i;

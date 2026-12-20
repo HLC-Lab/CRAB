@@ -1143,7 +1143,7 @@
       {
         "id": "sw0161",
         "level": 0,
-        "parent": "cell011",
+        "parent": "top",
         "hosts": "node[7601-7612]",
         "count": 12
       },
@@ -1218,13 +1218,6 @@
         "count": 160
       },
       {
-        "id": "cell011",
-        "level": 1,
-        "parent": "top",
-        "hosts": "node[7601-7612]",
-        "count": 12
-      },
-      {
         "id": "top",
         "level": 2,
         "parent": null,
@@ -1252,7 +1245,7 @@
     ],
     "links": [],
     "coords": null,
-    "hash": "115d65f005e73929"
+    "hash": "64fdade0c752fa49"
   },
   "node_facts": "hidden"
 }

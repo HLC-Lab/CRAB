@@ -159,9 +159,13 @@ def test_the_fabric_is_built_from_the_switch_tree_alone() -> None:
     by_level: dict[int, int] = {}
     for group in fabric["groups"]:
         by_level[group["level"]] = by_level.get(group["level"], 0) + 1
-    assert by_level == {0: 161, 1: 11, 2: 1}
+    assert by_level == {0: 161, 1: 10, 2: 1}
     sizes = sorted(group["count"] for group in fabric["groups"] if group["level"] == 0)
     assert sizes.count(72) == 90 and sizes.count(16) == 70 and sizes.count(12) == 1
+    # the 12-host login leaf hangs straight under the top switch, one level up
+    by_id = {group["id"]: group for group in fabric["groups"]}
+    login = next(g for g in fabric["groups"] if g["level"] == 0 and g["count"] == 12)
+    assert by_id[login["parent"]]["level"] == 2
 
 
 def test_every_host_has_one_unknown_hardware_profile() -> None:
