@@ -651,7 +651,7 @@ def test_validate_without_sinfo_is_an_error_when_the_layout_is_strict(
 
     assert exit_info.value.code == 1
     err = capsys.readouterr().err
-    assert "crab: the job's node layout could not be met, so nothing was submitted: " in err
+    assert "crab: the job's node layout cannot be met, so crab run would submit nothing: " in err
     assert "could not read the cluster's nodes" in err
 
 
@@ -670,7 +670,7 @@ def test_validate_json_says_not_ok_for_a_strict_unmet_pick_with_the_run_sentence
     assert pick["met"] is False and pick["reasons"]
     assert report["ok"] is False
     assert report["errors"] == [
-        "the job's node layout could not be met, so nothing was submitted: "
+        "the job's node layout cannot be met, so crab run would submit nothing: "
         + "; ".join(pick["reasons"])
     ]
     assert not any(line.startswith("layout:") for line in report["warnings"])
@@ -728,6 +728,9 @@ def test_crab_run_refuses_a_strict_unmet_layout_with_one_clean_message(
     assert "the job's node layout could not be met, so nothing was submitted: " in err
     assert "Traceback" not in err
     assert submitted == []
+    # One line for one refusal: the FATAL line, not an ERROR line with the same reason first.
+    assert "Layout not met" not in err
+    assert err.count("no two leaf switches") == 1
 
 
 def test_validate_prints_the_expected_wait(

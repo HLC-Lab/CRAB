@@ -52,8 +52,15 @@ class LayoutNotMet(RuntimeError):
 
 
 def layout_refusal_message(reasons: list[str]) -> str:
-    """The sentence `crab run` refuses a strict, unmet layout with; `crab validate -p` reports the same."""
+    """The sentence `crab run` refuses a strict, unmet layout with."""
     return "the job's node layout could not be met, so nothing was submitted: " + "; ".join(reasons)
+
+
+def layout_validate_message(reasons: list[str]) -> str:
+    """The same refusal as `crab validate -p` reports it: validate submits nothing itself."""
+    return "the job's node layout cannot be met, so crab run would submit nothing: " + "; ".join(
+        reasons
+    )
 
 
 def _expand_variables(text: str, variables: dict[str, str]) -> str:
@@ -151,8 +158,8 @@ def _layout_record(
 ) -> dict[str, Any]:
     """Resolve and check the job's `layout` once; return the `crab_run.json` record.
 
-    With `strict` (the default), the first unmet rule fails the job here, before any
-    experiment, after logging every reason. The record is written to `<output_dir>/crab_run.json`
+    With `strict` (the default), an unmet rule fails the job here, before any
+    experiment, with a message that names every reason. The record is written to `<output_dir>/crab_run.json`
     first, so a failed job still says which hosts it got and why that was not enough.
 
     Raises:
@@ -169,7 +176,6 @@ def _layout_record(
     try:
         resolution = resolve(layout, counts, hosts, facts)
     except ValueError as error:
-        log.error(f"Layout not met: {error}")
         raise LayoutNotMet(f"the job's node layout could not be met: {error}") from error
     verdict = check(layout, resolution.groups, facts)
     record = {
@@ -185,8 +191,6 @@ def _layout_record(
     if not verdict.met:
         if layout.strict:
             _write_failed_layout(output_dir, record)
-            for reason in verdict.reasons:
-                log.error(f"Layout not met: {reason}")
             raise LayoutNotMet(
                 "the job's node layout could not be met: " + "; ".join(verdict.reasons)
             )
@@ -275,13 +279,11 @@ def _layout_opts_for_pick(
         log.info(pick.node_note())
         return _options_with_nodelist(global_opts, pick.nodelist())
 
-    for reason in pick.reasons:
-        if layout.strict:
-            log.error(f"Layout not met: {reason}")
-        else:
-            log.warning(f"Layout not met: {reason}")
     if layout.strict:
+        # The refusal names every reason and the CLI prints it once: no separate ERROR lines.
         raise LayoutNotMet(layout_refusal_message(pick.reasons))
+    for reason in pick.reasons:
+        log.warning(f"Layout not met: {reason}")
     return global_opts
 
 

@@ -309,8 +309,8 @@ def test_a_strict_layout_is_refused_before_any_experiment() -> None:
             engine._run_worker(config, {}, "/tmp/unused", settings=settings)
     runner.assert_not_called()
     write.assert_not_called()
-    messages = [call.args[0] for call in engine.log.error.call_args_list]
-    assert any("Layout not met" in message for message in messages)
+    # The refusal carries every reason once: no separate ERROR line says it again.
+    engine.log.error.assert_not_called()
 
 
 def test_the_worker_records_the_layout_in_crab_run_json(tmp_path: Path) -> None:

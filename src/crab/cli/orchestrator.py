@@ -309,7 +309,7 @@ def execute_worker(work_dir: str, log_level_str: str = None):
         from crab.core.engine import LayoutNotMet
 
         if isinstance(e, LayoutNotMet):
-            # An expected refusal, already logged reason by reason: the message, no traceback.
+            # An expected refusal: its message carries every reason; one line, no traceback.
             logger.critical(str(e))
             sys.exit(1)
         logger.critical(f"Worker fatal error: {e}")
@@ -434,7 +434,7 @@ def execute_orchestrator(
         from crab.core.engine import LayoutNotMet
 
         if isinstance(e, LayoutNotMet):
-            # An expected refusal, already logged reason by reason: the message, no traceback.
+            # An expected refusal: its message carries every reason; one line, no traceback.
             logger.critical(str(e))
             sys.exit(1)
         logger.critical(f"Orchestrator fatal error: {e}")

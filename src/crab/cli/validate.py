@@ -144,9 +144,9 @@ def validate_file(
             if pick is not None:
                 if not pick.met and pick.layout.strict:
                     # `crab run` refuses this layout and submits nothing: say so, with its sentence.
-                    from crab.core.engine import layout_refusal_message
+                    from crab.core.engine import layout_validate_message
 
-                    errors = errors + [layout_refusal_message(pick.reasons)]
+                    errors = errors + [layout_validate_message(pick.reasons)]
                 else:
                     warnings = warnings + _layout_pick_lines(pick)
     return errors, warnings, pick
