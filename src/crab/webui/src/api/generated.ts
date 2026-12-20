@@ -211,6 +211,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/remotes/{name}/queue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Remote Queue
+     * @description `crab jobs --json` on the connected cluster: running and pending jobs. Never cached.
+     *
+     *     `mine` asks for the user's own jobs only. Callers that arrive while a request for the same
+     *     remote, preset and `mine` is running share its answer, so the cluster sees one `squeue` at a
+     *     time however often the UI polls. An `available: false` answer is returned as it is.
+     */
+    get: operations["remote_queue_api_remotes__name__queue_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/remotes/{name}/bootstrap/plan": {
     parameters: {
       query?: never;
@@ -1277,6 +1301,90 @@ export interface components {
       /** Stages */
       stages: components["schemas"]["StageOut"][];
     };
+    /**
+     * QueueAnswer
+     * @description The cluster's queue, or `available: false` with a note.
+     *
+     *     `visibility` is "all", "own" (the site hides other users' jobs), "mine" (only the user's
+     *     jobs were asked for) or "unknown".
+     */
+    QueueAnswer: {
+      /** Schema */
+      schema: number;
+      /** Queue Version */
+      queue_version?: number | null;
+      /** Generated At */
+      generated_at?: string | null;
+      /** User */
+      user?: string | null;
+      /** Visibility */
+      visibility?: string | null;
+      /** Running */
+      running?: components["schemas"]["QueueJob"][];
+      /** Pending */
+      pending?: components["schemas"]["QueueJob"][];
+      counts?: components["schemas"]["QueueCounts"] | null;
+      /**
+       * Skipped
+       * @default 0
+       */
+      skipped: number;
+      /** Available */
+      available?: boolean | null;
+      /** Note */
+      note?: string | null;
+    };
+    /** QueueCounts */
+    QueueCounts: {
+      /** Running */
+      running: number;
+      /** Pending */
+      pending: number;
+      /** Nodes Busy */
+      nodes_busy: number;
+    };
+    /**
+     * QueueJob
+     * @description One running or pending job.
+     *
+     *     `nodes` is empty for a pending job; `expected_nodes` holds the hosts Slurm plans for it, or
+     *     is empty. `start` is ISO 8601 in the cluster's local time, or null. `mine` marks the current
+     *     user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`).
+     */
+    QueueJob: {
+      /** Id */
+      id: string;
+      /** User */
+      user: string;
+      /** Name */
+      name: string;
+      /** State */
+      state: string;
+      /** Nodes */
+      nodes: string;
+      /** Node Count */
+      node_count: number;
+      /** Elapsed */
+      elapsed?: string | null;
+      /** Limit */
+      limit?: string | null;
+      /** Left */
+      left?: string | null;
+      /** Reason */
+      reason: string;
+      /** Start */
+      start?: string | null;
+      /** Expected Nodes */
+      expected_nodes: string;
+      /** Partition */
+      partition: string;
+      /** Gres */
+      gres?: string | null;
+      /** Mine */
+      mine: boolean;
+      /** Crab */
+      crab: boolean;
+    };
     /** ReceiptImport */
     ReceiptImport: {
       /** Id */
@@ -1951,6 +2059,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FabricStateAnswer"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_queue_api_remotes__name__queue_get: {
+    parameters: {
+      query?: {
+        mine?: boolean;
+      };
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QueueAnswer"];
         };
       };
       /** @description Validation Error */

@@ -26,6 +26,7 @@ import type {
   Profile,
   ProgressResponse,
   PullResult,
+  QueueAnswer,
   ReceiptImport,
   ReceiptImportResult,
   RemoteListItem,
@@ -145,6 +146,11 @@ export const api = {
     // Live node states, a hostlist per state (never cached).
     fabricState: (name: string) =>
       request<FabricStateAnswer>(`/api/remotes/${encodeURIComponent(name)}/fabric/state`),
+    // The cluster's running and pending jobs (live, never cached); `mine` asks for your own only.
+    queue: (name: string, opts?: { mine?: boolean }) =>
+      request<QueueAnswer>(
+        `/api/remotes/${encodeURIComponent(name)}/queue${opts?.mine ? "?mine=true" : ""}`,
+      ),
 
     // The slow steps running now for this remote (or `local`), polled while a call is busy.
     progress: (name: string) =>

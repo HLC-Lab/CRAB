@@ -13,7 +13,7 @@ import asyncio
 import logging
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ValidationError
@@ -29,6 +29,7 @@ from crab.web.errors import (
     RemoteConnectionError,
 )
 from crab.web.models.fabric import FabricAnswer, FabricStateAnswer
+from crab.web.models.queue import QueueAnswer
 from crab.web.progress import watching
 from crab.web.remoteops.bootstrap import DETECT_TIMEOUT_S, DetectResult, detect
 from crab.web.remoteops.crab_cli import (
@@ -248,8 +249,7 @@ async def remote_nodes(name: str, request: Request) -> dict:
 FABRIC_TIMEOUT_S = 60.0
 FABRIC_STATE_TIMEOUT_S = 30.0
 _FABRIC_CACHE_SCOPE = "fabric"
-# What argparse prints on an old cluster CRAB that has no `crab fabric` verb (exit 2).
-_NO_FABRIC_VERB = "invalid choice: 'fabric'"
+QUEUE_TIMEOUT_S = 30.0
 
 
 def _fabric_args(preset: str | None, state: bool) -> list[str]:
@@ -259,19 +259,19 @@ def _fabric_args(preset: str | None, state: bool) -> list[str]:
     return args
 
 
-async def _run_fabric(
-    transport: Transport, profile: Profile, args: list[str], timeout: float
+async def _run_verb(
+    transport: Transport, profile: Profile, verb: str, args: list[str], timeout: float
 ) -> dict[str, Any]:
-    """Run ``crab fabric …`` and return its answer dict, or a typed error.
+    """Run ``crab <verb> …`` and return its answer dict, or a typed error.
 
     An old cluster CRAB without the verb exits 2 with an argparse "invalid choice" message: that
     is `CrabOutdatedError`, said in words. A ``{"error": …}`` answer (an unknown preset) is a
     `RemoteCommandError`. `available: false` answers are returned as they are.
     """
     result = await transport.run(build_crab_command(profile, args), timeout=timeout)
-    if not result.ok and result.rc == 2 and _NO_FABRIC_VERB in (result.stderr or ""):
+    if not result.ok and result.rc == 2 and f"invalid choice: '{verb}'" in (result.stderr or ""):
         raise CrabOutdatedError(
-            "This cluster's CRAB is older than the dashboard and has no `crab fabric`. "
+            f"This cluster's CRAB is older than the dashboard and has no `crab {verb}`. "
             "Run crab update on the cluster, then reconnect.",
             detail=output_tail(result),
         )
@@ -279,7 +279,7 @@ async def _run_fabric(
     check_schema(parsed)
     if not isinstance(parsed, dict):
         raise ContractError(
-            "The cluster's `crab fabric` answer is not a JSON object.",
+            f"The cluster's `crab {verb}` answer is not a JSON object.",
             detail=f"{type(parsed).__name__}",
         )
     if "error" in parsed:
@@ -288,6 +288,13 @@ async def _run_fabric(
             detail=str(parsed["error"]),
         )
     return parsed
+
+
+async def _run_fabric(
+    transport: Transport, profile: Profile, args: list[str], timeout: float
+) -> dict[str, Any]:
+    """Run ``crab fabric …`` (see `_run_verb`)."""
+    return await _run_verb(transport, profile, "fabric", args, timeout)
 
 
 def _fabric_answer(payload: dict[str, Any], cached_at: str, from_cache: bool) -> FabricAnswer:
@@ -378,6 +385,7 @@ async def remote_fabric(name: str, request: Request, refresh: bool = False) -> F
 
 
 _InflightKey = tuple[str, str | None]
+_Key = TypeVar("_Key")
 
 
 def _state_inflight(request: Request) -> dict[_InflightKey, asyncio.Future[dict[str, Any]]]:
@@ -390,8 +398,8 @@ def _state_inflight(request: Request) -> dict[_InflightKey, asyncio.Future[dict[
 
 
 def _discard_inflight(
-    inflight: dict[_InflightKey, asyncio.Future[dict[str, Any]]],
-    key: _InflightKey,
+    inflight: dict[_Key, asyncio.Future[dict[str, Any]]],
+    key: _Key,
     task: asyncio.Future[Any],
 ) -> None:
     if inflight.get(key) is task:
@@ -429,5 +437,60 @@ async def remote_fabric_state(name: str, request: Request) -> FabricStateAnswer:
     except ValidationError as exc:
         raise ContractError(
             "The cluster's `crab fabric --state` answer does not have the expected shape.",
+            detail=str(exc)[:500],
+        ) from exc
+
+
+# --------------------------------------------------------------------------- #
+# queue: the cluster's running and pending jobs (live, never cached)
+# --------------------------------------------------------------------------- #
+_QueueKey = tuple[str, str | None, bool]
+
+
+def _queue_args(preset: str | None, mine: bool) -> list[str]:
+    args = ["jobs", "--json"]
+    if mine:
+        args.append("--mine")
+    if preset:
+        args += ["--preset", preset]
+    return args
+
+
+def _queue_inflight(request: Request) -> dict[_QueueKey, asyncio.Future[dict[str, Any]]]:
+    """The queue requests running now, by (remote name, preset, mine): one per key."""
+    state = request.app.state
+    if not hasattr(state, "queue_inflight"):
+        state.queue_inflight = {}
+    inflight: dict[_QueueKey, asyncio.Future[dict[str, Any]]] = state.queue_inflight
+    return inflight
+
+
+@router.get("/{name}/queue", response_model=QueueAnswer)
+async def remote_queue(name: str, request: Request, mine: bool = False) -> QueueAnswer:
+    """`crab jobs --json` on the connected cluster: running and pending jobs. Never cached.
+
+    `mine` asks for the user's own jobs only. Callers that arrive while a request for the same
+    remote, preset and `mine` is running share its answer, so the cluster sees one `squeue` at a
+    time however often the UI polls. An `available: false` answer is returned as it is.
+    """
+    profile = _store(request).get(name)
+    transport = _live_transport(name, request)
+    inflight = _queue_inflight(request)
+    key = (name, profile.preset, mine)
+    task = inflight.get(key)
+    if task is None:
+        task = asyncio.ensure_future(
+            _run_verb(
+                transport, profile, "jobs", _queue_args(profile.preset, mine), QUEUE_TIMEOUT_S
+            )
+        )
+        inflight[key] = task
+        task.add_done_callback(lambda done: _discard_inflight(inflight, key, done))
+    payload = await asyncio.shield(task)
+    try:
+        return QueueAnswer.model_validate(payload)
+    except ValidationError as exc:
+        raise ContractError(
+            "The cluster's `crab jobs` answer does not have the expected shape.",
             detail=str(exc)[:500],
         ) from exc

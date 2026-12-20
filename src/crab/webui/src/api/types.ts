@@ -190,6 +190,11 @@ export type FabricLink = components["schemas"]["FabricLink"];
 export type FabricCoords = components["schemas"]["FabricCoords"];
 /** GET /api/remotes/{name}/fabric/state: a compressed hostlist per node state (live). */
 export type FabricStateAnswer = components["schemas"]["FabricStateAnswer"];
+/** GET /api/remotes/{name}/queue: the cluster's running and pending jobs (live, never cached). */
+export type QueueAnswer = components["schemas"]["QueueAnswer"];
+/** One running or pending job; `nodes` is empty while pending, `expected_nodes` what Slurm plans. */
+export type QueueJob = components["schemas"]["QueueJob"];
+export type QueueCounts = components["schemas"]["QueueCounts"];
 
 // -- Jobs (submit & monitor) ---------------------------------------
 
