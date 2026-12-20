@@ -259,7 +259,10 @@ async def connect_ssh(profile: Profile, password: str | None = None) -> SSHTrans
                 detail="SSH_AUTH_SOCK is not set in the environment of crab web.",
             )
         opts["agent_path"] = sock
-        opts["client_keys"] = []  # force agent-only, don't probe ~/.ssh keys
+        # No `client_keys`: like `ssh`, asyncssh then also offers the IdentityFile the ssh
+        # config names for this host (or the default ~/.ssh keys), and skips an encrypted file
+        # it has no passphrase for. A host whose key is a plain file not loaded in the agent
+        # would otherwise be refused.
     elif profile.auth == "key":
         if not profile.key_path:
             raise AuthError(

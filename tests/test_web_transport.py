@@ -712,3 +712,24 @@ async def test_connect_ssh_missing_asyncssh_message_is_plain(monkeypatch: pytest
     with pytest.raises(RemoteConnectionError) as exc:
         await connect_ssh(_ssh_profile())
     _assert_plain(exc.value, "restart", "asyncssh")
+
+
+async def test_connect_ssh_agent_mode_also_offers_the_ssh_config_key_files(monkeypatch):
+    """Auth "agent" behaves like `ssh`: the agent's keys plus the IdentityFile the ssh config
+    names for the host. A host whose key is a plain file (IdentitiesOnly, key not in the agent)
+    must not be refused because CRAB passed an empty key list. asyncssh reads IdentityFile when
+    `client_keys` is left out, and skips an encrypted file it has no passphrase for."""
+    import crab.web.connections.transport as transport_mod
+
+    seen: list[dict] = []
+
+    async def fake_connect(**opts):
+        seen.append(opts)
+        return object()
+
+    monkeypatch.setattr(asyncssh, "connect", fake_connect)
+    monkeypatch.setattr(transport_mod, "SSHTransport", lambda conn: conn)
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/nonexistent-agent")
+    await connect_ssh(_ssh_profile(auth="agent"))
+    assert seen[0]["agent_path"] == "/nonexistent-agent"
+    assert "client_keys" not in seen[0]
