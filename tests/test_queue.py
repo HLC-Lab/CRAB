@@ -51,6 +51,7 @@ def test_a_running_job_keeps_its_hostlist_as_printed() -> None:
         user="alice",
         name="crab_lammps",
         state="RUNNING",
+        slurm_state="RUNNING",
         nodes="node[0001-0004]",
         node_count=4,
         elapsed="1:02:03",
@@ -117,13 +118,70 @@ def test_unicode_names_are_kept() -> None:
     assert job(line).name == "simulación_α"
 
 
-def test_a_name_with_a_pipe_gives_a_wrong_field_count_and_is_skipped_and_counted() -> None:
-    broken = RUNNING.replace("crab_lammps", "a|b")
-    queue = parse_squeue(f"{broken}\n{PENDING}\n", "alice")
+def test_a_name_with_a_pipe_is_recovered_from_the_fixed_fields_around_it() -> None:
+    piped = RUNNING.replace("crab_lammps", "a|b|c")
+    queue = parse_squeue(f"{piped}\n{PENDING}\n", "alice")
+
+    assert queue.skipped == 0
+    (running,) = queue.running
+    assert running.name == "a|b|c"
+    assert running.id == "1000001"
+    assert running.user == "alice"
+    assert running.nodes == "node[0001-0004]"
+    assert running.gres == "gres/gpu:4"
+    assert running.crab is False
+    assert [j.id for j in queue.pending] == ["1000002"]
+
+
+def test_a_line_with_too_few_fields_is_skipped_and_counted() -> None:
+    short = "1000099|alice|a|RUNNING|1|lab01"
+    queue = parse_squeue(f"{short}\n{PENDING}\n", "alice")
 
     assert queue.skipped == 1
     assert [j.id for j in queue.pending] == ["1000002"]
     assert queue.running == ()
+
+
+@pytest.mark.parametrize(
+    "state", ["RUNNING", "CONFIGURING", "RESIZING", "SIGNALING", "STAGE_OUT", "COMPLETING"]
+)
+def test_a_running_family_state_goes_to_running_and_keeps_the_slurm_state(state: str) -> None:
+    parsed = parse_squeue(RUNNING.replace("RUNNING", state) + "\n", "alice")
+
+    assert parsed.skipped == 0
+    (only,) = parsed.running
+    assert parsed.pending == ()
+    assert only.state == "RUNNING"
+    assert only.slurm_state == state
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "PENDING",
+        "REQUEUED",
+        "REQUEUE_HOLD",
+        "REQUEUE_FED",
+        "SPECIAL_EXIT",
+        "PENDING_FOO",
+        "RESV_DEL_HOLD",
+    ],
+)
+def test_a_pending_family_state_goes_to_pending_and_keeps_the_slurm_state(state: str) -> None:
+    parsed = parse_squeue(PENDING.replace("PENDING", state) + "\n", "alice")
+
+    assert parsed.skipped == 0
+    (only,) = parsed.pending
+    assert parsed.running == ()
+    assert only.state == "PENDING"
+    assert only.slurm_state == state
+
+
+def test_an_unknown_state_is_skipped_and_counted() -> None:
+    parsed = parse_squeue(RUNNING.replace("RUNNING", "CANCELLED") + "\n", "alice")
+
+    assert parsed.skipped == 1
+    assert parsed.running == () and parsed.pending == ()
 
 
 def test_a_line_with_a_bad_node_count_or_an_unknown_state_is_skipped() -> None:
@@ -234,6 +292,7 @@ def test_the_payload_has_the_documented_keys_and_counts() -> None:
         "user",
         "name",
         "state",
+        "slurm_state",
         "nodes",
         "node_count",
         "elapsed",

@@ -363,3 +363,15 @@ def test_queue_a_newer_cluster_schema_is_the_outdated_answer(tmp_path: Path):
         resp = client.get(_PATH)
     assert resp.status_code == 409
     assert resp.json()["code"] == "crab_outdated"
+
+
+def test_queue_a_version_other_than_1_is_a_contract_error(tmp_path: Path):
+    transport = QueueTransport()
+    answer = json.loads(_QUEUE)
+    answer["queue_version"] = 2
+    transport.answer = CmdResult(0, json.dumps(answer), "")
+    with _client(tmp_path, transport) as client:
+        _connected(client)
+        resp = client.get(_PATH)
+    assert resp.status_code == 502
+    assert resp.json()["code"] == "contract_error"

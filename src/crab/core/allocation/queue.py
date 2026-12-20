@@ -2,8 +2,12 @@
 
 Pure logic with no Slurm call, so tests need no cluster. The text is what
 ``squeue -h -t R,PD -o SQUEUE_FORMAT`` prints, one job per line, fields split on ``|``. Slurm cannot
-escape a ``|`` in a job name: such a line has the wrong number of fields and is skipped and counted
-in `Queue.skipped`.
+escape a ``|`` in a job name, but the name is the only free-text field of the line: the id and the
+user come first and eleven fixed fields come last, so whatever lies between them is the name.
+A line with fewer than fourteen fields is skipped and counted in `Queue.skipped`.
+
+`%T` prints more states than RUNNING and PENDING. `QueueJob.state` is the bucket (RUNNING or
+PENDING) and `slurm_state` the state as Slurm printed it.
 
 A running job keeps the hostlist exactly as printed (compressed). A pending job has no `nodes`;
 when Slurm has planned it, `expected_nodes` holds the hosts it expects to use. Times stay as
@@ -26,6 +30,15 @@ QUEUE_VERSION = 1
 # scheduled nodes, partition, GRES per node.
 SQUEUE_FORMAT = "%i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b"
 _FIELDS = 14
+_TAIL_FIELDS = 11  # the fixed fields after the name: state ... gres
+
+# `%T` states that count as running, and as pending (any state starting with PENDING too).
+_RUNNING_STATES = frozenset(
+    {"RUNNING", "CONFIGURING", "RESIZING", "SIGNALING", "STAGE_OUT", "COMPLETING"}
+)
+_PENDING_STATES = frozenset(
+    {"PENDING", "REQUEUED", "REQUEUE_HOLD", "REQUEUE_FED", "SPECIAL_EXIT", "RESV_DEL_HOLD"}
+)
 
 # squeue prints these where a value is missing or does not apply.
 _BLANK = frozenset({"", "N/A", "(null)", "INVALID"})
@@ -39,6 +52,8 @@ class QueueJob:
     """One queued job.
 
     `nodes` is empty for a pending job; `expected_nodes` is empty when Slurm has not planned one.
+    `state` is "RUNNING" or "PENDING" (the bucket); `slurm_state` is what Slurm printed, such as
+    "COMPLETING" or "REQUEUE_HOLD".
     `elapsed`, `limit`, `left`, `start` and `gres` are None when squeue printed nothing for them.
     `mine` is true for the current user's jobs, `crab` for a job CRAB submitted (`crab_` name).
     """
@@ -47,6 +62,7 @@ class QueueJob:
     user: str
     name: str
     state: str
+    slurm_state: str
     nodes: str
     node_count: int
     elapsed: str | None
@@ -88,13 +104,25 @@ def _start(raw: str) -> str | None:
         return None
 
 
+def _bucket(slurm_state: str) -> str | None:
+    """ "RUNNING" or "PENDING" for a Slurm job state, None for a state this view does not list."""
+    if slurm_state in _RUNNING_STATES:
+        return "RUNNING"
+    if slurm_state in _PENDING_STATES or slurm_state.startswith("PENDING"):
+        return "PENDING"
+    return None
+
+
 def _job_from_line(line: str, user: str) -> QueueJob | None:
     parts = [part.strip() for part in line.split("|")]
-    if len(parts) != _FIELDS:
+    if len(parts) < _FIELDS:
         return None
-    (job_id, owner, name, state, count, nodes, elapsed, limit, left, reason) = parts[:10]
-    (start, expected, partition, gres) = parts[10:]
-    if not job_id or state not in ("RUNNING", "PENDING"):
+    job_id, owner = parts[0], parts[1]
+    name = "|".join(parts[2:-_TAIL_FIELDS])
+    (slurm_state, count, nodes, elapsed, limit, left, reason) = parts[-_TAIL_FIELDS:-4]
+    (start, expected, partition, gres) = parts[-4:]
+    state = _bucket(slurm_state)
+    if not job_id or state is None:
         return None
     try:
         node_count = int(count)
@@ -105,6 +133,7 @@ def _job_from_line(line: str, user: str) -> QueueJob | None:
         user=owner,
         name=name,
         state=state,
+        slurm_state=slurm_state,
         nodes=_nodes(nodes),
         node_count=node_count,
         elapsed=_text(elapsed),
@@ -137,8 +166,8 @@ def parse_squeue(text: str, user: str) -> Queue:
         text: the output of ``squeue -h -t R,PD -o SQUEUE_FORMAT``.
         user: the current user, for `QueueJob.mine`.
 
-    A line with the wrong field count, a bad node count or a state other than RUNNING or PENDING
-    is skipped and counted; a blank line is ignored.
+    A line with too few fields, a bad node count or a state this view does not know is skipped
+    and counted; a blank line is ignored.
     """
     running: list[QueueJob] = []
     pending: list[QueueJob] = []

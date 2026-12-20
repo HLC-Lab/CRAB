@@ -8,13 +8,16 @@ Responses are serialized by alias, so the key on the wire stays ``schema``.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from crab.core.allocation.queue import QUEUE_VERSION
 
 
 class QueueJob(BaseModel):
     """One running or pending job.
 
-    `nodes` is empty for a pending job; `expected_nodes` holds the hosts Slurm plans for it, or
+    `state` is "RUNNING" or "PENDING" (the bucket); `slurm_state` is Slurm's own state, such as
+    "COMPLETING". `nodes` is empty for a pending job; `expected_nodes` holds the hosts Slurm plans for it, or
     is empty. `start` is ISO 8601 in the cluster's local time, or null. `mine` marks the current
     user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`).
     """
@@ -23,6 +26,7 @@ class QueueJob(BaseModel):
     user: str
     name: str
     state: str
+    slurm_state: str
     nodes: str
     node_count: int
     elapsed: str | None = None
@@ -63,3 +67,11 @@ class QueueAnswer(BaseModel):
     skipped: int = 0
     available: bool | None = None
     note: str | None = None
+
+    @field_validator("queue_version")
+    @classmethod
+    def _known_version(cls, value: int | None) -> int | None:
+        """A queue payload of another version is a contract error, not a guess."""
+        if value is not None and value != QUEUE_VERSION:
+            raise ValueError(f"queue_version {value} is not {QUEUE_VERSION}")
+        return value
