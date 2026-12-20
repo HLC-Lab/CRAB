@@ -248,7 +248,7 @@ crab nodes -p local --json
 ## `crab fabric`
 
 Shows the cluster's switch tree, its node hardware, and (with `--state`) the state of every node,
-or (with `--node`) one node in detail.
+or (with `--node`) one node in detail. The dashboard draws it as the [cluster map](../using/fabric.md).
 
 ```bash
 crab fabric [-p PRESET] [--state | --node HOST] [--json]

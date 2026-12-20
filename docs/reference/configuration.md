@@ -171,7 +171,7 @@ the job's `crab_run.json`, under `launches`, so the results show what each app r
 
 ### Layout
 
-A `layout` block in `global_options` names node groups, places their hosts and maps apps to them.
+A `layout` block in `global_options` names node groups, places their hosts and maps apps to them. To pick a group's nodes on a map in the dashboard, see [Choose nodes for a layout group](../using/choosing-nodes.md).
 Without a `layout` anywhere, each chain head gets an even, disjoint, linear block of the job's
 nodes, in app order: with 4 nodes and three apps where app 1 starts after app 0, apps 0 and 1 get
 the first 2 nodes and app 2 gets the last 2. An app that would get 0 nodes is refused.

@@ -72,6 +72,8 @@ nav:
       - Writing experiment configs: using/writing-configs.md
       - Reading results: using/results.md
       - The web dashboard: using/dashboard.md
+      - The cluster map: using/fabric.md
+      - Choose nodes for a layout group: using/choosing-nodes.md
       - Wrappers in the web dashboard: using/dashboard-wrappers.md
       - Troubleshooting: using/troubleshooting.md
   - Extending CRAB:

@@ -1,0 +1,304 @@
+# The cluster map
+
+The cluster map draws one cluster's switches and nodes on a canvas. You can see which nodes are
+free, which jobs run where and how busy the cables are, and you can select nodes on it. The
+selection becomes a Slurm hostlist you can copy, or a [layout](../glossary.md#layout) group (see
+[Choose nodes for a layout group](choosing-nodes.md)).
+
+The map is part of the [web dashboard](dashboard.md). It reads the cluster with the cluster's own
+`crab` command and never reads Slurm text itself, so what it shows is what
+[`crab fabric`](../reference/cli.md#crab-fabric), [`crab jobs`](../reference/cli.md#crab-jobs)
+and [`crab traffic`](../reference/cli.md#crab-traffic) print.
+
+## Open it
+
+1. On the **Remotes** page, [connect](dashboard.md#connect-a-cluster) the cluster.
+2. Click **Fabric** in the cluster's row.
+
+The page is at `/remotes/<name>/fabric`, where `<name>` is the cluster's name in the dashboard.
+The mode you pick (State, Jobs or Traffic) is kept in the address as `?mode=jobs` or
+`?mode=traffic`, and an open node view as `?node=<host>`, so a reload or a shared link comes back to
+the same view.
+
+The top bar shows the cluster and its size (`4,248 nodes · 23 cells · 396 leaves` on a large
+cluster), when the node states were read (`State from 14:32`), the mode switch, **↻ Refresh** and
+**Groups**. The switch tree is saved on your laptop and reused; **↻ Refresh** reads it from the
+cluster again. When the page shows the saved copy, the bar says `Saved copy from <date>`. **Groups**
+shows or hides the side panel. The panel is open by default when the window is wide enough.
+
+## What the map shows
+
+Each [leaf switch](../glossary.md#leaf-switch) is a bar with one port for each node. Each node
+hangs from its own port on a short cable. The leaf has one heavier cable, the uplink, to the switch
+over it. Nodes are never wired to each other: every cable runs from a node to its leaf, or from a
+switch to the switch one level up. On a large cluster the leaves are grouped into
+[cells](../glossary.md#cell).
+
+How much you see depends on the zoom:
+
+| Zoom | What is drawn |
+|------|---------------|
+| Whole machine | One tile for each cell (or each group, on a dragonfly). |
+| A cell | Its leaf switches and their uplinks. |
+| A leaf | The nodes, their ports and their cables. |
+
+A cluster with no cells, such as a lab of a few nodes, shows its nodes straight away. Scroll to
+zoom, drag to pan, and double-click a cell or a leaf to zoom to it. **+**, **−** and **Fit** in the
+corner zoom in, zoom out and show the whole map again.
+
+The layout follows the cluster's shape, as the preset declares it (see
+[`fabric_hint`](../reference/cli.md#declared-layout)):
+
+- A tree, the default, is drawn as cells and leaves.
+- A dragonfly puts its groups on a circle, with the global links between them drawn as arcs.
+- A torus is drawn as a grid of nodes, one panel for each plane of the third dimension. It has no
+  cable load in the Traffic mode yet.
+
+Hover over anything to see a card: for a node its state, hardware profile, leaf, the switches over
+it and whether it is selected; for a leaf or a cell its node counts by state; for a cable where it runs from and
+to. The key at the bottom left of the map names what the colours, glyphs and cables mean.
+
+### The cable key
+
+| Cable | What it is |
+|-------|------------|
+| node cable | From a node to its port on a leaf switch. |
+| switch uplink | From a switch to the switch one level up. |
+| local link | A link between two leaf switches of one group, drawn as an arc over the leaves. |
+| global link | A link between two groups of a dragonfly, declared by the preset. |
+| torus link | A link between neighbouring nodes of a torus. |
+
+The key lists only the kinds of cable on screen at the current zoom.
+
+## State mode
+
+State mode colours each node by what Slurm says about it. Every state also has a glyph, so the map
+reads without colour:
+
+| State | Glyph |
+|-------|-------|
+| idle | ○ |
+| mixed | ◐ |
+| allocated | ● |
+| reserved | ◆ |
+| drained | ╱ |
+| down | ✕ |
+| off | − |
+| other | ? |
+| no state | · |
+
+`no state` means the node is in none of the states Slurm reported. The key adds the number of nodes
+in each state. The states are read again every 45 seconds while the page is open and the browser
+tab is visible.
+
+A preset that does not use Slurm has no node states: every node shows `no state`, and a line says so.
+
+## Jobs mode
+
+Jobs mode colours each node by the running job that holds it. The side panel becomes the jobs
+rail:
+
+- The running jobs, the largest first, then the pending jobs with how long they wait and why.
+- Four filters, **mine**, **crab** (jobs CRAB submitted), **running** and **pending**, and a search
+  box for the id, user or name.
+- A ring on a node marks a job of yours. A dashed outline marks the nodes Slurm plans to give a
+  pending job.
+- Hover a row, or a node on the map, to light that job's nodes and dim the rest. Click a running
+  job's row to select its nodes. Shift-click adds them to the selection, and Alt-click takes them
+  out.
+
+The queue is read every 30 seconds while this mode (or the Traffic mode, or an open node view) is
+showing.
+
+!!! note "Some sites show you only your own jobs"
+    Some sites set Slurm's `PrivateData=jobs`, so `squeue` lists only your jobs and the machine
+    looks emptier than it is. The rail then says `This cluster shows only your jobs`. Treat a free
+    node on such a cluster with care: it can be busy with someone else's job.
+
+## Traffic mode
+
+Traffic mode colours and thickens the cables by how loaded they are. A tag in the corner of the
+map, `source`, says where the numbers come from:
+
+| Source | Where the numbers come from |
+|--------|-----------------------------|
+| measured | Counters read on the network cards of the nodes of your own running jobs, and the per-link loads an administrator publishes (see [Admin link loads](../reference/configuration.md#admin-link-loads)). Shown as a share of the link rate. |
+| estimated | Worked out in the browser from which running jobs span which cables. A job of *N* nodes is taken to send the same amount between every two of its nodes, so a cable carries more load when more of a job sits on each side of it. A job inside one leaf loads nothing. These numbers are relative to the busiest cable, never Gb/s. |
+| none | There is nothing to measure and nothing to estimate. Every cable is dashed. |
+
+When both a measurement and an estimate exist, the measurement is drawn, and the side panel offers
+a **measured** and an **estimated** button to switch. A dashed cable means no data for that cable.
+
+A measurement runs [`crab traffic`](../reference/cli.md#crab-traffic), which uses `srun --overlap`
+inside your own running jobs. It submits no job and takes no resources from them, but it can take
+a minute. The next one starts 20 seconds after the last one ends, and only while this mode is
+open. With no running job of yours there is nothing to measure, and the map uses the estimate when
+there is one.
+
+With measured numbers, a node's own cable shows the rate of its busiest network card. Hover a node
+to see each card's Gb/s out and in.
+
+The side panel lists, for each kind of cable, how many are loaded and the busiest one, and the notes
+and failures of the measurement (a node that gave no counters, a link file that is out of date).
+
+## Select nodes
+
+The map, the group list, the hostlist box and the result bar all read and write one selection.
+
+On the map:
+
+| Action | Effect |
+|--------|--------|
+| Click a node, a leaf or a cell | Select it, replacing the selection. |
+| Shift-click | Add it to the selection. |
+| Alt-click | Take it out of the selection. |
+| Click empty space | Clear the selection. |
+| Shift-drag | Draw a box and add the nodes in it. |
+| Alt-Shift-drag | Draw a box and take the nodes in it out. |
+| Double-click a node | Open the [node view](#the-node-view). |
+| Double-click a cell or a leaf | Zoom to it. |
+
+Beside the map:
+
+- **Groups** (the side panel) lists the switches as a tree with their node counts and how many are
+  idle. Click a row to select the group, or take it out when it is fully selected. Double-click a
+  row to zoom the map to it. The tree is also the way to select with the keyboard (see
+  [Keyboard](#keyboard)).
+- **Hostlist** is a text box that always shows the selection as a compact Slurm hostlist, such as
+  `node[0001-0180]`. Type or paste a hostlist and the selection follows after a short pause, or at
+  once when you press Enter. A list that cannot be read only says why, and the selection stays as it
+  was. Names that are not nodes of this cluster are listed under the box, and the others are still
+  selected.
+- The filters over the map dim the nodes that do not match: **Partition**, **GPU type**,
+  **Feature** and **Idle now**. Chosen values inside one filter add up (any of them), and the
+  filters together narrow (all of them). **Select matching** selects the nodes that pass, and
+  **Clear filters** removes the filters. A filter with a single value on this cluster is left out,
+  because it would filter nothing.
+- The result bar at the bottom says what the selection is (`10 nodes · 1 cell · 1 leaf ·
+  4 GPUs/node`) and how many selected nodes are in each state. **Copy hostlist** puts the hostlist
+  on the clipboard. **Undo** and **Redo** step back and forward through your selection changes
+  (the button's tooltip names the step). **Clear** empties the selection.
+
+## The node view
+
+Double-click a node, or press Enter while the pointer is over a node (or when exactly one node is
+selected). A drawer opens over the map, and on a narrow window it fills the screen. **Close** or
+Esc closes it and puts the focus back where it was.
+
+The view draws the inside of the node:
+
+- The network cards at the top, with the leaf switch each port plugs into.
+- The PCIe switches, and the GPUs with their NVLinks. An NVSwitch is drawn as one bar when every
+  GPU pair is linked through it.
+- The CPU sockets, each with its NUMA domains, its cores and its memory.
+
+Hover or focus a part to light the parts it is wired to. A line under the drawing names the part and
+says where each fact came from.
+
+The facts come from three places:
+
+- Slurm gives the state, the CPU and GPU counts, the memory and the features.
+- The preset's [`topology`](../reference/presets.md#topology) block, when it has one.
+- A probe, which gives the NUMA layout, the network cards and how the GPUs are wired
+  (`nvidia-smi topo -m`). A live probe runs through a job of yours that is already on the node. A
+  node with no job of yours uses the last probe saved for that node, else the last one saved for a
+  node of the same hardware. The line under the drawing says which.
+
+What none of them knows is said as missing, with the reason, and is never drawn as if it were known.
+**Matrix** shows the raw `nvidia-smi topo -m` table instead of the drawing; it is off when the probe
+has no such table. **Refresh** asks the cluster again.
+
+## Keyboard
+
+Everything the pointer does has a keyboard way. The map announces the number of selected nodes to
+screen readers each time a selection changes on it.
+
+**Group list** (focus a row first):
+
+| Key | Effect |
+|-----|--------|
+| Up, Down | Move to the previous or next row. |
+| Home, End | Move to the first or last row. |
+| Right | Open the group; on an open group, step into its first child. |
+| Left | Close the group; on a closed one, step out to its parent. |
+| Space | Select the group, or take it out when it is fully selected. |
+| Enter | Zoom the map to the group. |
+| Ctrl-Z | Undo the last selection change. |
+| Ctrl-Y or Ctrl-Shift-Z | Redo it. |
+
+**Map** (focus the canvas first, by clicking it or tabbing to it):
+
+| Key | Effect |
+|-----|--------|
+| `+` or `=` | Zoom in. |
+| `-` | Zoom out. |
+| `0` | Fit the whole map. |
+| Arrow keys | Pan. |
+| Enter | Open the node view of the node under the pointer, else of the one selected node. |
+| Ctrl-Z, Ctrl-Y, Ctrl-Shift-Z | Undo and redo. |
+
+**Page:**
+
+| Key | Effect |
+|-----|--------|
+| `/` | Focus the hostlist box. |
+| Esc | Close the node view. |
+
+The **State**, **Jobs** and **Traffic** switch is three toggle buttons, so Tab and Space or Enter
+work on them.
+
+## Where the data comes from
+
+The dashboard runs these commands on the cluster, through the connection you made in
+[Connect a cluster](dashboard.md#connect-a-cluster). Each one adds `--preset` with the profile's
+preset when it has one.
+
+| Command | Used for |
+|---------|----------|
+| `crab fabric --json` | The switch tree and the hardware profiles. `--json` prints one line of JSON. |
+| `crab fabric --state --json` | The state of every node. `--state` prints the states instead of the tree. |
+| `crab fabric --node HOST --json` | The node view. `--node HOST` describes the one node `HOST`. |
+| `crab jobs --json` | The jobs rail and the Jobs mode. |
+| `crab traffic --json` | The measured traffic. |
+
+What a site can hide or leave out changes what the map shows:
+
+- **No switch tree.** When Slurm prints no switch topology (the topology plugin is missing), CRAB
+  uses the preset's [`switches`](../reference/presets.md#switches) map, and without one the whole cluster is a
+  single flat group. The map then has no cells: it is one block with all the nodes. The `notes` of
+  the answer say which source was used.
+- **Only your jobs.** A site that sets `PrivateData=jobs` shows you only your own jobs, so the Jobs
+  mode and the traffic estimate see only those. The rail says so.
+- **No Slurm.** A preset that does not use Slurm has no node states, no queue and no running jobs
+  to measure. The map shows the hosts of the preset, and the states, jobs and traffic say they are
+  not available.
+- **Slingshot cards.** The measurement lists a Slingshot network card but reads no counter from it,
+  because the file format is not verified. Its cable is dashed.
+
+### A site that hides node details
+
+Some sites set Slurm's `PrivateData=nodes`, so a normal user cannot read node details: `sinfo` and
+`scontrol show node` fail with `Access/permission denied`. The dashboard reads the cluster's
+[fabric](../glossary.md#fabric) with [`crab fabric`](../reference/cli.md#crab-fabric), and on such
+a site that data has the switch tree and nothing more:
+
+- The hosts and the switches over them are known, from `scontrol show topology`. Partitions, GPU
+  counts, hardware and the state of other people's nodes are unknown, and the answer says so
+  (`node_facts: "hidden"` and a note) instead of showing them as empty or idle.
+- Only the nodes of your own running jobs have a state (allocated). The state answer is marked
+  `partial`: a host with no state is unknown, not free.
+- One node can still be described when you have a running job on it: the dashboard probes it
+  through your job (`srun --overlap`, no new job) and takes the cores, memory, GPUs and network
+  cards from the probe. On a node you have no job on, only a probe cached earlier can say anything.
+- Checking a layout that needs CRAB to pick nodes (`switch` labels or `within`) cannot work there:
+  the check says that CRAB cannot pick nodes before the run.
+- If the switch tree cannot be read either, there is no fabric to show, and the note names both
+  causes.
+
+## See also
+
+- [Choose nodes for a layout group](choosing-nodes.md): the same map as a picker for the Layout pane.
+- [`crab fabric`](../reference/cli.md#crab-fabric), [`crab jobs`](../reference/cli.md#crab-jobs) and
+  [`crab traffic`](../reference/cli.md#crab-traffic): the commands behind the map, and their JSON.
+- [ADR-051](../dev/dashboard/decisions/adr-051-fabric-facts-as-a-tree-of-levels.md): why the fabric
+  is a tree of levels.

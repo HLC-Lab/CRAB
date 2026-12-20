@@ -99,6 +99,9 @@ Click **Connect**. The dashboard opens an SSH connection and runs `crab info` on
 cluster is connected when its dot is green and the button says **Disconnect**. The line under the
 name shows the CRAB version there, the install folder and the presets the cluster defines.
 
+A connected cluster's row also has a **Fabric** button: it opens the [cluster map](fabric.md) of its
+switches, nodes and jobs.
+
 ### The progress line
 
 A connect can take a while: some clusters rotate their login nodes or check a certificate before
@@ -238,6 +241,8 @@ The left rail has two groups. **Setup** holds the settings of the whole use case
 
   A layout's `switches` and `idle_wait` are shown read-only; edit them in `{} JSON`. For what each
   key means, see the [configuration reference](../reference/configuration.md#layout).
+  **Choose on cluster** on a group picks its nodes on the cluster map: see
+  [Choose nodes for a layout group](choosing-nodes.md).
 - `Run settings`: `Convergence` has `Min runs`, `Max runs`, `Timeout (s)`, `Converge all`,
   `Alpha` and `Beta` (see [Convergence](../glossary.md#convergence)). `Output` has `Format`,
   `Retain files` and `Tags`. `Advanced` has `Extra info`, `Walltime`, `Data path`, `Launcher` and
@@ -395,26 +400,6 @@ you started from the command line. A cluster that is not connected is named in a
 Each group has **Rerun N failed**, and the same selection mode as the job page. Selected
 experiments must come from one submission. Runs without a record in this dashboard show `logs
 unavailable` and cannot be rerun here.
-
-## Node details a site hides
-
-Some sites set Slurm's `PrivateData=nodes`, so a normal user cannot read node details: `sinfo` and
-`scontrol show node` fail with `Access/permission denied`. The dashboard reads the cluster's
-[fabric](../glossary.md#fabric) with [`crab fabric`](../reference/cli.md#crab-fabric), and on such
-a site that data has the switch tree and nothing more:
-
-- The hosts and the switches over them are known, from `scontrol show topology`. Partitions, GPU
-  counts, hardware and the state of other people's nodes are unknown, and the answer says so
-  (`node_facts: "hidden"` and a note) instead of showing them as empty or idle.
-- Only the nodes of your own running jobs have a state (allocated). The state answer is marked
-  `partial`: a host with no state is unknown, not free.
-- One node can still be described when you have a running job on it: the dashboard probes it
-  through your job (`srun --overlap`, no new job) and takes the cores, memory, GPUs and network
-  cards from the probe. On a node you have no job on, only a probe cached earlier can say anything.
-- Checking a layout that needs CRAB to pick nodes (`switch` labels or `within`) cannot work there:
-  the check says that CRAB cannot pick nodes before the run.
-- If the switch tree cannot be read either, there is no fabric to show, and the note names both
-  causes.
 
 ## Read results
 

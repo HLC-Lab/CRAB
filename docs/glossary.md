@@ -22,6 +22,14 @@ How a [target](#target)'s crab-wrappers clone compares with GitHub. Behind means
 commits the clone lacks (Pull fetches them). Modified means tracked files in the clone were
 edited, which blocks Pull until the edits are committed, stashed or moved to `local/wrappers`.
 
+### Cable
+
+A link drawn on the [cluster map](using/fabric.md): from a node to its port on a [leaf
+switch](#leaf-switch) (a node cable), or from a switch to the switch one level up (an uplink). Every
+[leaf switch](#leaf-switch) is the centre of a star: nodes are wired to their leaf, never to each
+other. A dragonfly adds links between groups, and a torus links neighbouring nodes. The map can
+colour the cables by [traffic](using/fabric.md#traffic-mode).
+
 ### Cell
 
 A group of [leaf switches](#leaf-switch) under one level-1 switch. Some machines call it a cell,
@@ -70,7 +78,8 @@ block), executed one after another by the [worker](#worker).
 The cluster's switch tree as CRAB reads it: levels from the [leaf switches](#leaf-switch) up, the
 hosts under each switch, and the hardware profiles of the nodes. CRAB reads it from the
 scheduler, else from the preset's `switches` map, else the cluster is one flat group. Node state
-is not part of it. See [`crab fabric`](reference/cli.md#crab-fabric).
+is not part of it. The dashboard draws it as [the cluster map](using/fabric.md). See
+[`crab fabric`](reference/cli.md#crab-fabric).
 
 ### Home
 
@@ -88,6 +97,12 @@ The machines a [local](#scheduler) preset runs on, written in the preset's `host
 from a `hostfile`) as `"name"` or `"name:cores"`. A job uses the first `numnodes` of them, in
 order. Under Slurm there is no host list: Slurm picks the nodes. See
 [Running without Slurm](using/running-without-slurm.md).
+
+### Hostlist
+
+Slurm's compact way to write many node names, such as `node[0001-0004,0010]`. The cluster map's
+hostlist box reads and writes one, and **Copy hostlist** puts one on the clipboard. It is not the
+local preset's [host list](#host-list), which is a list of machines to run on.
 
 ### Group
 
@@ -119,6 +134,14 @@ the job's nodes to apps: named [groups](#group) with a count or share, optional 
 fixed hosts, an `order` (`linear`, `interleaved` or `random`), `cores`, `strict` and `idle_wait`.
 An app picks groups with `on`. Without a layout, each chain head gets an even, disjoint, linear
 block of the job's nodes. See [Layout](reference/configuration.md#layout).
+
+### Layout pick
+
+The nodes a [layout](#layout) with [switch labels](#switch-label) or `within` would get on a cluster,
+worked out by CRAB before it submits and shown by `crab validate --json` as `layout_pick`: the hosts
+of each group, the leaf switches they sit on, whether the layout is met, and whether the nodes are
+idle. The dashboard's node picker shows it as a one-line preview (see [Choose nodes for a layout
+group](using/choosing-nodes.md#the-preview-line)). See [`crab validate`](reference/cli.md#crab-validate).
 
 ### Leaf switch
 
