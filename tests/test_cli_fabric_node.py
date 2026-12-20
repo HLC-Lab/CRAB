@@ -43,7 +43,7 @@ LOADER = "crab.cli.orchestrator.load_environment_config"
 WEB_FIXTURES = Path(__file__).resolve().parent.parent / "src/crab/webui/tests/fixtures/fabric"
 FIXED_NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=timezone.utc)
 SINFO_NODE_CMD = ["sinfo", "-N", "-n", "node0001", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"]
-SQUEUE_ME_CMD = ["squeue", "--me", "-t", "R", "-w", "node0001", "-h", "-o", "%A|%u|%j"]
+SQUEUE_ME_CMD = ["squeue", "-u", "alice", "-t", "R", "-w", "node0001", "-h", "-o", "%A|%u|%j"]
 SRUN_CMD = ["srun", "--overlap", "--jobid", "7001", "-w", "node0001", "-N1", "-n1", *LIVE_ARGV]
 H100_LINE = "node0101|gpu,h100|gpu:h100:8|96|2048000|gpu_part|allocated\n"
 CPU_LINE = "cpu0001|intel|(null)|64|256000|cpu_part|idle\n"
@@ -90,6 +90,7 @@ def _loaded(preset: dict[str, Any], name: str = "lab") -> dict[str, ExecutionSet
 
 def gather(runner: Recorder, srun: Srun | None, root: Path, **kwargs: Any) -> dict[str, Any]:
     kwargs.setdefault("now", lambda: FIXED_NOW)
+    kwargs.setdefault("user", "alice")
     return contract.gather_node_detail(
         "node0001", runner=runner, timed_runner=srun, data_dir=root, **kwargs
     )
@@ -238,6 +239,7 @@ def _cluster(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, srun: Srun) -> Rec
     monkeypatch.setattr(slurm, "_default_runner", runner)
     monkeypatch.setattr(slurm, "_default_timed_runner", srun)
     monkeypatch.setattr(contract, "_CRAB_ROOT", tmp_path)
+    monkeypatch.setattr(contract, "_login_user", lambda: "alice")
     return runner
 
 
@@ -278,6 +280,42 @@ def test_the_cli_says_so_for_an_unavailable_node(
     _crab(monkeypatch, "fabric", "--node", "node0001")
 
     assert "Slurm has no node named node0001." in capsys.readouterr().out
+
+
+def test_an_empty_node_name_is_refused_not_treated_as_absent(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = Recorder({})
+    monkeypatch.setattr(slurm, "_default_runner", runner)
+    with pytest.raises(SystemExit) as exit_info:
+        _crab(monkeypatch, "fabric", "--node", "", "--json")
+
+    assert exit_info.value.code == 1
+    assert "not a node name" in json.loads(capsys.readouterr().out)["error"]
+    assert runner.calls == []
+
+
+def test_a_local_preset_with_the_default_localhost_host_probes_live(tmp_path: Path) -> None:
+    preset = {"scheduler": "local", "hosts": ["localhost"]}
+    seen: list[list[str]] = []
+
+    def local_runner(argv: list[str], timeout: float) -> str:
+        seen.append(argv)
+        return probe_text(four_gpu_probe("devbox"))
+
+    with patch(LOADER, return_value=_loaded(preset)):
+        data = contract.gather_node_detail(
+            "localhost",
+            runner=Recorder({}),
+            preset="lab",
+            data_dir=tmp_path,
+            local_runner=local_runner,
+            this_host="devbox.office.example",
+            now=lambda: FIXED_NOW,
+        )
+
+    assert seen == [LIVE_ARGV]
+    assert data["sources"] == {"profile": "preset", "probe": "probe-live"}
 
 
 def test_node_and_state_exclude_each_other(
@@ -372,6 +410,7 @@ def fixture_payloads(root: Path) -> dict[str, dict[str, Any]]:
             "node0001",
             runner=gpu_runner(),
             preset="gpu",
+            user="alice",
             data_dir=root / "live",
             timed_runner=Srun(probe_text(live)),
             now=lambda: FIXED_NOW,
@@ -387,20 +426,24 @@ def fixture_payloads(root: Path) -> dict[str, dict[str, Any]]:
     nvswitch_runner = Recorder(
         {
             ("sinfo", "-N", "-n", "node0101", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"): H100_LINE,
-            ("squeue", "--me", "-t", "R", "-w", "node0101", "-h", "-o", "%A|%u|%j"): "",
+            ("squeue", "-u", "alice", "-t", "R", "-w", "node0101", "-h", "-o", "%A|%u|%j"): "",
         }
     )
     node_nvswitch = contract.gather_node_detail(
-        "node0101", runner=nvswitch_runner, data_dir=root / "nvswitch", now=lambda: FIXED_NOW
+        "node0101",
+        runner=nvswitch_runner,
+        user="alice",
+        data_dir=root / "nvswitch",
+        now=lambda: FIXED_NOW,
     )
     cpu_runner = Recorder(
         {
             ("sinfo", "-N", "-n", "cpu0001", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"): CPU_LINE,
-            ("squeue", "--me", "-t", "R", "-w", "cpu0001", "-h", "-o", "%A|%u|%j"): "",
+            ("squeue", "-u", "alice", "-t", "R", "-w", "cpu0001", "-h", "-o", "%A|%u|%j"): "",
         }
     )
     node_cpu = contract.gather_node_detail(
-        "cpu0001", runner=cpu_runner, data_dir=root / "cpu", now=lambda: FIXED_NOW
+        "cpu0001", runner=cpu_runner, user="alice", data_dir=root / "cpu", now=lambda: FIXED_NOW
     )
     return {"node-live": node_live, "node-nvswitch": node_nvswitch, "node-cpu": node_cpu}
 

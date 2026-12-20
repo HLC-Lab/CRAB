@@ -640,6 +640,7 @@ def gather_node_detail(
     timed_runner: TimedRunner | None = None,
     local_runner: Callable[[list[str], float], str] | None = None,
     this_host: str | None = None,
+    user: str | None = None,
     timeout: float = PROBE_TIMEOUT_S,
 ) -> dict[str, Any]:
     """One node in detail: the answer of ``crab fabric --node HOST --json``.
@@ -653,7 +654,8 @@ def gather_node_detail(
     `topology` block, or null.
 
     `data_dir` is the ``data/`` folder (default: ``<crab_root>/data``); `local_runner` and
-    `timed_runner` run the local probe and ``srun``; `this_host` is this machine's name.
+    `timed_runner` run the local probe and ``srun``; `this_host` is this machine's name; `user` is
+    the login name whose job to look for (default: the login user).
 
     A host that is not a plain node name, or a preset that is unknown or does not parse, gives
     ``{"schema", "error"}``.
@@ -693,6 +695,7 @@ def gather_node_detail(
         topology,
         taken_at,
         CONTRACT_SCHEMA,
+        user if user is not None else _login_user(),
         timeout,
     )
 

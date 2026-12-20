@@ -80,9 +80,11 @@ class FakeScheduler:
         line: str | None = GPU_LINE,
         job: NodeJob | None = None,
         probe: str | Exception = "",
+        squeue: Exception | None = None,
     ) -> None:
         self.line = line
         self.job = job
+        self.squeue = squeue
         self.probe = probe
         self.calls: list[tuple[Any, ...]] = []
 
@@ -90,8 +92,10 @@ class FakeScheduler:
         self.calls.append(("node_line", host))
         return self.line
 
-    def own_job_on(self, host: str) -> NodeJob | None:
-        self.calls.append(("own_job_on", host))
+    def own_job_on(self, host: str, user: str) -> NodeJob | None:
+        self.calls.append(("own_job_on", host, user))
+        if self.squeue is not None:
+            raise self.squeue
         return self.job
 
     def probe_via_job(self, job: str, host: str, argv: list[str], timeout: float) -> str:
@@ -114,7 +118,7 @@ def detail(
     topology: dict[str, Any] | None = None,
     taken_at: str = NOW,
 ) -> dict[str, Any]:
-    return slurm_node_detail(host, scheduler, root, topology, taken_at, schema=2)
+    return slurm_node_detail(host, scheduler, root, topology, taken_at, schema=2, user="alice")
 
 
 # --------------------------------------------------------------------------- #
@@ -289,7 +293,7 @@ def test_with_an_own_job_the_probe_runs_through_srun_in_that_job_and_is_saved(
 
     assert scheduler.calls == [
         ("node_line", "node0001"),
-        ("own_job_on", "node0001"),
+        ("own_job_on", "node0001", "alice"),
         ("probe_via_job", "7001", "node0001", LIVE_ARGV, 60.0),
     ]
     assert answer["available"] is True
@@ -619,31 +623,97 @@ def test_node_line_is_none_when_sinfo_fails_and_empty_when_it_prints_nothing() -
 def test_own_job_on_asks_squeue_for_my_running_jobs_on_the_node() -> None:
     runner = Runner("7001|alice|crab_osu\n7002|alice|other\n")
 
-    job = slurm_with(runner).own_job_on("node0001")
+    job = slurm_with(runner).own_job_on("node0001", "alice")
 
-    assert runner.calls == [["squeue", "--me", "-t", "R", "-w", "node0001", "-h", "-o", "%A|%u|%j"]]
+    assert runner.calls == [
+        ["squeue", "-u", "alice", "-t", "R", "-w", "node0001", "-h", "-o", "%A|%u|%j"]
+    ]
     assert job == NodeJob(id="7001", user="alice", name="crab_osu")
 
 
 def test_own_job_on_keeps_a_job_name_with_a_bar_whole() -> None:
-    job = slurm_with(Runner("7001|alice|a|b|c\n")).own_job_on("n1")
+    job = slurm_with(Runner("7001|alice|a|b|c\n")).own_job_on("n1", "alice")
 
     assert job == NodeJob(id="7001", user="alice", name="a|b|c")
 
 
+@pytest.mark.parametrize("answer", ["", "\n", "garbage\n", "|alice|x\n"])
+def test_own_job_on_is_none_without_a_job(answer: str) -> None:
+    assert slurm_with(Runner(answer)).own_job_on("n1", "alice") is None
+
+
 @pytest.mark.parametrize(
-    "answer",
-    [
-        "",
-        "\n",
-        "garbage\n",
-        "|alice|x\n",
-        FileNotFoundError("squeue"),
-        subprocess.CalledProcessError(1, ["squeue"]),
-    ],
+    "failure", [FileNotFoundError("squeue"), subprocess.CalledProcessError(1, ["squeue"])]
 )
-def test_own_job_on_is_none_without_a_job_or_when_squeue_fails(answer: str | Exception) -> None:
-    assert slurm_with(Runner(answer)).own_job_on("n1") is None
+def test_own_job_on_lets_a_squeue_failure_through_so_it_is_not_mistaken_for_no_job(
+    failure: Exception,
+) -> None:
+    with pytest.raises(type(failure)):
+        slurm_with(Runner(failure)).own_job_on("n1", "alice")
+
+
+@pytest.mark.parametrize(
+    "failure", [FileNotFoundError("squeue"), subprocess.CalledProcessError(1, ["squeue"])]
+)
+def test_a_failing_squeue_says_so_and_runs_no_srun(tmp_path: Path, failure: Exception) -> None:
+    scheduler = FakeScheduler(squeue=failure, probe=AssertionError("srun must not run"))
+
+    answer = detail(scheduler, tmp_path)
+
+    assert answer["job"] is None and answer["available"] is True
+    assert "probe_via_job" not in scheduler.names()
+    assert answer["notes"][0] == "squeue failed, cannot look for your job on node0001."
+    assert not any("no running job" in note for note in answer["notes"])
+
+
+def test_no_login_name_means_no_job_lookup(tmp_path: Path) -> None:
+    scheduler = FakeScheduler()
+
+    answer = slurm_node_detail("node0001", scheduler, tmp_path, None, NOW, schema=2, user="")
+
+    assert scheduler.names() == ["node_line"]
+    assert answer["notes"][0] == "The login name is unknown, cannot look for your job on node0001."
+
+
+def test_a_cache_file_name_is_never_a_path(tmp_path: Path) -> None:
+    for bad in ("/etc/foo", "a/../../b", "", "..", "-n", "a b"):
+        with pytest.raises(ValueError):
+            save_probe(tmp_path, bad, four_gpu_probe(), NOW, None)
+    assert not (tmp_path / "probes").exists()
+
+
+@pytest.mark.parametrize("name", ["localhost", "127.0.0.1", "::1"])
+def test_loopback_names_are_this_machine_for_a_local_preset(tmp_path: Path, name: str) -> None:
+    result = four_gpu_probe("devbox")
+    seen: list[list[str]] = []
+
+    def run(argv: list[str], timeout: float) -> str:
+        seen.append(argv)
+        return probe_text(result)
+
+    answer = local_node_detail(
+        name, {name: 8}, 0, "devbox.office.example", run, tmp_path, None, NOW, schema=2
+    )
+
+    assert seen == [LIVE_ARGV]
+    assert answer["sources"]["probe"] == "probe-live"
+
+
+def test_a_loopback_probe_that_cannot_be_filed_still_answers(tmp_path: Path) -> None:
+    answer = local_node_detail(
+        "::1",
+        {"::1": 8},
+        0,
+        "devbox",
+        lambda argv, timeout: probe_text(four_gpu_probe()),
+        tmp_path,
+        None,
+        NOW,
+        schema=2,
+    )
+
+    assert answer["sources"]["probe"] == "probe-live"
+    assert answer["notes"] == ["The live probe could not be saved to the cache."]
 
 
 def test_probe_via_job_runs_srun_overlapping_the_job_on_one_task_of_the_node() -> None:
@@ -715,6 +785,39 @@ def test_probe_save_writes_the_answer_to_the_cache_path(
     assert cached.host == "node0007"
     moment = datetime.fromisoformat(cached.probed_at.replace("Z", "+00:00"))
     assert abs(datetime.now(timezone.utc) - moment) < timedelta(minutes=5)
+
+
+@pytest.mark.parametrize("hostname", ["/etc/foo", "a/../../b", ""])
+def test_probe_save_refuses_a_host_name_that_is_not_a_plain_name(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    hostname: str,
+) -> None:
+    node = {**four_gpu_probe()["node"], "hostname": hostname}
+    with pytest.raises(SystemExit) as exit_info:
+        run_probe_save(monkeypatch, tmp_path, node)
+
+    assert exit_info.value.code == 1
+    assert "could not save the probe" in capsys.readouterr().err
+    assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.parametrize("option", [{"node_file": "saved.json"}, {"check": True}])
+def test_probe_save_refuses_node_file_and_check(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    option: dict[str, Any],
+) -> None:
+    node = four_gpu_probe("node0007")["node"]
+    with pytest.raises(SystemExit) as exit_info:
+        run_probe_save(monkeypatch, tmp_path, node, **option)
+
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "--save" in err and "--check" in err and "--node-file" in err
+    assert not (tmp_path / "data").exists()
 
 
 def test_probe_without_save_writes_nothing(

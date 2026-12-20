@@ -341,7 +341,7 @@ Shows what one node is made of and what it is doing: its Slurm profile, the pres
   and the state bucket (one of the `--state` buckets). Two nodes with the same CPUs, memory, GRES
   and features are the same hardware.
 - A live probe runs `crab probe --json` on the node through your own running job there: CRAB asks
-  `squeue --me -t R -w HOST` for your job and runs `srun --overlap --jobid JOB -w HOST -N1 -n1 python
+  `squeue -u YOU -t R -w HOST` for your job and runs `srun --overlap --jobid JOB -w HOST -N1 -n1 python
   -m crab probe --json`, with a limit of 60 s. `--overlap` shares the job's resources, so the probe
   starts at once and takes none from the job. Without a running job of yours on the node, no `srun`
   runs. A job that holds only some of the node's GPUs shows only those; the probe's warning says so.

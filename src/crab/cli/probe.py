@@ -212,7 +212,8 @@ def _save(node: dict[str, Any], result: dict[str, Any]) -> None:
 
     The file is `<data root>/probes/<short host name>.json`. The hardware profile key (one `sinfo`
     call) lets the node detail use this probe for other nodes of the same hardware; without
-    `sinfo` the key is left out. A failed write is reported on stderr and does not fail the probe.
+    `sinfo` the key is left out. A failed write is reported on stderr and does not fail the probe;
+    a host name that is not a plain name (it would name a file outside the cache) exits 1.
     """
     host = node_detail.short_name(node["hostname"])
     moment = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -220,6 +221,9 @@ def _save(node: dict[str, Any], result: dict[str, Any]) -> None:
         path = node_detail.save_probe(
             contract.data_root(), host, result, moment, contract.node_profile_key(host)
         )
+    except ValueError as error:
+        print(f"crab: could not save the probe: {error}", file=sys.stderr)
+        sys.exit(1)
     except OSError as error:
         print(f"crab: could not save the probe: {error}", file=sys.stderr)
         return
@@ -227,6 +231,13 @@ def _save(node: dict[str, Any], result: dict[str, Any]) -> None:
 
 
 def handle_probe(args: argparse.Namespace) -> None:
+    if getattr(args, "save", False) and (args.check or args.node_file):
+        print(
+            "crab: --save keeps a live probe of this node: it cannot be used with --check "
+            "or --node-file",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     if args.check:
         _check(args)
         return
@@ -277,7 +288,9 @@ def register(subparsers: Any) -> None:
         action="store_true",
         help=(
             "Also keep the answer in the probe cache (<data>/probes/<host>.json), where the "
-            "dashboard's node detail finds it."
+            "dashboard's node detail finds it. Only for a live probe of this node: not with "
+            "--check, and not with --node-file (it would file another node's data under this "
+            "host name)."
         ),
     )
     parser.add_argument(

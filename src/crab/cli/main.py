@@ -194,7 +194,7 @@ def handle_fabric(args):
 
     from crab.cli import contract
 
-    if args.node:
+    if args.node is not None:
         data = contract.gather_node_detail(args.node, preset=args.preset)
     else:
         data = contract.gather_fabric(preset=args.preset, state=args.state)

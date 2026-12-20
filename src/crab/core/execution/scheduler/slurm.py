@@ -353,17 +353,17 @@ class SlurmScheduler:
         except (OSError, subprocess.SubprocessError):
             return None
 
-    def own_job_on(self, host: str) -> NodeJob | None:
-        """The current user's first running job on the node, or None.
+    def own_job_on(self, host: str, user: str) -> NodeJob | None:
+        """`user`'s first running job on the node, or None when there is none.
 
-        The command is ``squeue --me -t R -w HOST -h -o %A|%u|%j`` (job id, user, name; `%A` is the
-        job's own id, also for a job array task). A failing `squeue`, no job or an unreadable line
-        gives None.
+        The command is ``squeue -u USER -t R -w HOST -h -o %A|%u|%j`` (job id, user, name; `%A` is
+        the job's own id, also for a job array task). No job, or no readable line, gives None.
+
+        Raises:
+            OSError, subprocess.SubprocessError: `squeue` is missing or exits non-zero, so the
+                caller cannot tell whether there is a job.
         """
-        try:
-            text = self._run(["squeue", "--me", "-t", "R", "-w", host, "-h", "-o", "%A|%u|%j"])
-        except (OSError, subprocess.SubprocessError):
-            return None
+        text = self._run(["squeue", "-u", user, "-t", "R", "-w", host, "-h", "-o", "%A|%u|%j"])
         for line in text.splitlines():
             job_id, _, rest = line.strip().partition("|")
             user, _, name = rest.partition("|")

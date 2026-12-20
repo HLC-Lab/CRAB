@@ -44,6 +44,9 @@ SOURCE_CACHE_HOST = "probe-cache-host"
 SOURCE_CACHE_PROFILE = "probe-cache-profile"
 
 _HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_IPV4 = re.compile(r"[0-9]+(\.[0-9]+){3}")
+# Names a local preset uses for the machine CRAB runs on.
+_LOOPBACK = ("localhost", "127.0.0.1", "::1")
 _ERROR_TAIL_CHARS = 200
 
 
@@ -53,8 +56,8 @@ def valid_host(host: str) -> bool:
 
 
 def short_name(host: str) -> str:
-    """The host name up to its first dot, which is how Slurm names a node."""
-    return host.split(".")[0]
+    """The host name up to its first dot, which is how Slurm names a node (an IPv4 address stays whole)."""
+    return host if _IPV4.fullmatch(host) else host.split(".")[0]
 
 
 @dataclass(frozen=True)
@@ -175,8 +178,11 @@ def save_probe(
     """Write the probe answer to the host's cache file (atomically); return the path.
 
     Raises:
+        ValueError: `host` is not a plain host name (it would name a file outside the cache).
         OSError: the folder or file cannot be written.
     """
+    if not valid_host(host):
+        raise ValueError(f"{host!r} is not a host name.")
     path = probe_cache_path(data_root, host)
     path.parent.mkdir(parents=True, exist_ok=True)
     entry = {
@@ -255,7 +261,7 @@ class NodeScheduler(Protocol):
 
     def node_line(self, host: str) -> str | None: ...
 
-    def own_job_on(self, host: str) -> NodeJob | None: ...
+    def own_job_on(self, host: str, user: str) -> NodeJob | None: ...
 
     def probe_via_job(self, job: str, host: str, argv: list[str], timeout: float) -> str: ...
 
@@ -361,7 +367,7 @@ def _live_or_cached(
             else:
                 try:
                     save_probe(data_root, host, probe, taken_at, profile_key)
-                except OSError:
+                except (OSError, ValueError):
                     notes.append("The live probe could not be saved to the cache.")
                 return _Probed(probe["node"], SOURCE_LIVE, taken_at, notes + _probe_notes(probe))
     cached = load_probe(data_root, host)
@@ -389,6 +395,7 @@ def slurm_node_detail(
     topology: dict[str, Any] | None,
     taken_at: str,
     schema: int,
+    user: str,
     timeout: float = PROBE_TIMEOUT_S,
 ) -> dict[str, Any]:
     """The node detail on a Slurm cluster: sinfo, the preset topology, and the best probe.
@@ -403,7 +410,15 @@ def slurm_node_detail(
     line = parse_node_line(host, text)
     if line is None:
         return _unavailable(host, f"Slurm has no node named {host}.", schema)
-    job = scheduler.own_job_on(host)
+    job: NodeJob | None = None
+    skip_reason = f"You have no running job on {host}, so there is no live probe."
+    if not user:
+        skip_reason = f"The login name is unknown, cannot look for your job on {host}."
+    else:
+        try:
+            job = scheduler.own_job_on(host, user)
+        except (OSError, subprocess.SubprocessError):
+            skip_reason = f"squeue failed, cannot look for your job on {host}."
     run_live: Callable[[], str] | None = None
     if job is not None:
         run_live = partial(scheduler.probe_via_job, job.id, host, PROBE_ARGV, timeout)
@@ -413,7 +428,7 @@ def slurm_node_detail(
         line.profile_key(),
         taken_at,
         run_live,
-        f"You have no running job on {host}, so there is no live probe.",
+        skip_reason,
         f"The live probe through your job {job.id if job is not None else ''}",
         timeout,
     )
@@ -448,7 +463,7 @@ def local_node_detail(
     """The node detail of a local preset: the profile comes from its hosts, no Slurm call runs.
 
     `hosts` maps each host of the preset to its cores and `gpus` is the GPU count of the preset's
-    topology. A live probe runs only when `host` is this machine (`this_host` matches by short
+    topology. A live probe runs only when `host` is this machine (`localhost`, `127.0.0.1`, `::1`, or `this_host` by short
     name); any other host answers from the cache.
     """
     if host not in hosts:
@@ -463,7 +478,7 @@ def local_node_detail(
         "features": [],
         "partitions": [],
     }
-    is_here = short_name(host) == short_name(this_host)
+    is_here = host in _LOOPBACK or short_name(host) == short_name(this_host)
     run_live: Callable[[], str] | None = (
         partial(run_probe, PROBE_ARGV, timeout) if is_here else None
     )
