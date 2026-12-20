@@ -15,6 +15,31 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- **Dashboard: the cluster map.** A **Fabric** button on each cluster's row opens the cluster's
+  switches and nodes on a map you can zoom, with State, Jobs and Traffic modes, filters, a
+  hostlist box and a selection you can copy. See [The cluster map](https://hlc-crab.readthedocs.io/en/latest/using/fabric/).
+- **Dashboard: the node view.** Double-click a node to see its network cards, GPUs, NVLinks, CPU
+  sockets and memory, from Slurm, the preset and a probe.
+- **Dashboard: a node picker in the Layout pane.** **Choose on cluster** selects a group's nodes on
+  the map and writes a `switch` label, `within` or exact `hosts`, with a preview from `crab validate`.
+  See [Choose nodes for a layout group](https://hlc-crab.readthedocs.io/en/latest/using/choosing-nodes/).
+- **`crab fabric`** prints the cluster's switch tree and node hardware, `--state` the node states
+  and `--node HOST` one node in detail.
+- **`crab jobs`** prints the running and pending jobs of the cluster from one `squeue` call.
+- **`crab traffic`** measures the network traffic of your own running jobs from the cards' counters.
+- **`crab logs --layout`** prints the layout record of a finished job.
+- **Placement of a finished run.** The job page shows where each layout group's nodes landed.
+- **Clusters that hide node details from users** (Slurm `PrivateData=nodes`): the map still shows the
+  switch tree, your own jobs' nodes get a state, and the node view takes its facts from a probe in your job.
+
+### Fixed
+
+- The dashboard's SSH login with the agent also offers the key file your SSH config names for the host,
+  as `ssh` does. A host whose key is not loaded in the agent was refused.
+- A cluster profile without a user name no longer fails to connect; the SSH config's `User` applies.
+
 ## [1.8.0] - 2026-12-18
 
 ### Read before upgrading
