@@ -39,6 +39,12 @@ its notes live in the tag and the GitHub release.
 - The dashboard's SSH login with the agent also offers the key file your SSH config names for the host,
   as `ssh` does. A host whose key is not loaded in the agent was refused.
 - A cluster profile without a user name no longer fails to connect; the SSH config's `User` applies.
+- The node view finds your running job on a cluster that hides node details: it no longer asks
+  `squeue` for one node (`-w`), which such a site refuses.
+- `crab validate -p` now agrees with `crab run`: a strict layout whose nodes cannot be picked is an
+  error, not a warning.
+- `crab run` refusing a strict layout it cannot meet ends with that message and exit status 1, not a
+  Python traceback.
 
 ## [1.8.0] - 2026-12-18
 

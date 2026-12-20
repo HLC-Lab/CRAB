@@ -142,7 +142,13 @@ def validate_file(
         if not errors and settings is not None and settings.scheduler == "slurm":
             pick = _layout_pick(config, settings)
             if pick is not None:
-                warnings = warnings + _layout_pick_lines(pick)
+                if not pick.met and pick.layout.strict:
+                    # `crab run` refuses this layout and submits nothing: say so, with its sentence.
+                    from crab.core.engine import layout_refusal_message
+
+                    errors = errors + [layout_refusal_message(pick.reasons)]
+                else:
+                    warnings = warnings + _layout_pick_lines(pick)
     return errors, warnings, pick
 
 

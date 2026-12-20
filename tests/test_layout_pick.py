@@ -610,10 +610,26 @@ def test_validate_prints_the_picked_hosts(
     ]
 
 
-def test_validate_without_sinfo_is_still_ok(
+def _validate_config_non_strict(tmp_path: Path) -> str:
+    path = tmp_path / "config_non_strict.json"
+    path.write_text(
+        json.dumps(
+            {
+                "global_options": {
+                    "numnodes": 2,
+                    "layout": {**NEAR_LAYOUT, "strict": False},
+                },
+                "experiments": {"e": {"apps": {}}},
+            }
+        )
+    )
+    return str(path)
+
+
+def test_validate_without_sinfo_is_ok_when_the_layout_is_not_strict(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = _validate_config(tmp_path)
+    path = _validate_config_non_strict(tmp_path)
     runner = _FakeSlurm(nodes=FileNotFoundError("sinfo"))
 
     _run_validate(monkeypatch, path, runner)
@@ -621,6 +637,97 @@ def test_validate_without_sinfo_is_still_ok(
     captured = capsys.readouterr()
     assert f"ok: {path}" in captured.out
     assert "layout: could not read the cluster's nodes" in captured.out
+
+
+def test_validate_without_sinfo_is_an_error_when_the_layout_is_strict(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `crab run` refuses a strict layout whose pick is unavailable, so validate says so too.
+    path = _validate_config(tmp_path)
+    runner = _FakeSlurm(nodes=FileNotFoundError("sinfo"))
+
+    with pytest.raises(SystemExit) as exit_info:
+        _run_validate(monkeypatch, path, runner)
+
+    assert exit_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "crab: the job's node layout could not be met, so nothing was submitted: " in err
+    assert "could not read the cluster's nodes" in err
+
+
+def test_validate_json_says_not_ok_for_a_strict_unmet_pick_with_the_run_sentence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _validate_config(tmp_path)
+    runner = _FakeSlurm(nodes="node001|idle\nnode002|idle\n")  # one leaf only
+
+    with pytest.raises(SystemExit) as exit_info:
+        _run_validate(monkeypatch, path, runner, "--json")
+
+    assert exit_info.value.code == 1
+    report = json.loads(capsys.readouterr().out)
+    pick = report["layout_pick"]
+    assert pick["met"] is False and pick["reasons"]
+    assert report["ok"] is False
+    assert report["errors"] == [
+        "the job's node layout could not be met, so nothing was submitted: "
+        + "; ".join(pick["reasons"])
+    ]
+    assert not any(line.startswith("layout:") for line in report["warnings"])
+
+
+def test_validate_json_keeps_a_non_strict_unmet_pick_a_warning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _validate_config_non_strict(tmp_path)
+    runner = _FakeSlurm(nodes="node001|idle\nnode002|idle\n")
+
+    _run_validate(monkeypatch, path, runner, "--json")
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is True and report["errors"] == []
+    assert report["layout_pick"]["met"] is False
+    assert any(line.startswith("layout: ") for line in report["warnings"])
+
+
+def test_crab_run_refuses_a_strict_unmet_layout_with_one_clean_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from crab.cli.orchestrator import execute_orchestrator
+
+    monkeypatch.chdir(tmp_path)
+    config_path = tmp_path / "config.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "global_options": {"numnodes": 2, "datapath": str(tmp_path), "layout": NEAR_LAYOUT},
+                "experiments": {},
+            }
+        )
+    )
+    preset = {"env": {}, "sbatch": [], "header": [], "settings": slurm_settings()}
+    runner = _FakeSlurm(nodes="node001|idle\nnode002|idle\n")  # one leaf only
+    scheduler = SlurmScheduler(CrabLogger(), "/", runner=runner)
+    submitted: list[list[str]] = []
+
+    def fake_check_output(cmd: list[str], **kwargs: Any) -> str:
+        submitted.append(list(cmd))
+        return "Submitted batch job 7"
+
+    with (
+        patch(LOADER, return_value=preset),
+        patch("crab.setup.memory.get_all_receipts", return_value={}),
+        patch("crab.core.engine.scheduler_for", return_value=scheduler),
+        patch("subprocess.check_output", fake_check_output),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        execute_orchestrator(str(config_path), "lab", as_json=True)
+
+    assert exit_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "the job's node layout could not be met, so nothing was submitted: " in err
+    assert "Traceback" not in err
+    assert submitted == []
 
 
 def test_validate_prints_the_expected_wait(
@@ -756,7 +863,7 @@ def test_validate_json_reports_busy_nodes_and_the_expected_start(
 def test_validate_json_without_sinfo_lists_every_group_empty(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = _validate_config(tmp_path)
+    path = _validate_config_non_strict(tmp_path)
     runner = _FakeSlurm(nodes=FileNotFoundError("sinfo"))
 
     _run_validate(monkeypatch, path, runner, "--json")
@@ -814,7 +921,7 @@ def test_validate_json_names_the_preset_map_as_the_fact_source(
 def test_validate_json_lists_a_partial_pick_and_is_not_idle_when_unmet(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = _validate_config(tmp_path)
+    path = _validate_config_non_strict(tmp_path)
     runner = _FakeSlurm(nodes="node001|idle\n")
 
     _run_validate(monkeypatch, path, runner, "--json")

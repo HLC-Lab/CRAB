@@ -53,7 +53,9 @@ Runs the checks `crab run` makes before it submits, without submitting: the conf
 `schema_version` and the engine's config checks (option values, `layout`, `ppn`, launcher,
 wrapper paths). With `-p`, the config is also checked against what that preset can run (the
 scheduler, the launcher and the number of hosts), and under a Slurm preset a `layout` with switch
-labels reports the nodes it would pick, or why it cannot meet them.
+labels reports the nodes it would pick, or why it cannot meet them. A pick that is not met (or
+unavailable) is an error when the layout is `strict` (the default), with the sentence `crab run`
+refuses with, so `validate -p` predicts `run`; with `strict: false` it stays a warning.
 
 ```bash
 crab validate [-p PRESET] [--json] <config.json>
@@ -70,7 +72,8 @@ when no pick ran (no `-p`, a non-Slurm preset, a layout without switch labels or
 `groups` list holds, in layout order, one `{"name", "hosts", "count", "leaves", "above"}` object per
 group: `hosts` is one compressed hostlist such as `node[001-004]`, `leaves` the distinct leaf
 switches (`leaf-a1`) and `above` the distinct switches one level higher (`cell-a`), in host order.
-`met` says whether the layout was met and `reasons` why not; check it first. When `met` is false,
+`met` says whether the layout was met and `reasons` why not; check it first (with `strict` true, a
+false `met` also makes `ok` false and puts the refusal sentence in `errors`). When `met` is false,
 `groups` holds the best placement found (possibly partial or empty, not what would run) and
 `all_idle` is false. `unavailable` is set when `sinfo` could not be read, and then every group is
 empty. A cluster that hides node details from users (Slurm `PrivateData=nodes`, where `sinfo` fails

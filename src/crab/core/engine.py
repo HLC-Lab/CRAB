@@ -44,6 +44,18 @@ CRAB_ROOT = str(paths.crab_home())
 _VARIABLE = re.compile(r"\$(\w+|\{[^}]*\})")
 
 
+class LayoutNotMet(RuntimeError):
+    """A strict `layout` that cannot be met: an expected refusal, not a crash.
+
+    The CLI prints its message and exits 1 without a traceback.
+    """
+
+
+def layout_refusal_message(reasons: list[str]) -> str:
+    """The sentence `crab run` refuses a strict, unmet layout with; `crab validate -p` reports the same."""
+    return "the job's node layout could not be met, so nothing was submitted: " + "; ".join(reasons)
+
+
 def _expand_variables(text: str, variables: dict[str, str]) -> str:
     """Replace `$VAR` and `${VAR}` that `variables` knows; an unknown one stays as typed."""
 
@@ -144,7 +156,7 @@ def _layout_record(
     first, so a failed job still says which hosts it got and why that was not enough.
 
     Raises:
-        RuntimeError: the layout is not met and `strict` is true, or labels have no facts.
+        LayoutNotMet: the layout is not met and `strict` is true, or labels have no facts.
     """
     raw = global_opts["layout"]
     layout = parse_layout(raw, "global_options")
@@ -158,7 +170,7 @@ def _layout_record(
         resolution = resolve(layout, counts, hosts, facts)
     except ValueError as error:
         log.error(f"Layout not met: {error}")
-        raise RuntimeError(f"the job's node layout could not be met: {error}") from error
+        raise LayoutNotMet(f"the job's node layout could not be met: {error}") from error
     verdict = check(layout, resolution.groups, facts)
     record = {
         "requested": raw,
@@ -175,7 +187,7 @@ def _layout_record(
             _write_failed_layout(output_dir, record)
             for reason in verdict.reasons:
                 log.error(f"Layout not met: {reason}")
-            raise RuntimeError(
+            raise LayoutNotMet(
                 "the job's node layout could not be met: " + "; ".join(verdict.reasons)
             )
         for reason in verdict.reasons:
@@ -269,10 +281,7 @@ def _layout_opts_for_pick(
         else:
             log.warning(f"Layout not met: {reason}")
     if layout.strict:
-        raise RuntimeError(
-            "the job's node layout could not be met, so nothing was submitted: "
-            + "; ".join(pick.reasons)
-        )
+        raise LayoutNotMet(layout_refusal_message(pick.reasons))
     return global_opts
 
 
