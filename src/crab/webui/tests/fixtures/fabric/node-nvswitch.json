@@ -1,0 +1,472 @@
+{
+  "schema": 2,
+  "node_detail_version": 1,
+  "host": "node0101",
+  "available": true,
+  "state": "allocated",
+  "profile": {
+    "cpus": 96,
+    "memory_mb": 2048000,
+    "gres": "gpu:h100:8",
+    "gpus": 8,
+    "gpu_type": "h100",
+    "features": ["gpu", "h100"],
+    "partitions": ["gpu_part"]
+  },
+  "job": null,
+  "topology": null,
+  "probe": {
+    "hostname": "node0101",
+    "gpus": [
+      {
+        "pci": "0000:17:00.0",
+        "vendor": "nvidia",
+        "numa": 0,
+        "pci_path": ["pci0000:10", "0000:17:00.0"]
+      },
+      {
+        "pci": "0000:27:00.0",
+        "vendor": "nvidia",
+        "numa": 0,
+        "pci_path": ["pci0000:10", "0000:27:00.0"]
+      },
+      {
+        "pci": "0000:37:00.0",
+        "vendor": "nvidia",
+        "numa": 0,
+        "pci_path": ["pci0000:20", "0000:37:00.0"]
+      },
+      {
+        "pci": "0000:47:00.0",
+        "vendor": "nvidia",
+        "numa": 0,
+        "pci_path": ["pci0000:20", "0000:47:00.0"]
+      },
+      {
+        "pci": "0000:57:00.0",
+        "vendor": "nvidia",
+        "numa": 1,
+        "pci_path": ["pci0000:30", "0000:57:00.0"]
+      },
+      {
+        "pci": "0000:67:00.0",
+        "vendor": "nvidia",
+        "numa": 1,
+        "pci_path": ["pci0000:30", "0000:67:00.0"]
+      },
+      {
+        "pci": "0000:77:00.0",
+        "vendor": "nvidia",
+        "numa": 1,
+        "pci_path": ["pci0000:40", "0000:77:00.0"]
+      },
+      {
+        "pci": "0000:87:00.0",
+        "vendor": "nvidia",
+        "numa": 1,
+        "pci_path": ["pci0000:40", "0000:87:00.0"]
+      }
+    ],
+    "nics": [
+      {
+        "dev": "mlx5_0:1",
+        "state": "4: ACTIVE",
+        "rate_mbps": 400000,
+        "link_layer": "InfiniBand",
+        "pci": "0000:17:00.1",
+        "numa": 0,
+        "pci_path": ["pci0000:10", "0000:17:00.1"]
+      },
+      {
+        "dev": "mlx5_1:1",
+        "state": "4: ACTIVE",
+        "rate_mbps": 400000,
+        "link_layer": "InfiniBand",
+        "pci": "0000:37:00.1",
+        "numa": 0,
+        "pci_path": ["pci0000:30", "0000:37:00.1"]
+      },
+      {
+        "dev": "mlx5_2:1",
+        "state": "4: ACTIVE",
+        "rate_mbps": 400000,
+        "link_layer": "InfiniBand",
+        "pci": "0000:57:00.1",
+        "numa": 1,
+        "pci_path": ["pci0000:50", "0000:57:00.1"]
+      },
+      {
+        "dev": "mlx5_3:1",
+        "state": "4: ACTIVE",
+        "rate_mbps": 400000,
+        "link_layer": "InfiniBand",
+        "pci": "0000:77:00.1",
+        "numa": 1,
+        "pci_path": ["pci0000:70", "0000:77:00.1"]
+      }
+    ],
+    "numa_cpulists": {
+      "0": "0-47",
+      "1": "48-95"
+    },
+    "core_threads": [
+      [0],
+      [1],
+      [2],
+      [3],
+      [4],
+      [5],
+      [6],
+      [7],
+      [8],
+      [9],
+      [10],
+      [11],
+      [12],
+      [13],
+      [14],
+      [15],
+      [16],
+      [17],
+      [18],
+      [19],
+      [20],
+      [21],
+      [22],
+      [23],
+      [24],
+      [25],
+      [26],
+      [27],
+      [28],
+      [29],
+      [30],
+      [31],
+      [32],
+      [33],
+      [34],
+      [35],
+      [36],
+      [37],
+      [38],
+      [39],
+      [40],
+      [41],
+      [42],
+      [43],
+      [44],
+      [45],
+      [46],
+      [47],
+      [48],
+      [49],
+      [50],
+      [51],
+      [52],
+      [53],
+      [54],
+      [55],
+      [56],
+      [57],
+      [58],
+      [59],
+      [60],
+      [61],
+      [62],
+      [63],
+      [64],
+      [65],
+      [66],
+      [67],
+      [68],
+      [69],
+      [70],
+      [71],
+      [72],
+      [73],
+      [74],
+      [75],
+      [76],
+      [77],
+      [78],
+      [79],
+      [80],
+      [81],
+      [82],
+      [83],
+      [84],
+      [85],
+      [86],
+      [87],
+      [88],
+      [89],
+      [90],
+      [91],
+      [92],
+      [93],
+      [94],
+      [95]
+    ],
+    "cpu": {
+      "model": "Intel(R) Xeon(R) Platinum 8480+",
+      "sockets": 2,
+      "cores_per_socket": 48,
+      "threads_per_core": 1,
+      "socket_cpulists": {
+        "0": "0-47",
+        "1": "48-95"
+      }
+    },
+    "memory": {
+      "total_kb": 2097152000,
+      "numa_kb": {
+        "0": 1048576000,
+        "1": 1048576000
+      }
+    },
+    "gpu_info": [
+      {
+        "index": 0,
+        "name": "NVIDIA H100 80GB HBM3",
+        "memory_mib": 81559,
+        "pci": "0000:17:00.0"
+      },
+      {
+        "index": 1,
+        "name": "NVIDIA H100 80GB HBM3",
+        "memory_mib": 81559,
+        "pci": "0000:27:00.0"
+      },
+      {
+        "index": 2,
+        "name": "NVIDIA H100 80GB HBM3",
+        "memory_mib": 81559,
+        "pci": "0000:37:00.0"
+      },
+      {
+        "index": 3,
+        "name": "NVIDIA H100 80GB HBM3",
+        "memory_mib": 81559,
+        "pci": "0000:47:00.0"
+      },
+      {
+        "index": 4,
+        "name": "NVIDIA H100 80GB HBM3",
+        "memory_mib": 81559,
+        "pci": "0000:57:00.0"
+      },
+      {
+        "index": 5,
+        "name": "NVIDIA H100 80GB HBM3",
+        "memory_mib": 81559,
+        "pci": "0000:67:00.0"
+      },
+      {
+        "index": 6,
+        "name": "NVIDIA H100 80GB HBM3",
+        "memory_mib": 81559,
+        "pci": "0000:77:00.0"
+      },
+      {
+        "index": 7,
+        "name": "NVIDIA H100 80GB HBM3",
+        "memory_mib": 81559,
+        "pci": "0000:87:00.0"
+      }
+    ],
+    "gpu_links": {
+      "gpus": ["GPU0", "GPU1", "GPU2", "GPU3", "GPU4", "GPU5", "GPU6", "GPU7"],
+      "nics": ["NIC0", "NIC1", "NIC2", "NIC3"],
+      "nic_names": {
+        "NIC0": "mlx5_0",
+        "NIC1": "mlx5_1",
+        "NIC2": "mlx5_2",
+        "NIC3": "mlx5_3"
+      },
+      "matrix": {
+        "GPU0": {
+          "GPU1": "NV18",
+          "GPU2": "NV18",
+          "GPU3": "NV18",
+          "GPU4": "NV18",
+          "GPU5": "NV18",
+          "GPU6": "NV18",
+          "GPU7": "NV18",
+          "NIC0": "PIX",
+          "NIC1": "NODE",
+          "NIC2": "SYS",
+          "NIC3": "SYS"
+        },
+        "GPU1": {
+          "GPU0": "NV18",
+          "GPU2": "NV18",
+          "GPU3": "NV18",
+          "GPU4": "NV18",
+          "GPU5": "NV18",
+          "GPU6": "NV18",
+          "GPU7": "NV18",
+          "NIC0": "PIX",
+          "NIC1": "NODE",
+          "NIC2": "SYS",
+          "NIC3": "SYS"
+        },
+        "GPU2": {
+          "GPU0": "NV18",
+          "GPU1": "NV18",
+          "GPU3": "NV18",
+          "GPU4": "NV18",
+          "GPU5": "NV18",
+          "GPU6": "NV18",
+          "GPU7": "NV18",
+          "NIC0": "NODE",
+          "NIC1": "PIX",
+          "NIC2": "SYS",
+          "NIC3": "SYS"
+        },
+        "GPU3": {
+          "GPU0": "NV18",
+          "GPU1": "NV18",
+          "GPU2": "NV18",
+          "GPU4": "NV18",
+          "GPU5": "NV18",
+          "GPU6": "NV18",
+          "GPU7": "NV18",
+          "NIC0": "NODE",
+          "NIC1": "PIX",
+          "NIC2": "SYS",
+          "NIC3": "SYS"
+        },
+        "GPU4": {
+          "GPU0": "NV18",
+          "GPU1": "NV18",
+          "GPU2": "NV18",
+          "GPU3": "NV18",
+          "GPU5": "NV18",
+          "GPU6": "NV18",
+          "GPU7": "NV18",
+          "NIC0": "SYS",
+          "NIC1": "SYS",
+          "NIC2": "PIX",
+          "NIC3": "NODE"
+        },
+        "GPU5": {
+          "GPU0": "NV18",
+          "GPU1": "NV18",
+          "GPU2": "NV18",
+          "GPU3": "NV18",
+          "GPU4": "NV18",
+          "GPU6": "NV18",
+          "GPU7": "NV18",
+          "NIC0": "SYS",
+          "NIC1": "SYS",
+          "NIC2": "PIX",
+          "NIC3": "NODE"
+        },
+        "GPU6": {
+          "GPU0": "NV18",
+          "GPU1": "NV18",
+          "GPU2": "NV18",
+          "GPU3": "NV18",
+          "GPU4": "NV18",
+          "GPU5": "NV18",
+          "GPU7": "NV18",
+          "NIC0": "SYS",
+          "NIC1": "SYS",
+          "NIC2": "NODE",
+          "NIC3": "PIX"
+        },
+        "GPU7": {
+          "GPU0": "NV18",
+          "GPU1": "NV18",
+          "GPU2": "NV18",
+          "GPU3": "NV18",
+          "GPU4": "NV18",
+          "GPU5": "NV18",
+          "GPU6": "NV18",
+          "NIC0": "SYS",
+          "NIC1": "SYS",
+          "NIC2": "NODE",
+          "NIC3": "PIX"
+        },
+        "NIC0": {
+          "GPU0": "PIX",
+          "GPU1": "PIX",
+          "GPU2": "NODE",
+          "GPU3": "NODE",
+          "GPU4": "SYS",
+          "GPU5": "SYS",
+          "GPU6": "SYS",
+          "GPU7": "SYS",
+          "NIC1": "NODE",
+          "NIC2": "SYS",
+          "NIC3": "SYS"
+        },
+        "NIC1": {
+          "GPU0": "NODE",
+          "GPU1": "NODE",
+          "GPU2": "PIX",
+          "GPU3": "PIX",
+          "GPU4": "SYS",
+          "GPU5": "SYS",
+          "GPU6": "SYS",
+          "GPU7": "SYS",
+          "NIC0": "NODE",
+          "NIC2": "SYS",
+          "NIC3": "SYS"
+        },
+        "NIC2": {
+          "GPU0": "SYS",
+          "GPU1": "SYS",
+          "GPU2": "SYS",
+          "GPU3": "SYS",
+          "GPU4": "PIX",
+          "GPU5": "PIX",
+          "GPU6": "NODE",
+          "GPU7": "NODE",
+          "NIC0": "SYS",
+          "NIC1": "SYS",
+          "NIC3": "NODE"
+        },
+        "NIC3": {
+          "GPU0": "SYS",
+          "GPU1": "SYS",
+          "GPU2": "SYS",
+          "GPU3": "SYS",
+          "GPU4": "NODE",
+          "GPU5": "NODE",
+          "GPU6": "PIX",
+          "GPU7": "PIX",
+          "NIC0": "SYS",
+          "NIC1": "SYS",
+          "NIC2": "NODE"
+        }
+      },
+      "cpu_affinity": {
+        "GPU0": "0-47",
+        "GPU1": "0-47",
+        "GPU2": "0-47",
+        "GPU3": "0-47",
+        "GPU4": "48-95",
+        "GPU5": "48-95",
+        "GPU6": "48-95",
+        "GPU7": "48-95"
+      },
+      "numa_affinity": {
+        "GPU0": "0",
+        "GPU1": "0",
+        "GPU2": "0",
+        "GPU3": "0",
+        "GPU4": "1",
+        "GPU5": "1",
+        "GPU6": "1",
+        "GPU7": "1"
+      }
+    }
+  },
+  "sources": {
+    "profile": "slurm",
+    "probe": "probe-cache-host"
+  },
+  "probed_at": "2026-02-27T09:15:00Z",
+  "notes": ["You have no running job on node0101, so there is no live probe."]
+}

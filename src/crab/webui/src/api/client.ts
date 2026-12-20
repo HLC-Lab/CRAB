@@ -22,6 +22,7 @@ import type {
   JobListItem,
   JobLogs,
   LibraryEntry,
+  NodeDetailAnswer,
   NodesResult,
   Profile,
   ProgressResponse,
@@ -146,6 +147,11 @@ export const api = {
     // Live node states, a hostlist per state (never cached).
     fabricState: (name: string) =>
       request<FabricStateAnswer>(`/api/remotes/${encodeURIComponent(name)}/fabric/state`),
+    // One node in detail: Slurm profile, preset topology, best probe (live through your own job, else cached).
+    fabricNode: (name: string, host: string) =>
+      request<NodeDetailAnswer>(
+        `/api/remotes/${encodeURIComponent(name)}/fabric/node/${encodeURIComponent(host)}`,
+      ),
     // The cluster's running and pending jobs (live, never cached); `mine` asks for your own only.
     queue: (name: string, opts?: { mine?: boolean }) =>
       request<QueueAnswer>(

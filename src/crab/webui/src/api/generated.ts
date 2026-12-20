@@ -211,6 +211,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/remotes/{name}/fabric/node/{host}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Remote Fabric Node
+     * @description `crab fabric --node HOST --json`: one node's Slurm profile, topology and best probe.
+     *
+     *     The cluster does the work: with a running job of the user on the node it probes live through
+     *     that job (never a new job), else it answers from its own probe cache. Never cached on the
+     *     laptop. Callers that arrive while a request for the same remote, preset and host is running
+     *     share its answer, so the cluster sees one probe at a time. `available: false` is returned
+     *     as it is. A host name that is not a plain node name is refused before the cluster is asked.
+     */
+    get: operations["remote_fabric_node_api_remotes__name__fabric_node__host__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/remotes/{name}/queue": {
     parameters: {
       query?: never;
@@ -1217,6 +1243,89 @@ export interface components {
         [key: string]: unknown;
       };
     };
+    /**
+     * NodeDetailAnswer
+     * @description One node in detail, mirroring ``contract.gather_node_detail``.
+     *
+     *     `state` is a state bucket ("idle", "mixed", ...). `topology` is the preset's declared
+     *     `topology` block and `probe` the node dict of ``crab probe --json`` (GPUs, NIC ports, CPU,
+     *     memory, `gpu_info`, `gpu_links`); both are free-form objects and null when absent.
+     *     `probed_at` is when the probe was taken (a cached probe keeps its own time). An
+     *     `available: false` answer has only `host` and `notes`.
+     */
+    NodeDetailAnswer: {
+      /** Schema */
+      schema: number;
+      /** Node Detail Version */
+      node_detail_version: number;
+      /** Host */
+      host: string;
+      /** Available */
+      available: boolean;
+      /** State */
+      state?: string | null;
+      profile?: components["schemas"]["NodeDetailProfile"] | null;
+      job?: components["schemas"]["NodeDetailJob"] | null;
+      /** Topology */
+      topology?: {
+        [key: string]: unknown;
+      } | null;
+      /** Probe */
+      probe?: {
+        [key: string]: unknown;
+      } | null;
+      sources?: components["schemas"]["NodeDetailSources"];
+      /** Probed At */
+      probed_at?: string | null;
+      /** Notes */
+      notes?: string[];
+    };
+    /**
+     * NodeDetailJob
+     * @description The user's own running job on the node (the one a live probe ran through).
+     */
+    NodeDetailJob: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** User */
+      user: string;
+    };
+    /**
+     * NodeDetailProfile
+     * @description What the scheduler (or a local preset) says about one node's hardware.
+     */
+    NodeDetailProfile: {
+      /** Cpus */
+      cpus?: number | null;
+      /** Memory Mb */
+      memory_mb?: number | null;
+      /** Gres */
+      gres?: string | null;
+      /**
+       * Gpus
+       * @default 0
+       */
+      gpus: number;
+      /** Gpu Type */
+      gpu_type?: string | null;
+      /** Features */
+      features?: string[];
+      /** Partitions */
+      partitions?: string[];
+    };
+    /**
+     * NodeDetailSources
+     * @description Where each part came from: `profile` is "slurm" or "preset"; `probe` is "probe-live",
+     *     "probe-cache-host", "probe-cache-profile" or null (no probe).
+     */
+    NodeDetailSources: {
+      /** Profile */
+      profile?: string | null;
+      /** Probe */
+      probe?: string | null;
+    };
     /** PlanResponse */
     PlanResponse: {
       /** Installed */
@@ -1347,7 +1456,8 @@ export interface components {
      * QueueJob
      * @description One running or pending job.
      *
-     *     `nodes` is empty for a pending job; `expected_nodes` holds the hosts Slurm plans for it, or
+     *     `state` is "RUNNING" or "PENDING" (the bucket); `slurm_state` is Slurm's own state, such as
+     *     "COMPLETING". `nodes` is empty for a pending job; `expected_nodes` holds the hosts Slurm plans for it, or
      *     is empty. `start` is ISO 8601 in the cluster's local time, or null. `mine` marks the current
      *     user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`).
      */
@@ -1360,6 +1470,8 @@ export interface components {
       name: string;
       /** State */
       state: string;
+      /** Slurm State */
+      slurm_state: string;
       /** Nodes */
       nodes: string;
       /** Node Count */
@@ -2059,6 +2171,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FabricStateAnswer"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_fabric_node_api_remotes__name__fabric_node__host__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+        host: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NodeDetailAnswer"];
         };
       };
       /** @description Validation Error */

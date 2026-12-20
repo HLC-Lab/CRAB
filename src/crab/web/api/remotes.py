@@ -19,16 +19,18 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ValidationError
 
 from crab.cli.progress import stage
+from crab.core.allocation.node_detail import PROBE_TIMEOUT_S, valid_host
 from crab.web.connections.manager import ConnectionManager
 from crab.web.connections.transport import CONNECT_TIMEOUT_S, Transport
 from crab.web.errors import (
     ConflictError,
     ContractError,
     CrabOutdatedError,
+    InputError,
     RemoteCommandError,
     RemoteConnectionError,
 )
-from crab.web.models.fabric import FabricAnswer, FabricStateAnswer
+from crab.web.models.fabric import FabricAnswer, FabricStateAnswer, NodeDetailAnswer
 from crab.web.models.queue import QueueAnswer
 from crab.web.progress import watching
 from crab.web.remoteops.bootstrap import DETECT_TIMEOUT_S, DetectResult, detect
@@ -250,6 +252,9 @@ FABRIC_TIMEOUT_S = 60.0
 FABRIC_STATE_TIMEOUT_S = 30.0
 _FABRIC_CACHE_SCOPE = "fabric"
 QUEUE_TIMEOUT_S = 30.0
+# `crab fabric --node` runs sinfo, squeue and, with an own job, one srun that may take up to
+# PROBE_TIMEOUT_S: the call must outlast it.
+NODE_DETAIL_TIMEOUT_S = PROBE_TIMEOUT_S + 60.0
 
 
 def _fabric_args(preset: str | None, state: bool) -> list[str]:
@@ -269,10 +274,17 @@ async def _run_verb(
     `RemoteCommandError`. `available: false` answers are returned as they are.
     """
     result = await transport.run(build_crab_command(profile, args), timeout=timeout)
-    if not result.ok and result.rc == 2 and f"invalid choice: '{verb}'" in (result.stderr or ""):
+    stderr = result.stderr or ""
+    if not result.ok and result.rc == 2 and f"invalid choice: '{verb}'" in stderr:
         raise CrabOutdatedError(
             f"This cluster's CRAB is older than the dashboard and has no `crab {verb}`. "
             "Run crab update on the cluster, then reconnect.",
+            detail=output_tail(result),
+        )
+    if not result.ok and result.rc == 2 and "unrecognized arguments" in stderr:
+        raise CrabOutdatedError(
+            f"This cluster's CRAB is older than the dashboard and does not know every option "
+            f"the dashboard uses with `crab {verb}`. Run crab update on the cluster, then reconnect.",
             detail=output_tail(result),
         )
     parsed = parse_crab_json(args, result)
@@ -437,6 +449,76 @@ async def remote_fabric_state(name: str, request: Request) -> FabricStateAnswer:
     except ValidationError as exc:
         raise ContractError(
             "The cluster's `crab fabric --state` answer does not have the expected shape.",
+            detail=str(exc)[:500],
+        ) from exc
+
+
+# --------------------------------------------------------------------------- #
+# node detail: one node's profile, preset topology and best probe (live, never cached here)
+# --------------------------------------------------------------------------- #
+_NodeKey = tuple[str, str | None, str]
+
+
+def _node_args(preset: str | None, host: str) -> list[str]:
+    args = ["fabric", "--node", host, "--json"]
+    if preset:
+        args += ["--preset", preset]
+    return args
+
+
+def _node_inflight(request: Request) -> dict[_NodeKey, asyncio.Future[dict[str, Any]]]:
+    """The node requests running now, by (remote name, preset, host): one per key."""
+    state = request.app.state
+    if not hasattr(state, "node_detail_inflight"):
+        state.node_detail_inflight = {}
+    inflight: dict[_NodeKey, asyncio.Future[dict[str, Any]]] = state.node_detail_inflight
+    return inflight
+
+
+@router.get("/{name}/fabric/node/{host}", response_model=NodeDetailAnswer)
+async def remote_fabric_node(name: str, host: str, request: Request) -> NodeDetailAnswer:
+    """`crab fabric --node HOST --json`: one node's Slurm profile, topology and best probe.
+
+    The cluster does the work: with a running job of the user on the node it probes live through
+    that job (never a new job), else it answers from its own probe cache. Never cached on the
+    laptop. Callers that arrive while a request for the same remote, preset and host is running
+    share its answer, so the cluster sees one probe at a time. `available: false` is returned
+    as it is. A host name that is not a plain node name is refused before the cluster is asked.
+    """
+    profile = _store(request).get(name)
+    if not valid_host(host):
+        raise InputError(f"'{host}' is not a node name.")
+    transport = _live_transport(name, request)
+    inflight = _node_inflight(request)
+    key = (name, profile.preset, host)
+    task = inflight.get(key)
+    if task is None:
+        task = asyncio.ensure_future(
+            _run_verb(
+                transport,
+                profile,
+                "fabric",
+                _node_args(profile.preset, host),
+                NODE_DETAIL_TIMEOUT_S,
+            )
+        )
+        inflight[key] = task
+        task.add_done_callback(lambda done: _discard_inflight(inflight, key, done))
+    with (
+        watching(request, name),
+        stage(
+            "fabric-node",
+            f"Reading node {host}",
+            "`crab fabric --node` to read the node and probe it through your own job",
+            NODE_DETAIL_TIMEOUT_S,
+        ),
+    ):
+        payload = await asyncio.shield(task)
+    try:
+        return NodeDetailAnswer.model_validate(payload)
+    except ValidationError as exc:
+        raise ContractError(
+            "The cluster's `crab fabric --node` answer does not have the expected shape.",
             detail=str(exc)[:500],
         ) from exc
 

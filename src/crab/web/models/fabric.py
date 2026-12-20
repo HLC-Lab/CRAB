@@ -1,4 +1,4 @@
-"""Typed answers of ``/api/remotes/{name}/fabric`` and ``/fabric/state``.
+"""Typed answers of ``/api/remotes/{name}/fabric``, ``/fabric/state`` and ``/fabric/node/{host}``.
 
 The fabric models mirror ``crab.core.allocation.fabric.fabric_to_json`` (what ``crab fabric
 --json`` prints); the answers mirror ``contract.gather_fabric``. The JSON key ``schema`` is the
@@ -7,6 +7,8 @@ pydantic model method. Responses are serialized by alias, so the key on the wire
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -96,3 +98,57 @@ class FabricStateAnswer(BaseModel):
     taken_at: str | None = None
     available: bool | None = None
     note: str | None = None
+
+
+class NodeDetailProfile(BaseModel):
+    """What the scheduler (or a local preset) says about one node's hardware."""
+
+    cpus: int | None = None
+    memory_mb: int | None = None
+    gres: str | None = None
+    gpus: int = 0
+    gpu_type: str | None = None
+    features: list[str] = Field(default_factory=list)
+    partitions: list[str] = Field(default_factory=list)
+
+
+class NodeDetailJob(BaseModel):
+    """The user's own running job on the node (the one a live probe ran through)."""
+
+    id: str
+    name: str
+    user: str
+
+
+class NodeDetailSources(BaseModel):
+    """Where each part came from: `profile` is "slurm" or "preset"; `probe` is "probe-live",
+    "probe-cache-host", "probe-cache-profile" or null (no probe)."""
+
+    profile: str | None = None
+    probe: str | None = None
+
+
+class NodeDetailAnswer(BaseModel):
+    """One node in detail, mirroring ``contract.gather_node_detail``.
+
+    `state` is a state bucket ("idle", "mixed", ...). `topology` is the preset's declared
+    `topology` block and `probe` the node dict of ``crab probe --json`` (GPUs, NIC ports, CPU,
+    memory, `gpu_info`, `gpu_links`); both are free-form objects and null when absent.
+    `probed_at` is when the probe was taken (a cached probe keeps its own time). An
+    `available: false` answer has only `host` and `notes`.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    contract_schema: int = Field(alias="schema")
+    node_detail_version: int
+    host: str
+    available: bool
+    state: str | None = None
+    profile: NodeDetailProfile | None = None
+    job: NodeDetailJob | None = None
+    topology: dict[str, Any] | None = None
+    probe: dict[str, Any] | None = None
+    sources: NodeDetailSources = Field(default_factory=NodeDetailSources)
+    probed_at: str | None = None
+    notes: list[str] = Field(default_factory=list)

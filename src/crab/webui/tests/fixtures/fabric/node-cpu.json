@@ -1,0 +1,28 @@
+{
+  "schema": 2,
+  "node_detail_version": 1,
+  "host": "cpu0001",
+  "available": true,
+  "state": "idle",
+  "profile": {
+    "cpus": 64,
+    "memory_mb": 256000,
+    "gres": "(null)",
+    "gpus": 0,
+    "gpu_type": null,
+    "features": ["intel"],
+    "partitions": ["cpu_part"]
+  },
+  "job": null,
+  "topology": null,
+  "probe": null,
+  "sources": {
+    "profile": "slurm",
+    "probe": null
+  },
+  "probed_at": null,
+  "notes": [
+    "You have no running job on cpu0001, so there is no live probe.",
+    "No probe of this node, or of a node with the same hardware, is cached."
+  ]
+}

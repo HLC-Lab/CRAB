@@ -190,6 +190,15 @@ export type FabricLink = components["schemas"]["FabricLink"];
 export type FabricCoords = components["schemas"]["FabricCoords"];
 /** GET /api/remotes/{name}/fabric/state: a compressed hostlist per node state (live). */
 export type FabricStateAnswer = components["schemas"]["FabricStateAnswer"];
+/**
+ * GET /api/remotes/{name}/fabric/node/{host}: one node's Slurm profile, the preset's topology and
+ * the best probe (live through your own job, else cached). `sources` and `probed_at` say where the
+ * parts came from and when; `topology` and `probe` are free-form objects.
+ */
+export type NodeDetailAnswer = components["schemas"]["NodeDetailAnswer"];
+export type NodeDetailProfile = components["schemas"]["NodeDetailProfile"];
+export type NodeDetailJob = components["schemas"]["NodeDetailJob"];
+export type NodeDetailSources = components["schemas"]["NodeDetailSources"];
 /** GET /api/remotes/{name}/queue: the cluster's running and pending jobs (live, never cached). */
 export type QueueAnswer = components["schemas"]["QueueAnswer"];
 /** One running or pending job; `nodes` is empty while pending, `expected_nodes` what Slurm plans. */
