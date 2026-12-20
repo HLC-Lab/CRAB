@@ -272,8 +272,10 @@ the separate `--state` answer.
   such a map the whole cluster is one group named `all` and `source` is `"flat"`. Either way
   `notes` says why. A map that names hosts Slurm does not list adds a note.
 - When the tree comes from Slurm, `source` is `"slurm-topology"`. Level names come from the
-  preset's `fabric_levels`; a level without a name is `leaf`, `level1`, `level2`, ... A switch the
-  tree lists at more than one level is kept at its lowest level, with a note.
+  preset's `fabric_levels`; a level without a name is `leaf`, `level1`, `level2`, ... A switch with
+  hosts is a leaf. Any other switch sits at its height over the deepest leaf under it, so a leaf
+  that hangs straight off the top switch leaves the top switch at the top. A switch that has hosts
+  and is also an uplink for other switches stays a leaf, with a note.
 - When `sinfo` is missing, fails or prints no nodes, the answer is `available: false` with a
   `note`, for the fabric and for `--state`.
 - Some sites set `PrivateData=nodes`, so a normal user's `sinfo` and `scontrol show node` fail with

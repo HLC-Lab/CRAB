@@ -47,8 +47,9 @@ itself.
 ## Consequences
 
 Torus machines show a flat view, or the preset's `switches` map, until a layout for them exists.
-A switch that the scheduler lists at several levels is kept at its lowest level and a note says
-so. A switch under two parents at the same level keeps the parent of the first host in natural
+A switch with hosts is a leaf; any other switch sits at its height over the deepest leaf under
+it, so an uneven tree (a leaf straight under the top switch) keeps its top at the top. A switch
+that has hosts and is also an uplink stays a leaf and a note says so. A switch under two parents at the same level keeps the parent of the first host in natural
 order, with no note. A preset `switches` map that names hosts the scheduler does not list adds a
 note to the fabric. See [`crab fabric`](../../../reference/cli.md#crab-fabric).
 
