@@ -35,6 +35,36 @@
   --t-md: 0.9rem;
   --t-sm: 0.76rem;
   --t-xs: 0.66rem;
+
+  /* Fabric map: node states, cables, switches, selection. */
+  --fab-idle: #009e73;
+  --fab-mixed: #e69f00;
+  --fab-allocated: #3a8fd6;
+  --fab-reserved: #9b7fe0;
+  --fab-drained: #d55e00;
+  --fab-down: #cc79a7;
+  --fab-off: #5b6385;
+  --fab-other: #8a92b0;
+  --fab-unknown: #242840;
+  --fab-ink: #0c0d12;
+  --fab-uplink: rgba(150, 160, 224, 0.62);
+  --fab-cable: rgba(160, 168, 200, 0.42);
+  --fab-local: rgba(160, 168, 200, 0.4);
+  --fab-global: rgba(200, 206, 232, 0.6);
+  --fab-torus: rgba(160, 168, 200, 0.55);
+  --fab-bar-top: #a0a8c8;
+  --fab-bar-cell: #7a84b4;
+  --fab-bar-leaf: #56608f;
+  --fab-port: #c4cbef;
+  --fab-frame-hot: #5a6395;
+  --fab-select: #ff6b8a;
+  --fab-hover: #eceef6;
+  --fab-mine: #f0a0b4;
+  --fab-load-0: #3b4a8a;
+  --fab-load-1: #4a78c9;
+  --fab-load-2: #4fc9c0;
+  --fab-load-3: #ecc94b;
+  --fab-load-4: #f56565;
 }
 
 /* Native number-input spinner reset, shared by every stepper-backed field. */
@@ -65,6 +95,35 @@ html.light {
   --ansi-blue: #2b5fd9;
   --ansi-magenta: #a13ec2;
   --ansi-cyan: #1f8f86;
+
+  --fab-idle: #009e73;
+  --fab-mixed: #d98f00;
+  --fab-allocated: #2f7fc4;
+  --fab-reserved: #8466d1;
+  --fab-drained: #cf5200;
+  --fab-down: #c0609a;
+  --fab-off: #8a90b0;
+  --fab-other: #6a7090;
+  --fab-unknown: #dfe2f0;
+  --fab-ink: #0c0d12;
+  --fab-uplink: rgba(70, 80, 160, 0.7);
+  --fab-cable: rgba(60, 66, 110, 0.45);
+  --fab-local: rgba(60, 66, 110, 0.4);
+  --fab-global: rgba(40, 48, 110, 0.55);
+  --fab-torus: rgba(60, 66, 110, 0.55);
+  --fab-bar-top: #3a3f5c;
+  --fab-bar-cell: #5a6290;
+  --fab-bar-leaf: #7a82ae;
+  --fab-port: #2b3050;
+  --fab-frame-hot: #8a90b8;
+  --fab-select: #a3162f;
+  --fab-hover: #0c0e1a;
+  --fab-mine: #b03a58;
+  --fab-load-0: #6f7fc0;
+  --fab-load-1: #2b5fd9;
+  --fab-load-2: #1f8f86;
+  --fab-load-3: #b58900;
+  --fab-load-4: #c0392b;
 }
 
 *,

@@ -1,0 +1,128 @@
+// Draws the fabric map on a 2D canvas context from the layout's geometry. One call, `drawFabric`,
+// paints a whole frame for a view: group tiles and state fractions when zoomed out, leaf bars and
+// uplinks in between, ports, node cables and node chips when close. Everything that repeats
+// (cables, chips, rings) is batched into one path per style, and nothing allocates per node, so a
+// 50 000 node frame is a few thousand calls. State is shown by colour and by a glyph in the chip.
+// The passes live in the fabricDraw* modules next to this one.
+
+import type { FabricIndex } from "@/lib/fabricIndex";
+import { layersAt, lodAt, type FabricLayout, type Lod } from "@/lib/fabricLayout";
+import { cacheOf } from "@/lib/fabricMapHit";
+import type { DrawFrame } from "@/lib/fabricDrawColors";
+import { collect, scratchOf, type Ctx, type Pass } from "@/lib/fabricDrawCore";
+import { drawBundles, drawCables, drawLocalArcs } from "@/lib/fabricDrawCables";
+import {
+  computeSelection,
+  drawBars,
+  drawFrames,
+  drawLeafBands,
+  drawNodeCables,
+  drawPanels,
+  drawPorts,
+  drawTiles,
+} from "@/lib/fabricDrawGroups";
+import { drawNodes } from "@/lib/fabricDrawNodes";
+import {
+  drawBox,
+  drawGroupRings,
+  drawHover,
+  drawNodeRings,
+  drawOutlines,
+} from "@/lib/fabricDrawMarks";
+import {
+  drawGroupLabels,
+  drawLeafLabels,
+  drawPlaneLabels,
+  drawRingNote,
+} from "@/lib/fabricDrawLabels";
+
+/** Which kinds of cable a level draws, for the key: the ones that exist and are on screen. */
+export function cableKinds(layout: FabricLayout, index: FabricIndex, lod: Lod): string[] {
+  const layers = layersAt(lod);
+  const cache = cacheOf(layout, index);
+  const kinds = new Set<string>();
+  layout.cables.forEach((c, i) => {
+    if (c.kind === "uplink") {
+      if (layers.uplinks || (lod === "machine" && cache.tileFlag[cache.cableFrom[i]] === 1)) {
+        kinds.add("uplink");
+      }
+    } else if (c.kind === "local") {
+      if (layers.leaves) kinds.add("local");
+    } else if (layers.links && cache.bundled[i] === 0) {
+      kinds.add(c.kind);
+    }
+  });
+  if (layers.nodeCables && layout.strategy !== "lattice") kinds.add("node");
+  return ["node", "uplink", "local", "global", "torus"].filter((k) => kinds.has(k));
+}
+
+export function drawFabric(ctx: Ctx, f: DrawFrame): void {
+  const { layout, view } = f;
+  const k = view.k;
+  const lod = lodAt(layout, k);
+  const pad = 4 / k;
+  const p: Pass = {
+    ctx,
+    f,
+    k,
+    lod,
+    layers: layersAt(lod),
+    cache: cacheOf(layout, f.index),
+    sc: scratchOf(layout),
+    leafCount: 0,
+    groupCount: 0,
+    nodeCount: 0,
+    x0: -view.x / k - pad,
+    x1: (f.width - view.x) / k + pad,
+    y0: -view.y / k - pad,
+    y1: (f.height - view.y) / k + pad,
+    labels: [],
+    selected: 0,
+  };
+  ctx.setTransform(f.dpr, 0, 0, f.dpr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = f.colors.bg;
+  ctx.fillRect(0, 0, f.width, f.height);
+  collect(p);
+  computeSelection(p);
+
+  // Back to front: links under the tiles that cover their ends, then frames, wires, switches, nodes.
+  drawPanels(p);
+  if (p.layers.links) {
+    drawCables(p, "global");
+    drawCables(p, "torus");
+    drawBundles(p);
+  }
+  if (p.lod === "machine" && layout.tiles.length > 0) {
+    drawTiles(p);
+  } else {
+    drawFrames(p, p.sc.groups, p.groupCount);
+  }
+  drawCables(p, "uplink");
+  drawLocalArcs(p);
+  drawNodeCables(p);
+  drawBars(p);
+  if (p.lod === "cell") drawLeafBands(p);
+  drawPorts(p);
+  drawNodes(p);
+
+  drawGroupRings(p);
+  drawNodeRings(p);
+  drawOutlines(p);
+  drawHover(p);
+
+  drawGroupLabels(p);
+  drawLeafLabels(p);
+  drawPlaneLabels(p);
+  drawRingNote(p);
+  drawBox(p);
+}
+export {
+  DEFAULT_COLORS,
+  STATE_GLYPHS,
+  readColors,
+  type CableLoad,
+  type DrawFrame,
+  type FabColors,
+  type Overlay,
+} from "@/lib/fabricDrawColors";

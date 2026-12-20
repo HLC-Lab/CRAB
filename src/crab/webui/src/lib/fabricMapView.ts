@@ -1,0 +1,82 @@
+// The fabric map's view maths, in CSS pixels: `screen = world * k + (x, y)`. Fitting, zooming about a
+// point, zoom limits and the easing between two views.
+
+import { type FabricLayout, type Rect } from "@/lib/fabricLayout";
+
+export interface View {
+  x: number;
+  y: number;
+  k: number;
+}
+
+export interface ZoomLimits {
+  min: number;
+  max: number;
+}
+
+export const MAX_SCALE = 140;
+
+export const DEFAULT_MARGIN = 24;
+
+export function toWorld(view: View, px: number, py: number): { x: number; y: number } {
+  return { x: (px - view.x) / view.k, y: (py - view.y) / view.k };
+}
+
+/** The view that shows the whole world, centred, with `margin` pixels around it. */
+export function fitView(
+  world: { w: number; h: number },
+  vw: number,
+  vh: number,
+  margin = DEFAULT_MARGIN,
+  maxK = Infinity,
+): View {
+  const fit = Math.min((vw - 2 * margin) / world.w, (vh - 2 * margin) / world.h);
+  const k = Math.max(1e-6, Math.min(maxK, fit));
+  return { k, x: (vw - world.w * k) / 2, y: (vh - world.h * k) / 2 };
+}
+
+/** The view that shows one rect, centred, at most `maxK` pixels per unit. */
+export function fitRect(rect: Rect, vw: number, vh: number, margin: number, maxK: number): View {
+  const fit = Math.min((vw - 2 * margin) / rect.w, (vh - 2 * margin) / rect.h);
+  const k = Math.max(1e-6, Math.min(maxK, fit));
+  return {
+    k,
+    x: vw / 2 - (rect.x + rect.w / 2) * k,
+    y: vh / 2 - (rect.y + rect.h / 2) * k,
+  };
+}
+
+/** Furthest out is half the whole-map fit; furthest in shows a node about 140 pixels wide. */
+export function zoomLimits(layout: FabricLayout, vw: number, vh: number): ZoomLimits {
+  const fit = fitView(layout.world, vw, vh).k;
+  return { min: fit * 0.5, max: Math.max(MAX_SCALE, fit * 3) };
+}
+
+/** Scale by `factor` (within the limits) so the world point under (px, py) stays there. */
+export function zoomAt(
+  view: View,
+  px: number,
+  py: number,
+  factor: number,
+  limits: ZoomLimits,
+): View {
+  const k = Math.min(limits.max, Math.max(limits.min, view.k * factor));
+  const f = k / view.k;
+  return { k, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
+}
+
+export function easeInOut(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+/** In between two views: the scale geometrically, the world point at the viewport centre linearly. */
+export function lerpView(a: View, b: View, t: number, vw: number, vh: number): View {
+  const k = a.k * (b.k / a.k) ** t;
+  const ax = (vw / 2 - a.x) / a.k;
+  const ay = (vh / 2 - a.y) / a.k;
+  const bx = (vw / 2 - b.x) / b.k;
+  const by = (vh / 2 - b.y) / b.k;
+  const cx = ax + (bx - ax) * t;
+  const cy = ay + (by - ay) * t;
+  return { k, x: vw / 2 - cx * k, y: vh / 2 - cy * k };
+}

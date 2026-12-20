@@ -1,0 +1,180 @@
+// Cables: links between groups (global, torus, bundled lattice cables), uplinks and local arcs,
+// each kind batched into one path per style and coloured by load when a load is given.
+
+import type { LayoutCable } from "@/lib/fabricLayout";
+import { crisp, halo, sx, sy, textWidth, type Pass } from "@/lib/fabricDrawCore";
+
+// ---------------------------------------------------------------------------------------------
+// Cables
+
+function cableSeen(p: Pass, c: LayoutCable): boolean {
+  let minX = Math.min(c.x1, c.x2);
+  let maxX = Math.max(c.x1, c.x2);
+  let minY = Math.min(c.y1, c.y2);
+  let maxY = Math.max(c.y1, c.y2);
+  if (c.ctrl) {
+    minX = Math.min(minX, c.ctrl[0]);
+    maxX = Math.max(maxX, c.ctrl[0]);
+    minY = Math.min(minY, c.ctrl[1]);
+    maxY = Math.max(maxY, c.ctrl[1]);
+  }
+  if (c.via) {
+    for (let i = 0; i < c.via.length; i += 2) {
+      minX = Math.min(minX, c.via[i]);
+      maxX = Math.max(maxX, c.via[i]);
+      minY = Math.min(minY, c.via[i + 1]);
+      maxY = Math.max(maxY, c.via[i + 1]);
+    }
+  }
+  return maxX >= p.x0 && minX <= p.x1 && maxY >= p.y0 && minY <= p.y1;
+}
+
+/** Add one cable to the current path. A cable closing a torus dimension is two short stubs. */
+export function traceCable(p: Pass, c: LayoutCable): void {
+  const { ctx } = p;
+  if (c.wrap) {
+    const dx = c.dim === 0 ? Math.sign(c.x1 - c.x2) : 0;
+    const dy = c.dim === 1 ? Math.sign(c.y1 - c.y2) : 0;
+    ctx.moveTo(sx(p, c.x1), sy(p, c.y1));
+    ctx.lineTo(sx(p, c.x1 + dx * 1.3), sy(p, c.y1 + dy * 1.3));
+    ctx.moveTo(sx(p, c.x2), sy(p, c.y2));
+    ctx.lineTo(sx(p, c.x2 - dx * 1.3), sy(p, c.y2 - dy * 1.3));
+    return;
+  }
+  ctx.moveTo(crisp(p, sx(p, c.x1)), crisp(p, sy(p, c.y1)));
+  if (c.ctrl) {
+    ctx.quadraticCurveTo(sx(p, c.ctrl[0]), sy(p, c.ctrl[1]), sx(p, c.x2), sy(p, c.y2));
+    return;
+  }
+  if (c.via) {
+    for (let i = 0; i < c.via.length; i += 2) {
+      ctx.lineTo(crisp(p, sx(p, c.via[i])), crisp(p, sy(p, c.via[i + 1])));
+    }
+  }
+  ctx.lineTo(crisp(p, sx(p, c.x2)), crisp(p, sy(p, c.y2)));
+}
+
+/** Whether this level draws the cable on its own. */
+function cableDrawn(p: Pass, c: LayoutCable, i: number): boolean {
+  if (c.kind === "uplink") {
+    if (p.layers.uplinks) return true;
+    return p.lod === "machine" && p.cache.tileFlag[p.cache.cableFrom[i]] === 1;
+  }
+  if (c.kind === "local") return p.layers.leaves;
+  return p.layers.links && p.cache.bundled[i] === 0;
+}
+
+function baseColor(p: Pass, kind: LayoutCable["kind"]): string {
+  const c = p.f.colors;
+  return kind === "uplink"
+    ? c.uplink
+    : kind === "local"
+      ? c.local
+      : kind === "global"
+        ? c.global
+        : c.torus;
+}
+
+export function baseWidth(p: Pass, kind: LayoutCable["kind"]): number {
+  if (kind === "uplink") return Math.min(2.8, Math.max(1.25, p.k * 0.1));
+  if (kind === "torus") return Math.min(2, Math.max(1, p.k * 0.05));
+  return Math.max(1, Math.min(2, p.k * 0.04));
+}
+
+export function drawCables(p: Pass, kind: LayoutCable["kind"]): void {
+  const { ctx } = p;
+  const { cables } = p.f.layout;
+  const load = p.f.cableLoad ?? null;
+  ctx.lineCap = "butt";
+  if (load === null) {
+    ctx.beginPath();
+    let any = false;
+    for (let i = 0; i < cables.length; i++) {
+      const c = cables[i];
+      if (c.kind !== kind || !cableDrawn(p, c, i) || !cableSeen(p, c)) continue;
+      traceCable(p, c);
+      any = true;
+    }
+    if (!any) return;
+    ctx.lineWidth = baseWidth(p, kind);
+    ctx.strokeStyle = baseColor(p, kind);
+    ctx.stroke();
+    return;
+  }
+  const bins = p.f.colors.ramp.length;
+  for (let bin = 0; bin <= bins; bin++) {
+    // Bins 0..bins-1 are measured loads by level; the last pass is the dashed estimates.
+    const dashedPass = bin === bins;
+    ctx.beginPath();
+    let any = false;
+    for (let i = 0; i < cables.length; i++) {
+      const c = cables[i];
+      if (c.kind !== kind || !cableDrawn(p, c, i)) continue;
+      const dashed = load.dashed[i] !== 0;
+      if (dashed !== dashedPass) continue;
+      const level = Math.min(bins - 1, Math.floor(Math.max(0, load.value[i]) * bins));
+      if (!dashedPass && level !== bin) continue;
+      if (!cableSeen(p, c)) continue;
+      traceCable(p, c);
+      any = true;
+    }
+    if (!any) continue;
+    if (dashedPass) {
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = Math.max(1, baseWidth(p, kind) * 0.8);
+      ctx.strokeStyle = baseColor(p, kind);
+    } else {
+      ctx.lineWidth = baseWidth(p, kind) * (0.7 + (bin / bins) * 1.1);
+      ctx.strokeStyle = p.f.colors.ramp[bin];
+    }
+    ctx.stroke();
+    if (dashedPass) ctx.setLineDash([]);
+  }
+}
+
+const BUNDLE_LABEL_AT = [0.5, 0.3, 0.7, 0.2, 0.8];
+
+export function drawBundles(p: Pass): void {
+  const { ctx } = p;
+  const { bundles } = p.cache;
+  if (bundles.length === 0) return;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = p.f.colors.torus;
+  for (const b of bundles) {
+    ctx.lineWidth = 1.2 + Math.log2(b.n) * 0.3;
+    ctx.beginPath();
+    ctx.moveTo(sx(p, b.x1), sy(p, b.y1));
+    ctx.lineTo(sx(p, b.x2), sy(p, b.y2));
+    ctx.stroke();
+  }
+  ctx.lineCap = "butt";
+  ctx.font = `11px ${p.f.colors.mono}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  // Labels sit along their line; one that would cover a placed label slides to another spot or goes.
+  const placed: number[] = [];
+  for (const b of bundles) {
+    const text = `${b.n} ×${b.wrap ? " ↻" : ""}`;
+    const half = textWidth(p, text) / 2 + 4;
+    for (const t of BUNDLE_LABEL_AT) {
+      const x = sx(p, b.x1 + (b.x2 - b.x1) * t);
+      const y = sy(p, b.y1 + (b.y2 - b.y1) * t) - 10;
+      if (x < 0 || x > p.f.width || y < 0 || y > p.f.height) continue;
+      let free = true;
+      for (let i = 0; i < placed.length; i += 3) {
+        if (Math.abs(x - placed[i]) < half + placed[i + 2] && Math.abs(y - placed[i + 1]) < 14)
+          free = false;
+      }
+      if (!free) continue;
+      halo(p, text, x, y);
+      placed.push(x, y, half);
+      break;
+    }
+  }
+  ctx.textAlign = "left";
+}
+
+export function drawLocalArcs(p: Pass): void {
+  if (!p.layers.leaves || p.k < 1.2) return;
+  drawCables(p, "local");
+}

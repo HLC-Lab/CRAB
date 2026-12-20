@@ -400,6 +400,55 @@ describe("a dragonfly: nine groups of four leaves of eight nodes", () => {
   });
 });
 
+describe("the dfly fixture: one root over 16 groups, global links between the groups", () => {
+  const fabric = fixture("dfly.json");
+  const index = buildFabricIndex(fabric);
+  const layout = layoutFabric({
+    index,
+    hint: fabric.layout_hint,
+    links: fabric.links,
+  });
+
+  it("rings the root's children, not the root", () => {
+    expect(index.roots).toHaveLength(1);
+    expect(layout.strategy).toBe("ring");
+    expect(layout.tiles).toHaveLength(16);
+    expect(layout.roots).toEqual(layout.tiles);
+    for (const g of layout.tiles) expect(index.groups[g].level).toBe(1);
+    // The root itself is not drawn.
+    expect(layout.groups[index.roots[0]].placed).toBe(false);
+  });
+
+  it("puts the 16 group centres on one circle", () => {
+    const { cx, cy } = layout.ring!;
+    const radii = layout.tiles.map((g) => {
+      const r = layout.groups[g];
+      return Math.hypot(r.x + r.w / 2 - cx, r.y + r.h / 2 - cy);
+    });
+    expect(radii).toHaveLength(16);
+    for (const radius of radii) expect(Math.abs(radius - radii[0])).toBeLessThan(EPS);
+    expectNodesDisjointAndInWorld(layout);
+  });
+
+  it("draws one global cable per pair of groups: 120", () => {
+    const globals = cablesOf(layout, "global");
+    expect(globals).toHaveLength(120);
+    const pairs = new Set(globals.map((c) => [c.from, c.to].sort().join("|")));
+    expect(pairs.size).toBe(120);
+  });
+
+  it("hits a group at machine level and a node at leaf level", () => {
+    const first = layout.groups[layout.tiles[0]];
+    const x = first.x + first.w / 2;
+    const y = first.y + first.h / 2;
+    expect(hitTest(layout, x, y, "machine")).toEqual({ kind: "group", group: layout.tiles[0] });
+    expect(hitTest(layout, layout.nodeX[0], layout.nodeY[0], "leaf")).toEqual({
+      kind: "node",
+      node: 0,
+    });
+  });
+});
+
 describe("a 4 x 4 x 2 torus", () => {
   const hosts = Array.from({ length: 32 }, (_, i) => `t${String(i + 1).padStart(2, "0")}`);
   const fabric: Fabric = {

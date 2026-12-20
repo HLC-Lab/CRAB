@@ -7,8 +7,8 @@
 // per node and each node has its own short cable from its own port (`nodeCable`); the leaf has
 // one heavier uplink to its parent group's switch. The strategy follows the data:
 //   coords            -> "lattice": nodes on a grid, one panel per plane of the third dimension
-//   dragonfly / global links, several root groups
-//                     -> "ring": root groups on a circle, global links as bowed chords
+//   dragonfly / global links, several root groups (or one root with several children)
+//                     -> "ring": those groups on a circle, global links as bowed chords
 //   every root is a leaf (or there are no groups) -> "flat": one block of nodes
 //   otherwise         -> "tree": cells then leaves, uneven groups welcome
 
@@ -164,8 +164,8 @@ const MARGIN = 1;
 // Hit tests accept a thin switch bar a little off its edge: it is under one pixel tall when far out.
 const BAR_HIT = 0.6;
 // Zoom scales (pixels per world unit): a leaf is legible from the first, a node from the second.
-const LOD_CELL = 1.2;
-const LOD_LEAF = 4;
+const LOD_CELL = 2;
+const LOD_LEAF = 6;
 
 const LAYERS: Record<Lod, Layers> = {
   machine: {
@@ -502,10 +502,17 @@ function addMeshArcs(ctx: Context, parent: number): void {
 // ---------------------------------------------------------------------------------------------
 // Strategies
 
-function rootOf(index: FabricIndex, g: number): number {
+/** The member of `members` that holds group `g` (or is it); -1 if none does. */
+function memberOf(index: FabricIndex, g: number, members: ReadonlySet<number>): number {
   let group = g;
-  while (index.groups[group].parent !== -1) group = index.groups[group].parent;
+  while (group !== -1 && !members.has(group)) group = index.groups[group].parent;
   return group;
+}
+
+/** The groups a ring is made of: the roots, or, under a single root, that root's children. */
+function ringMembers(index: FabricIndex): number[] {
+  if (index.roots.length === 1) return [...index.groups[index.roots[0]].children];
+  return [...index.roots];
 }
 
 /** Index of the group an id names, or of the leaf group of the host it names; -1 if neither. */
@@ -520,7 +527,7 @@ function chooseStrategy(input: LayoutInput): Strategy {
   const { index, coords, links, hint } = input;
   if (coords && coords.dims.length > 0 && Object.keys(coords.at).length > 0) return "lattice";
   const global = (links ?? []).some((l) => l.kind === "global");
-  if ((hint === "dragonfly" || global) && index.roots.length > 1) return "ring";
+  if ((hint === "dragonfly" || global) && ringMembers(index).length > 1) return "ring";
   if (index.roots.every((g) => index.groups[g].level === 0)) return "flat";
   return "tree";
 }
@@ -651,9 +658,13 @@ interface RingResult {
   ring: { cx: number; cy: number; r: number };
 }
 
-function layoutRing(ctx: Context, items: Item[], input: LayoutInput): RingResult {
-  const { index } = ctx;
-  const tiles = index.roots.map((g) => items[g]);
+function layoutRing(
+  ctx: Context,
+  items: Item[],
+  input: LayoutInput,
+  members: number[],
+): RingResult {
+  const tiles = members.map((g) => items[g]);
   for (const tile of tiles) size(tile, GROUP_ASPECT);
   const count = tiles.length;
   const angle = (i: number) => -Math.PI / 2 + (2 * Math.PI * i) / count;
@@ -733,16 +744,17 @@ function addGlobalCables(
 ): void {
   const { index } = ctx;
   const count = tiles.length;
-  const tileOfRoot = new Map<number, number>();
-  tiles.forEach((tile, i) => tileOfRoot.set(tile.g, i));
+  const tileOfMember = new Map<number, number>();
+  tiles.forEach((tile, i) => tileOfMember.set(tile.g, i));
+  const memberSet = new Set(tileOfMember.keys());
   const pairs = new Map<string, { i: number; j: number; mult: number }>();
   for (const link of input.links ?? []) {
     if (link.kind !== "global") continue;
     const ga = groupOfName(index, link.a);
     const gb = groupOfName(index, link.b);
     if (ga === -1 || gb === -1) continue;
-    const i = tileOfRoot.get(rootOf(index, ga));
-    const j = tileOfRoot.get(rootOf(index, gb));
+    const i = tileOfMember.get(memberOf(index, ga, memberSet));
+    const j = tileOfMember.get(memberOf(index, gb, memberSet));
     if (i === undefined || j === undefined || i === j) continue;
     // One cable per pair of groups, however many times the pair is listed.
     const [lo, hi] = i < j ? [i, j] : [j, i];
@@ -932,12 +944,15 @@ export function layoutFabric(input: LayoutInput): FabricLayout {
     world = result.world;
     panels = result.panels;
   } else if (strategy === "ring") {
-    const items = buildItems(ctx, input, -1, false);
-    const result = layoutRing(ctx, items, input);
+    // Under a single root the ring is its children and the root itself is not drawn.
+    const soleRoot = index.roots.length === 1 ? index.roots[0] : -1;
+    const members = ringMembers(index);
+    const items = buildItems(ctx, input, soleRoot, false);
+    const result = layoutRing(ctx, items, input, members);
     world = result.world;
     ring = result.ring;
-    roots = [...index.roots];
-    tiles = [...index.roots];
+    roots = members;
+    tiles = [...members];
   } else if (index.roots.length > 0) {
     // A tree with one root packs inside that root; several roots (or flat blocks) share a virtual one.
     const soleRoot = strategy === "tree" && index.roots.length === 1 ? index.roots[0] : -1;
