@@ -13,6 +13,8 @@ import json
 import os
 import subprocess
 import sys
+import time
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,6 +38,16 @@ OPEN_CONFIG = "SlurmUser = slurm\nPrivateData             = none\n"
 PRIVATE_CONFIG = "SlurmUser = slurm\nPrivateData             = jobs,usage\n"
 FIXTURES = Path(__file__).resolve().parent.parent / "src/crab/webui/tests/fixtures/fabric"
 FIXED_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def cluster_clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The cluster runs on UTC here, so the committed fixtures read the same on every machine."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
 
 
 class Recorder:

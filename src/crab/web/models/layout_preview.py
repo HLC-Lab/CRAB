@@ -38,7 +38,7 @@ class LayoutPick(BaseModel):
     nodes or switches could not be read. `facts` says where the switch facts came from ("slurm"
     or "preset"). `all_idle` is true only for a met pick whose hosts are all idle; `busy` maps
     the picked hosts that are not idle to their states. `expected_start` is Slurm's estimate
-    (ISO 8601, cluster local time) for a pick that waits, or null.
+    (ISO 8601 with the cluster's UTC offset) for a pick that waits, or null.
     """
 
     met: bool

@@ -18,7 +18,7 @@ class QueueJob(BaseModel):
 
     `state` is "RUNNING" or "PENDING" (the bucket); `slurm_state` is Slurm's own state, such as
     "COMPLETING". `nodes` is empty for a pending job; `expected_nodes` holds the hosts Slurm plans for it, or
-    is empty. `start` is ISO 8601 in the cluster's local time, or null. `mine` marks the current
+    is empty. `start` is ISO 8601 with the cluster's UTC offset, or null. `mine` marks the current
     user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`).
     """
 

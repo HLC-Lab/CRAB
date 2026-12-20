@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import math
 import sys
+import time
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -60,9 +62,24 @@ CELLS_TOPOLOGY = TOPOLOGY + (
 NOW = 1_700_000_000.0
 
 
+@pytest.fixture(autouse=True)
+def cluster_clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The cluster's local time zone is Europe/Rome (UTC+1 in winter), whatever this machine uses."""
+    monkeypatch.setenv("TZ", "Europe/Rome")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
 def _end(offset: float) -> str:
     """A squeue `%e` end time `offset` seconds after NOW, in Slurm's ISO format."""
     return datetime.fromtimestamp(NOW + offset).isoformat()
+
+
+def _end_with_offset(offset: float) -> str:
+    """The same instant as `_end(offset)`, as `expected_start` prints it: with the UTC offset."""
+    return datetime.fromtimestamp(NOW + offset).astimezone().isoformat(timespec="seconds")
 
 
 def _all_busy(first: int = 1, last: int = 8) -> str:
@@ -313,7 +330,8 @@ def test_the_pick_takes_the_placement_that_starts_earliest() -> None:
     assert pick.expected_start == pytest.approx(NOW + 3600)
     assert "expected free in about 1 h" in note
     assert "node005 (alloc)" in note
-    assert pick.to_json()["expected_start"] == _end(3600)
+    assert pick.to_json()["expected_start"] == _end_with_offset(3600)
+    assert pick.to_json()["expected_start"].endswith("+01:00")  # 2023-11-14, Rome in winter
 
 
 def test_a_failed_squeue_keeps_the_old_busy_placement() -> None:
@@ -731,7 +749,8 @@ def test_validate_json_reports_busy_nodes_and_the_expected_start(
     assert pick["met"] is True
     assert pick["all_idle"] is False
     assert pick["busy"] == {"node001": "alloc", "node003": "mix"}
-    assert pick["expected_start"] == datetime.fromtimestamp(NOW + 3600).isoformat()
+    assert pick["expected_start"] == _end_with_offset(3600)
+    assert pick["expected_start"].endswith("+01:00")
 
 
 def test_validate_json_without_sinfo_lists_every_group_empty(

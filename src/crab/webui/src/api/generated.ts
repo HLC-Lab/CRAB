@@ -1310,7 +1310,7 @@ export interface components {
      *     nodes or switches could not be read. `facts` says where the switch facts came from ("slurm"
      *     or "preset"). `all_idle` is true only for a met pick whose hosts are all idle; `busy` maps
      *     the picked hosts that are not idle to their states. `expected_start` is Slurm's estimate
-     *     (ISO 8601, cluster local time) for a pick that waits, or null.
+     *     (ISO 8601 with the cluster's UTC offset) for a pick that waits, or null.
      */
     LayoutPick: {
       /** Met */
@@ -1631,7 +1631,7 @@ export interface components {
      *
      *     `state` is "RUNNING" or "PENDING" (the bucket); `slurm_state` is Slurm's own state, such as
      *     "COMPLETING". `nodes` is empty for a pending job; `expected_nodes` holds the hosts Slurm plans for it, or
-     *     is empty. `start` is ISO 8601 in the cluster's local time, or null. `mine` marks the current
+     *     is empty. `start` is ISO 8601 with the cluster's UTC offset, or null. `mine` marks the current
      *     user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`).
      */
     QueueJob: {

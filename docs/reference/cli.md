@@ -76,7 +76,8 @@ switches (`leaf-a1`) and `above` the distinct switches one level higher (`cell-a
 empty. `facts` is where the switches came from: `"slurm"` (`scontrol show topology`), `"preset"`
 (the preset's `switches` map) or `null`. With preset facts, `leaves` holds the map's label and
 `above` is empty. `all_idle`, `busy` (host to Slurm state) and `expected_start` say whether the job
-would start at once or wait for busy nodes.
+would start at once or wait for busy nodes. `expected_start` is ISO 8601 with the cluster's UTC
+offset, such as `2026-01-01T10:00:00+01:00`.
 
 Every app's wrapper `path` must name a file on this machine's wrapper search path. Otherwise the
 check is an error, and for a Blink wrapper renamed in 1.0 it names the new path. A
@@ -442,7 +443,7 @@ Each job has:
 | `node_count` | The number of nodes the job holds or asks for. |
 | `elapsed`, `limit`, `left` | Time used, time limit and time left, as Slurm prints them (`1:02:03`, `1-00:00:00`). `null` when Slurm prints nothing for them: a pending job has no `left`. |
 | `reason` | Why the job waits (`Resources`, `Priority`, ...), or `None` for a running job. |
-| `start` | The start time (a running job's real one, a pending job's estimate) as ISO 8601 in the cluster's local time, such as `2026-01-01T10:00:00`. `null` when Slurm has no start time. |
+| `start` | The start time (a running job's real one, a pending job's estimate) as ISO 8601 with the cluster's UTC offset, such as `2026-01-01T10:00:00+01:00`. `null` when Slurm has no start time. |
 | `expected_nodes` | The hosts Slurm plans to give a pending job, as a host list. Empty text when it has not planned any. |
 | `partition` | The partition. |
 | `gres` | GRES per node, such as `gres/gpu:4`. `null` when there is none. |

@@ -11,8 +11,8 @@ PENDING) and `slurm_state` the state as Slurm printed it.
 
 A running job keeps the hostlist exactly as printed (compressed). A pending job has no `nodes`;
 when Slurm has planned it, `expected_nodes` holds the hosts it expects to use. Times stay as
-Slurm prints them (`1:02:03`, `1-00:00:00`); `start` is ISO 8601 in the cluster's local time, or
-None when Slurm has no start time yet.
+Slurm prints them (`1:02:03`, `1-00:00:00`); `start` is ISO 8601 with the cluster's UTC
+offset (squeue prints local time; the offset is added), or None when Slurm has no start time yet.
 """
 
 from __future__ import annotations
@@ -95,13 +95,20 @@ def _text(raw: str) -> str | None:
 
 
 def _start(raw: str) -> str | None:
-    """The start time as ISO 8601 text, or None when it is blank or not a time."""
+    """The start time as ISO 8601 text with a UTC offset, or None when it is blank or not a time.
+
+    squeue prints the cluster's local time without an offset; this runs on the cluster, so the
+    local zone is the cluster's. A time that already has an offset keeps it.
+    """
     if raw in _BLANK:
         return None
     try:
-        return datetime.fromisoformat(raw).isoformat(timespec="seconds")
+        moment = datetime.fromisoformat(raw)
     except ValueError:
         return None
+    if moment.tzinfo is None:
+        moment = moment.astimezone()  # a naive time is local: attach this zone's offset
+    return moment.isoformat(timespec="seconds")
 
 
 def _bucket(slurm_state: str) -> str | None:

@@ -6,6 +6,8 @@ Pure logic, no Slurm: the lines are written the way `squeue -h -o QUEUE_FORMAT` 
 from __future__ import annotations
 
 import json
+import time
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -19,6 +21,17 @@ from crab.core.allocation.queue import (
     queue_to_json,
 )
 from fabric_synth import QUEUE_FORMAT, SHAPES, squeue_text
+
+
+@pytest.fixture(autouse=True)
+def cluster_clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The cluster's local time zone is Europe/Rome (UTC+1 in winter), whatever this machine uses."""
+    monkeypatch.setenv("TZ", "Europe/Rome")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
 
 RUNNING = (
     "1000001|alice|crab_lammps|RUNNING|4|node[0001-0004]|1:02:03|4:00:00|2:57:57|None|"
@@ -58,7 +71,7 @@ def test_a_running_job_keeps_its_hostlist_as_printed() -> None:
         limit="4:00:00",
         left="2:57:57",
         reason="None",
-        start="2026-01-01T10:00:00",
+        start="2026-01-01T10:00:00+01:00",
         expected_nodes="",
         partition="gpu",
         gres="gres/gpu:4",
@@ -75,7 +88,7 @@ def test_a_pending_job_has_no_nodes_but_expected_nodes_when_slurm_knows_them() -
     assert pending.nodes == ""
     assert pending.expected_nodes == "node[0100-0101]"
     assert pending.node_count == 2
-    assert pending.start == "2026-01-02T08:30:00"
+    assert pending.start == "2026-01-02T08:30:00+01:00"
     assert pending.left is None  # squeue prints INVALID for a job that has not started
     assert pending.reason == "Resources"
     assert pending.mine is False
@@ -95,6 +108,18 @@ def test_null_marks_in_the_node_columns_are_empty() -> None:
     line = RUNNING.replace("|(null)|gpu|", "|N/A|gpu|")
 
     assert job(line).expected_nodes == ""
+
+
+def test_a_summer_start_time_carries_the_summer_offset() -> None:
+    line = PENDING.replace("2026-01-02T08:30:00", "2026-07-02T08:30:00")
+
+    assert job(line).start == "2026-07-02T08:30:00+02:00"
+
+
+def test_a_start_time_that_already_has_an_offset_keeps_it() -> None:
+    line = PENDING.replace("2026-01-02T08:30:00", "2026-01-02T08:30:00+05:30")
+
+    assert job(line).start == "2026-01-02T08:30:00+05:30"
 
 
 def test_an_unreadable_start_time_is_null() -> None:

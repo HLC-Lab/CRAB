@@ -324,14 +324,18 @@ export function railRows(
   };
 }
 
+const HAS_ZONE = /(Z|[+-]\d{2}:\d{2})$/;
+
+/** Epoch ms of an ISO time. Text with `Z` or a UTC offset is exact; naive text is read as UTC. */
 function parseClock(text: string): number {
-  return Date.parse(text.endsWith("Z") ? text : `${text}Z`);
+  return Date.parse(HAS_ZONE.test(text) ? text : `${text}Z`);
 }
 
 /**
  * How long a pending job waits for its estimated start: "in 51m", "in 2h 5m", "in 1d 3h",
- * "due now", or "no estimate". `start` is in the cluster's local time and `generated_at` in UTC;
- * both are read as plain clock times, so a cluster far from UTC shows its offset in the wait.
+ * "due now", or "no estimate". `start` carries the cluster's UTC offset and `generated_at` is UTC,
+ * so the wait is exact. A naive `start` (an older cluster CRAB sent local time without an offset)
+ * is read as UTC, so a cluster far from UTC shows its offset in the wait.
  */
 export function waitText(job: QueueJob, generatedAt: string | null | undefined): string {
   if (!job.start || !generatedAt) return "no estimate";

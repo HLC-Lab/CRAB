@@ -124,7 +124,9 @@ class LayoutPick:
             "all_idle": self.met and bool(self.hosts()) and self.all_idle(),
             "busy": dict(self.busy_nodes()),
             "expected_start": (
-                datetime.fromtimestamp(self.expected_start).isoformat()
+                datetime.fromtimestamp(self.expected_start)
+                .astimezone()
+                .isoformat(timespec="seconds")
                 if self.expected_start is not None
                 else None
             ),
@@ -149,7 +151,9 @@ class LayoutPick:
             "states": dict(self.states),
             "facts": self.facts,
             "expected_start": (
-                datetime.fromtimestamp(self.expected_start).isoformat()
+                datetime.fromtimestamp(self.expected_start)
+                .astimezone()
+                .isoformat(timespec="seconds")
                 if self.expected_start is not None
                 else None
             ),

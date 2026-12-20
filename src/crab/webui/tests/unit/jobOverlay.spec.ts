@@ -227,10 +227,21 @@ describe("the rail", () => {
 
   it("says how long a pending job waits and why", () => {
     const p = (queue.pending ?? [])[0];
-    // generated_at 2026-01-01T00:00:00Z, start 2026-01-01T00:51:36 (cluster time, read as given).
+    // generated_at 2026-01-01T00:00:00Z, start 2026-01-01T00:51:36+00:00 (the fixture cluster runs on UTC).
     expect(waitText(p, queue.generated_at)).toBe("in 51m");
     expect(waitText({ ...p, start: null }, queue.generated_at)).toBe("no estimate");
     expect(waitText({ ...p, start: "2026-01-02T03:00:00" }, queue.generated_at)).toBe("in 1d 3h");
+  });
+
+  it("reads a start with the cluster's UTC offset exactly", () => {
+    const p = (queue.pending ?? [])[0];
+    const generated = "2026-03-01T12:00:00Z";
+    // 13:30 at UTC+1 is 12:30 UTC: thirty minutes after generated_at.
+    expect(waitText({ ...p, start: "2026-03-01T13:30:00+01:00" }, generated)).toBe("in 30m");
+    expect(waitText({ ...p, start: "2026-03-01T08:30:00-05:00" }, generated)).toBe("in 1h 30m");
+    expect(waitText({ ...p, start: "2026-03-01T12:30:00Z" }, generated)).toBe("in 30m");
+    // A naive start (an older cluster CRAB) is still read as UTC.
+    expect(waitText({ ...p, start: "2026-03-01T13:30:00" }, generated)).toBe("in 1h 30m");
   });
 
   it("selects the nodes of a job through the selection, so it can be undone", () => {
