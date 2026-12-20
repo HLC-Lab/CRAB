@@ -453,6 +453,19 @@ function onKey(event: KeyboardEvent) {
   hostlistBox.value?.focus();
 }
 
+// Ctrl-Z, Ctrl-Y and Ctrl-Shift-Z in the side panel (the group list is the keyboard way to change
+// the selection, so its undo must work there as it does on the map). A text field keeps its own.
+function onPanelKey(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+  const target = event.target as HTMLElement | null;
+  if (target && /^(input|textarea|select)$/i.test(target.tagName)) return;
+  const key = event.key.toLowerCase();
+  if (key !== "z" && key !== "y") return;
+  event.preventDefault();
+  if (key === "y" || event.shiftKey) redo();
+  else undo();
+}
+
 function start(remote: string) {
   facets.value = NO_FACETS();
   void store.load(remote);
@@ -593,6 +606,7 @@ watch(name, (next) => {
           class="fv-panel"
           :class="{ jobs: jobsOn }"
           :aria-label="jobsOn ? 'Jobs' : trafficOn ? 'Traffic' : 'Groups'"
+          @keydown="onPanelKey"
         >
           <div class="fv-panel-body">
             <template v-if="trafficOn">
