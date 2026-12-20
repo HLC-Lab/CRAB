@@ -237,13 +237,17 @@ async def connect_ssh(profile: Profile, password: str | None = None) -> SSHTrans
     opts: dict = {
         "host": profile.host,
         "port": profile.port,
-        "username": profile.user,
         "keepalive_interval": KEEPALIVE_INTERVAL_S,
         "keepalive_count_max": KEEPALIVE_COUNT_MAX,
         # 'insecure' disables host-key checking; otherwise asyncssh loads the
         # user's ~/.ssh/known_hosts by default.
         "known_hosts": None if profile.hostkey_policy == "insecure" else (),
     }
+
+    if profile.user:
+        # asyncssh treats a missing `username` as "use the ssh config's User, else the local
+        # name"; `None` is not that and fails inside the library.
+        opts["username"] = profile.user
 
     if profile.auth == "agent":
         sock = os.environ.get("SSH_AUTH_SOCK")
