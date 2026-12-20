@@ -159,6 +159,34 @@ before the first run of such an experiment, and `crab probe --check`, compare a 
 | `gpus` | List of GPUs. A GPU's id is its position in the list, in PCI bus order. Each entry can have `numa` (a domain from `numa`) and `pci` (`"0000:19:00.0"`, lowercase). | `[]` |
 | `nics` | List of NIC ports. Each entry needs `dev` (a name such as `"mlx5_0:1"`, unique in the list). Optional: `numa`, `near_gpu` (an index into `gpus`), `card` (the PCI slot, `"19:00"`), `pci`, `dist` (`"PIX"`, `"PXB"`, `"PHB"`, `"NODE"` or `"SYS"`, the GPU to NIC distance), `tags` (list of labels), `rate_mbps`, `link_layer` (`"InfiniBand"` or `"Ethernet"`). | `[]` |
 | `source` | Where the block came from: `kind` (`"handwritten"` or `"probe"`, required inside `source`), and optional `version` and `date` (`2026-11-01`). | `{"kind": "handwritten"}` |
+| `cpu` | Describes the processors, for the fabric map's node view: `model` (text), `sockets`, `cores_per_socket`, `threads_per_core` (positive integers) and `socket_cpulists` (object of socket number to core list; sockets must not share a core). Every key is optional. | none |
+| `memory` | Describes the memory: `total_kb` and `numa_kb` (object of NUMA domain number, a domain from `numa`, to kilobytes). | none |
+| `gpu_info` | One object per GPU, in the order of `gpus`: `name` (`"NVIDIA H100"`), `memory_mib`, `pci` (the same address as that GPU's `pci` in `gpus`) and `index` (its position). The list must have as many entries as `gpus`. | none |
+| `gpu_links` | The GPU wiring as `nvidia-smi topo -m` prints it: `gpus` (`["GPU0", "GPU1"]`), `nics` (`["NIC0"]`), `nic_names` (`{"NIC0": "mlx5_0"}`), `matrix` (required: row label to column label to a code, `NV<n>`, `PIX`, `PXB`, `PHB`, `NODE` or `SYS`), `cpu_affinity` and `numa_affinity` (GPU label to text). | none |
+| `disks` | List of local disks, each with `name` (`"nvme0n1"`, unique), `size_gb` (a positive number) and `numa` (the domain the disk hangs off). | none |
+
+`cpu`, `memory`, `gpu_info`, `gpu_links` and `disks` use the keys and shapes of the `node` that `crab probe --json` prints, so
+the fabric map draws a node that is only described the same way as one that was probed. They document the hardware and
+nothing else: `bind`, the node check, `crab probe --check` and the job's `topology` hash all ignore them.
+
+```json
+"topology": {
+  "gpu_vendor": "nvidia",
+  "numa": { "0": "0-19", "1": "20-39" },
+  "gpus": [ { "numa": 0, "pci": "0000:1b:00.0" }, { "numa": 1, "pci": "0000:2c:00.0" } ],
+  "cpu": { "model": "Intel(R) Xeon(R) Platinum 8460Y+", "sockets": 2, "cores_per_socket": 20, "threads_per_core": 1 },
+  "memory": { "total_kb": 268435456, "numa_kb": { "0": 134217728, "1": 134217728 } },
+  "gpu_info": [
+    { "name": "NVIDIA H100", "memory_mib": 65536, "pci": "0000:1b:00.0" },
+    { "name": "NVIDIA H100", "memory_mib": 65536, "pci": "0000:2c:00.0" }
+  ],
+  "gpu_links": {
+    "gpus": ["GPU0", "GPU1"],
+    "matrix": { "GPU0": { "GPU1": "NV6" }, "GPU1": { "GPU0": "NV6" } }
+  },
+  "disks": [ { "name": "nvme0n1", "size_gb": 480, "numa": 1 } ]
+}
+```
 
 Keep hostnames out of a shared preset. A variant for another node type (a GPU partition next to a
 CPU one) is a preset of its own that `extends` the base and writes its own `topology`.

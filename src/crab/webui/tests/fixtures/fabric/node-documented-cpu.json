@@ -1,0 +1,76 @@
+{
+  "schema": 2,
+  "node_detail_version": 1,
+  "host": "node0001",
+  "available": true,
+  "state": null,
+  "profile": {
+    "cpus": 224,
+    "memory_mb": 262144,
+    "gres": null,
+    "gpus": 0,
+    "gpu_type": null,
+    "features": [],
+    "partitions": []
+  },
+  "job": null,
+  "topology": {
+    "gpu_vendor": "none",
+    "numa": {
+      "0": "0-55,112-167",
+      "1": "56-111,168-223"
+    },
+    "physical": {
+      "0": "0-55",
+      "1": "56-111"
+    },
+    "gpus": [],
+    "nics": [
+      {
+        "dev": "mlx5_0:1",
+        "numa": 0,
+        "rate_mbps": 200000,
+        "link_layer": "InfiniBand"
+      }
+    ],
+    "cpu": {
+      "model": "Intel(R) Xeon(R) Platinum 8480+",
+      "sockets": 2,
+      "cores_per_socket": 56,
+      "threads_per_core": 2,
+      "socket_cpulists": {
+        "0": "0-55,112-167",
+        "1": "56-111,168-223"
+      }
+    },
+    "memory": {
+      "total_kb": 268435456,
+      "numa_kb": {
+        "0": 134217728,
+        "1": 134217728
+      }
+    },
+    "disks": [
+      {
+        "name": "nvme0n1",
+        "size_gb": 960,
+        "numa": 1
+      }
+    ],
+    "source": {
+      "kind": "handwritten",
+      "date": "2026-12-20"
+    }
+  },
+  "probe": null,
+  "sources": {
+    "profile": "documented",
+    "probe": "documented"
+  },
+  "probed_at": null,
+  "notes": [
+    "This cluster hides node details from users, and you have no running job on node0001 to probe it.",
+    "From the preset's documented description, not measured on this node."
+  ],
+  "node_facts": "hidden"
+}

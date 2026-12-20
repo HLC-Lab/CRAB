@@ -229,8 +229,45 @@ def test_a_hidden_node_with_no_probe_is_answered_from_the_description(tmp_path: 
     assert data["profile"]["gpus"] == 4
 
 
-def test_a_node_whose_leaf_has_no_documented_topology_is_not_invented(tmp_path: Path) -> None:
+def test_a_documented_gpu_node_carries_the_whole_description(tmp_path: Path) -> None:
+    topology = node_answer(GPU_HOST, tmp_path, description())["topology"]
+
+    assert topology["cpu"]["model"] == "Intel(R) Xeon(R) Platinum 8460Y+"
+    assert (topology["cpu"]["sockets"], topology["cpu"]["threads_per_core"]) == (2, 2)
+    assert topology["memory"]["total_kb"] == 536870912
+    assert [g["memory_mib"] for g in topology["gpu_info"]] == [65536] * 4
+    matrix = topology["gpu_links"]["matrix"]
+    assert matrix["GPU0"]["GPU3"] == "NV6" and matrix["GPU2"]["NIC3"] == "PXB"
+    assert topology["disks"] == [{"name": "nvme0n1", "size_gb": 480, "numa": 3}]
+
+
+def test_a_documented_cpu_node_is_described_without_gpus(tmp_path: Path) -> None:
     data = node_answer(CPU_HOST, tmp_path, description())
+
+    assert data["available"] is True and data["sources"]["probe"] == "documented"
+    topology = data["topology"]
+    assert topology["gpus"] == [] and topology["gpu_vendor"] == "none"
+    assert topology["cpu"]["model"] == "Intel(R) Xeon(R) Platinum 8480+"
+    assert topology["nics"][0]["dev"] == "mlx5_0:1"
+    assert topology["disks"] == [{"name": "nvme0n1", "size_gb": 960, "numa": 1}]
+
+
+def test_the_profile_of_a_documented_node_comes_from_its_description(tmp_path: Path) -> None:
+    gpu = node_answer(GPU_HOST, tmp_path, description())["profile"]
+    cpu = node_answer(CPU_HOST, tmp_path, description())["profile"]
+
+    assert (gpu["cpus"], gpu["memory_mb"], gpu["gpus"], gpu["gpu_type"]) == (160, 524288, 4, "h100")
+    assert (cpu["cpus"], cpu["memory_mb"], cpu["gpus"], cpu["gpu_type"]) == (224, 262144, 0, None)
+
+
+def without_cpu_leaf_topology() -> dict[str, Any]:
+    body = description()
+    del body["fabric_physical"]["kinds"][0]["topology"]
+    return body
+
+
+def test_a_node_whose_leaf_has_no_documented_topology_is_not_invented(tmp_path: Path) -> None:
+    data = node_answer(CPU_HOST, tmp_path, without_cpu_leaf_topology())
 
     assert data["available"] is False
     assert data["sources"] == {"profile": None, "probe": None}
@@ -338,10 +375,11 @@ def fixture_payloads(root: Path) -> dict[str, dict[str, Any]]:
     return {
         "physical7k": fabric_answer(description()),
         "node-documented": node_answer(GPU_HOST, root, description()),
+        "node-documented-cpu": node_answer(CPU_HOST, root, description()),
     }
 
 
-@pytest.mark.parametrize("name", ["physical7k", "node-documented"])
+@pytest.mark.parametrize("name", ["physical7k", "node-documented", "node-documented-cpu"])
 def test_the_committed_fixtures_match_fresh_output(name: str, tmp_path: Path) -> None:
     fresh = fixture_payloads(tmp_path)[name]
     path = WEB_FIXTURES / f"{name}.json"

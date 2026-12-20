@@ -10,6 +10,8 @@ import { STATE_ORDER } from "@/lib/fabricIndex";
 import { groupTitle } from "@/lib/fabricNames";
 import {
   buildNodeModel,
+  diskLabel,
+  CHAR_PX,
   fitText,
   formatKb,
   formatRate,
@@ -115,9 +117,27 @@ const model = computed(() =>
     : null,
 );
 const layout = computed(() =>
-  model.value !== null ? layoutNode(model.value, { leafBar: props.inMap === true }) : null,
+  model.value !== null
+    ? layoutNode(model.value, { leafBar: props.inMap === true, compact: props.inMap === true })
+    : null,
 );
 const matrix = computed(() => (model.value !== null ? matrixView(model.value) : null));
+
+// The map's node level has no room for the reasons and notes as lines of their own: the first is
+// one line in the footer, with a button for the rest and the full text on hover.
+const noteLines = computed(() =>
+  model.value !== null ? [...model.value.missing, ...model.value.notes] : [],
+);
+const notesOpen = ref(false);
+watch(
+  () => props.host,
+  () => {
+    notesOpen.value = false;
+  },
+);
+function plain(text: string): string {
+  return text.replace(/`/g, "");
+}
 const related = computed<Related>(() =>
   layout.value !== null
     ? relatedParts(layout.value, hovered.value)
@@ -190,8 +210,11 @@ function gpuLine2(g: GpuPart): string {
   if (g.memMib !== null) bits.push(formatMib(g.memMib));
   return bits.join(" · ");
 }
-function domainRight(d: DomainPart): string {
-  return model.value?.domainsKnown ? `cores ${d.cpuList}` : "NUMA layout unknown";
+/** The header's right text: `cores 0-19,80-99`, or the bare list when the word does not fit `px`. */
+function domainRight(d: DomainPart, px: number): string {
+  if (!model.value?.domainsKnown) return "NUMA layout unknown";
+  const full = `cores ${d.cpuList}`;
+  return fitText(full.length * CHAR_PX <= px ? full : d.cpuList, px);
 }
 
 function title(lines: string[], source: string): string {
@@ -242,7 +265,9 @@ const textSummary = computed<string[]>(() => {
   const lines: string[] = [summary.value];
   if (m.documented) lines.push("Documented by the preset, not measured on this node.");
   const leaf = m.leaf ?? "the leaf switch";
-  for (const s of m.sockets) lines.push(`Socket ${s.id}: ${s.cores} cores`);
+  for (const s of m.sockets) {
+    lines.push(`Socket ${s.id}: ${m.cpuModel !== null ? `${m.cpuModel}, ` : ""}${s.cores} cores`);
+  }
   for (const d of m.domains) {
     lines.push(
       `${m.domainsKnown ? `NUMA ${d.id}` : "Cores"}: ${d.cores} cores${
@@ -252,6 +277,9 @@ const textSummary = computed<string[]>(() => {
   }
   for (const g of m.gpus) {
     lines.push(`GPU${g.index}: ${gpuLine2(g)}${g.numa !== null ? `, NUMA ${g.numa}` : ""}`);
+  }
+  for (const k of m.disks) {
+    lines.push(`Disk ${diskLabel(k)}${k.numa !== null ? `, on NUMA ${k.numa}` : ""}`);
   }
   for (const p of m.nvPairs) lines.push(`GPU${p.a} to GPU${p.b}: ${p.label}`);
   if (m.nvswitch !== null) lines.push(`NVSwitch: every GPU pair ${m.nvswitch.label}`);
@@ -300,7 +328,13 @@ const readout = computed<[string, string, string]>(() => {
   const m = model.value;
   const id = hovered.value;
   if (m === null) return ["", "", ""];
-  if (id === null) return [probeLine.value, "", ""];
+  if (id === null) {
+    return [
+      probeLine.value,
+      props.inMap && noteLines.value.length > 0 ? plain(noteLines.value[0]) : "",
+      "",
+    ];
+  }
   if (id.startsWith("gpu")) {
     const g = m.gpus[Number(id.slice(3))];
     if (g === undefined) return [probeLine.value, "", ""];
@@ -330,10 +364,11 @@ const readout = computed<[string, string, string]>(() => {
     const dev = [
       ...m.gpus.filter((g) => g.numa === d.id).map((g) => `GPU${g.index}`),
       ...m.nics.filter((c) => c.numa === d.id).map((c) => `NIC${c.index}`),
+      ...m.disks.filter((k) => k.numa === d.id).map((k) => k.name),
     ];
     return [
       `${m.domainsKnown ? `NUMA ${d.id}` : "All cores"} · ${d.cores} cores${d.memKb !== null ? ` · ${formatKb(d.memKb)} memory` : ""}`,
-      dev.length > 0 ? `attached: ${dev.join(" ")}` : "no GPU or NIC attached",
+      dev.length > 0 ? `attached: ${dev.join(" ")}` : "no GPU, NIC or disk attached",
       `source: ${d.source}`,
     ];
   }
@@ -367,53 +402,62 @@ const KEY_LABEL: Record<string, string> = {
 </script>
 
 <template>
-  <section class="nv" :aria-label="`Node ${host}`" @keydown.esc="emit('close')">
-    <header class="nv-head">
-      <h2 class="nv-title">{{ host }}</h2>
-      <span v-if="model !== null" class="nv-counts">{{ counts }}</span>
-      <span class="nv-sp"></span>
-      <span v-if="entry.refreshing" class="nv-busy" role="status">Refreshing…</span>
-      <button
-        type="button"
-        class="nv-btn"
-        :aria-pressed="matrixOn ? 'true' : 'false'"
-        :disabled="matrix === null"
-        :title="matrix === null ? 'The probe has no `nvidia-smi topo -m` table for this node' : ''"
-        @click="showMatrix = !showMatrix"
-      >
-        Matrix
-      </button>
-      <button
-        type="button"
-        class="nv-btn"
-        :disabled="entry.refreshing || entry.status === 'loading'"
-        title="Ask the cluster again"
-        @click="store.refresh(remote, host)"
-      >
-        Refresh
-      </button>
-      <button type="button" class="nv-btn" aria-label="Close node view" @click="emit('close')">
-        Close
-      </button>
-    </header>
+  <section
+    :class="['nv', { inmap: inMap }]"
+    :aria-label="`Node ${host}`"
+    @keydown.esc="emit('close')"
+  >
+    <div class="nv-top">
+      <header class="nv-head">
+        <h2 class="nv-title">{{ host }}</h2>
+        <span v-if="model !== null" class="nv-counts">{{ counts }}</span>
+        <span class="nv-sp"></span>
+        <span v-if="entry.refreshing" class="nv-busy" role="status">Refreshing…</span>
+        <button
+          type="button"
+          class="nv-btn"
+          :aria-pressed="matrixOn ? 'true' : 'false'"
+          :disabled="matrix === null"
+          :title="
+            matrix === null ? 'The probe has no `nvidia-smi topo -m` table for this node' : ''
+          "
+          @click="showMatrix = !showMatrix"
+        >
+          Matrix
+        </button>
+        <button
+          type="button"
+          class="nv-btn"
+          :disabled="entry.refreshing || entry.status === 'loading'"
+          title="Ask the cluster again"
+          @click="store.refresh(remote, host)"
+        >
+          Refresh
+        </button>
+        <button type="button" class="nv-btn" aria-label="Close node view" @click="emit('close')">
+          Close
+        </button>
+      </header>
 
-    <div v-if="model !== null" class="nv-strip">
-      <span class="nv-state">
-        <i :style="{ background: stateColor(model.state) }"></i>{{ model.state ?? "state unknown" }}
-      </span>
-      <span v-if="model.documented" class="nv-tag" data-testid="node-documented">
-        documented, not measured
-      </span>
-      <span v-if="jobInfo !== null" class="nv-job">
-        <em>job {{ jobInfo.id }}</em> · {{ jobInfo.name
-        }}<template v-if="jobInfo.user"> · {{ jobInfo.user }}</template
-        ><template v-if="jobInfo.timeLeft"> · {{ jobInfo.timeLeft }} left</template>
-      </span>
-      <span v-else class="nv-none">no job of yours</span>
+      <div v-if="model !== null" class="nv-strip">
+        <span class="nv-state">
+          <i :style="{ background: stateColor(model.state) }"></i
+          >{{ model.state ?? "state unknown" }}
+        </span>
+        <span v-if="model.documented" class="nv-tag" data-testid="node-documented">
+          documented, not measured
+        </span>
+        <span v-if="jobInfo !== null" class="nv-job">
+          <em>job {{ jobInfo.id }}</em> · {{ jobInfo.name
+          }}<template v-if="jobInfo.user"> · {{ jobInfo.user }}</template
+          ><template v-if="jobInfo.timeLeft"> · {{ jobInfo.timeLeft }} left</template>
+        </span>
+        <span v-else-if="!inMap" class="nv-none">no job of yours</span>
+      </div>
     </div>
 
     <div
-      v-if="model !== null && (model.missing.length > 0 || model.notes.length > 0)"
+      v-if="model !== null && !inMap && (model.missing.length > 0 || model.notes.length > 0)"
       class="nv-missing"
     >
       <p v-for="m in model.missing" :key="m" class="nv-reason">
@@ -515,11 +559,11 @@ const KEY_LABEL: Record<string, string> = {
         >
           <title>{{ domainTitle(domainOf(d.domain)!) }}</title>
           <rect class="body" :x="d.x" :y="d.y" :width="d.w" :height="d.h" rx="6" />
-          <text class="t1" :x="d.x + 16" :y="d.y + 29">
+          <text class="t1" :x="d.x + 16" :y="d.headY">
             {{ model.domainsKnown ? `NUMA ${d.domain}` : "cores" }}
           </text>
-          <text class="t3 tr" :x="d.x + d.w - 16" :y="d.y + 29">
-            {{ fitText(domainRight(domainOf(d.domain)!), d.w / 2) }}
+          <text class="t3 tr" :x="d.x + d.w - 16" :y="d.headY">
+            {{ domainRight(domainOf(d.domain)!, d.w - 92) }}
           </text>
           <rect
             v-for="c in domainOf(d.domain)!.cores"
@@ -531,12 +575,28 @@ const KEY_LABEL: Record<string, string> = {
             :height="d.grid.size"
             rx="2.5"
           />
-          <rect class="memb" :x="d.x + 16" :y="d.memY" :width="d.w - 32" height="28" rx="4" />
-          <text class="t3" :x="d.x + 26" :y="d.memY + 18">memory</text>
-          <text class="t2 tr" :x="d.x + d.w - 26" :y="d.memY + 18">
+          <rect class="memb" :x="d.x + 16" :y="d.memY" :width="d.w - 32" :height="d.memH" rx="4" />
+          <text class="t3" :x="d.x + 26" :y="d.memY + d.memH / 2 + 4">memory</text>
+          <text class="t2 tr" :x="d.x + d.w - 26" :y="d.memY + d.memH / 2 + 4">
             {{
               domainOf(d.domain)!.memKb !== null ? formatKb(domainOf(d.domain)!.memKb!) : "unknown"
             }}
+          </text>
+        </g>
+
+        <!-- Disks: chips on the chassis's lower edge, under the NUMA domain they hang off -->
+        <g v-for="k in layout.disks" :key="k.id" class="disk" :data-part="k.id">
+          <title>
+            {{
+              title(
+                [k.label, k.numa !== null ? `NUMA ${k.numa}` : "NUMA unknown"],
+                model.probeSource ?? "preset",
+              )
+            }}
+          </title>
+          <rect :x="k.x" :y="k.y" :width="k.w" :height="k.h" rx="4" />
+          <text class="t2 tc" :x="k.x + k.w / 2" :y="k.y + 15">
+            {{ fitText(k.label, k.w - 8) }}
           </text>
         </g>
 
@@ -626,7 +686,10 @@ const KEY_LABEL: Record<string, string> = {
             {{ model.leaf ?? "leaf switch" }}
           </text>
           <text
-            v-if="leafFacts"
+            v-if="
+              leafFacts &&
+              layout.leafBar.leaf.w - 36 - (model.leaf ?? 'leaf switch').length * 8 >= 90
+            "
             class="t3 tr"
             :x="layout.leafBar.leaf.x + layout.leafBar.leaf.w - 12"
             :y="layout.leafBar.leaf.y + 18"
@@ -721,6 +784,10 @@ const KEY_LABEL: Record<string, string> = {
       </svg>
     </div>
 
+    <div v-if="inMap && notesOpen && noteLines.length > 0" class="nv-pop" role="note">
+      <p v-for="n in noteLines" :key="n">{{ plain(n) }}</p>
+    </div>
+
     <ul
       v-if="inMap && model !== null && layout !== null"
       class="nv-sr"
@@ -732,8 +799,22 @@ const KEY_LABEL: Record<string, string> = {
     <footer v-if="model !== null && layout !== null" class="nv-foot">
       <div class="nv-read" aria-live="polite">
         <div>{{ readout[0] }}</div>
-        <div class="nv-read2">
-          {{ readout[1] }}<span v-if="readout[2]"> · {{ readout[2] }}</span>
+        <div
+          class="nv-read2"
+          :title="inMap && hovered === null ? noteLines.map(plain).join('\n') : ''"
+        >
+          <span class="nv-read2-t"
+            >{{ readout[1] }}<template v-if="readout[2]"> · {{ readout[2] }}</template></span
+          >
+          <button
+            v-if="inMap && hovered === null && noteLines.length > 1"
+            type="button"
+            class="nv-more"
+            :aria-expanded="notesOpen ? 'true' : 'false'"
+            @click="notesOpen = !notesOpen"
+          >
+            +{{ noteLines.length - 1 }} more
+          </button>
         </div>
       </div>
       <div v-if="!matrixOn && layout.kinds.length > 0" class="nv-key" aria-hidden="true">
@@ -759,6 +840,7 @@ const KEY_LABEL: Record<string, string> = {
 
 <style scoped>
 .nv {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -766,6 +848,9 @@ const KEY_LABEL: Record<string, string> = {
   background: var(--bg);
   color: var(--text);
   font: var(--t-sm) var(--mono);
+}
+.nv-top {
+  display: contents;
 }
 .nv-head {
   display: flex;
@@ -892,6 +977,108 @@ const KEY_LABEL: Record<string, string> = {
   /* The diagram is 1000 units wide and its text 12: at 840 px the text is 10 px, no smaller. A
      narrower sheet scrolls sideways, and `.more` fades the right edge to say so. */
   min-width: 840px;
+}
+.disk rect {
+  fill: var(--bg2);
+  stroke: var(--border2);
+  stroke-width: 1;
+}
+/* The node level of the map: the header and the strip share one row, and the diagram is scaled to
+   the room it has (its text stays at 11 px or more because the layout is cut to fit at 1440x900).
+   Below 1280x800 the diagram keeps its size and the body scrolls. */
+.nv.inmap .nv-top {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.nv.inmap .nv-head {
+  display: contents;
+}
+.nv.inmap .nv-title {
+  order: 0;
+}
+.nv.inmap .nv-counts {
+  order: 1;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.nv.inmap .nv-strip {
+  order: 2;
+  padding: 0;
+  gap: 12px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.nv.inmap .nv-state,
+.nv.inmap .nv-tag,
+.nv.inmap .nv-btn {
+  flex: none;
+}
+.nv.inmap .lk.nv text {
+  font-size: 12px;
+}
+.nv.inmap .nv-job,
+.nv.inmap .nv-none {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv.inmap .nv-sp {
+  order: 3;
+  flex: 1;
+}
+.nv.inmap .nv-busy,
+.nv.inmap .nv-btn {
+  order: 4;
+}
+.nv.inmap .nv-foot {
+  min-height: 0;
+  padding: 6px 16px;
+  gap: 2px 24px;
+}
+.nv-more {
+  flex: none;
+  padding: 0 8px;
+  font: var(--t-sm) var(--mono);
+  color: var(--text2);
+  background: none;
+  border: 1px solid var(--border2);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.nv-more:hover {
+  border-color: var(--text3);
+}
+.nv-pop {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 62px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  color: var(--text2);
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+}
+@media (max-width: 1279px) {
+  .nv.inmap .nv-top {
+    flex-wrap: wrap;
+  }
+}
+@media (min-width: 1280px) and (min-height: 800px) {
+  .nv.inmap .nv-body {
+    overflow: hidden;
+  }
+  .nv.inmap .nv-svg {
+    height: 100%;
+    min-width: 0;
+  }
 }
 .nv-body.more {
   mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
@@ -1086,7 +1273,15 @@ const KEY_LABEL: Record<string, string> = {
   white-space: nowrap;
 }
 .nv-read2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--text3);
+}
+.nv-read2-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .nv-key {
   display: flex;

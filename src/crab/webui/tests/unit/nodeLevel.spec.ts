@@ -48,9 +48,14 @@ describe("a documented node", () => {
   });
 
   it("does not invent NVLinks or sockets it was not told", () => {
-    expect(model.nvPairs).toHaveLength(0);
-    expect(model.nvswitch).toBeNull();
-    expect(model.sockets).toHaveLength(0);
+    // The preset's description lists them (see nodeDocumented.spec.ts); one without does not.
+    const bare = structuredClone(DOC);
+    const topology = bare.topology as Record<string, unknown>;
+    for (const key of ["cpu", "memory", "gpu_info", "gpu_links", "disks"]) delete topology[key];
+    const plain = buildNodeModel(bare, { leaf: "leaf 4.1" });
+    expect(plain.nvPairs).toHaveLength(0);
+    expect(plain.nvswitch).toBeNull();
+    expect(plain.sockets).toHaveLength(0);
   });
 
   it("is not documented when a probe exists", () => {

@@ -548,7 +548,11 @@ def _gpu_type(info: Any) -> str | None:
 
 
 def _profile_from_topology(topology: Mapping[str, Any]) -> dict[str, Any]:
-    """The profile a documented topology implies: its GPU count and logical CPUs (NUMA cores)."""
+    """The profile a documented topology implies: its GPU count, logical CPUs and memory.
+
+    The CPUs are the NUMA cores, else the `cpu` block's sockets times cores times threads; the
+    memory and the GPU type come from the `memory` and `gpu_info` blocks when it has them.
+    """
     gpus = topology.get("gpus")
     numa = topology.get("numa")
     cpus: int | None = None
@@ -557,12 +561,22 @@ def _profile_from_topology(topology: Mapping[str, Any]) -> dict[str, Any]:
             cpus = sum(len(parse_core_list(cores, "numa")) for cores in numa.values())
         except ValueError:
             cpus = None
+    cpu = topology.get("cpu")
+    if cpus is None and isinstance(cpu, dict):
+        sockets, cores = cpu.get("sockets"), cpu.get("cores_per_socket")
+        threads = cpu.get("threads_per_core")
+        if _is_count(sockets) and _is_count(cores):
+            cpus = sockets * cores * (threads if _is_count(threads) else 1)
+    memory = topology.get("memory")
+    memory_mb: int | None = None
+    if isinstance(memory, dict) and _is_count(memory.get("total_kb")):
+        memory_mb = memory["total_kb"] // 1024
     return {
         "cpus": cpus,
-        "memory_mb": None,
+        "memory_mb": memory_mb,
         "gres": None,
         "gpus": len(gpus) if isinstance(gpus, list) else 0,
-        "gpu_type": None,
+        "gpu_type": _gpu_type(topology.get("gpu_info")),
         "features": [],
         "partitions": [],
     }

@@ -104,6 +104,27 @@ describe("the node level, rendered on the server", () => {
     expect(html).toMatch(/<li[^>]*>NUMA 0: /);
   });
 
+  it("draws a documented node like a probed one: GPU model, NVLinks, CPU, memory, disk", async () => {
+    const html = await render(DOC, { index, inMap: true });
+    expect(html).toContain("H100");
+    expect(html).toContain("64 GB");
+    expect(html).not.toContain("memory unknown");
+    expect(html).toContain("NV6 between every pair");
+    expect(html).toContain("Intel Xeon Platinum 8460Y+");
+    expect(html).toContain("128 GB");
+    expect(html).toContain("nvme0n1 · 480 GB");
+    expect(html.match(/data-part="disk\d"/g)).toHaveLength(1);
+    expect(html).toMatch(/<li[^>]*>Disk nvme0n1 · 480 GB, on NUMA 3/);
+  });
+
+  it("keeps the reasons to one line with the rest on demand in the map", async () => {
+    const html = await render(DOC, { index, inMap: true });
+    expect(html).not.toContain('class="nv-missing"');
+    expect(html).toContain("+1 more");
+    expect(html).not.toContain('class="nv-pop"');
+    expect(html).toContain('class="nv inmap"');
+  });
+
   it("leaves the view as it was without inMap", async () => {
     const html = await render(LIVE, { index });
     expect(html).not.toContain('data-part="leafbar"');

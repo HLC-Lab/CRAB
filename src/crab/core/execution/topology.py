@@ -5,6 +5,11 @@ both use this schema. Nothing here reads the machine. The block is parsed, valid
 in `ExecutionSettings` and `execution.json`; `bind_apply.py` and `bind_resolve.py` place an app's
 ranks from it and `node_check.py` checks a node against it.
 
+A block can also describe the node for people: `cpu`, `memory`, `gpu_info`, `gpu_links` and
+`disks`, in the keys and shapes of `crab probe --json`'s `node`, so a documented node is drawn
+from the same reader as a probed one. They are documentation only: placement, the hash and the
+node check ignore them.
+
 Every error is a `ValueError` that starts with where the problem is, such as
 `preset 'lab': topology.nics[2].near_gpu`. Imports nothing from `placement.py`, which imports
 `settings.py`, which imports this module.
@@ -12,6 +17,7 @@ Every error is a `ValueError` that starts with where the problem is, such as
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -24,7 +30,22 @@ GPU_VENDORS = ("nvidia", "amd", "intel", "none")
 DISTANCES = ("PIX", "PXB", "PHB", "NODE", "SYS")
 LINK_LAYERS = ("InfiniBand", "Ethernet")
 SOURCE_KINDS = ("handwritten", "probe")
-TOPOLOGY_KEYS = ("gpu_vendor", "nic_env", "numa", "physical", "gpus", "nics", "source")
+DESCRIBED_KEYS = ("cpu", "memory", "gpu_info", "gpu_links", "disks")
+TOPOLOGY_KEYS = (
+    "gpu_vendor",
+    "nic_env",
+    "numa",
+    "physical",
+    "gpus",
+    "nics",
+    "source",
+    *DESCRIBED_KEYS,
+)
+CPU_KEYS = ("model", "sockets", "cores_per_socket", "threads_per_core", "socket_cpulists")
+MEMORY_KEYS = ("total_kb", "numa_kb")
+GPU_INFO_KEYS = ("index", "name", "memory_mib", "pci")
+GPU_LINKS_KEYS = ("gpus", "nics", "nic_names", "matrix", "cpu_affinity", "numa_affinity")
+DISK_KEYS = ("name", "size_gb", "numa")
 GPU_KEYS = ("numa", "pci")
 NIC_KEYS = (
     "dev",
@@ -51,6 +72,10 @@ NIC_NAME = re.compile(r"[A-Za-z0-9_.:-]+")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 TAG = re.compile(r"[A-Za-z0-9_.-]+")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+GPU_LABEL = re.compile(r"GPU[0-9]+")
+NIC_LABEL = re.compile(r"NIC[0-9]+")
+LINK_CODE = re.compile(r"NV[0-9]+|PIX|PXB|PHB|NODE|SYS")
+DISK_NAME = re.compile(r"[A-Za-z0-9_.:-]+")
 
 
 @dataclass(frozen=True)
@@ -87,6 +112,9 @@ class Topology:
     nics: tuple[Nic, ...]
     source: Mapping[str, str]
     physical: Mapping[int, tuple[int, ...]] = field(default_factory=lambda: MappingProxyType({}))
+    # The descriptive keys that were written (`DESCRIBED_KEYS`), validated and kept as written.
+    # Documentation only: placement, the hash and the node check never read them.
+    described: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
 
 def _object(value: object, where: str, allowed: tuple[str, ...]) -> dict[str, Any]:
@@ -300,6 +328,236 @@ def _parse_source(value: object, where: str) -> Mapping[str, str]:
     return MappingProxyType(source)
 
 
+def _count(value: object, where: str) -> int:
+    """A positive integer (a socket count, a size)."""
+    if type(value) is not int or value < 1:
+        raise ValueError(f"{where}: must be a positive integer, got {value!r}.")
+    return value
+
+
+def _words(value: object, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where}: must be a non-empty string, got {value!r}.")
+    return value
+
+
+def _parse_cpu(value: object, where: str) -> dict[str, Any]:
+    body = _object(value, where, CPU_KEYS)
+    cpu: dict[str, Any] = {}
+    if "model" in body:
+        cpu["model"] = _words(body["model"], f"{where}.model")
+    for key in ("sockets", "cores_per_socket", "threads_per_core"):
+        if key in body:
+            cpu[key] = _count(body[key], f"{where}.{key}")
+    if "socket_cpulists" in body:
+        lists = body["socket_cpulists"]
+        here = f"{where}.socket_cpulists"
+        if not isinstance(lists, dict):
+            raise ValueError(f"{here}: must be an object of socket number to core list.")
+        taken: dict[int, int] = {}
+        for key, text in lists.items():
+            if not isinstance(key, str) or not key.isdigit():
+                raise ValueError(f"{here}: key {key!r} must be a socket number.")
+            if "sockets" in cpu and int(key) >= cpu["sockets"]:
+                raise ValueError(
+                    f"{here}: key {key!r} is not a socket (cpu.sockets is {cpu['sockets']})."
+                )
+            for core in parse_core_list(text, f"{here}.{key}"):
+                if core in taken:
+                    raise ValueError(
+                        f"{here}.{key}: core {core} is also in socket {taken[core]}; "
+                        "the sockets must not overlap."
+                    )
+                taken[core] = int(key)
+        cpu["socket_cpulists"] = dict(lists)
+    return cpu
+
+
+def _parse_memory(
+    value: object, where: str, domains: Mapping[int, tuple[int, ...]]
+) -> dict[str, Any]:
+    body = _object(value, where, MEMORY_KEYS)
+    memory: dict[str, Any] = {}
+    if "total_kb" in body:
+        memory["total_kb"] = _count(body["total_kb"], f"{where}.total_kb")
+    if "numa_kb" in body:
+        sizes = body["numa_kb"]
+        here = f"{where}.numa_kb"
+        if not isinstance(sizes, dict):
+            raise ValueError(f"{here}: must be an object of NUMA id to kilobytes.")
+        for key, size in sizes.items():
+            if (
+                not isinstance(key, str)
+                or not key.isdigit()
+                or (domains and int(key) not in domains)
+            ):
+                known = ", ".join(str(d) for d in sorted(domains)) or "none"
+                raise ValueError(
+                    f"{here}: key {key!r} must be a NUMA domain of topology.numa ({known})."
+                )
+            _count(size, f"{here}.{key}")
+        memory["numa_kb"] = dict(sizes)
+    return memory
+
+
+def _parse_gpu_info(value: object, where: str, gpus: tuple[Gpu, ...]) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        raise ValueError(f"{where}: must be a list of GPU objects.")
+    if gpus and len(value) != len(gpus):
+        raise ValueError(
+            f"{where}: lists {len(value)} GPU{'' if len(value) == 1 else 's'} "
+            f"but topology.gpus has {len(gpus)}."
+        )
+    info: list[dict[str, Any]] = []
+    for position, item in enumerate(value):
+        here = f"{where}[{position}]"
+        body = _object(item, here, GPU_INFO_KEYS)
+        entry: dict[str, Any] = {}
+        if "index" in body:
+            if body["index"] != position or type(body["index"]) is not int:
+                raise ValueError(
+                    f"{here}.index: must be {position}, the position in the list, "
+                    f"got {body['index']!r}."
+                )
+            entry["index"] = position
+        if "name" in body:
+            entry["name"] = _words(body["name"], f"{here}.name")
+        if "memory_mib" in body:
+            entry["memory_mib"] = _count(body["memory_mib"], f"{here}.memory_mib")
+        if "pci" in body:
+            pci = _text(body["pci"], f"{here}.pci", PCI_ADDRESS)
+            if gpus and gpus[position].pci is not None and pci != gpus[position].pci:
+                raise ValueError(
+                    f"{here}.pci: {pci!r} is not topology.gpus[{position}].pci "
+                    f"({gpus[position].pci!r})."
+                )
+            entry["pci"] = pci
+        info.append(entry)
+    return info
+
+
+def _labels(value: object, where: str, pattern: re.Pattern[str], example: str) -> list[str]:
+    if not isinstance(value, list):
+        raise ValueError(f"{where}: must be a list of labels such as {example}.")
+    seen: set[str] = set()
+    for position, label in enumerate(value):
+        if not isinstance(label, str) or not pattern.fullmatch(label):
+            raise ValueError(f"{where}[{position}]: {label!r} must be a label such as {example}.")
+        if label in seen:
+            raise ValueError(f"{where}[{position}]: {label!r} is listed twice.")
+        seen.add(label)
+    return list(value)
+
+
+def _label_map(value: object, where: str, keys: set[str], what: str) -> dict[str, str]:
+    """An object of label to text whose keys are all in `keys` (the labels of `what`)."""
+    if not isinstance(value, dict):
+        raise ValueError(f"{where}: must be an object of label to text.")
+    for key, text in value.items():
+        if key not in keys:
+            raise ValueError(f"{where}: key {key!r} is not in {what}.")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"{where}.{key}: must be a non-empty string, got {text!r}.")
+    return dict(value)
+
+
+def _parse_gpu_links(value: object, where: str, gpus: tuple[Gpu, ...]) -> dict[str, Any]:
+    body = _object(value, where, GPU_LINKS_KEYS)
+    if "matrix" not in body:
+        raise ValueError(f"{where}.matrix: required, the GPU and NIC link codes of each row.")
+    gpu_labels = _labels(body.get("gpus", []), f"{where}.gpus", GPU_LABEL, "GPU0")
+    if gpus and len(gpu_labels) != len(gpus):
+        raise ValueError(
+            f"{where}.gpus: lists {len(gpu_labels)} GPU{'' if len(gpu_labels) == 1 else 's'} "
+            f"but topology.gpus has {len(gpus)}."
+        )
+    nic_labels = _labels(body.get("nics", []), f"{where}.nics", NIC_LABEL, "NIC0")
+    known = set(gpu_labels) | set(nic_labels)
+    links: dict[str, Any] = {"gpus": gpu_labels, "nics": nic_labels}
+    if "nic_names" in body:
+        names = _label_map(body["nic_names"], f"{where}.nic_names", set(nic_labels), "nics")
+        for label, name in names.items():
+            if not NIC_NAME.fullmatch(name):
+                raise ValueError(f"{where}.nic_names.{label}: {name!r} is not a device name.")
+        links["nic_names"] = names
+    matrix = body["matrix"]
+    if not isinstance(matrix, dict):
+        raise ValueError(f"{where}.matrix: must be an object of row label to cells.")
+    rows: dict[str, dict[str, str]] = {}
+    for row, cells in matrix.items():
+        if row not in known:
+            raise ValueError(f"{where}.matrix: row {row!r} is not in gpus or nics.")
+        if not isinstance(cells, dict):
+            raise ValueError(f"{where}.matrix.{row}: must be an object of column label to code.")
+        for column, code in cells.items():
+            if column not in known:
+                raise ValueError(
+                    f"{where}.matrix.{row}.{column}: column {column!r} is not in gpus or nics."
+                )
+            if not isinstance(code, str) or not LINK_CODE.fullmatch(code):
+                raise ValueError(
+                    f"{where}.matrix.{row}.{column}: {code!r} is not a link code "
+                    "(NV<n>, PIX, PXB, PHB, NODE or SYS)."
+                )
+        rows[row] = dict(cells)
+    links["matrix"] = rows
+    for key in ("cpu_affinity", "numa_affinity"):
+        if key in body:
+            links[key] = _label_map(body[key], f"{where}.{key}", set(gpu_labels), "gpus")
+    return links
+
+
+def _parse_disks(
+    value: object, where: str, domains: Mapping[int, tuple[int, ...]]
+) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        raise ValueError(f"{where}: must be a list of disk objects.")
+    disks: list[dict[str, Any]] = []
+    seen: dict[str, int] = {}
+    for position, item in enumerate(value):
+        here = f"{where}[{position}]"
+        body = _object(item, here, DISK_KEYS)
+        name = _text(body.get("name"), f"{here}.name", DISK_NAME)
+        if name is None:
+            raise ValueError(f'{here}.name: required, such as "nvme0n1".')
+        if name in seen:
+            raise ValueError(f"{here}.name: {name!r} is already entry {seen[name]}.")
+        seen[name] = position
+        disk: dict[str, Any] = {"name": name}
+        if "size_gb" in body:
+            size = body["size_gb"]
+            if isinstance(size, bool) or not isinstance(size, (int, float)) or size <= 0:
+                raise ValueError(f"{here}.size_gb: must be a positive number, got {size!r}.")
+            disk["size_gb"] = size
+        if "numa" in body:
+            numa = _index(body["numa"], f"{here}.numa")
+            _check_domain(numa, domains, f"{here}.numa")
+            disk["numa"] = numa
+        disks.append(disk)
+    return disks
+
+
+def _parse_described(
+    body: Mapping[str, Any],
+    here: str,
+    domains: Mapping[int, tuple[int, ...]],
+    gpus: tuple[Gpu, ...],
+) -> Mapping[str, Any]:
+    """The descriptive keys that are in `body`, validated (see the module docstring)."""
+    parsed: dict[str, Any] = {}
+    if "cpu" in body:
+        parsed["cpu"] = _parse_cpu(body["cpu"], f"{here}.cpu")
+    if "memory" in body:
+        parsed["memory"] = _parse_memory(body["memory"], f"{here}.memory", domains)
+    if "gpu_info" in body:
+        parsed["gpu_info"] = _parse_gpu_info(body["gpu_info"], f"{here}.gpu_info", gpus)
+    if "gpu_links" in body:
+        parsed["gpu_links"] = _parse_gpu_links(body["gpu_links"], f"{here}.gpu_links", gpus)
+    if "disks" in body:
+        parsed["disks"] = _parse_disks(body["disks"], f"{here}.disks", domains)
+    return MappingProxyType(parsed)
+
+
 def parse_topology(value: object, where: str) -> Topology:
     """Validate a preset's `topology` block. `where` names the preset, e.g. `preset 'lab'`.
 
@@ -318,7 +576,8 @@ def parse_topology(value: object, where: str) -> Topology:
         raise ValueError(f'{here}.gpu_vendor: GPUs are listed, so it cannot be "none".')
     nics = _parse_nics(body.get("nics", []), f"{here}.nics", domains, len(gpus))
     source = _parse_source(body.get("source", {"kind": "handwritten"}), f"{here}.source")
-    return Topology(str(vendor), nic_env, domains, gpus, nics, source, physical)
+    described = _parse_described(body, here, domains, gpus)
+    return Topology(str(vendor), nic_env, domains, gpus, nics, source, physical, described)
 
 
 def _present(**fields: Any) -> dict[str, Any]:
@@ -352,6 +611,9 @@ def to_json(topology: Topology) -> dict[str, Any]:
         )
         for n in topology.nics
     ]
+    for key in DESCRIBED_KEYS:
+        if key in topology.described:
+            data[key] = copy.deepcopy(topology.described[key])
     data["source"] = dict(topology.source)
     return data
 
@@ -371,8 +633,10 @@ def cores_text(cores: tuple[int, ...]) -> str:
 
 
 def topology_sha256(topology: Topology) -> str:
-    """A hash of what placement depends on: everything except `source`, in canonical form."""
+    """A hash of what placement depends on: everything except `source` and the descriptive keys."""
     data = to_json(topology)
     del data["source"]
+    for key in DESCRIBED_KEYS:
+        data.pop(key, None)
     text = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()

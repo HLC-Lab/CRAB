@@ -1434,6 +1434,54 @@
           "up_links": {
             "count": 18,
             "gbps": 400
+          },
+          "topology": {
+            "gpu_vendor": "none",
+            "numa": {
+              "0": "0-55,112-167",
+              "1": "56-111,168-223"
+            },
+            "physical": {
+              "0": "0-55",
+              "1": "56-111"
+            },
+            "gpus": [],
+            "nics": [
+              {
+                "dev": "mlx5_0:1",
+                "numa": 0,
+                "rate_mbps": 200000,
+                "link_layer": "InfiniBand"
+              }
+            ],
+            "cpu": {
+              "model": "Intel(R) Xeon(R) Platinum 8480+",
+              "sockets": 2,
+              "cores_per_socket": 56,
+              "threads_per_core": 2,
+              "socket_cpulists": {
+                "0": "0-55,112-167",
+                "1": "56-111,168-223"
+              }
+            },
+            "memory": {
+              "total_kb": 268435456,
+              "numa_kb": {
+                "0": 134217728,
+                "1": 134217728
+              }
+            },
+            "disks": [
+              {
+                "name": "nvme0n1",
+                "size_gb": 960,
+                "numa": 1
+              }
+            ],
+            "source": {
+              "kind": "handwritten",
+              "date": "2026-12-20"
+            }
           }
         },
         {
@@ -1537,6 +1585,169 @@
                 "link_layer": "InfiniBand"
               }
             ],
+            "cpu": {
+              "model": "Intel(R) Xeon(R) Platinum 8460Y+",
+              "sockets": 2,
+              "cores_per_socket": 40,
+              "threads_per_core": 2,
+              "socket_cpulists": {
+                "0": "0-39,80-119",
+                "1": "40-79,120-159"
+              }
+            },
+            "memory": {
+              "total_kb": 536870912,
+              "numa_kb": {
+                "0": 134217728,
+                "1": 134217728,
+                "2": 134217728,
+                "3": 134217728
+              }
+            },
+            "gpu_info": [
+              {
+                "name": "NVIDIA H100",
+                "memory_mib": 65536,
+                "pci": "0000:1b:00.0"
+              },
+              {
+                "name": "NVIDIA H100",
+                "memory_mib": 65536,
+                "pci": "0000:2c:00.0"
+              },
+              {
+                "name": "NVIDIA H100",
+                "memory_mib": 65536,
+                "pci": "0000:9d:00.0"
+              },
+              {
+                "name": "NVIDIA H100",
+                "memory_mib": 65536,
+                "pci": "0000:ad:00.0"
+              }
+            ],
+            "gpu_links": {
+              "gpus": ["GPU0", "GPU1", "GPU2", "GPU3"],
+              "nics": ["NIC0", "NIC1", "NIC2", "NIC3", "NIC4"],
+              "nic_names": {
+                "NIC0": "mlx5_0",
+                "NIC1": "mlx5_1",
+                "NIC2": "mlx5_2",
+                "NIC3": "mlx5_4",
+                "NIC4": "mlx5_5"
+              },
+              "matrix": {
+                "GPU0": {
+                  "GPU1": "NV6",
+                  "GPU2": "NV6",
+                  "GPU3": "NV6",
+                  "NIC0": "PXB",
+                  "NIC1": "SYS",
+                  "NIC2": "SYS",
+                  "NIC3": "SYS",
+                  "NIC4": "SYS"
+                },
+                "GPU1": {
+                  "GPU0": "NV6",
+                  "GPU2": "NV6",
+                  "GPU3": "NV6",
+                  "NIC0": "SYS",
+                  "NIC1": "PXB",
+                  "NIC2": "NODE",
+                  "NIC3": "SYS",
+                  "NIC4": "SYS"
+                },
+                "GPU2": {
+                  "GPU0": "NV6",
+                  "GPU1": "NV6",
+                  "GPU3": "NV6",
+                  "NIC0": "SYS",
+                  "NIC1": "SYS",
+                  "NIC2": "SYS",
+                  "NIC3": "PXB",
+                  "NIC4": "SYS"
+                },
+                "GPU3": {
+                  "GPU0": "NV6",
+                  "GPU1": "NV6",
+                  "GPU2": "NV6",
+                  "NIC0": "SYS",
+                  "NIC1": "SYS",
+                  "NIC2": "SYS",
+                  "NIC3": "SYS",
+                  "NIC4": "PXB"
+                },
+                "NIC0": {
+                  "GPU0": "PXB",
+                  "GPU1": "SYS",
+                  "GPU2": "SYS",
+                  "GPU3": "SYS",
+                  "NIC1": "SYS",
+                  "NIC2": "SYS",
+                  "NIC3": "SYS",
+                  "NIC4": "SYS"
+                },
+                "NIC1": {
+                  "GPU0": "SYS",
+                  "GPU1": "PXB",
+                  "GPU2": "SYS",
+                  "GPU3": "SYS",
+                  "NIC0": "SYS",
+                  "NIC2": "NODE",
+                  "NIC3": "SYS",
+                  "NIC4": "SYS"
+                },
+                "NIC2": {
+                  "GPU0": "SYS",
+                  "GPU1": "NODE",
+                  "GPU2": "SYS",
+                  "GPU3": "SYS",
+                  "NIC0": "SYS",
+                  "NIC1": "NODE",
+                  "NIC3": "SYS",
+                  "NIC4": "SYS"
+                },
+                "NIC3": {
+                  "GPU0": "SYS",
+                  "GPU1": "SYS",
+                  "GPU2": "PXB",
+                  "GPU3": "SYS",
+                  "NIC0": "SYS",
+                  "NIC1": "SYS",
+                  "NIC2": "SYS",
+                  "NIC4": "SYS"
+                },
+                "NIC4": {
+                  "GPU0": "SYS",
+                  "GPU1": "SYS",
+                  "GPU2": "SYS",
+                  "GPU3": "PXB",
+                  "NIC0": "SYS",
+                  "NIC1": "SYS",
+                  "NIC2": "SYS",
+                  "NIC3": "SYS"
+                }
+              },
+              "cpu_affinity": {
+                "GPU0": "0-19,80-99",
+                "GPU1": "20-39,100-119",
+                "GPU2": "40-59,120-139",
+                "GPU3": "60-79,140-159"
+              },
+              "numa_affinity": {
+                "GPU0": "0",
+                "GPU1": "1",
+                "GPU2": "2",
+                "GPU3": "3"
+              }
+            },
+            "disks": [
+              {
+                "name": "nvme0n1",
+                "size_gb": 480,
+                "numa": 3
+              }
+            ],
             "source": {
               "kind": "handwritten",
               "date": "2026-12-20"
@@ -1576,7 +1787,7 @@
         }
       ]
     },
-    "hash": "6e262ce2a0ace58d"
+    "hash": "301ea0bfc9a4e9b9"
   },
   "node_facts": "hidden"
 }
