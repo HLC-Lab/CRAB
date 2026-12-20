@@ -58,6 +58,7 @@ shares, which is now an engine default (see [Special tokens](#special-tokens)).
 | `topology` | object | The GPUs, NICs and NUMA domains of one node type. See [`topology`](#topology). |
 | `switches` | object | Host name to leaf switch label, such as `"node001": "switch1"`. Used for `layout` switch labels when the scheduler gives no switch tree. See [`switches`](#switches). |
 | `fabric_levels` | array of strings | Names of the switch-tree levels, leaf first, such as `["leaf", "cell", "system"]`; the dashboard and `crab fabric` use them. See [`fabric_levels`](#fabric_levels). |
+| `fabric_physical` | object | The real network behind Slurm's switch tree, written down per kind of switch group: source, switch counts and models, link counts and rates, contention. Shown as documented facts, never measured. See [`fabric_physical`](#fabric_physical). |
 
 The execution fields, which say how this machine schedules and launches work, are listed next. A
 key that appears in neither table stops CRAB with an error that lists the allowed keys. The resolved
@@ -200,6 +201,69 @@ A level without a name falls back to `level1`, `level2`, ... in `crab fabric` (t
 dashboard calls the first of them `cell` (`group` on a dragonfly). The names
 change no placement. The list must not be empty, and each name must be a non-empty string that
 appears once; anything else is refused when the preset loads.
+
+## `fabric_physical`
+
+Slurm prints only a containment tree of switches: no link counts, no link rates, and one "switch"
+can stand for a whole island of real switches. `fabric_physical` lets a preset write down what the
+cluster's documentation says about the real network, for each kind of switch group. CRAB keeps
+Slurm's tree as the map (placement still uses it) and labels it with these facts. Every answer
+says the facts are documented: nothing here is measured.
+
+```json
+"fabric_physical": {
+  "source": "Vendor user guide and paper, read 2026-12-20",
+  "kinds": [
+    {
+      "name": "GPU leaf",
+      "level": 0,
+      "groups": "leaf[081-150]",
+      "hosts": "node[6481-7600]",
+      "switches": 1,
+      "model": "NVIDIA Quantum-2 QM9790",
+      "node_links": { "count": 4, "gbps": 200, "note": "one per GPU" },
+      "up_links": { "count": 32, "gbps": 400 },
+      "topology": { "gpu_vendor": "nvidia", "numa": { "0": "0-19" }, "gpus": [ { "numa": 0 } ] }
+    },
+    {
+      "name": "GPU island",
+      "level": 1,
+      "groups": "island[04-10]",
+      "switches": 8,
+      "up_links": { "count": 160, "gbps": 400 },
+      "contention": "2:1"
+    },
+    { "name": "core", "level": 2, "switches": 45, "switch_groups": 5 }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `source` | Required, non-empty text: where the facts come from (a user guide, a paper, a date). It is shown next to every fact. |
+| `kinds` | Required, non-empty list. Each entry describes one kind of switch group (next table). |
+
+A kind is an object with these fields:
+
+| Field | Meaning |
+|---|---|
+| `name` | Required, non-empty text, unique in the list. |
+| `level` | Required whole number, 0 or more: the level of the groups it describes, counted as in `crab fabric` (`0` is the leaf switches). |
+| `groups` | Optional hostlist of Slurm switch names at that level, such as `"leaf[081-150]"`. Only those switches match. |
+| `hosts` | Optional hostlist of nodes, such as `"node[6481-7600]"`. A group matches when every node under it is in the list. |
+| `switches` | Optional whole number, 1 or more: how many real switches one Slurm switch of this kind stands for (an island of 8 spine switches shows as one Slurm switch: `8`). |
+| `switch_groups` | Optional whole number, 1 or more: how those switches are grouped (45 core switches in 5 groups: `5`). |
+| `model` | Optional text: the switch model. |
+| `node_links` | Level 0 only. The links from each node to its leaf switch: `count` (whole number, 1 or more) links of `gbps` (a number greater than 0) each; optional `shared_by` (whole number, 2 or more: how many nodes share one network card) and optional `note` (text). |
+| `up_links` | All the links from one group of this kind to its parent group: `count` (whole number, 1 or more) and `gbps` (a number greater than 0, per link). |
+| `contention` | Optional text such as `"3:2"`: how oversubscribed the links that lead up from this group are. |
+| `topology` | Level 0 only. A [`topology`](#topology) block for the nodes under these leaves. A node with no probe, live or cached, is described from it, marked `documented`. |
+
+A group takes the first kind, in list order, whose level and selectors all match. A kind with no
+`groups` and no `hosts` matches every group of its level. A group that no kind matches has no
+documented facts. A key that is not in the table, a value of the wrong type, `node_links` or
+`topology` on a level other than 0, or two kinds with the same name is refused when the preset loads, with a
+message that names the kind. See [`crab fabric`](cli.md#crab-fabric) for where the facts appear.
 
 ## The srun launcher
 

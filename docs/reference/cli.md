@@ -317,7 +317,7 @@ The JSON of the fabric has the keys `schema`, `scheduler` (`"slurm"` or `"local"
 | `hash` | First 16 hex characters of a sha256 over the rest of the fabric, so a reader can tell that nothing changed. |
 | `source` | Where the tree came from: `"slurm-topology"`, `"preset-switches"` or `"flat"`. |
 | `levels` | The levels, leaf first: `index` and `name`. |
-| `groups` | One entry for each switch: `id`, `level`, `parent` (the switch one level up, `null` at the top), `hosts` (a host list such as `node[0001-0180]`) and `count`. |
+| `groups` | One entry for each switch: `id`, `level`, `parent` (the switch one level up, `null` at the top), `hosts` (a host list such as `node[0001-0180]`) and `count`. With [`fabric_physical`](#documented-network) a group also has `physical`, the position of its kind in `physical.kinds`; a group no kind describes has no `physical` key. |
 | `profiles` | One entry for each distinct hardware line: `id`, `hosts`, `cpus`, `memory_mb`, `gpus`, `gpu_type`, `features`, `partitions` and `source` (`"sinfo"` or `"preset"`). `cpus`, `memory_mb` and `gpu_type` can be `null`. |
 | `hosts` | Every host of the fabric, as one host list. |
 | `unplaced` | The hosts the profiles list that no switch holds, as a host list (empty text when none). |
@@ -325,8 +325,49 @@ The JSON of the fabric has the keys `schema`, `scheduler` (`"slurm"` or `"local"
 | `layout_hint` | How to draw the machine: `"tree"` (the default), `"dragonfly"`, `"torus"`, or `"flat"` for a fabric that is one group with no switch tree. A preset declares the first three with [`fabric_hint`](#declared-layout); a fabric with no switch tree stays `"flat"` unless the hint is `"torus"`. |
 | `links` | Cables between groups that are not parent and child: `a` and `b` (group ids), `kind` (`"global"`), `mult` (how many cables, `1`) and `source` (`"preset"`). An empty list when there are none. |
 | `coords` | `null` unless the layout is a torus; then `dims` (the grid, 2 or 3 sizes), `wrap` (`true`: each axis closes into a ring) and `at` (host to its position, such as `[0, 1, 3]`). |
+| `physical` | Present only when the preset has [`fabric_physical`](presets.md#fabric_physical): `source` (where the facts come from) and `kinds`, as the preset wrote them (see [Documented network](#documented-network)). |
 
 A reader ignores keys it does not know: `fabric_version` stays `1` when a key is added.
+
+### Documented network
+
+Slurm's tree has no link counts or rates, and one Slurm switch can stand for a whole island of
+real switches. A preset that sets [`fabric_physical`](presets.md#fabric_physical) writes down what
+the cluster's documentation says. The fabric then carries `physical` and each group points at its
+kind:
+
+```json
+{
+  "fabric": {
+    "physical": {
+      "source": "Vendor user guide and paper, read 2026-12-20",
+      "kinds": [
+        {
+          "name": "GPU leaf",
+          "level": 0,
+          "groups": "sw[091-160]",
+          "switches": 1,
+          "model": "NVIDIA Quantum-2 QM9790",
+          "node_links": { "count": 4, "gbps": 200, "note": "one per GPU" },
+          "up_links": { "count": 32, "gbps": 400 },
+          "topology": { "gpu_vendor": "nvidia", "numa": { "...": "..." }, "gpus": [], "nics": [] }
+        }
+      ]
+    },
+    "groups": [
+      { "id": "sw091", "level": 0, "parent": "spine04", "hosts": "node[6481-6496]", "count": 16, "physical": 0 }
+    ]
+  }
+}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `physical.source` | The text the preset gave as the source of the facts. Show it next to every fact: they are documented, not measured. |
+| `physical.kinds` | The kinds in the order the preset lists them, each with the fields of the [preset](presets.md#fabric_physical): `name`, `level`, `groups`, `hosts`, `switches`, `switch_groups`, `model`, `node_links`, `up_links`, `contention` and `topology`. A field the preset left out is absent. |
+| `groups[].physical` | The position, from 0, of the first kind whose level and selectors match the group. Absent when no kind matches: nothing is documented for that switch. |
+
+Without `fabric_physical` neither key appears and the answer is the same as before.
 
 ### Declared layout
 
@@ -377,6 +418,14 @@ Shows what one node is made of and what it is doing: its Slurm profile, the pres
   source. Without a job of yours there, the cached probe of that node is used if there is one;
   otherwise the answer is `available: false`, saying you have no running job on the node to probe
   it. Such an answer carries `"node_facts": "hidden"`.
+- With no probe at all (no job of yours on the node, and nothing cached), the preset's
+  [`fabric_physical`](presets.md#fabric_physical) can still describe the node: when the node's leaf
+  switch matches a kind that has a `topology`, that block is the answer's `topology`, `sources.probe`
+  is `"documented"` and `notes` says: "From the preset's documented description, not measured on
+  this node." This reads `scontrol show topology` once, to find the node's leaf. A live or cached
+  probe always wins and no note is added. On a site that hides node details the profile then
+  comes from the documented block too (`sources.profile` is `"documented"`, with the `cpus` and
+  `gpus` it implies), and the answer is `available: true` instead of `available: false`.
 - With a local preset no Slurm command runs: the profile comes from the preset's hosts (cores and
   the GPU count of its `topology`). A live probe runs only when `HOST` is this machine (the name up
   to the first dot matches); any other host answers from the cache.
@@ -396,9 +445,9 @@ The JSON has these keys, always all of them:
 | `state` | The state bucket from `sinfo` (`"idle"`, `"mixed"`, ...), `null` with a local preset. |
 | `profile` | `cpus`, `memory_mb`, `gres` (the raw GRES text), `gpus`, `gpu_type`, `features` and `partitions`. Any of the numbers and texts can be `null`. A local preset gives only `cpus` and `gpus`. |
 | `job` | `{id, name, user}` of your running job on the node (the one the live probe ran through), else `null`. |
-| `topology` | The preset's declared [`topology`](presets.md#topology) block, else `null`. |
+| `topology` | The preset's declared [`topology`](presets.md#topology) block, else `null`. With no probe, the documented `topology` of the node's kind in [`fabric_physical`](presets.md#fabric_physical) when there is one. |
 | `probe` | The `node` of `crab probe --json` (GPUs, NIC ports, `cpu`, `memory`, `gpu_info`, `gpu_links`), else `null`. |
-| `sources` | Where each part came from: `profile` is `"slurm"` or `"preset"` (on a site that hides node details, the probe's source); `probe` is `"probe-live"`, `"probe-cache-host"`, `"probe-cache-profile"` or `null`. |
+| `sources` | Where each part came from: `profile` is `"slurm"`, `"preset"` or `"documented"` (on a site that hides node details, the probe's source, or `"documented"` when no probe exists); `probe` is `"probe-live"`, `"probe-cache-host"`, `"probe-cache-profile"`, `"documented"` (no probe: `topology` is the preset's documented description) or `null`. |
 | `probed_at` | When the probe was taken, such as `2026-01-01T00:00:00Z`; a cached probe keeps its own time. `null` without a probe. |
 | `notes` | Plain-text remarks: why there is no live probe, why a cached probe stands in, the probe's own warnings. |
 

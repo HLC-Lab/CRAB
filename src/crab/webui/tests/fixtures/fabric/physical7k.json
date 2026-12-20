@@ -1,0 +1,1582 @@
+{
+  "schema": 2,
+  "scheduler": "slurm",
+  "fabric": {
+    "fabric_version": 1,
+    "source": "slurm-topology",
+    "layout_hint": "tree",
+    "levels": [
+      {
+        "index": 0,
+        "name": "leaf"
+      },
+      {
+        "index": 1,
+        "name": "level1"
+      },
+      {
+        "index": 2,
+        "name": "level2"
+      }
+    ],
+    "groups": [
+      {
+        "id": "sw001",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0001-0072]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw002",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0073-0144]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw003",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0145-0216]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw004",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0217-0288]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw005",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0289-0360]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw006",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0361-0432]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw007",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0433-0504]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw008",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0505-0576]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw009",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0577-0648]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw010",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0649-0720]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw011",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0721-0792]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw012",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0793-0864]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw013",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0865-0936]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw014",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[0937-1008]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw015",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1009-1080]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw016",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1081-1152]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw017",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1153-1224]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw018",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1225-1296]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw019",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1297-1368]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw020",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1369-1440]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw021",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1441-1512]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw022",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1513-1584]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw023",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1585-1656]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw024",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1657-1728]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw025",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1729-1800]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw026",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1801-1872]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw027",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1873-1944]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw028",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[1945-2016]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw029",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[2017-2088]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw030",
+        "level": 0,
+        "parent": "spine01",
+        "hosts": "node[2089-2160]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw031",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2161-2232]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw032",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2233-2304]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw033",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2305-2376]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw034",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2377-2448]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw035",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2449-2520]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw036",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2521-2592]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw037",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2593-2664]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw038",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2665-2736]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw039",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2737-2808]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw040",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2809-2880]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw041",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2881-2952]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw042",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[2953-3024]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw043",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3025-3096]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw044",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3097-3168]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw045",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3169-3240]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw046",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3241-3312]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw047",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3313-3384]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw048",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3385-3456]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw049",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3457-3528]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw050",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3529-3600]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw051",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3601-3672]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw052",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3673-3744]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw053",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3745-3816]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw054",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3817-3888]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw055",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3889-3960]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw056",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[3961-4032]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw057",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[4033-4104]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw058",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[4105-4176]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw059",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[4177-4248]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw060",
+        "level": 0,
+        "parent": "spine02",
+        "hosts": "node[4249-4320]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw061",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4321-4392]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw062",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4393-4464]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw063",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4465-4536]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw064",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4537-4608]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw065",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4609-4680]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw066",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4681-4752]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw067",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4753-4824]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw068",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4825-4896]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw069",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4897-4968]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw070",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[4969-5040]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw071",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5041-5112]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw072",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5113-5184]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw073",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5185-5256]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw074",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5257-5328]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw075",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5329-5400]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw076",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5401-5472]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw077",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5473-5544]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw078",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5545-5616]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw079",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5617-5688]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw080",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5689-5760]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw081",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5761-5832]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw082",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5833-5904]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw083",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5905-5976]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw084",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[5977-6048]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw085",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[6049-6120]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw086",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[6121-6192]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw087",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[6193-6264]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw088",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[6265-6336]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw089",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[6337-6408]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw090",
+        "level": 0,
+        "parent": "spine03",
+        "hosts": "node[6409-6480]",
+        "count": 72,
+        "physical": 0
+      },
+      {
+        "id": "sw091",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6481-6496]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw092",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6497-6512]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw093",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6513-6528]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw094",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6529-6544]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw095",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6545-6560]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw096",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6561-6576]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw097",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6577-6592]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw098",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6593-6608]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw099",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6609-6624]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw100",
+        "level": 0,
+        "parent": "spine04",
+        "hosts": "node[6625-6640]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw101",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6641-6656]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw102",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6657-6672]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw103",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6673-6688]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw104",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6689-6704]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw105",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6705-6720]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw106",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6721-6736]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw107",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6737-6752]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw108",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6753-6768]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw109",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6769-6784]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw110",
+        "level": 0,
+        "parent": "spine05",
+        "hosts": "node[6785-6800]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw111",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6801-6816]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw112",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6817-6832]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw113",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6833-6848]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw114",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6849-6864]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw115",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6865-6880]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw116",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6881-6896]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw117",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6897-6912]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw118",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6913-6928]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw119",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6929-6944]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw120",
+        "level": 0,
+        "parent": "spine06",
+        "hosts": "node[6945-6960]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw121",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[6961-6976]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw122",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[6977-6992]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw123",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[6993-7008]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw124",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[7009-7024]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw125",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[7025-7040]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw126",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[7041-7056]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw127",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[7057-7072]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw128",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[7073-7088]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw129",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[7089-7104]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw130",
+        "level": 0,
+        "parent": "spine07",
+        "hosts": "node[7105-7120]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw131",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7121-7136]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw132",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7137-7152]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw133",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7153-7168]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw134",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7169-7184]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw135",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7185-7200]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw136",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7201-7216]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw137",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7217-7232]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw138",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7233-7248]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw139",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7249-7264]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw140",
+        "level": 0,
+        "parent": "spine08",
+        "hosts": "node[7265-7280]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw141",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7281-7296]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw142",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7297-7312]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw143",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7313-7328]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw144",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7329-7344]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw145",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7345-7360]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw146",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7361-7376]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw147",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7377-7392]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw148",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7393-7408]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw149",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7409-7424]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw150",
+        "level": 0,
+        "parent": "spine09",
+        "hosts": "node[7425-7440]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw151",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7441-7456]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw152",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7457-7472]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw153",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7473-7488]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw154",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7489-7504]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw155",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7505-7520]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw156",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7521-7536]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw157",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7537-7552]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw158",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7553-7568]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw159",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7569-7584]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw160",
+        "level": 0,
+        "parent": "spine10",
+        "hosts": "node[7585-7600]",
+        "count": 16,
+        "physical": 1
+      },
+      {
+        "id": "sw161",
+        "level": 0,
+        "parent": "core",
+        "hosts": "node[7601-7612]",
+        "count": 12
+      },
+      {
+        "id": "spine01",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[0001-2160]",
+        "count": 2160,
+        "physical": 2
+      },
+      {
+        "id": "spine02",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[2161-4320]",
+        "count": 2160,
+        "physical": 2
+      },
+      {
+        "id": "spine03",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[4321-6480]",
+        "count": 2160,
+        "physical": 2
+      },
+      {
+        "id": "spine04",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[6481-6640]",
+        "count": 160,
+        "physical": 3
+      },
+      {
+        "id": "spine05",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[6641-6800]",
+        "count": 160,
+        "physical": 3
+      },
+      {
+        "id": "spine06",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[6801-6960]",
+        "count": 160,
+        "physical": 3
+      },
+      {
+        "id": "spine07",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[6961-7120]",
+        "count": 160,
+        "physical": 3
+      },
+      {
+        "id": "spine08",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[7121-7280]",
+        "count": 160,
+        "physical": 3
+      },
+      {
+        "id": "spine09",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[7281-7440]",
+        "count": 160,
+        "physical": 3
+      },
+      {
+        "id": "spine10",
+        "level": 1,
+        "parent": "core",
+        "hosts": "node[7441-7600]",
+        "count": 160,
+        "physical": 3
+      },
+      {
+        "id": "core",
+        "level": 2,
+        "parent": null,
+        "hosts": "node[0001-7612]",
+        "count": 7612,
+        "physical": 4
+      }
+    ],
+    "profiles": [
+      {
+        "id": "p0",
+        "hosts": "node[0001-7612]",
+        "cpus": null,
+        "memory_mb": null,
+        "gpus": 0,
+        "gpu_type": null,
+        "features": [],
+        "partitions": [],
+        "source": "unknown"
+      }
+    ],
+    "hosts": "node[0001-7612]",
+    "unplaced": "",
+    "notes": [
+      "This cluster hides node details from users (Slurm PrivateData=nodes): the map has the switch tree only. Partitions, GPUs and node states are unknown."
+    ],
+    "links": [],
+    "coords": null,
+    "physical": {
+      "source": "Vendor user guide and paper, read 2026-12-20",
+      "kinds": [
+        {
+          "name": "CPU leaf",
+          "level": 0,
+          "groups": "sw[001-090]",
+          "switches": 1,
+          "model": "NVIDIA Quantum-2 QM9790",
+          "node_links": {
+            "count": 1,
+            "gbps": 200,
+            "shared_by": 2,
+            "note": "one card per two-node tray"
+          },
+          "up_links": {
+            "count": 18,
+            "gbps": 400
+          }
+        },
+        {
+          "name": "GPU leaf",
+          "level": 0,
+          "groups": "sw[091-160]",
+          "hosts": "node[6481-7600]",
+          "switches": 1,
+          "model": "NVIDIA Quantum-2 QM9790",
+          "node_links": {
+            "count": 4,
+            "gbps": 200,
+            "note": "one per GPU"
+          },
+          "up_links": {
+            "count": 32,
+            "gbps": 400
+          },
+          "topology": {
+            "gpu_vendor": "nvidia",
+            "nic_env": "UCX_NET_DEVICES",
+            "numa": {
+              "0": "0-19,80-99",
+              "1": "20-39,100-119",
+              "2": "40-59,120-139",
+              "3": "60-79,140-159"
+            },
+            "physical": {
+              "0": "0-19",
+              "1": "20-39",
+              "2": "40-59",
+              "3": "60-79"
+            },
+            "gpus": [
+              {
+                "numa": 0,
+                "pci": "0000:1b:00.0"
+              },
+              {
+                "numa": 1,
+                "pci": "0000:2c:00.0"
+              },
+              {
+                "numa": 2,
+                "pci": "0000:9d:00.0"
+              },
+              {
+                "numa": 3,
+                "pci": "0000:ad:00.0"
+              }
+            ],
+            "nics": [
+              {
+                "dev": "mlx5_0:1",
+                "numa": 0,
+                "near_gpu": 0,
+                "card": "18:00",
+                "pci": "0000:18:00.0",
+                "dist": "PXB",
+                "rate_mbps": 200000,
+                "link_layer": "InfiniBand"
+              },
+              {
+                "dev": "mlx5_1:1",
+                "numa": 1,
+                "near_gpu": 1,
+                "card": "29:00",
+                "pci": "0000:29:00.0",
+                "dist": "PXB",
+                "rate_mbps": 200000,
+                "link_layer": "InfiniBand"
+              },
+              {
+                "dev": "mlx5_2:1",
+                "numa": 1,
+                "near_gpu": 1,
+                "card": "49:00",
+                "pci": "0000:49:00.0",
+                "dist": "NODE",
+                "rate_mbps": 25000,
+                "link_layer": "Ethernet"
+              },
+              {
+                "dev": "mlx5_4:1",
+                "numa": 2,
+                "near_gpu": 2,
+                "card": "9a:00",
+                "pci": "0000:9a:00.0",
+                "dist": "PXB",
+                "rate_mbps": 200000,
+                "link_layer": "InfiniBand"
+              },
+              {
+                "dev": "mlx5_5:1",
+                "numa": 3,
+                "near_gpu": 3,
+                "card": "aa:00",
+                "pci": "0000:aa:00.0",
+                "dist": "PXB",
+                "rate_mbps": 200000,
+                "link_layer": "InfiniBand"
+              }
+            ],
+            "source": {
+              "kind": "handwritten",
+              "date": "2026-12-20"
+            }
+          }
+        },
+        {
+          "name": "CPU island",
+          "level": 1,
+          "groups": "spine[01-03]",
+          "switches": 18,
+          "model": "NVIDIA Quantum-2 QM9790",
+          "up_links": {
+            "count": 360,
+            "gbps": 400
+          },
+          "contention": "3:2"
+        },
+        {
+          "name": "GPU island",
+          "level": 1,
+          "groups": "spine[04-10]",
+          "switches": 8,
+          "model": "NVIDIA Quantum-2 QM9790",
+          "up_links": {
+            "count": 160,
+            "gbps": 400
+          },
+          "contention": "2:1"
+        },
+        {
+          "name": "core",
+          "level": 2,
+          "switches": 45,
+          "switch_groups": 5,
+          "model": "NVIDIA Quantum-2 QM9790"
+        }
+      ]
+    },
+    "hash": "6e262ce2a0ace58d"
+  },
+  "node_facts": "hidden"
+}

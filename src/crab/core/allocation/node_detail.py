@@ -39,6 +39,7 @@ from crab.core.allocation.node_facts import (
     parse_sinfo_facts,
     state_bucket,
 )
+from crab.core.execution.topology import parse_core_list
 
 NODE_DETAIL_VERSION = 1
 CACHE_VERSION = 1
@@ -51,6 +52,12 @@ SOURCE_PRESET = "preset"
 SOURCE_LIVE = "probe-live"
 SOURCE_CACHE_HOST = "probe-cache-host"
 SOURCE_CACHE_PROFILE = "probe-cache-profile"
+SOURCE_DOCUMENTED = "documented"
+DOCUMENTED_NOTE = "From the preset's documented description, not measured on this node."
+
+# Finds the preset's documented `topology` (JSON) for the node, or None. Called only when no
+# probe, live or cached, answered; it may run `scontrol show topology` to find the node's leaf.
+Documented = Callable[[], dict[str, Any] | None]
 
 _HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _IPV4 = re.compile(r"[0-9]+(\.[0-9]+){3}")
@@ -437,20 +444,22 @@ def slurm_node_detail(
     schema: int,
     user: str,
     timeout: float = PROBE_TIMEOUT_S,
+    documented: Documented | None = None,
 ) -> dict[str, Any]:
     """The node detail on a Slurm cluster: sinfo, the preset topology, and the best probe.
 
     The live probe runs `crab probe --json` through the user's own running job on the node
     (`srun --overlap`); without such a job, or when it fails, the cached probe stands in.
-    Never raises on a scheduler or probe failure. When the scheduler says the site hides node
-    details (`NodeFactsHidden`) the answer comes from a probe alone and carries
-    ``node_facts: "hidden"``.
+    With no probe at all, `documented` (the preset's documented topology for the node's leaf)
+    answers, marked ``documented``. Never raises on a scheduler or probe failure. When the
+    scheduler says the site hides node details (`NodeFactsHidden`) the answer comes from a probe
+    (or the documented topology) alone and carries ``node_facts: "hidden"``.
     """
     try:
         text = scheduler.node_line(host)
     except NodeFactsHidden:
         return _hidden_node_detail(
-            host, scheduler, data_root, topology, taken_at, schema, user, timeout
+            host, scheduler, data_root, topology, taken_at, schema, user, timeout, documented
         )
     if text is None:
         return _unavailable(host, f"sinfo is unavailable or failed for node {host}.", schema)
@@ -472,6 +481,11 @@ def slurm_node_detail(
         f"The live probe through your job {job.id if job is not None else ''}",
         timeout,
     )
+    probe_source, notes = probed.source, probed.notes
+    if probed.node is None and documented is not None:
+        doc = documented()
+        if doc is not None:
+            topology, probe_source, notes = doc, SOURCE_DOCUMENTED, [*notes, DOCUMENTED_NOTE]
     return _answer(
         schema,
         host,
@@ -482,9 +496,9 @@ def slurm_node_detail(
         topology=topology,
         probe=probed.node,
         profile_source=SOURCE_SLURM,
-        probe_source=probed.source,
+        probe_source=probe_source,
         probed_at=probed.probed_at,
-        notes=probed.notes,
+        notes=notes,
     )
 
 
@@ -533,6 +547,55 @@ def _gpu_type(info: Any) -> str | None:
     return "_".join(words).lower() or None
 
 
+def _profile_from_topology(topology: Mapping[str, Any]) -> dict[str, Any]:
+    """The profile a documented topology implies: its GPU count and logical CPUs (NUMA cores)."""
+    gpus = topology.get("gpus")
+    numa = topology.get("numa")
+    cpus: int | None = None
+    if isinstance(numa, dict) and numa:
+        try:
+            cpus = sum(len(parse_core_list(cores, "numa")) for cores in numa.values())
+        except ValueError:
+            cpus = None
+    return {
+        "cpus": cpus,
+        "memory_mb": None,
+        "gres": None,
+        "gpus": len(gpus) if isinstance(gpus, list) else 0,
+        "gpu_type": None,
+        "features": [],
+        "partitions": [],
+    }
+
+
+def _documented_hidden(
+    schema: int,
+    host: str,
+    topology: dict[str, Any],
+    state: str | None,
+    job: NodeJob | None,
+    notes: list[str],
+) -> dict[str, Any]:
+    """The answer for a hidden node with no probe: the preset's documented topology stands in.
+
+    The profile is what that topology implies (GPU count, logical CPUs), and both sources say
+    ``documented``: nothing was measured on this node.
+    """
+    return _answer(
+        schema,
+        host,
+        True,
+        state=state,
+        profile=_profile_from_topology(topology),
+        job=job,
+        topology=topology,
+        profile_source=SOURCE_DOCUMENTED,
+        probe_source=SOURCE_DOCUMENTED,
+        notes=[*notes, DOCUMENTED_NOTE],
+        node_facts=NODE_FACTS_HIDDEN,
+    )
+
+
 def _hidden_node_detail(
     host: str,
     scheduler: NodeScheduler,
@@ -542,12 +605,14 @@ def _hidden_node_detail(
     schema: int,
     user: str,
     timeout: float,
+    documented: Documented | None = None,
 ) -> dict[str, Any]:
     """The node detail on a cluster that hides node details: everything comes from a probe.
 
     With the user's own running job on the node the live probe runs through it, the state is
     "allocated" and the profile is the probe's. Without one, the cached probe of this node is
-    all there is; with neither the answer is `available: false`.
+    all there is; with neither, the preset's documented topology answers when it describes the
+    node's leaf (`documented`), else the answer is `available: false`.
     """
     job, why = _own_job(scheduler, host, user)
     if job is None:
@@ -557,6 +622,11 @@ def _hidden_node_detail(
                 _NO_USER: f"the login name is unknown, so CRAB cannot look for your job on {host}.",
                 _NO_SQUEUE: f"squeue failed, so CRAB cannot look for your job on {host}.",
             }.get(why, f"you have no running job on {host} to probe it.")
+            doc = documented() if documented is not None else None
+            if doc is not None:
+                return _documented_hidden(
+                    schema, host, doc, None, None, [f"{_HIDDEN}, and {reason}"]
+                )
             return _answer(
                 schema,
                 host,
@@ -593,13 +663,17 @@ def _hidden_node_detail(
         timeout,
     )
     if probed.node is None:
+        notes = [f"{_HIDDEN}, and the probe in your job gave nothing.", *probed.notes]
+        doc = documented() if documented is not None else None
+        if doc is not None:
+            return _documented_hidden(schema, host, doc, "allocated", job, notes)
         return _answer(
             schema,
             host,
             False,
             state="allocated",
             job=job,
-            notes=[f"{_HIDDEN}, and the probe in your job gave nothing.", *probed.notes],
+            notes=notes,
             node_facts=NODE_FACTS_HIDDEN,
         )
     if probed.source == SOURCE_LIVE:
@@ -634,12 +708,14 @@ def local_node_detail(
     taken_at: str,
     schema: int,
     timeout: float = PROBE_TIMEOUT_S,
+    documented: Documented | None = None,
 ) -> dict[str, Any]:
     """The node detail of a local preset: the profile comes from its hosts, no Slurm call runs.
 
     `hosts` maps each host of the preset to its cores and `gpus` is the GPU count of the preset's
     topology. A live probe runs only when `host` is this machine (`localhost`, `127.0.0.1`, `::1`, or `this_host` by short
-    name); any other host answers from the cache.
+    name); any other host answers from the cache. With no probe at all, `documented` (the
+    preset's documented topology) answers, marked ``documented``.
     """
     if host not in hosts:
         return _unavailable(host, f"The preset has no host named {host}.", schema)
@@ -667,6 +743,11 @@ def local_node_detail(
         "The live probe",
         timeout,
     )
+    probe_source, notes = probed.source, probed.notes
+    if probed.node is None and documented is not None:
+        doc = documented()
+        if doc is not None:
+            topology, probe_source, notes = doc, SOURCE_DOCUMENTED, [*notes, DOCUMENTED_NOTE]
     return _answer(
         schema,
         host,
@@ -675,7 +756,7 @@ def local_node_detail(
         topology=topology,
         probe=probed.node,
         profile_source=SOURCE_PRESET,
-        probe_source=probed.source,
+        probe_source=probe_source,
         probed_at=probed.probed_at,
-        notes=probed.notes,
+        notes=notes,
     )

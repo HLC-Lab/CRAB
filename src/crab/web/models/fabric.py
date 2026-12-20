@@ -10,7 +10,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
+
+
+def _drop_absent_physical(data: dict[str, Any]) -> dict[str, Any]:
+    """Leave out `physical` when it is null, so an undocumented fabric serializes as it always did."""
+    if data.get("physical") is None:
+        data.pop("physical", None)
+    return data
 
 
 class FabricLevel(BaseModel):
@@ -19,11 +26,22 @@ class FabricLevel(BaseModel):
 
 
 class FabricGroup(BaseModel):
+    """One switch of the tree.
+
+    `physical` indexes `Fabric.physical.kinds`; the key is left out when no documented kind
+    describes the switch (a preset without `fabric_physical` answers exactly as before).
+    """
+
     id: str
     level: int
     parent: str | None = None
     hosts: str
     count: int
+    physical: int | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_physical(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        return _drop_absent_physical(handler(self))
 
 
 class FabricProfile(BaseModel):
@@ -56,8 +74,54 @@ class FabricCoords(BaseModel):
     at: dict[str, list[int]]
 
 
+class FabricNodeLinks(BaseModel):
+    """The links from one node to its leaf switch: `count` cables of `gbps` each."""
+
+    count: int
+    gbps: float
+    shared_by: int | None = None
+    note: str | None = None
+
+
+class FabricUpLinks(BaseModel):
+    """All the links from one group of a kind to its parent group."""
+
+    count: int
+    gbps: float
+
+
+class FabricPhysicalKind(BaseModel):
+    """The documented facts of one kind of group, as the preset wrote them.
+
+    `groups` and `hosts` are the selectors (hostlists); `topology` is the preset `topology`
+    block for the nodes under these leaves (level 0 only), a free-form object.
+    """
+
+    name: str
+    level: int
+    groups: str | None = None
+    hosts: str | None = None
+    switches: int | None = None
+    switch_groups: int | None = None
+    model: str | None = None
+    node_links: FabricNodeLinks | None = None
+    up_links: FabricUpLinks | None = None
+    contention: str | None = None
+    topology: dict[str, Any] | None = None
+
+
+class FabricPhysical(BaseModel):
+    """The preset's documented description of the real network: where it comes from and its kinds."""
+
+    source: str
+    kinds: list[FabricPhysicalKind]
+
+
 class Fabric(BaseModel):
-    """`layout_hint` is "tree", "dragonfly", "torus" or "flat"; `links` and `coords` may be empty."""
+    """`layout_hint` is "tree", "dragonfly", "torus" or "flat"; `links` and `coords` may be empty.
+
+    `physical` is present when the preset documents the real network (`fabric_physical`).
+    """
 
     fabric_version: int
     source: str
@@ -70,7 +134,12 @@ class Fabric(BaseModel):
     notes: list[str] = Field(default_factory=list)
     links: list[FabricLink] = Field(default_factory=list)
     coords: FabricCoords | None = None
+    physical: FabricPhysical | None = None
     hash: str
+
+    @model_serializer(mode="wrap")
+    def _without_absent_physical(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        return _drop_absent_physical(handler(self))
 
 
 class FabricAnswer(BaseModel):
@@ -132,8 +201,10 @@ class NodeDetailJob(BaseModel):
 
 
 class NodeDetailSources(BaseModel):
-    """Where each part came from: `profile` is "slurm", "preset" or (node details hidden) a probe
-    source; `probe` is "probe-live", "probe-cache-host", "probe-cache-profile" or null (no probe)."""
+    """Where each part came from: `profile` is "slurm", "preset", "documented" (node details hidden
+    and no probe) or (node details hidden) a probe source; `probe` is "probe-live",
+    "probe-cache-host", "probe-cache-profile", "documented" (no probe: `topology` is the preset's
+    documented description, not measured) or null (no probe)."""
 
     profile: str | None = None
     probe: str | None = None

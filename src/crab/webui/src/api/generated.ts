@@ -1005,6 +1005,8 @@ export interface components {
     /**
      * Fabric
      * @description `layout_hint` is "tree", "dragonfly", "torus" or "flat"; `links` and `coords` may be empty.
+     *
+     *     `physical` is present when the preset documents the real network (`fabric_physical`).
      */
     Fabric: {
       /** Fabric Version */
@@ -1034,6 +1036,7 @@ export interface components {
       /** Links */
       links?: components["schemas"]["FabricLink"][];
       coords?: components["schemas"]["FabricCoords"] | null;
+      physical?: components["schemas"]["FabricPhysical"] | null;
       /** Hash */
       hash: string;
     };
@@ -1075,7 +1078,13 @@ export interface components {
         [key: string]: number[];
       };
     };
-    /** FabricGroup */
+    /**
+     * FabricGroup
+     * @description One switch of the tree.
+     *
+     *     `physical` indexes `Fabric.physical.kinds`; the key is left out when no documented kind
+     *     describes the switch (a preset without `fabric_physical` answers exactly as before).
+     */
     FabricGroup: {
       /** Id */
       id: string;
@@ -1087,6 +1096,8 @@ export interface components {
       hosts: string;
       /** Count */
       count: number;
+      /** Physical */
+      physical?: number | null;
     };
     /** FabricLevel */
     FabricLevel: {
@@ -1113,6 +1124,61 @@ export interface components {
       mult: number;
       /** Source */
       source: string;
+    };
+    /**
+     * FabricNodeLinks
+     * @description The links from one node to its leaf switch: `count` cables of `gbps` each.
+     */
+    FabricNodeLinks: {
+      /** Count */
+      count: number;
+      /** Gbps */
+      gbps: number;
+      /** Shared By */
+      shared_by?: number | null;
+      /** Note */
+      note?: string | null;
+    };
+    /**
+     * FabricPhysical
+     * @description The preset's documented description of the real network: where it comes from and its kinds.
+     */
+    FabricPhysical: {
+      /** Source */
+      source: string;
+      /** Kinds */
+      kinds: components["schemas"]["FabricPhysicalKind"][];
+    };
+    /**
+     * FabricPhysicalKind
+     * @description The documented facts of one kind of group, as the preset wrote them.
+     *
+     *     `groups` and `hosts` are the selectors (hostlists); `topology` is the preset `topology`
+     *     block for the nodes under these leaves (level 0 only), a free-form object.
+     */
+    FabricPhysicalKind: {
+      /** Name */
+      name: string;
+      /** Level */
+      level: number;
+      /** Groups */
+      groups?: string | null;
+      /** Hosts */
+      hosts?: string | null;
+      /** Switches */
+      switches?: number | null;
+      /** Switch Groups */
+      switch_groups?: number | null;
+      /** Model */
+      model?: string | null;
+      node_links?: components["schemas"]["FabricNodeLinks"] | null;
+      up_links?: components["schemas"]["FabricUpLinks"] | null;
+      /** Contention */
+      contention?: string | null;
+      /** Topology */
+      topology?: {
+        [key: string]: unknown;
+      } | null;
     };
     /** FabricProfile */
     FabricProfile: {
@@ -1167,6 +1233,16 @@ export interface components {
       partial: boolean;
       /** Node Facts */
       node_facts?: string | null;
+    };
+    /**
+     * FabricUpLinks
+     * @description All the links from one group of a kind to its parent group.
+     */
+    FabricUpLinks: {
+      /** Count */
+      count: number;
+      /** Gbps */
+      gbps: number;
     };
     /** FetchAccepted */
     FetchAccepted: {
@@ -1486,8 +1562,10 @@ export interface components {
     };
     /**
      * NodeDetailSources
-     * @description Where each part came from: `profile` is "slurm", "preset" or (node details hidden) a probe
-     *     source; `probe` is "probe-live", "probe-cache-host", "probe-cache-profile" or null (no probe).
+     * @description Where each part came from: `profile` is "slurm", "preset", "documented" (node details hidden
+     *     and no probe) or (node details hidden) a probe source; `probe` is "probe-live",
+     *     "probe-cache-host", "probe-cache-profile", "documented" (no probe: `topology` is the preset's
+     *     documented description, not measured) or null (no probe).
      */
     NodeDetailSources: {
       /** Profile */

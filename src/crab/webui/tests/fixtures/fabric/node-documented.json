@@ -1,0 +1,118 @@
+{
+  "schema": 2,
+  "node_detail_version": 1,
+  "host": "node6481",
+  "available": true,
+  "state": null,
+  "profile": {
+    "cpus": 160,
+    "memory_mb": null,
+    "gres": null,
+    "gpus": 4,
+    "gpu_type": null,
+    "features": [],
+    "partitions": []
+  },
+  "job": null,
+  "topology": {
+    "gpu_vendor": "nvidia",
+    "nic_env": "UCX_NET_DEVICES",
+    "numa": {
+      "0": "0-19,80-99",
+      "1": "20-39,100-119",
+      "2": "40-59,120-139",
+      "3": "60-79,140-159"
+    },
+    "physical": {
+      "0": "0-19",
+      "1": "20-39",
+      "2": "40-59",
+      "3": "60-79"
+    },
+    "gpus": [
+      {
+        "numa": 0,
+        "pci": "0000:1b:00.0"
+      },
+      {
+        "numa": 1,
+        "pci": "0000:2c:00.0"
+      },
+      {
+        "numa": 2,
+        "pci": "0000:9d:00.0"
+      },
+      {
+        "numa": 3,
+        "pci": "0000:ad:00.0"
+      }
+    ],
+    "nics": [
+      {
+        "dev": "mlx5_0:1",
+        "numa": 0,
+        "near_gpu": 0,
+        "card": "18:00",
+        "pci": "0000:18:00.0",
+        "dist": "PXB",
+        "rate_mbps": 200000,
+        "link_layer": "InfiniBand"
+      },
+      {
+        "dev": "mlx5_1:1",
+        "numa": 1,
+        "near_gpu": 1,
+        "card": "29:00",
+        "pci": "0000:29:00.0",
+        "dist": "PXB",
+        "rate_mbps": 200000,
+        "link_layer": "InfiniBand"
+      },
+      {
+        "dev": "mlx5_2:1",
+        "numa": 1,
+        "near_gpu": 1,
+        "card": "49:00",
+        "pci": "0000:49:00.0",
+        "dist": "NODE",
+        "rate_mbps": 25000,
+        "link_layer": "Ethernet"
+      },
+      {
+        "dev": "mlx5_4:1",
+        "numa": 2,
+        "near_gpu": 2,
+        "card": "9a:00",
+        "pci": "0000:9a:00.0",
+        "dist": "PXB",
+        "rate_mbps": 200000,
+        "link_layer": "InfiniBand"
+      },
+      {
+        "dev": "mlx5_5:1",
+        "numa": 3,
+        "near_gpu": 3,
+        "card": "aa:00",
+        "pci": "0000:aa:00.0",
+        "dist": "PXB",
+        "rate_mbps": 200000,
+        "link_layer": "InfiniBand"
+      }
+    ],
+    "source": {
+      "kind": "handwritten",
+      "date": "2026-12-20"
+    }
+  },
+  "probe": null,
+  "sources": {
+    "profile": "documented",
+    "probe": "documented"
+  },
+  "probed_at": null,
+  "notes": [
+    "This cluster hides node details from users, and you have no running job on node6481 to probe it.",
+    "From the preset's documented description, not measured on this node."
+  ],
+  "node_facts": "hidden"
+}

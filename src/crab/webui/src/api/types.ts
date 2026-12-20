@@ -188,6 +188,14 @@ export type FabricProfile = components["schemas"]["FabricProfile"];
 export type FabricLink = components["schemas"]["FabricLink"];
 /** Declared torus positions: `dims`, `wrap` and `at` (host to grid position). */
 export type FabricCoords = components["schemas"]["FabricCoords"];
+/** The preset's documented description of the real network (`fabric_physical`): its source and kinds. */
+export type FabricPhysical = components["schemas"]["FabricPhysical"];
+/** One documented kind of switch group: model, switch count, node and up links, contention. */
+export type FabricPhysicalKind = components["schemas"]["FabricPhysicalKind"];
+/** The links from one node to its leaf switch: count, rate, and how many nodes share a card. */
+export type FabricNodeLinks = components["schemas"]["FabricNodeLinks"];
+/** All the links from one group of a kind to its parent group: count and rate. */
+export type FabricUpLinks = components["schemas"]["FabricUpLinks"];
 /** GET /api/remotes/{name}/fabric/state: a compressed hostlist per node state (live). */
 export type FabricStateAnswer = components["schemas"]["FabricStateAnswer"];
 /**

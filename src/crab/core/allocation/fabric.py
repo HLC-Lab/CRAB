@@ -21,6 +21,8 @@ from typing import Any
 
 from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist, natural_key
 from crab.core.allocation.topology import TopologyFacts
+from crab.core.execution import fabric_physical as physical_json
+from crab.core.execution.fabric_physical import FabricPhysical, parse_fabric_physical
 
 FABRIC_VERSION = 1
 LAYOUT_HINTS = ("tree", "dragonfly", "torus")
@@ -37,13 +39,18 @@ class Level:
 
 @dataclass(frozen=True)
 class Group:
-    """One switch: its level, its parent switch (if any) and every host below it."""
+    """One switch: its level, its parent switch (if any) and every host below it.
+
+    `physical` is the index of the preset's documented kind that describes this switch (into
+    `Fabric.physical.kinds`), or None when no kind does.
+    """
 
     id: str
     level: int
     parent: str | None
     hosts: str
     count: int
+    physical: int | None = None
 
 
 @dataclass(frozen=True)
@@ -86,7 +93,8 @@ class Fabric:
     """The cluster's switch tree, its node profiles and any nodes left unplaced.
 
     `layout_hint` is "tree" (the default), "dragonfly", "torus", or "flat" for a fabric that is
-    one group. `links` and `coords` stay empty unless a preset declared them.
+    one group. `links` and `coords` stay empty unless a preset declared them. `physical` is the
+    preset's documented description of the real network (see `with_physical`), else None.
     """
 
     levels: tuple[Level, ...]
@@ -99,6 +107,7 @@ class Fabric:
     layout_hint: str = "tree"
     links: tuple[Link, ...] = ()
     coords: Coords | None = None
+    physical: FabricPhysical | None = None
 
 
 def flat_fabric(
@@ -255,6 +264,21 @@ def with_layout_hint(
     return replace(f, layout_hint="dragonfly", links=_dragonfly_links(f))
 
 
+def with_physical(f: Fabric, physical: FabricPhysical | None) -> Fabric:
+    """Attach a preset's documented network to a fabric: each group gets its first matching kind.
+
+    A group no kind matches keeps `physical` None (no documented facts for it). None leaves the
+    fabric as it is.
+    """
+    if physical is None:
+        return f
+    groups = tuple(
+        replace(group, physical=physical.kind_index(group.level, group.id, group.hosts))
+        for group in f.groups
+    )
+    return replace(f, groups=groups, physical=physical)
+
+
 def fabric_hash(f: Fabric) -> str:
     """Return the first 16 hex chars of the sha256 over the canonical JSON."""
     body = _fabric_body(f)
@@ -299,6 +323,7 @@ def fabric_from_json(d: dict[str, Any]) -> Fabric:
             parent=_optional_str(item, "parent", "group"),
             hosts=_require_str(item, "hosts", "group"),
             count=_require_int(item, "count", "group"),
+            physical=_group_physical(item),
         )
         for item in _require_list(raw_groups, "groups")
     )
@@ -327,6 +352,11 @@ def fabric_from_json(d: dict[str, Any]) -> Fabric:
         layout_hint=_layout_hint_from_json(d, source),
         links=_links_from_json(d.get("links", [])),
         coords=_coords_from_json(d["coords"]) if d.get("coords") is not None else None,
+        physical=(
+            parse_fabric_physical(d["physical"], "fabric")
+            if d.get("physical") is not None
+            else None
+        ),
     )
 
 
@@ -345,16 +375,7 @@ def _fabric_body(f: Fabric) -> dict[str, Any]:
         "source": f.source,
         "layout_hint": f.layout_hint,
         "levels": [{"index": level.index, "name": level.name} for level in f.levels],
-        "groups": [
-            {
-                "id": group.id,
-                "level": group.level,
-                "parent": group.parent,
-                "hosts": group.hosts,
-                "count": group.count,
-            }
-            for group in f.groups
-        ],
+        "groups": [_group_body(group) for group in f.groups],
         "profiles": [
             {
                 "id": profile.id,
@@ -386,7 +407,33 @@ def _fabric_body(f: Fabric) -> dict[str, Any]:
             "at": {host: list(place) for host, place in f.coords.at},
         }
     )
+    if f.physical is not None:
+        body["physical"] = physical_json.to_json(f.physical)
     return body
+
+
+def _group_body(group: Group) -> dict[str, Any]:
+    """One group as JSON; `physical` is there only when a documented kind describes it."""
+    body: dict[str, Any] = {
+        "id": group.id,
+        "level": group.level,
+        "parent": group.parent,
+        "hosts": group.hosts,
+        "count": group.count,
+    }
+    if group.physical is not None:
+        body["physical"] = group.physical
+    return body
+
+
+def _group_physical(item: Any) -> int | None:
+    """The kind index of a group's JSON (absent: no kind describes it)."""
+    value = _require_item(item, "group").get("physical")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError("group.physical must be a non-negative integer")
+    return value
 
 
 def _dragonfly_links(f: Fabric) -> tuple[Link, ...]:

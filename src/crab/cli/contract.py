@@ -43,13 +43,16 @@ from crab.core.allocation.fabric import (
     fabric_to_json,
     flat_fabric,
     with_layout_hint,
+    with_physical,
 )
 from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
 from crab.core.allocation.node_detail import (
     NODE_FACTS_HIDDEN,
     PROBE_TIMEOUT_S,
+    Documented,
     local_node_detail,
     parse_node_line,
+    short_name,
     slurm_node_detail,
     valid_host,
 )
@@ -714,6 +717,7 @@ def gather_fabric(
             fabric = with_layout_hint(fabric, settings.fabric_hint, settings.fabric_torus_dims)
         except ValueError as exc:
             return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
+        fabric = with_physical(fabric, settings.fabric_physical)
     answer: dict[str, Any] = {
         "schema": CONTRACT_SCHEMA,
         "scheduler": scheduler_name,
@@ -771,7 +775,9 @@ def gather_node_detail(
     and the live probe runs through the user's own running job on the node (never a new job),
     falling back to the probe cache under ``<data>/probes``. A local preset takes the profile from
     its hosts and probes live only when `host` is this machine. `topology` is the preset's own
-    `topology` block, or null.
+    `topology` block, or null. With no probe at all, the documented `topology` of the node's leaf
+    in the preset's `fabric_physical` answers instead, with source ``documented`` (one more
+    ``scontrol show topology`` call on Slurm, to find the leaf).
 
     `data_dir` is the ``data/`` folder (default: ``<crab_root>/data``); `local_runner` and
     `timed_runner` run the local probe and ``srun``; `this_host` is this machine's name; `user` is
@@ -798,6 +804,8 @@ def gather_node_detail(
     )
     taken_at = _taken_at(now)
     root = Path(data_dir) if data_dir is not None else data_root()
+    scheduler = _slurm_scheduler(runner, timed_runner)
+    documented = _documented_lookup(settings, host, scheduler)
     if settings is not None and settings.scheduler == "local":
         return local_node_detail(
             host,
@@ -810,17 +818,55 @@ def gather_node_detail(
             taken_at,
             CONTRACT_SCHEMA,
             timeout,
+            documented,
         )
     return slurm_node_detail(
         host,
-        _slurm_scheduler(runner, timed_runner),
+        scheduler,
         root,
         topology,
         taken_at,
         CONTRACT_SCHEMA,
         user if user is not None else _login_user(),
         timeout,
+        documented,
     )
+
+
+def _documented_lookup(
+    settings: ExecutionSettings | None, host: str, scheduler: SlurmScheduler
+) -> Documented | None:
+    """A lookup of the documented `topology` of the leaf `host` is under, or None to skip it.
+
+    There is one only when the preset's `fabric_physical` has a kind with a `topology`. The
+    lookup runs only when no probe answered; on Slurm it reads `scontrol show topology` once.
+    """
+    physical = settings.fabric_physical if settings is not None else None
+    if settings is None or physical is None or not any(k.topology for k in physical.kinds):
+        return None
+
+    def lookup() -> dict[str, Any] | None:
+        if settings.scheduler == "local":
+            fabric: Fabric | None = _local_fabric(settings)
+        else:
+            text = scheduler.topology_text()
+            try:
+                facts = parse_slurm_topology(text) if text is not None else None
+            except ValueError:
+                facts = None
+            fabric = fabric_from_facts(facts) if facts is not None and facts.chains else None
+        if fabric is None:
+            return None
+        name = short_name(host)
+        for group in fabric.groups:
+            if group.level != 0 or name not in expand_hostlist(group.hosts):
+                continue
+            index = physical.kind_index(0, group.id, group.hosts)
+            topology = physical.kinds[index].topology if index is not None else None
+            return topology_to_json(topology) if topology is not None else None
+        return None
+
+    return lookup
 
 
 # --------------------------------------------------------------------------- #

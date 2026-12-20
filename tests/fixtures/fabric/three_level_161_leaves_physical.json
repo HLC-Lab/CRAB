@@ -1,0 +1,163 @@
+{
+  "scheduler": "slurm",
+  "fabric_physical": {
+    "source": "Vendor user guide and paper, read 2026-12-20",
+    "kinds": [
+      {
+        "name": "CPU leaf",
+        "level": 0,
+        "groups": "sw[001-090]",
+        "switches": 1,
+        "model": "NVIDIA Quantum-2 QM9790",
+        "node_links": {
+          "count": 1,
+          "gbps": 200,
+          "shared_by": 2,
+          "note": "one card per two-node tray"
+        },
+        "up_links": {
+          "count": 18,
+          "gbps": 400
+        }
+      },
+      {
+        "name": "GPU leaf",
+        "level": 0,
+        "groups": "sw[091-160]",
+        "hosts": "node[6481-7600]",
+        "switches": 1,
+        "model": "NVIDIA Quantum-2 QM9790",
+        "node_links": {
+          "count": 4,
+          "gbps": 200,
+          "note": "one per GPU"
+        },
+        "up_links": {
+          "count": 32,
+          "gbps": 400
+        },
+        "topology": {
+          "gpu_vendor": "nvidia",
+          "numa": {
+            "0": "0-19,80-99",
+            "1": "20-39,100-119",
+            "2": "40-59,120-139",
+            "3": "60-79,140-159"
+          },
+          "gpus": [
+            {
+              "numa": 0,
+              "pci": "0000:1b:00.0"
+            },
+            {
+              "numa": 1,
+              "pci": "0000:2c:00.0"
+            },
+            {
+              "numa": 2,
+              "pci": "0000:9d:00.0"
+            },
+            {
+              "numa": 3,
+              "pci": "0000:ad:00.0"
+            }
+          ],
+          "nics": [
+            {
+              "dev": "mlx5_0:1",
+              "numa": 0,
+              "pci": "0000:18:00.0",
+              "card": "18:00",
+              "rate_mbps": 200000,
+              "link_layer": "InfiniBand",
+              "near_gpu": 0,
+              "dist": "PXB"
+            },
+            {
+              "dev": "mlx5_1:1",
+              "numa": 1,
+              "pci": "0000:29:00.0",
+              "card": "29:00",
+              "rate_mbps": 200000,
+              "link_layer": "InfiniBand",
+              "near_gpu": 1,
+              "dist": "PXB"
+            },
+            {
+              "dev": "mlx5_2:1",
+              "numa": 1,
+              "pci": "0000:49:00.0",
+              "card": "49:00",
+              "rate_mbps": 25000,
+              "link_layer": "Ethernet",
+              "near_gpu": 1,
+              "dist": "NODE"
+            },
+            {
+              "dev": "mlx5_4:1",
+              "numa": 2,
+              "pci": "0000:9a:00.0",
+              "card": "9a:00",
+              "rate_mbps": 200000,
+              "link_layer": "InfiniBand",
+              "near_gpu": 2,
+              "dist": "PXB"
+            },
+            {
+              "dev": "mlx5_5:1",
+              "numa": 3,
+              "pci": "0000:aa:00.0",
+              "card": "aa:00",
+              "rate_mbps": 200000,
+              "link_layer": "InfiniBand",
+              "near_gpu": 3,
+              "dist": "PXB"
+            }
+          ],
+          "source": {
+            "kind": "handwritten",
+            "date": "2026-12-20"
+          },
+          "physical": {
+            "0": "0-19",
+            "1": "20-39",
+            "2": "40-59",
+            "3": "60-79"
+          },
+          "nic_env": "UCX_NET_DEVICES"
+        }
+      },
+      {
+        "name": "CPU island",
+        "level": 1,
+        "groups": "spine[01-03]",
+        "switches": 18,
+        "model": "NVIDIA Quantum-2 QM9790",
+        "up_links": {
+          "count": 360,
+          "gbps": 400
+        },
+        "contention": "3:2"
+      },
+      {
+        "name": "GPU island",
+        "level": 1,
+        "groups": "spine[04-10]",
+        "switches": 8,
+        "model": "NVIDIA Quantum-2 QM9790",
+        "up_links": {
+          "count": 160,
+          "gbps": 400
+        },
+        "contention": "2:1"
+      },
+      {
+        "name": "core",
+        "level": 2,
+        "switches": 45,
+        "switch_groups": 5,
+        "model": "NVIDIA Quantum-2 QM9790"
+      }
+    ]
+  }
+}

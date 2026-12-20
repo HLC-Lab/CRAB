@@ -13,6 +13,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from crab.core.execution.fabric_physical import FabricPhysical, parse_fabric_physical
 from crab.core.execution.hosts import LOCALHOST, Host, parse_hostfile, parse_hosts
 from crab.core.execution.topology import Topology, parse_topology
 from crab.core.execution.topology import to_json as topology_to_json
@@ -39,6 +40,7 @@ ALLOWED_PRESET_KEYS = (
     "fabric_hint",
     "fabric_torus_dims",
     "fabric_counters",
+    "fabric_physical",
 )
 FABRIC_HINTS = ("tree", "dragonfly", "torus")
 DROPPED_KEYS: dict[str, str] = {
@@ -83,6 +85,7 @@ class ExecutionSettings:
     fabric_hint: str | None = None
     fabric_torus_dims: tuple[int, ...] | None = None
     fabric_counters: str | None = None
+    fabric_physical: FabricPhysical | None = None
 
 
 def _read_text(path: str) -> str:
@@ -271,7 +274,7 @@ def from_preset(
     """Validate the execution fields of one preset body and build `ExecutionSettings`.
 
     `description`, `sbatch`, `header`, `notes` and `extends` are allowed and not checked here;
-    `topology` is validated by `parse_topology`.
+    `topology` is validated by `parse_topology` and `fabric_physical` by `parse_fabric_physical`.
     `read_file` reads a hostfile and is the only IO.
 
     Raises:
@@ -330,6 +333,11 @@ def from_preset(
         fabric_counters=(
             _parse_fabric_counters(preset["fabric_counters"], where)
             if "fabric_counters" in preset
+            else None
+        ),
+        fabric_physical=(
+            parse_fabric_physical(preset["fabric_physical"], where)
+            if "fabric_physical" in preset
             else None
         ),
     )
