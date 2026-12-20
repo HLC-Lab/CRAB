@@ -19,6 +19,10 @@ import { groupTitle, layoutHint } from "@/lib/fabricNames";
 const LINE_PX = 14;
 /** Gap between a tile and a name placed outside it on a ring. */
 const RING_LABEL_GAP = 6;
+/** A tile shorter than this has no room for a name: it would run through the frame. */
+const HEADER_MIN_PX = 20;
+/** Distance from a frame's top edge to the middle of its name at the least. */
+const NAME_TOP_PX = 4.5;
 
 /** The one count a tile carries: its idle nodes, or its size when there is no state to count. */
 export function tileCount(p: Pass, group: number): string {
@@ -92,9 +96,9 @@ export function drawGroupLabels(p: Pass): void {
         ctx.textAlign = "left";
         continue;
       }
+      // The name goes where its text fits the tile; no zoom or size threshold decides it.
       const room = g.w * p.k - 12;
-      if (room < 24 || g.h * p.k < 24) continue;
-      if (textWidth(p, id) > room) continue;
+      if (g.h * p.k < HEADER_MIN_PX || textWidth(p, id) > room) continue;
       halo(p, id, sx(p, g.x) + 6, sy(p, g.y) + 12, hot);
       if (g.h * p.k >= 40) {
         // "39 idle" where it fits, else the bare number: every tile keeps its count.
@@ -120,14 +124,24 @@ export function drawGroupLabels(p: Pass): void {
       continue;
     }
     // The header row, left of the switch bar when there is one. A group with no switch has no
-    // header: its name goes just above the frame. Leaf names that would touch it are dropped.
+    // header: its name goes just above the frame. A name too wide for the row beside the bar is
+    // drawn over the bar's row instead, as long as it fits inside the tile and clear of other
+    // names. Leaf names that would touch it are dropped.
     const left = sx(p, g.x) + 6;
-    const room = (g.bar ? sx(p, g.bar.x) : sx(p, g.x + g.w)) - left - 6;
     const id = groupTitle(index, p.sc.groups[i], layoutHint(layout));
-    if (room < 18 || textWidth(p, id) > room) continue;
-    const y = g.bar ? sy(p, g.bar.y) + barPx(p, g.bar, 9) / 2 : sy(p, g.y) - 8;
+    const width = textWidth(p, id);
+    const frameRoom = sx(p, g.x + g.w) - left - 6;
+    if (width > frameRoom) continue;
+    let y = sy(p, g.y) - 8;
+    if (g.bar) {
+      if (g.h * p.k < HEADER_MIN_PX) continue;
+      // Centred on the bar, but never so high that the text pokes through the frame's top edge.
+      y = Math.max(sy(p, g.bar.y) + barPx(p, g.bar, 9) / 2, sy(p, g.y) + NAME_TOP_PX);
+      const overBar = width > sx(p, g.bar.x) - left - 6;
+      if (overBar && touchesLabel(p, left, y - 7, left + width, y + 7)) continue;
+    }
     halo(p, id, left, y, groupSel(p, p.sc.groups[i]) === 2 ? colors.text : colors.text2);
-    p.labels.push(left, y - 7, left + textWidth(p, id), y + 7);
+    p.labels.push(left, y - 7, left + width, y + 7);
   }
 }
 

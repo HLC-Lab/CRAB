@@ -859,3 +859,31 @@ describe("the 50k budget", () => {
     expect(layout.world.w / layout.world.h).toBeLessThan(3);
   });
 });
+
+describe("a top switch over cells of very different sizes", () => {
+  // hidden7k is shaped like a real cluster: three cells of 2160 nodes, seven of 160 nodes and one
+  // login leaf, all under one top switch.
+  const layout = layoutFabric(inputFor(fixture("hidden7k.json"), { hint: "tree" }));
+  const cellRects = layout.groups.filter((g) => g.level === 1 && g.placed);
+
+  it("puts the small cells side by side in one row instead of three to a row", () => {
+    const small = cellRects.slice(3);
+    expect(small).toHaveLength(7);
+    expect(new Set(small.map((g) => g.y.toFixed(3))).size).toBe(1);
+  });
+
+  it("keeps the order and never overlaps two cells", () => {
+    for (let a = 0; a < cellRects.length; a++) {
+      for (let b = a + 1; b < cellRects.length; b++) {
+        expect(overlap(cellRects[a], cellRects[b]), `${a} and ${b}`).toBe(false);
+      }
+    }
+    const ys = cellRects.map((g) => g.y);
+    expect(ys).toEqual([...ys].sort((p, q) => p - q));
+  });
+
+  it("wastes less than a third of the world's area", () => {
+    const used = cellRects.reduce((sum, g) => sum + g.w * g.h, 0);
+    expect(used / (layout.world.w * layout.world.h)).toBeGreaterThan(0.67);
+  });
+});

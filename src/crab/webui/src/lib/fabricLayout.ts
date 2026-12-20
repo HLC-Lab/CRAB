@@ -396,12 +396,47 @@ interface Arrangement {
   h: number;
 }
 
-function arrange(item: Item, cols: number): Arrangement {
+/** Kids wider than this many times the narrowest are "of very different sizes". */
+const MIXED_WIDTH = 1.5;
+const EPS_PACK = 1e-6;
+
+/**
+ * Split the kids into rows. Normally `cols` to a row. When the kids differ a lot in width (three big
+ * cells and seven small ones), a row of `cols` small ones would be far narrower than a row of big
+ * ones and leave a wide hole beside it: the rows are then filled by width, in the same order, up to
+ * the widest row the `cols` split would have made.
+ */
+function splitRows(kids: Item[], cols: number, gap: number, pack: boolean): Item[][] {
+  const rows: Item[][] = [];
+  for (let i = 0; i < kids.length; i += cols) rows.push(kids.slice(i, i + cols));
+  if (!pack || kids.every((k) => k.leaf)) return rows;
+  const widest = kids.reduce((max, k) => Math.max(max, k.w), 0);
+  const narrowest = kids.reduce((min, k) => Math.min(min, k.w), Infinity);
+  if (widest <= MIXED_WIDTH * narrowest) return rows;
+  const limit = rows.reduce(
+    (max, row) => Math.max(max, row.reduce((sum, k) => sum + k.w, 0) + gap * (row.length - 1)),
+    0,
+  );
+  const packed: Item[][] = [];
+  let used = 0;
+  for (const kid of kids) {
+    const last = packed[packed.length - 1];
+    if (last !== undefined && used + gap + kid.w <= limit + EPS_PACK) {
+      last.push(kid);
+      used += gap + kid.w;
+    } else {
+      packed.push([kid]);
+      used = kid.w;
+    }
+  }
+  return packed;
+}
+
+function arrange(item: Item, cols: number, pack = true): Arrangement {
   const kids = item.kids;
   const gap = kids.every((k) => k.leaf) ? GAP_LEAF : GAP_GROUP;
   const pad = item.framed ? PAD : 0;
-  const rows: Item[][] = [];
-  for (let i = 0; i < kids.length; i += cols) rows.push(kids.slice(i, i + cols));
+  const rows = splitRows(kids, cols, gap, pack);
   const rowW = rows.map((row) => row.reduce((sum, k) => sum + k.w, 0) + gap * (row.length - 1));
   const rowH = rows.map((row) => row.reduce((max, k) => Math.max(max, k.h), 0));
   const bodyW = rowW.reduce((max, w) => Math.max(max, w), 0);
@@ -441,7 +476,7 @@ function size(item: Item, target: number): void {
   let best = -1;
   let bestScore = Infinity;
   for (const cols of options) {
-    const a = arrange(item, cols);
+    const a = arrange(item, cols, false);
     const score = Math.abs(Math.log(a.w / a.h / target));
     if (score < bestScore) {
       bestScore = score;
