@@ -362,6 +362,43 @@ tree. With `"torus"` it gives each host a grid position, row-major in host order
 fewer slots than the fabric has hosts are an error. See
 [`crab fabric`](cli.md#declared-layout) for the payload keys.
 
+### Admin link loads
+
+An administrator who can read the switch counters can publish them for the dashboard. The preset
+names the file in one optional key:
+
+| Preset key | Values |
+|------------|--------|
+| `fabric_counters` | The path of the admin file, on the cluster. A leading `~` is expanded. A value that is not a non-empty string is refused when the preset loads. |
+
+```json
+{
+  "scheduler": "slurm",
+  "fabric_counters": "/shared/crab/fabric-counters.json"
+}
+```
+
+[`crab traffic`](cli.md#crab-traffic) reads the file on every call and passes its links on. The file
+is JSON, written by a job the administrators run (CRAB never writes it):
+
+```json
+{
+  "generated_at": "2026-01-01T00:00:00Z",
+  "links": [
+    { "a": "sw0029", "b": "cell001", "load": 0.35, "xmit_wait": 120 },
+    { "a": "cell001", "b": "top", "load": 0.62 }
+  ]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `generated_at` | When the file was written, ISO 8601. A time without a zone is read as UTC. A file older than 10 minutes, or without a usable time, is marked stale (`links_stale`); its links are still passed on. |
+| `links` | The links. Each needs `a` and `b`, non-empty text naming the two ends (a group id of `crab fabric`, or a switch name), and `load`, a number from 0 (idle) to 1 (saturated). `xmit_wait` is optional: the link's congestion counter rate, a number of 0 or more. |
+
+A link that does not meet this is skipped, and one note counts how many. A missing, unreadable,
+oversized (over 8 MiB) or malformed file gives a note and no links: it never fails the command.
+
 ### Repeating a random layout
 
 Without a `seed`, CRAB draws one for each experiment when it sets the experiment up, uses it for

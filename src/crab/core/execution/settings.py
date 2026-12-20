@@ -38,6 +38,7 @@ ALLOWED_PRESET_KEYS = (
     "fabric_levels",
     "fabric_hint",
     "fabric_torus_dims",
+    "fabric_counters",
 )
 FABRIC_HINTS = ("tree", "dragonfly", "torus")
 DROPPED_KEYS: dict[str, str] = {
@@ -81,6 +82,7 @@ class ExecutionSettings:
     fabric_levels: tuple[str, ...] | None = None
     fabric_hint: str | None = None
     fabric_torus_dims: tuple[int, ...] | None = None
+    fabric_counters: str | None = None
 
 
 def _read_text(path: str) -> str:
@@ -239,6 +241,16 @@ def _parse_fabric_torus_dims(value: object, where: str) -> tuple[int, ...]:
     return tuple(value)
 
 
+def _parse_fabric_counters(value: object, where: str) -> str:
+    """A preset's `fabric_counters`: the path of the admin-published per-link load file."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(
+            f"{where}: fabric_counters: must be a non-empty path to the admin counters file, "
+            f"got {value!r}."
+        )
+    return value.strip()
+
+
 def _parse_fabric_layout(
     preset: dict[str, Any], where: str
 ) -> tuple[str | None, tuple[int, ...] | None]:
@@ -315,6 +327,11 @@ def from_preset(
         ),
         fabric_hint=fabric_hint,
         fabric_torus_dims=fabric_torus_dims,
+        fabric_counters=(
+            _parse_fabric_counters(preset["fabric_counters"], where)
+            if "fabric_counters" in preset
+            else None
+        ),
     )
 
 

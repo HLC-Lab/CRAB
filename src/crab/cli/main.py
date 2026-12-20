@@ -23,6 +23,19 @@ def _minutes_arg(value: str) -> float:
     return minutes
 
 
+def _interval_arg(value: str) -> float:
+    """A sampling interval in seconds on the command line: a finite number from 0.1 to 60."""
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = math.nan
+    if not math.isfinite(seconds) or not 0.1 <= seconds <= 60:
+        raise argparse.ArgumentTypeError(
+            f"invalid interval {value!r}: must be a number of seconds from 0.1 to 60"
+        )
+    return seconds
+
+
 def _preset_completer(prefix, parsed_args, **kwargs):
     """Dynamically loads the merged presets for tab-autocompletion."""
     from pathlib import Path
@@ -250,6 +263,64 @@ def handle_jobs(args):
         print(json.dumps(data, separators=(",", ":")))
     else:
         _jobs_human(data)
+    if "error" in data:
+        print(f"crab: {data['error']}", file=sys.stderr)
+        sys.exit(1)
+
+
+_TRAFFIC_TABLE_ROWS = 40
+
+
+def _traffic_human(d):
+    """Print the short table of a `crab traffic` answer: one row per host and NIC."""
+    if "error" in d:
+        return
+    if d.get("available") is False:
+        print(f"traffic unavailable: {d.get('note', 'n/a')}")
+        return
+    if d["measured"]:
+        print(f"measured {len(d['hosts'])} nodes over {d['interval_s']:g} s")
+        print(f"{'host':<16} {'nic':<14} {'out Gb/s':>9} {'in Gb/s':>9} {'wait/s':>10}")
+        rows = [(host, nic) for host, entry in d["hosts"].items() for nic in entry["nics"]]
+        for host, nic in rows[:_TRAFFIC_TABLE_ROWS]:
+            cells = [nic["gbps_out"], nic["gbps_in"], nic["xmit_wait_per_s"]]
+            out, inn, wait = ("-" if value is None else f"{value:g}" for value in cells)
+            print(f"{host:<16} {nic['name']:<14} {out:>9} {inn:>9} {wait:>10}")
+        if len(rows) > _TRAFFIC_TABLE_ROWS:
+            print(f"{len(rows) - _TRAFFIC_TABLE_ROWS} more")
+    else:
+        print("nothing measured")
+    for entry in d["failed"]:
+        print(f"failed: {entry['host'] or 'job ' + entry['job']}: {entry['reason']}")
+    if d["skipped_jobs"]:
+        print(f"{d['skipped_jobs']} more running jobs were not sampled")
+    if d["links_source"]:
+        stale = " (stale)" if d["links_stale"] else ""
+        print(f"admin link loads: {len(d['links'])} links{stale}")
+    for note in d["notes"]:
+        print(f"note: {note}")
+
+
+def handle_traffic(args):
+    import json
+    import socket
+    from pathlib import Path
+
+    from crab.cli import contract
+    from crab.core.execution.nic_counters import take_sample
+    from crab.core.execution.probe_sysfs import DEFAULT_SYSFS
+
+    if args.sample:
+        # Runs ON a compute node (see `crab.core.allocation.traffic`): one JSON line, no logs.
+        host = os.environ.get("SLURMD_NODENAME") or socket.gethostname()
+        sysfs = Path(args.sysfs) if args.sysfs else Path(DEFAULT_SYSFS)
+        print(json.dumps(take_sample(sysfs, host, args.interval), separators=(",", ":")))
+        return
+    data = contract.gather_traffic(preset=args.preset, interval_s=args.interval)
+    if args.json:
+        print(json.dumps(data, separators=(",", ":")))
+    else:
+        _traffic_human(data)
     if "error" in data:
         print(f"crab: {data['error']}", file=sys.stderr)
         sys.exit(1)
@@ -553,6 +624,27 @@ def cli_router():
         help="Show only your own jobs.",
     )
     _add_json_flag(parser_jobs).set_defaults(func=handle_jobs)
+
+    parser_traffic = subparsers.add_parser(
+        "traffic",
+        help=(
+            "Measure the NIC traffic of the nodes of your own running jobs "
+            "(one srun --overlap step per job; submits nothing)"
+        ),
+    )
+    parser_traffic.add_argument(
+        "-p", "--preset", default=None, help="Use this preset (a local preset has no jobs)."
+    ).completer = _preset_completer
+    parser_traffic.add_argument(
+        "--interval",
+        type=_interval_arg,
+        default=2.0,
+        metavar="SECONDS",
+        help="Seconds between the two counter readings (default: 2).",
+    )
+    parser_traffic.add_argument("--sample", action="store_true", help=argparse.SUPPRESS)
+    parser_traffic.add_argument("--sysfs", default=None, help=argparse.SUPPRESS)
+    _add_json_flag(parser_traffic).set_defaults(func=handle_traffic)
 
     parser_status = subparsers.add_parser(
         "status", help="Show the state of local-<n> and Slurm job ids"

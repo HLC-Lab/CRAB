@@ -58,6 +58,12 @@ from crab.core.allocation.topology import (
     facts_from_switch_map,
     parse_slurm_topology,
 )
+from crab.core.allocation.traffic import (
+    DEFAULT_INTERVAL_S,
+    measure_jobs,
+    read_admin_links,
+    traffic_payload,
+)
 from crab.core.execution.scheduler.base import CancelResult, Scheduler
 from crab.core.execution.scheduler.local import LocalScheduler
 from crab.core.execution.scheduler.local_state import route
@@ -769,6 +775,66 @@ def gather_jobs(
     return {
         "schema": CONTRACT_SCHEMA,
         **queue_to_json(queue, current_user, visibility, _taken_at(now)),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# traffic (the NIC counters of the nodes of the user's own running jobs)
+# --------------------------------------------------------------------------- #
+def gather_traffic(
+    runner: CommandRunner | None = None,
+    preset: str | None = None,
+    crab_root: Path | None = None,
+    interval_s: float = DEFAULT_INTERVAL_S,
+    user: str | None = None,
+    now: Callable[[], datetime] | None = None,
+    timed_runner: TimedRunner | None = None,
+) -> dict[str, Any]:
+    """Measured network traffic: the answer of ``crab traffic --json``.
+
+    On Slurm, one ``srun --overlap`` step runs inside each running job of `user` (the login user
+    by default; at most 16 jobs, largest first, never a new job) and reads the NIC counters of
+    every node of the job twice, `interval_s` seconds apart. The answer is ``{"schema",
+    "traffic_version", "generated_at", "interval_s", "measured", "hosts", "links",
+    "links_source", "links_generated_at", "links_stale", "failed", "skipped_jobs", "notes"}``; see
+    `crab.core.allocation.traffic`. A user with no running job gets ``measured: false`` and a
+    note, and no ``srun`` runs. When the preset sets `fabric_counters`, the admin file of
+    per-link loads is read and passed through as `links`.
+
+    A local preset has no jobs to measure: ``available: false`` with a note. A preset that is
+    unknown or does not parse gives ``{"schema", "error"}``. `runner` runs ``squeue``,
+    `timed_runner` runs ``srun``.
+    """
+    settings: ExecutionSettings | None = None
+    if preset is not None:
+        try:
+            settings = _preset_settings(preset, Path(crab_root) if crab_root else _CRAB_ROOT)
+        except (KeyError, ValueError, OSError) as exc:
+            return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
+        if settings.scheduler == "local":
+            return _fabric_unavailable("local cluster: no job network traffic is measured")
+    current_user = user if user is not None else _login_user()
+    if not current_user:
+        return _fabric_unavailable("cannot determine the login name")
+    moment = now() if now is not None else datetime.now(timezone.utc)
+    admin = (
+        read_admin_links(settings.fabric_counters, moment)
+        if settings is not None and settings.fabric_counters is not None
+        else None
+    )
+    scheduler = _slurm_scheduler(runner, timed_runner)
+    running = scheduler.own_running_jobs(current_user)
+    notes: list[str] = []
+    measurement = None
+    if running is None:
+        notes.append("No measurement: squeue is unavailable or failed.")
+    elif not running:
+        notes.append("No measurement: no running job of yours.")
+    else:
+        measurement = measure_jobs(scheduler, running, interval_s)
+    return {
+        "schema": CONTRACT_SCHEMA,
+        **traffic_payload(_taken_at(lambda: moment), interval_s, measurement, admin, notes),
     }
 
 

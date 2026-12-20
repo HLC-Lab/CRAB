@@ -456,6 +456,89 @@ crab jobs
 crab jobs -p PRESET --mine --json
 ```
 
+## `crab traffic`
+
+Measures how much network traffic your own running jobs send, and passes on the per-link loads an
+administrator publishes. It submits no job.
+
+```bash
+crab traffic [-p PRESET] [--interval SECONDS] [--json]
+```
+
+| Flag | Meaning | Default |
+|------|---------|---------|
+| `-p`, `--preset` | Use this preset. A local preset has no jobs: the answer is `available: false`, and no command runs. A Slurm preset that sets [`fabric_counters`](configuration.md#admin-link-loads) also reads the admin file it names. | none: ask Slurm |
+| `--interval` | Seconds between the two counter readings, from 0.1 to 60. A longer interval smooths bursts. | 2 |
+| `--json` | Print compact JSON on one line instead of a table. | off |
+
+A normal user cannot read switch counters. What you can read are the counters of the network cards
+(NICs) of nodes you already hold, and that is what this command does:
+
+1. `squeue -h -t R,PD -o ... -u YOU` lists your jobs. Only jobs in the state `RUNNING` are used; with
+   none, the answer is `measured: false` with the note `No measurement: no running job of yours.`
+   and no `srun` runs.
+2. For each of up to 16 jobs (the largest first; `skipped_jobs` counts the rest), CRAB runs
+   `srun --overlap --jobid JOB --ntasks-per-node=1 -N NODES python -m crab traffic --sample
+   --interval SECONDS`. `--overlap` shares the job's resources, so the step starts at once and takes
+   none from the job. Four steps run at a time. Each step has a limit of `SECONDS + 30` seconds, so
+   the whole call takes at most `ceil(jobs / 4) * (SECONDS + 30)` seconds.
+3. On every node the step reads the NIC counters, sleeps `SECONDS`, reads them again and prints one
+   JSON line. CRAB turns each pair of readings into rates.
+
+A node that two of your jobs share is reported once, for the larger job. A step that fails (a
+timeout, a non-zero exit, no `srun`) puts the nodes that gave nothing under `failed` with the reason
+and keeps the nodes that answered.
+
+What is read, from files every user can read:
+
+| NIC | Counters | Notes |
+|-----|----------|-------|
+| InfiniBand and RoCE ports (`kind` `"infiniband"`) | `/sys/class/infiniband/<dev>/ports/<p>/counters/`: `port_xmit_data`, `port_rcv_data` and `port_xmit_wait` | Named `<dev>:<p>`, such as `mlx5_0:1`. The data counters count 4-byte words; CRAB multiplies by 4. `link_layer` says `"InfiniBand"` or `"Ethernet"` (RoCE). |
+| Ethernet interfaces (`kind` `"ethernet"`) | `/sys/class/net/<if>/statistics/`: `tx_bytes` and `rx_bytes` | Loopback, virtual devices (no `device` link) and IPoIB interfaces (their traffic is in the port counters) are skipped. There is no `port_xmit_wait`: `xmit_wait_per_s` is `null`. |
+| Slingshot (`kind` `"cxi"`) | none | `/sys/class/cxi/<dev>` is listed so you see the NIC, but no counter is read: the file format is not verified on a real system. The note says so. |
+
+`port_xmit_wait` counts clock ticks in which the port had data to send but no credit to send it:
+the back-pressure of a congested link. A rate well over zero on a busy port is a sign of
+congestion; the number has no fixed unit across hardware, so compare ports of one cluster.
+
+A rate is `null` instead of a guess when it cannot be worked out: a counter that went backwards
+between the two readings (a wrap or a reset), a 32-bit legacy counter stopped at its maximum
+(4294967295), or a NIC that has no such counter. A note says which.
+
+Without `--json` the answer is a table (host, NIC, Gb/s out and in, `port_xmit_wait` per second; at
+most 40 rows), then the failures, how many running jobs were not sampled, whether the admin file was
+read, and the notes.
+
+The JSON has these keys, always all of them:
+
+| Key | Meaning |
+|-----|---------|
+| `schema` | The contract schema, as everywhere. |
+| `traffic_version` | Version of this payload, `1`. |
+| `generated_at` | When the answer was made (UTC, such as `2026-01-01T00:00:00Z`). |
+| `interval_s` | The seconds between the readings. |
+| `measured` | `true` when at least one node gave its counters. |
+| `hosts` | One entry per node that answered: `{"nics": [...], "job": "<id>"}`. A NIC has `name`, `kind`, `gbps_out`, `gbps_in` (gigabits per second), `xmit_wait_per_s` and `link_layer`. |
+| `links` | The links of the admin file, as `{"a", "b", "load", "xmit_wait"}`, else an empty list. |
+| `links_source` | `"admin-file"` when the file was read and understood, else `null`. |
+| `links_generated_at` | The file's own `generated_at`, else `null`. |
+| `links_stale` | `true` when the file is older than 10 minutes or its age is unknown. The links are still passed on. |
+| `failed` | `{"host", "job", "reason"}` for each node that gave no counters; `host` is `null` when a job's node list could not be read. |
+| `skipped_jobs` | How many running jobs beyond the first 16 were not sampled. |
+| `notes` | Plain-text remarks: no running job, a NIC problem (naming the first five NICs it hit), an unreadable or stale admin file. |
+
+A preset that does not exist or does not parse is an error: exit 1, and `--json` gives
+`{"schema": 2, "error": "..."}`. When `squeue` or the login name is unavailable the note says so; a
+local preset gives `{"schema": 2, "available": false, "note": "..."}`.
+
+```bash
+crab traffic
+crab traffic -p PRESET --interval 5 --json
+```
+
+`crab traffic --sample` is internal: it is what each node runs, and prints one JSON line with the
+node's name and both readings.
+
 ## `crab status`
 
 Shows the state of jobs by id.

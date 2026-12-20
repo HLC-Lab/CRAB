@@ -13,7 +13,7 @@ from typing import Any
 
 from crab.core.allocation.hostlist import expand_hostlist
 from crab.core.allocation.node_detail import NodeJob
-from crab.core.allocation.queue import SQUEUE_FORMAT
+from crab.core.allocation.queue import SQUEUE_FORMAT, QueueJob, parse_squeue
 from crab.core.execution.scheduler.base import CancelResult, JobStatus, worker_command
 from crab.log import CrabLogger
 
@@ -573,6 +573,53 @@ class SlurmScheduler:
                 position += 1
         ranked.sort()
         return [(host, state) for _, _, host, state in ranked]
+
+    # ------------------------------------------------------------------ #
+    # traffic sampling (`crab traffic`): the user's own running jobs
+    # ------------------------------------------------------------------ #
+    def own_running_jobs(self, user: str) -> list[QueueJob] | None:
+        """The running jobs of `user`, largest first, or None when `squeue` fails.
+
+        The command is the queue call with ``-u USER`` (see `queue_text`); a job that is pending,
+        still starting or completing, or that belongs to another user, is left out. No job gives
+        an empty list.
+        """
+        text = self.queue_text(user)
+        if text is None:
+            return None
+        return [
+            job
+            for job in parse_squeue(text, user).running
+            if job.mine and job.slurm_state == "RUNNING"
+        ]
+
+    def sample_via_job(self, job: str, nodes: int, argv: list[str], timeout: float) -> str:
+        """Run `argv` once on every node of the user's running job, and return its stdout.
+
+        The command is ``srun --overlap --jobid JOB --ntasks-per-node=1 -N NODES <argv>``: one
+        task per node that shares the job's resources, so it starts at once and takes none from
+        the job. It submits nothing.
+
+        Raises:
+            subprocess.TimeoutExpired: it did not finish in `timeout` seconds.
+            subprocess.CalledProcessError: it exited non-zero (its `stdout` holds what some nodes printed).
+            OSError: `srun` is missing.
+        """
+        command = [
+            "srun",
+            "--overlap",
+            "--jobid",
+            job,
+            "--ntasks-per-node=1",
+            "-N",
+            str(nodes),
+            *argv,
+        ]
+        return self._run_timed(command, timeout)
+
+    # ------------------------------------------------------------------ #
+    # end of traffic sampling
+    # ------------------------------------------------------------------ #
 
 
 def _end_time(raw: str) -> float:
