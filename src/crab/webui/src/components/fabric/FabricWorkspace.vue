@@ -60,6 +60,7 @@ import {
 import type { CableLoad, Overlay } from "@/lib/fabricDraw";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
+import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import {
   jobAtNode,
@@ -212,6 +213,13 @@ const redoLabel = computed(() => {
 function setMode(next: FabricMode) {
   emit("update:mode", next);
   if (next !== "state" && isWide()) panelOpen.value = true;
+}
+
+// The groups the map is zoomed into, for the header's path; a crumb zooms back out to its group.
+const zoomed = ref<ZoomCrumb[]>([]);
+function zoomTo(group: number | null) {
+  if (group === null) map.value?.fit();
+  else map.value?.zoomToGroup(group);
 }
 
 function retry() {
@@ -554,8 +562,10 @@ watch(name, (next) => {
       :loading="store.status === 'loading'"
       :has-fabric="hasFabric"
       @update:mode="setMode"
+      :path="zoomed"
       @toggle-panel="panelOpen = !panelOpen"
       @refresh="retry"
+      @zoom-to="zoomTo"
     />
 
     <p v-if="store.status === 'loading' && !store.index" class="fv-message" role="status">
@@ -617,6 +627,7 @@ watch(name, (next) => {
             @select="changed"
             @hover="onMapHover"
             @open-node="openNode"
+            @zoom-path="zoomed = $event"
           />
           <p v-if="trafficOn" class="fv-source" data-testid="traffic-source-tag">
             <span>source</span> {{ SOURCE_TAG[source] }}

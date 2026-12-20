@@ -13,7 +13,14 @@ import ModalDialog from "@/components/ModalDialog.vue";
 import FabricWorkspace from "@/components/fabric/FabricWorkspace.vue";
 import type { FabricMode } from "@/lib/fabricFacets";
 import { availableForms, type Form } from "@/lib/layoutFromSelection";
-import { createPreviewRunner, levelNames, previewLine, type PreviewState } from "@/lib/layoutPicks";
+import {
+  createPreviewRunner,
+  formLabel,
+  hasNoSwitches,
+  levelNames,
+  previewLine,
+  type PreviewState,
+} from "@/lib/layoutPicks";
 import { useAuthorStore } from "@/stores/author";
 import { useFabricStore } from "@/stores/fabric";
 import type { CrabConfig } from "@/api/types";
@@ -87,15 +94,11 @@ const form = computed<Form | null>(() =>
 const names = computed(() =>
   fabric.index === null ? null : levelNames(fabric.index, fabric.answer?.fabric?.layout_hint),
 );
-const FORM_LABELS: Record<Form, () => string> = {
-  leaf: () => {
-    const leaf = names.value?.leaf ?? "leaf";
-    return `On one ${leaf === "leaf" ? "leaf switch" : leaf}`;
-  },
-  within: () => `Within one ${names.value?.unit ?? "group"}`,
-  pin: () => "These exact hosts",
-  count: () => "Count only (placement is dropped)",
-};
+function labelOf(form: Form): string {
+  return fabric.index === null
+    ? ""
+    : formLabel(form, fabric.index, fabric.answer?.fabric?.layout_hint);
+}
 
 // The preview: the draft with this pick applied, checked by `crab validate` on the cluster.
 const candidate = computed<{ config: CrabConfig | null; error: string }>(() => {
@@ -155,6 +158,7 @@ const line = computed(
       leafName: names.value?.leaf ?? "leaf",
       unitName: names.value?.unit ?? null,
       cellIds: cellIds.value,
+      noSwitches: fabric.index !== null && hasNoSwitches(fabric.index),
     }),
 );
 const lineIsError = computed(() => Boolean(props.applyError || candidate.value.error));
@@ -203,7 +207,7 @@ function apply() {
               :checked="form === f"
               @change="chosen = f"
             />
-            <span>{{ FORM_LABELS[f]() }}</span>
+            <span>{{ labelOf(f) }}</span>
             <span v-if="f === 'pin' && form === 'pin'" class="npd-tie"
               >This config then only runs on {{ remote }}.</span
             >

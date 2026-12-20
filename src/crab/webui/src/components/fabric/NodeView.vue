@@ -4,7 +4,7 @@
 // it loads its own data through the node detail store and draws it from the pure model in
 // `lib/nodeLayout`. What the payload does not know is said as missing, with its reason, and is
 // not drawn as if known; every part names its source (slurm, preset, probe-live, probe-cache...).
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, onUpdated, ref, watch } from "vue";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import { groupTitle } from "@/lib/fabricNames";
@@ -55,6 +55,24 @@ function ensure() {
 }
 onMounted(ensure);
 watch(() => [props.remote, props.host], ensure);
+
+// A diagram wider than the sheet scrolls sideways: `more` is true while there is more to the right.
+const body = ref<HTMLElement | null>(null);
+const more = ref(false);
+function measureMore() {
+  const el = body.value;
+  more.value = el !== null && el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+}
+let resizer: ResizeObserver | null = null;
+onMounted(() => {
+  measureMore();
+  if (body.value === null || typeof ResizeObserver === "undefined") return;
+  resizer = new ResizeObserver(measureMore);
+  resizer.observe(body.value);
+});
+// The content changes under the body (loading, then the diagram, then the matrix).
+onUpdated(measureMore);
+onBeforeUnmount(() => resizer?.disconnect());
 
 const hovered = ref<string | null>(props.initialHover ?? null);
 const showMatrix = ref(props.initialMatrix ?? false);
@@ -352,7 +370,7 @@ const KEY_LABEL: Record<string, string> = {
       Could not refresh: {{ entry.error }}. Showing the last answer.
     </p>
 
-    <div class="nv-body">
+    <div ref="body" class="nv-body" :class="{ more }" @scroll="measureMore">
       <p
         v-if="entry.status === 'idle' || entry.status === 'loading'"
         class="nv-state-msg"
@@ -756,12 +774,12 @@ const KEY_LABEL: Record<string, string> = {
   display: block;
   width: 100%;
   height: auto;
+  /* The diagram is 1000 units wide and its text 12: at 840 px the text is 10 px, no smaller. A
+     narrower sheet scrolls sideways, and `.more` fades the right edge to say so. */
+  min-width: 840px;
 }
-/* A phone shows the diagram no smaller than about 72 %, and the body scrolls sideways for the rest. */
-@media (max-width: 36rem) {
-  .nv-svg {
-    min-width: 720px;
-  }
+.nv-body.more {
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
 }
 .nv-svg text {
   font-family: var(--mono);

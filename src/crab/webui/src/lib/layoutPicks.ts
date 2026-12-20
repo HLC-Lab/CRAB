@@ -296,6 +296,8 @@ export interface PreviewContext {
    * Without it every switch above counts.
    */
   cellIds?: ReadonlySet<string> | null;
+  /** The fabric has no switches (see `hasNoSwitches`): the one group that holds every node is not counted. */
+  noSwitches?: boolean;
 }
 
 /** The names the fabric gives its levels, with plain fallbacks. */
@@ -306,6 +308,28 @@ export function levelNames(
   const leaf = leafNoun(index);
   const unit = index.levels.length >= 3 ? unitNoun(index, hint) : null;
   return { leaf, unit };
+}
+
+/** A fabric with a single group (a torus, a flat lab) has no switches to choose between. */
+export function hasNoSwitches(index: FabricIndex): boolean {
+  return index.groups.length <= 1;
+}
+
+/** What the node picker calls one way of keeping a choice, in the fabric's own words. */
+export function formLabel(form: Form, index: FabricIndex, hint?: string | null): string {
+  switch (form) {
+    case "leaf": {
+      if (hasNoSwitches(index)) return hint === "torus" ? "On the torus" : "On this machine";
+      const leaf = leafNoun(index);
+      return `On one ${leaf === "leaf" ? "leaf switch" : leaf}`;
+    }
+    case "within":
+      return `Within one ${levelNames(index, hint).unit ?? "group"}`;
+    case "pin":
+      return "These exact hosts";
+    case "count":
+      return "Count only (placement is dropped)";
+  }
 }
 
 function counted(n: number, name: string): string {
@@ -320,7 +344,7 @@ function clockOf(iso: string): string {
 
 function wouldRun(group: LayoutPickGroup, pick: LayoutPick, ctx: PreviewContext): string {
   let text = `Would run on ${counted(group.count, "node")}`;
-  const leaves = group.leaves ?? [];
+  const leaves = ctx.noSwitches === true ? [] : (group.leaves ?? []);
   const cellIds = ctx.cellIds ?? null;
   const above = (group.above ?? []).filter((id) => cellIds === null || cellIds.has(id));
   if (leaves.length > 0) text += `, ${counted(leaves.length, ctx.leafName)}`;

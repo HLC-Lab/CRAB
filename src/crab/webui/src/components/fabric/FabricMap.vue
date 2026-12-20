@@ -25,6 +25,8 @@ import {
 } from "@/lib/fabricMapController";
 import { describeTarget, mapSummary, type CardRow } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
+import { layoutHint } from "@/lib/fabricNames";
+import { zoomPath, type ZoomCrumb } from "@/lib/fabricZoomPath";
 import { buildHighlight } from "@/lib/jobOverlay";
 import type { NodeSelection } from "@/lib/selection";
 import type { TrafficSource } from "@/lib/trafficMeasured";
@@ -57,6 +59,8 @@ const emit = defineEmits<{
   select: [change: SelectionChange];
   hover: [target: HoverTarget | null];
   "open-node": [index: number];
+  /** The groups the view is zoomed into, outermost first; empty in the fit view. */
+  "zoom-path": [path: ZoomCrumb[]];
 }>();
 
 const root = ref<HTMLElement | null>(null);
@@ -112,12 +116,32 @@ const painter = new MapCanvas({
       cableLoad: props.cableLoad ?? null,
       box: ctl.box,
     });
+    reportPath(ctl);
   },
   resized: (w, h) => (size.value = { w, h }),
   lodChanged: (next) => (lod.value = next),
 });
 
+/** Tell the page which groups the view is zoomed into, when that changes (it names them in its header). */
+let pathKey = "";
+function reportPath(ctl: FabricMapController) {
+  const path = zoomPath(
+    props.input.index,
+    layout.value,
+    layoutHint(layout.value),
+    ctl.view,
+    ctl.width,
+    ctl.height,
+  );
+  const key = path.map((c) => c.group).join(",");
+  if (key === pathKey) return;
+  pathKey = key;
+  emit("zoom-path", path);
+}
+
 function build() {
+  pathKey = "";
+  emit("zoom-path", []);
   controller = new FabricMapController(
     layout.value,
     props.input.index,

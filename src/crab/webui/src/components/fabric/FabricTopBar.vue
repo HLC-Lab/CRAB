@@ -6,6 +6,7 @@
 // which modes and whether the panel apply to this fabric.
 import { RouterLink } from "vue-router";
 import { FABRIC_MODES, type FabricMode } from "@/lib/fabricFacets";
+import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 
 withDefaults(
   defineProps<{
@@ -24,10 +25,14 @@ withDefaults(
     modes?: FabricMode[];
     /** Whether the side panel has anything to show in this mode (a flat fabric has no groups). */
     panelAvailable?: boolean;
+    /** The groups the map is zoomed into, outermost first; empty in the fit view. */
+    path?: ZoomCrumb[];
   }>(),
-  { modes: () => [...FABRIC_MODES], panelAvailable: true },
+  { modes: () => [...FABRIC_MODES], panelAvailable: true, path: () => [] },
 );
 const emit = defineEmits<{
+  /** Zoom the map back out to a group of the path; null is the whole map. */
+  "zoom-to": [group: number | null];
   "update:mode": [mode: FabricMode];
   "toggle-panel": [];
   refresh: [];
@@ -45,10 +50,45 @@ const PANEL_TITLES: Record<FabricMode, string> = {
 <template>
   <header class="fv-top">
     <RouterLink to="/remotes" class="fv-back" title="Back to the remotes">Remotes</RouterLink>
-    <h1 class="fv-title">
+    <h1 class="fv-title" :class="{ zoomed: path.length > 0 }">
       <span class="fv-fabric">Fabric</span>
       <span class="fv-sep" aria-hidden="true">/</span>
-      <span class="fv-remote">{{ remote }}</span>
+      <!-- Zoomed into a group the remote and the groups above it are buttons that zoom back out. -->
+      <button
+        v-if="path.length > 0"
+        type="button"
+        class="fv-crumb fv-far"
+        title="Zoom out to the whole map"
+        @click="emit('zoom-to', null)"
+      >
+        {{ remote }}
+      </button>
+      <span v-else class="fv-remote">{{ remote }}</span>
+      <template v-for="(crumb, i) in path" :key="crumb.group">
+        <span class="fv-sep" aria-hidden="true">/</span>
+        <span v-if="i === path.length - 1" class="fv-here" aria-current="location">
+          {{ crumb.label }}
+        </span>
+        <button
+          v-else
+          type="button"
+          class="fv-crumb fv-far"
+          :title="`Zoom out to ${crumb.label}`"
+          @click="emit('zoom-to', crumb.group)"
+        >
+          {{ crumb.label }}
+        </button>
+      </template>
+      <!-- On a phone only the last crumb is shown, with a way back out one level. -->
+      <button
+        v-if="path.length > 0"
+        type="button"
+        class="fv-up"
+        aria-label="Zoom out one level"
+        @click="emit('zoom-to', path.length > 1 ? path[path.length - 2].group : null)"
+      >
+        &larr;
+      </button>
     </h1>
     <p v-if="summary" class="fv-summary" data-testid="fabric-summary">{{ summary }}</p>
     <!-- A saved switch tree is the normal case (it rarely changes): the live state's time is what
@@ -132,6 +172,31 @@ const PANEL_TITLES: Record<FabricMode, string> = {
   font: var(--t-md) var(--mono);
   color: var(--text2);
 }
+.fv-crumb {
+  padding: 0;
+  font: var(--t-md) var(--mono);
+  color: var(--text2);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.fv-crumb:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.fv-here {
+  font: var(--t-md) var(--mono);
+  color: var(--text);
+}
+.fv-up {
+  display: none;
+  padding: 0;
+  font: var(--t-md) var(--mono);
+  color: var(--text2);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
 .fv-summary,
 .fv-time {
   margin: 0;
@@ -196,6 +261,18 @@ const PANEL_TITLES: Record<FabricMode, string> = {
 @media (max-width: 36rem) {
   .fv-top {
     padding: 8px 10px;
+  }
+  /* Zoomed in, the title is the last crumb and a way back out; the rest of the path would wrap. */
+  .fv-title.zoomed .fv-far,
+  .fv-title.zoomed .fv-fabric {
+    display: none;
+  }
+  .fv-title.zoomed .fv-up {
+    display: inline;
+    order: -1;
+  }
+  .fv-title.zoomed .fv-sep {
+    display: none;
   }
   .fv-right {
     flex-wrap: wrap;
