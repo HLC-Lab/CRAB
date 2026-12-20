@@ -6,7 +6,6 @@
 
 import type { Overlay } from "@/lib/fabricDrawColors";
 import { NODE_SIZE } from "@/lib/fabricLayout";
-import { drawLeafBands } from "@/lib/fabricDrawGroups";
 import { roundedPath, sx, sy, type Pass } from "@/lib/fabricDrawCore";
 
 /** A node mark at least this wide (in pixels) gets its own job colour. */
@@ -48,24 +47,16 @@ function leafPx(p: Pass, g: number): Px | null {
   };
 }
 
-/** Leaves at cell level: the state fractions faded, the jobs on top. */
+/**
+ * Leaves at cell level: the jobs as bands. The state of each node stays visible as its own small
+ * square (`drawNodes`), so drained and down nodes still show.
+ */
 export function drawJobBands(p: Pass): void {
   const overlay = jobsOf(p);
   if (overlay === null) return;
   const { ctx } = p;
   const { layout, colors } = p.f;
   const light = overlay.highlight ?? null;
-  // The state mix stays as a pale base, so drained and down nodes still show.
-  ctx.globalAlpha = 0.4;
-  if (p.f.states !== null) {
-    drawLeafBands(p);
-  } else {
-    ctx.fillStyle = colors.states[colors.states.length - 1];
-    for (let i = 0; i < p.leafCount; i++) {
-      const r = leafPx(p, p.sc.leaves[i]);
-      if (r !== null) ctx.fillRect(r.x, r.y, r.w, r.h);
-    }
-  }
   for (let i = 0; i < p.leafCount; i++) {
     const g = p.sc.leaves[i];
     const r = leafPx(p, g);

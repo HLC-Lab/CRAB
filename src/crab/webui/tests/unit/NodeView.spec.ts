@@ -131,9 +131,10 @@ describe("the node view, rendered on the server", () => {
   it("names the leaf each NIC port plugs into when it gets the fabric index", async () => {
     const index = buildFabricIndex(CELLS);
     const host = index.hosts[0];
-    const leaf = index.groups[index.leafOf[0]].id;
     const html = await render({ answer: { ...LIVE, host } }, { index }, host);
-    expect(html.match(new RegExp(`→ leaf ${leaf.replace(".", "\\.")}`, "g"))).toHaveLength(4);
+    // The display name of the leaf ("leaf 1.1"), once, never the raw switch id.
+    expect(html.match(/→ leaf 1\.1/g)).toHaveLength(1);
+    expect(html).not.toContain("→ sw0001");
     const bare = await render({ answer: LIVE });
     expect(bare).not.toContain("→ leaf");
   });

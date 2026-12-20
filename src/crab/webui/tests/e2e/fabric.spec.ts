@@ -187,7 +187,15 @@ test("a flat cluster without node state still opens", async ({ page }) => {
   await serve(page, "lab4");
   await page.goto("/remotes/lab/fabric");
   await expect(page.getByTestId("fabric-summary")).toHaveText("4 nodes");
-  await expect(page.getByText("No live node state").first()).toBeVisible();
+  // One banner says there is no node state; the key does not repeat it.
+  await expect(page.locator(".fv-notice")).toBeVisible();
+  await expect(page.getByText("No live node state")).toHaveCount(0);
+  // One group, a local scheduler: no Groups button and no side panel, and no Jobs or Traffic.
+  await expect(page.getByRole("button", { name: "Groups" })).toHaveCount(0);
+  await expect(page.locator("#fabric-panel")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Map mode" })).toHaveCount(0);
+  // The empty result bar is short; the how-to is in its tooltip.
+  await expect(page.getByTestId("fabric-result")).toHaveText("Nothing selected");
   await shot(page, "fabric-lab4");
 });
 
@@ -374,11 +382,13 @@ test("a site that hides node details opens its map with one note, and unknown is
   await expect(page.getByTestId("fabric-summary")).toHaveText(
     "7,612 nodes · 11 cells · 161 leaves",
   );
-  // One notice line: what the site hides, then what is known; never repeated elsewhere.
+  // One notice line, one sentence; the parser's own notes never reach the page.
   const notice = page.locator(".fv-notice");
   await expect(notice).toHaveCount(1);
-  await expect(notice).toContainText("This cluster hides node details from users");
-  await expect(notice).toContainText("Only the nodes of your own jobs have a state");
+  await expect(notice).toHaveText(
+    "This cluster hides node details: the map shows the switch tree, and only your jobs' nodes have a state.",
+  );
+  await expect(page.getByText("Partitions, GPUs and node states are unknown")).toHaveCount(0);
   await expect(page.getByText("hides node details")).toHaveCount(1);
   // Your own jobs' nodes are allocated, all the others unknown; nothing is idle.
   await expect(

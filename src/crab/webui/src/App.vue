@@ -114,19 +114,27 @@ onMounted(() => app.checkHealth());
 }
 @media (max-width: 36rem) {
   .topbar {
-    gap: 0.6rem;
-    padding: 0 0.6rem;
+    gap: 0.4rem;
+    padding: 0 0.5rem;
   }
   .brand,
   .theme {
     flex-shrink: 0;
   }
+  /* The links scroll sideways when they do not fit; the scrollbar itself stays out of sight. */
   .nav {
+    gap: 0;
     min-width: 0;
     overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav::-webkit-scrollbar {
+    display: none;
   }
   .navlink {
-    padding: 0.35rem 0.45rem;
+    flex-shrink: 0;
+    padding: 0.35rem 0.3rem;
+    font-size: 0.8rem;
     white-space: nowrap;
   }
 }

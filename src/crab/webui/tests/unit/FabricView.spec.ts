@@ -59,6 +59,8 @@ const hiddenSite = {
   },
   state: fixture<FabricStateAnswer>("hidden7k.state.json"),
 };
+// The one sentence of the banner, and the two longer notes the answers carry (never shown).
+const HIDDEN_NOTICE = "This cluster hides node details: the map shows the switch tree";
 const FABRIC_NOTE = "This cluster hides node details from users";
 const STATE_NOTE = "Only the nodes of your own jobs have a state";
 
@@ -207,8 +209,13 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     // The facets, the hostlist box with a real placeholder, and an empty result bar.
     expect(html).toContain("Partition");
     expect(html).toContain("Idle now");
-    expect(html).toContain('placeholder="node[0001-0003]"');
+    expect(html).toContain('placeholder="e.g. node[0001-0003]"');
     expect(html).toContain("Nothing selected");
+    // The how-to is a tooltip and a description, not a line on screen.
+    expect(html).not.toContain("Nothing selected. Click");
+    expect(html).toContain('aria-describedby="rb-how"');
+    // The panel button is named for what the panel shows.
+    expect(html).toMatch(/aria-controls="fabric-panel"[^>]*>\s*Groups\s*</);
     // The map's canvas is named by its summary, and the key counts the states.
     expect(html).toContain('aria-label="23 cells, 396 leaves, 4248 nodes, 1538 idle"');
     expect(html).toContain("1,538");
@@ -237,7 +244,12 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(html).toContain(">4 nodes<");
     expect(html).not.toContain("leaves");
     expect(html).not.toContain("Idle now");
-    expect(html).toContain("No live node state");
+    // The page's notice says it, once: the map's key keeps quiet about it.
+    expect(html.split("A local preset has no node state.").length - 1).toBe(1);
+    expect(html).not.toContain("No live node state");
+    // One group only: no Groups button and no side panel.
+    expect(html).not.toContain('aria-controls="fabric-panel"');
+    expect(html).not.toContain('id="fabric-panel"');
   });
 
   it("a site that hides node details says so once, and unknown is not idle", async () => {
@@ -246,10 +258,11 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(store.statePartial).toBe(true);
     const { html } = await page(FabricView, "/remotes/lab/fabric", pinia);
     expect(html).toContain("7,612 nodes");
-    // One notice line: the fabric's note and the state's note, each once, nowhere else.
-    expect(html.split(FABRIC_NOTE).length - 1).toBe(1);
-    expect(html.split(STATE_NOTE).length - 1).toBe(1);
+    // One notice line, one sentence. The parser's and the state's own notes never reach the page.
+    expect(html.split(HIDDEN_NOTICE).length - 1).toBe(1);
     expect(html.split('class="fv-notice"').length - 1).toBe(1);
+    expect(html).not.toContain(FABRIC_NOTE);
+    expect(html).not.toContain(STATE_NOTE);
     // The facets have nothing to filter and "Idle now" has no idle node to find.
     expect(html).not.toContain("Idle now");
     expect(html).not.toContain("fx-group");
@@ -261,7 +274,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(html).toContain("allocated");
     // The key lists every state but shows only those with nodes: idle is there, hidden, at zero.
     expect(html).toMatch(
-      /<div class="fk-state" style="display:none;"[^>]*><i class="fk-sw" style="background:var\(--fab-idle\);"/,
+      /<span class="fk-state" style="display:none;"[^>]*><i class="fk-sw" style="background:var\(--fab-idle\);"/,
     );
     expect(html).toMatch(/aria-label="[^"]*7612 nodes, 7610 unknown"/);
     expect(html).not.toMatch(/\b0 idle\b/);

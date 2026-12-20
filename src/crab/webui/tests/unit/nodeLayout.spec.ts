@@ -54,7 +54,7 @@ describe("parseCpuList", () => {
 });
 
 describe("the 4-GPU node with a live probe", () => {
-  const model = buildNodeModel(LIVE, { leaf: "7.4" });
+  const model = buildNodeModel(LIVE, { leaf: "leaf 7.4" });
   const layout = layoutNode(model);
 
   it("has 4 GPUs with name and memory, 2 NUMA domains of 16 cores, 2 sockets", () => {
@@ -100,9 +100,14 @@ describe("the 4-GPU node with a live probe", () => {
     }
   });
 
-  it("puts one leaf stub per port, labelled with the leaf the fabric index gave", () => {
+  it("puts one leaf stub per port and names the leaf once, on the first stub", () => {
     expect(layout.stubs).toHaveLength(4);
-    expect(layout.stubs.every((s) => s.label === "→ leaf 7.4")).toBe(true);
+    expect(layout.stubs.map((s) => s.label)).toEqual(["→ leaf 7.4", "", "", ""]);
+  });
+
+  it("is drawn at the width of the drawer, so the text is not scaled down", () => {
+    expect(layout.width).toBe(1000);
+    expect(layout.chassis.x + layout.chassis.w).toBeLessThanOrEqual(1000);
   });
 
   it("without a fabric index the stubs carry no leaf name", () => {
@@ -160,7 +165,7 @@ describe("the CPU-only node with no probe", () => {
 });
 
 describe("hover relations", () => {
-  const layout = layoutNode(buildNodeModel(LIVE, { leaf: "7.4" }));
+  const layout = layoutNode(buildNodeModel(LIVE, { leaf: "leaf 7.4" }));
 
   it("GPU0 lights its NUMA domain, its NIC and its NVLinks, not the other group", () => {
     const rel = relatedParts(layout, "gpu0");
@@ -214,7 +219,7 @@ describe("nodes with only part of a probe", () => {
       profile: { ...SWITCH.profile!, gpus: 0, gres: "(null)", gpu_type: null },
       probe: { ...probe, gpus: [], gpu_info: [], gpu_links: null },
     } as NodeDetailAnswer;
-    const model = buildNodeModel(detail, { leaf: "3.1" });
+    const model = buildNodeModel(detail, { leaf: "leaf 3.1" });
     const layout = layoutNode(model);
     expect(model.gpus).toHaveLength(0);
     expect(layout.gpus).toHaveLength(0);

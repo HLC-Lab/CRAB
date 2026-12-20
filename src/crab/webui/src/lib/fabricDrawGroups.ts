@@ -1,7 +1,7 @@
-// Groups: the selection state per group, frames and machine-level tiles with their state
-// fractions, switch bars, leaf bands, ports, node cables and the lattice's plane panels.
+// Groups: the selection state per group, frames and machine-level tiles, switch bars, ports,
+// node cables and the lattice's plane panels. No bars of state here: the state of a node is its own
+// square (`fabricDrawNodes.ts`), and a tile's count is text (`fabricDrawLabels.ts`).
 
-import { BUCKET_COUNT } from "@/lib/fabricIndex";
 import { NODE_SIZE, type Rect } from "@/lib/fabricLayout";
 import {
   BAR_PX_MIN,
@@ -78,55 +78,6 @@ export function drawTiles(p: Pass): void {
   ctx.lineWidth = 1;
   ctx.strokeStyle = colors.frameBorder;
   ctx.stroke();
-  const states = p.f.states;
-  // With jobs on the map the leaves carry the colour, not a bar of state fractions.
-  if (states === null || p.f.overlay?.leafColor) return;
-  // The state fractions: one stacked bar along the foot of each tile.
-  for (const t of layout.tiles) {
-    const g = layout.groups[t];
-    if (!g.placed || !seen(p, g)) continue;
-    const total = p.f.index.groups[t].count;
-    if (total === 0) continue;
-    const h = Math.min(28, Math.max(4, g.h * p.k * 0.28));
-    const inset = Math.min(4, g.w * p.k * 0.05);
-    const x = sx(p, g.x) + inset;
-    const w = g.w * p.k - 2 * inset;
-    const y = sy(p, g.y + g.h) - inset - h;
-    let used = 0;
-    for (let b = 0; b < BUCKET_COUNT; b++) {
-      const n = states.counts[t * BUCKET_COUNT + b];
-      if (n === 0) continue;
-      const x0 = x + (used / total) * w;
-      used += n;
-      ctx.fillStyle = colors.states[b];
-      ctx.fillRect(x0, y, Math.max(1, (n / total) * w), h);
-    }
-  }
-}
-
-/** Leaf bodies at cell level: the leaf's nodes as a stacked bar of state fractions. */
-export function drawLeafBands(p: Pass): void {
-  const states = p.f.states;
-  if (states === null) return;
-  const { ctx } = p;
-  const { layout, colors } = p.f;
-  for (let b = 0; b < BUCKET_COUNT; b++) {
-    ctx.fillStyle = colors.states[b];
-    for (let i = 0; i < p.leafCount; i++) {
-      const g = p.sc.leaves[i];
-      const group = layout.groups[g];
-      const total = p.f.index.groups[g].count;
-      if (total === 0 || group.bar === null) continue;
-      const n = states.counts[g * BUCKET_COUNT + b];
-      if (n === 0) continue;
-      let before = 0;
-      for (let c = 0; c < b; c++) before += states.counts[g * BUCKET_COUNT + c];
-      const top = sy(p, group.bar.y + group.bar.h) + 1;
-      const h = Math.max(2, sy(p, group.y + group.h) - top);
-      const w = group.bar.w * p.k;
-      ctx.fillRect(sx(p, group.bar.x) + (before / total) * w, top, Math.max(1, (n / total) * w), h);
-    }
-  }
 }
 
 export function barPx(p: Pass, bar: Rect, max: number): number {

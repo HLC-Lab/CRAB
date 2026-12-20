@@ -7,6 +7,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import { STATE_ORDER } from "@/lib/fabricIndex";
+import { groupTitle } from "@/lib/fabricNames";
 import {
   buildNodeModel,
   fitText,
@@ -33,6 +34,8 @@ const props = defineProps<{
   host: string;
   /** The remote's fabric index, to name the leaf switch of each NIC port. */
   index?: FabricIndex | null;
+  /** The fabric's layout hint, for the leaf's display name (a dragonfly's cells are groups). */
+  hint?: string | null;
   /** The node's job as the caller knows it (the queue has the time left); else the payload's. */
   job?: NodeJobInfo | null;
   /** Start with the matrix table showing. */
@@ -67,7 +70,7 @@ const leaf = computed<string | null>(() => {
   const i = index.indexOf.get(props.host);
   if (i === undefined) return null;
   const g = index.leafOf[i];
-  return g === -1 || g === undefined ? null : index.groups[g].id;
+  return g === -1 || g === undefined ? null : groupTitle(index, g, props.hint);
 });
 
 // An answer with `available: false` has only the host and its notes (a site that hides node
@@ -588,7 +591,8 @@ const KEY_LABEL: Record<string, string> = {
           <title>{{ nicTitle(model.nics[n.index]) }}</title>
           <rect class="body" :x="n.x" :y="n.y" :width="n.w" :height="n.h" rx="6" />
           <text class="t1" :x="n.x + 12" :y="n.y + 24">NIC{{ n.index }}</text>
-          <text class="t3 tr" :x="n.x + n.w - 12" :y="n.y + 24">
+          <!-- The device name shares the title row: only a box wide enough has room for both. -->
+          <text v-if="n.w >= 124" class="t3 tr" :x="n.x + n.w - 12" :y="n.y + 24">
             {{ model.nics[n.index].name }}
           </text>
           <text class="t2" :x="n.x + 12" :y="n.y + 44">
@@ -617,7 +621,9 @@ const KEY_LABEL: Record<string, string> = {
           <text class="t2" :x="g.x + 12" :y="g.y + 45">
             {{ fitText(model.gpus[g.index].name ?? "type unknown", g.w - 24) }}
           </text>
-          <text class="t3" :x="g.x + 12" :y="g.y + 66">{{ gpuLine3(model.gpus[g.index]) }}</text>
+          <text class="t3" :x="g.x + 12" :y="g.y + 66">
+            {{ fitText(gpuLine3(model.gpus[g.index]), g.w - 24) }}
+          </text>
         </g>
       </svg>
     </div>
@@ -776,7 +782,12 @@ const KEY_LABEL: Record<string, string> = {
   display: block;
   width: 100%;
   height: auto;
-  min-width: 900px;
+}
+/* A phone shows the diagram no smaller than about 72 %, and the body scrolls sideways for the rest. */
+@media (max-width: 36rem) {
+  .nv-svg {
+    min-width: 720px;
+  }
 }
 .nv-svg text {
   font-family: var(--mono);
@@ -926,8 +937,9 @@ const KEY_LABEL: Record<string, string> = {
 }
 .nv-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 28px;
+  gap: 6px 28px;
   padding: 8px 24px;
   min-height: 54px;
   background: var(--bg1);
@@ -950,12 +962,13 @@ const KEY_LABEL: Record<string, string> = {
 }
 .nv-key {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   align-items: center;
   color: var(--text2);
-  white-space: nowrap;
 }
 .nv-key span {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 8px;

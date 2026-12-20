@@ -40,6 +40,7 @@ import JobsRail from "@/components/fabric/JobsRail.vue";
 import NodeView from "@/components/fabric/NodeView.vue";
 import TrafficPanel from "@/components/fabric/TrafficPanel.vue";
 import {
+  FABRIC_MODES,
   NO_FACETS,
   copyHostlist,
   countMask,
@@ -103,11 +104,11 @@ const traffic = useTrafficStore();
 const name = computed(() => props.name);
 const mode = computed(() => props.mode);
 
-// The side panel opens by default where there is room beside the map, and whenever a mode that
-// shows its note there is chosen.
-const panelOpen = ref(
-  mode.value !== "state" || (typeof window !== "undefined" && window.innerWidth >= 900),
-);
+// The side panel opens by default where there is room beside the map (900 px or more), in every
+// mode: on a phone it would cover the whole map, so there it opens from the top bar's button.
+const WIDE = 900;
+const isWide = () => typeof window === "undefined" || window.innerWidth >= WIDE;
+const panelOpen = ref(isWide());
 const facets = ref<Facets>(NO_FACETS());
 const copyNote = ref("");
 const hostlistBox = ref<InstanceType<typeof FabricHostlistBox> | null>(null);
@@ -133,22 +134,38 @@ const layout = computed<FabricLayout | null>(() =>
   input.value ? markRaw(layoutFabric(input.value)) : null,
 );
 
-const counts = computed(() =>
-  store.index ? fabricCounts(store.index, store.answer?.fabric?.layout_hint) : null,
+const hint = computed(() => store.answer?.fabric?.layout_hint ?? null);
+const counts = computed(() => (store.index ? fabricCounts(store.index, hint.value) : null));
+
+// What this fabric has to show. A local preset has no queue and no traffic; the node picker is for
+// choosing nodes, so it has no Traffic mode. The side panel has nothing to say in State mode on a
+// fabric with at most one group (a flat lab or a torus).
+const modes = computed<FabricMode[]>(() => {
+  const local = store.answer?.scheduler === "local";
+  return FABRIC_MODES.filter((m) => {
+    if (m === "traffic" && picker) return false;
+    return !(local && m !== "state");
+  });
+});
+const panelAvailable = computed(
+  () => mode.value !== "state" || (store.index?.groups.length ?? 0) > 1,
 );
+const panelShown = computed(() => panelOpen.value && panelAvailable.value);
+watch(modes, (list) => {
+  if (!list.includes(mode.value)) emit("update:mode", "state");
+});
 
 const summaryText = computed(() => (counts.value ? summaryLine(counts.value) : ""));
 const savedAt = computed(() => (store.fromCache ? dateText(store.cachedAt) : ""));
 
-// The one line above the tools. A site that hides node details says so here once: the fabric's
-// own note, then the state's (only your jobs' nodes have one). Otherwise it is the reason the
-// node states are missing, when they are.
+// The one line above the tools. A site that hides node details says so here in one sentence (the
+// fabric's own parser notes are for `crab fabric --json`, not for this page). Otherwise it is the
+// reason the node states are missing, when they are.
+const HIDDEN_NOTICE =
+  "This cluster hides node details: the map shows the switch tree, and only your jobs' nodes have a state.";
 const hidden = computed(() => store.nodeFacts === "hidden");
 const notice = computed(() => {
-  if (hidden.value) {
-    const own = store.answer?.fabric?.notes ?? [];
-    return [...own, ...(store.stateNote ? [store.stateNote] : [])].join(" ");
-  }
+  if (hidden.value) return HIDDEN_NOTICE;
   if (states.value === null) return store.stateNote ?? store.stateError ?? "";
   return "";
 });
@@ -187,7 +204,7 @@ const redoLabel = computed(() => {
 
 function setMode(next: FabricMode) {
   emit("update:mode", next);
-  if (next !== "state") panelOpen.value = true;
+  if (next !== "state" && isWide()) panelOpen.value = true;
 }
 
 function retry() {
@@ -524,7 +541,9 @@ watch(name, (next) => {
       :state-time="states ? clockText(store.stateTakenAt) : ''"
       :saved-at="savedAt"
       :mode="mode"
-      :panel-open="panelOpen"
+      :panel-open="panelShown"
+      :modes="modes"
+      :panel-available="panelAvailable"
       :loading="store.status === 'loading'"
       :has-fabric="hasFabric"
       @update:mode="setMode"
@@ -608,12 +627,13 @@ watch(name, (next) => {
               :host="nodeHost"
               :index="store.index"
               :job="nodeJob"
+              :hint="hint"
               @close="closeNode"
             />
           </aside>
         </div>
         <aside
-          v-if="panelOpen"
+          v-if="panelShown"
           id="fabric-panel"
           class="fv-panel"
           :class="{ jobs: jobsOn }"
@@ -639,6 +659,7 @@ watch(name, (next) => {
                   :selection="store.selection"
                   :version="store.version"
                   :partial="store.statePartial"
+                  :hint="hint"
                   @toggle="map?.toggleGroup($event)"
                   @zoom="map?.zoomToGroup($event)"
                 />
@@ -663,6 +684,7 @@ watch(name, (next) => {
                   :selection="store.selection"
                   :version="store.version"
                   :partial="store.statePartial"
+                  :hint="hint"
                   @toggle="map?.toggleGroup($event)"
                   @zoom="map?.zoomToGroup($event)"
                 />
@@ -675,6 +697,7 @@ watch(name, (next) => {
               :selection="store.selection"
               :version="store.version"
               :partial="store.statePartial"
+              :hint="hint"
               @toggle="map?.toggleGroup($event)"
               @zoom="map?.zoomToGroup($event)"
             />
@@ -689,6 +712,7 @@ watch(name, (next) => {
         :undo-label="undoLabel"
         :redo-label="redoLabel"
         :copy-note="copyNote"
+        :can-copy="!picker"
         @copy="copy"
         @undo="undo"
         @redo="redo"
@@ -749,8 +773,10 @@ watch(name, (next) => {
 }
 .fv-tools {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  /* One row on a wide window: turning a facet on adds its count and links, and the map must not
+     move down when it does. The facets wrap inside their own cell instead. */
+  flex-wrap: nowrap;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px 18px;
   padding: 8px 14px 10px;
@@ -811,16 +837,18 @@ watch(name, (next) => {
   right: 0;
   bottom: 0;
   z-index: 7;
-  width: min(920px, 92%);
+  /* As wide as the diagram's own view box (lib/nodeLayout), so its text is drawn at 12 px. */
+  width: min(1000px, 94%);
   background: var(--bg);
   border-left: 1px solid var(--border2);
   box-shadow: -10px 0 28px rgba(0, 0, 0, 0.4);
 }
 @media (max-width: 899.98px) {
+  /* Above the app's top bar (z-index 100): the sheet's own header has the Close button. */
   .fv-node {
     position: fixed;
     inset: 0;
-    z-index: 60;
+    z-index: 110;
     width: auto;
     border-left: 0;
     box-shadow: none;
@@ -856,7 +884,11 @@ watch(name, (next) => {
     width: min(340px, 100%);
     box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
   }
+  .fv-panel.jobs {
+    width: min(410px, 100%);
+  }
   .fv-tools {
+    flex-wrap: wrap;
     padding: 8px 10px;
   }
 }

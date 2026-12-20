@@ -156,7 +156,7 @@ test.describe("fabric page, keyboard only", () => {
     // Down to the first cell, Space selects it, and the result bar counts its 180 nodes.
     await page.keyboard.press("ArrowDown");
     const focused = tree.locator("[role=treeitem]:focus");
-    await expect(focused).toContainText("cell001");
+    await expect(focused).toContainText("cell 1");
     await expect(focused).toHaveAttribute("aria-selected", "false");
     await page.keyboard.press("Space");
     await expect(focused).toHaveAttribute("aria-selected", "true");
@@ -170,8 +170,8 @@ test.describe("fabric page, keyboard only", () => {
     await page.keyboard.press("ArrowRight");
     await expect(focused).toHaveAttribute("aria-expanded", "true");
     await page.keyboard.press("ArrowRight");
-    await expect(focused).toContainText("sw0001");
-    await expect(focused).toContainText("10 nodes");
+    await expect(focused).toContainText("leaf 1.1");
+    await expect(focused).toHaveAttribute("title", "sw0001 · 10 nodes");
     await expect(focused).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Space");
     await expect(focused).toHaveAttribute("aria-selected", "false");
@@ -228,7 +228,7 @@ test.describe("fabric page, keyboard only", () => {
     await tabTo(page, rows.first());
     const focused = tree.locator("[role=treeitem]:focus");
     await page.keyboard.press("End");
-    await expect(focused).toContainText("cell023");
+    await expect(focused).toContainText("cell 23");
     await page.keyboard.press("Home");
     await expect(focused).toContainText("top");
     // Enter zooms the map to the group; it must not change what is selected.
@@ -238,9 +238,9 @@ test.describe("fabric page, keyboard only", () => {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
-    await expect(focused).toContainText("sw0001");
+    await expect(focused).toContainText("leaf 1.1");
     await page.keyboard.press("ArrowLeft");
-    await expect(focused).toContainText("cell001");
+    await expect(focused).toContainText("cell 1");
   });
 
   test("the mode switch works from the keyboard and exposes its state", async ({ page }) => {

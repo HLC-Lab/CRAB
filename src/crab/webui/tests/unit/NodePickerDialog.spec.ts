@@ -197,7 +197,7 @@ describe("the node picker dialog, rendered on the server", () => {
   it("offers a selection of two leaves of one cell within, named by the fabric's level", async () => {
     const { pinia } = await loaded();
     const html = await render(pinia, props(TWO_LEAVES));
-    expect(html).toContain("Within one level1");
+    expect(html).toContain("Within one cell");
     expect(html).not.toContain("On one leaf switch");
     expect(html).toMatch(/<input[^>]*type="radio"[^>]*value="within"[^>]*checked/);
   });
@@ -279,7 +279,7 @@ describe("the preview line", () => {
   });
 
   it("names the fabric's own levels", () => {
-    expect(names).toEqual({ leaf: "leaf", unit: "level1" });
+    expect(names).toEqual({ leaf: "leaf", unit: "cell" });
   });
 
   it("says nothing before the first change and while checking says so", () => {
@@ -340,7 +340,7 @@ describe("the preview line", () => {
 
   it("says where a met pick would run, all idle", () => {
     expect(previewLine(answer({ layout_pick: pickOf() }), ctx("leaf"))).toBe(
-      "Would run on 4 nodes, 1 leaf in 1 level1, all idle",
+      "Would run on 4 nodes, 1 leaf in 1 cell, all idle",
     );
   });
 
@@ -361,7 +361,7 @@ describe("the preview line", () => {
       }),
     });
     expect(previewLine(state, ctx("within"))).toBe(
-      "Would run on 8 nodes, 2 leaves in 1 level1, 2 busy",
+      "Would run on 8 nodes, 2 leaves in 1 cell, 2 busy",
     );
   });
 
@@ -374,7 +374,7 @@ describe("the preview line", () => {
       }),
     });
     expect(previewLine(state, ctx("leaf"))).toBe(
-      "Would run on 4 nodes, 1 leaf in 1 level1, 1 busy, expected start 14:30",
+      "Would run on 4 nodes, 1 leaf in 1 cell, 1 busy, expected start 14:30",
     );
   });
 

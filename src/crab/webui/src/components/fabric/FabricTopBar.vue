@@ -1,23 +1,31 @@
 <script setup lang="ts">
 // The fabric page's top bar: where you are (remote and the fabric's size), how fresh the data is,
-// the State | Jobs | Traffic switch and the button that opens the side panel. It holds no state:
-// the page owns the mode and the panel.
+// the State | Jobs | Traffic switch and the button that opens the side panel, which is named for
+// what the panel shows in the mode (Groups, Jobs, Traffic). It holds no state: the page owns the
+// mode and the panel, and says which modes and whether the panel apply to this fabric.
 import { RouterLink } from "vue-router";
 import { FABRIC_MODES, type FabricMode } from "@/lib/fabricFacets";
 
-defineProps<{
-  remote: string;
-  /** "4,248 nodes · 23 cells · 396 leaves"; empty while there is no fabric. */
-  summary: string;
-  /** When the node states were taken, as text ("14:32"), or empty. */
-  stateTime: string;
-  /** Set when the fabric is a saved copy: when it was saved. */
-  savedAt: string;
-  mode: FabricMode;
-  panelOpen: boolean;
-  loading: boolean;
-  hasFabric: boolean;
-}>();
+withDefaults(
+  defineProps<{
+    remote: string;
+    /** "4,248 nodes · 23 cells · 396 leaves"; empty while there is no fabric. */
+    summary: string;
+    /** When the node states were taken, as text ("14:32"), or empty. */
+    stateTime: string;
+    /** Set when the fabric is a saved copy: when it was saved. */
+    savedAt: string;
+    mode: FabricMode;
+    panelOpen: boolean;
+    loading: boolean;
+    hasFabric: boolean;
+    /** The modes this fabric has: a local preset has no queue and no traffic to show. */
+    modes?: FabricMode[];
+    /** Whether the side panel has anything to show in this mode (a flat fabric has no groups). */
+    panelAvailable?: boolean;
+  }>(),
+  { modes: () => [...FABRIC_MODES], panelAvailable: true },
+);
 const emit = defineEmits<{
   "update:mode": [mode: FabricMode];
   "toggle-panel": [];
@@ -25,6 +33,12 @@ const emit = defineEmits<{
 }>();
 
 const LABELS: Record<FabricMode, string> = { state: "State", jobs: "Jobs", traffic: "Traffic" };
+/** The side panel holds the group list, the jobs rail or the traffic panel, by mode. */
+const PANEL_LABELS: Record<FabricMode, string> = {
+  state: "Groups",
+  jobs: "Jobs",
+  traffic: "Traffic",
+};
 </script>
 
 <template>
@@ -40,9 +54,9 @@ const LABELS: Record<FabricMode, string> = { state: "State", jobs: "Jobs", traff
     <p v-else-if="stateTime" class="fv-time">State from {{ stateTime }}</p>
 
     <div class="fv-right">
-      <div v-if="hasFabric" class="fv-modes" role="group" aria-label="Map mode">
+      <div v-if="hasFabric && modes.length > 1" class="fv-modes" role="group" aria-label="Map mode">
         <button
-          v-for="m in FABRIC_MODES"
+          v-for="m in modes"
           :key="m"
           type="button"
           :aria-pressed="mode === m"
@@ -61,14 +75,14 @@ const LABELS: Record<FabricMode, string> = { state: "State", jobs: "Jobs", traff
         {{ loading ? "Reading…" : "↻ Refresh" }}
       </button>
       <button
-        v-if="hasFabric"
+        v-if="hasFabric && panelAvailable"
         type="button"
         class="fv-btn"
         :aria-pressed="panelOpen"
         aria-controls="fabric-panel"
         @click="emit('toggle-panel')"
       >
-        Groups
+        {{ PANEL_LABELS[mode] }}
       </button>
     </div>
   </header>

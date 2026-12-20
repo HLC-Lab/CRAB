@@ -11,7 +11,61 @@ import {
   textWidth,
   type Pass,
 } from "@/lib/fabricDrawCore";
+import { BUCKET_COUNT, UNKNOWN_BUCKET } from "@/lib/fabricIndex";
 import { barPx } from "@/lib/fabricDrawGroups";
+
+/** Line height of the two-line tile label (name, then count). */
+const LINE_PX = 14;
+/** Gap between a tile and a name placed outside it on a ring. */
+const RING_LABEL_GAP = 6;
+
+/** The one count a tile carries: its idle nodes, or its size when there is no state to count. */
+export function tileCount(p: Pass, group: number): string {
+  const total = p.f.index.groups[group].count;
+  const states = p.f.states;
+  if (states === null || states.counts[group * BUCKET_COUNT + UNKNOWN_BUCKET] === total) {
+    return `${total.toLocaleString("en-US")} nodes`;
+  }
+  return `${states.counts[group * BUCKET_COUNT].toLocaleString("en-US")} idle`;
+}
+
+/**
+ * A ring group's name sits on the side of its tile away from the ring centre, so neighbours on the
+ * circle never run into each other. Returns the centre of a box `w` x `h` pixels, or null when the
+ * layout has no ring or the group is no tile of it.
+ */
+function ringLabelBox(
+  p: Pass,
+  group: number,
+  w: number,
+  h: number,
+): { x: number; y: number; ux: number; uy: number } | null {
+  const { ring } = p.f.layout;
+  if (ring === null || p.cache.tileFlag[group] !== 1) return null;
+  const g = p.f.layout.groups[group];
+  const cx = sx(p, g.x + g.w / 2);
+  const cy = sy(p, g.y + g.h / 2);
+  let ux = cx - sx(p, ring.cx);
+  let uy = cy - sy(p, ring.cy);
+  const len = Math.hypot(ux, uy);
+  if (len < 1e-6) {
+    ux = 0;
+    uy = -1;
+  } else {
+    ux /= len;
+    uy /= len;
+  }
+  // Distance from the tile's centre to its edge along the direction, then half the label's own
+  // extent along it: the box then just clears the tile.
+  const hx = (g.w * p.k) / 2;
+  const hy = (g.h * p.k) / 2;
+  const edge = Math.min(
+    Math.abs(ux) < 1e-9 ? Infinity : hx / Math.abs(ux),
+    Math.abs(uy) < 1e-9 ? Infinity : hy / Math.abs(uy),
+  );
+  const reach = edge + RING_LABEL_GAP + (Math.abs(ux) * w) / 2 + (Math.abs(uy) * h) / 2;
+  return { x: cx + ux * reach, y: cy + uy * reach, ux, uy };
+}
 
 export function drawGroupLabels(p: Pass): void {
   const { ctx } = p;
@@ -23,25 +77,47 @@ export function drawGroupLabels(p: Pass): void {
     for (const t of layout.tiles) {
       const g = layout.groups[t];
       if (!g.placed || !seen(p, g)) continue;
+      const id = index.groups[t].id;
+      const count = tileCount(p, t);
+      const hot = groupSel(p, t) === 2 ? colors.text : colors.text2;
+      if (layout.ring !== null) {
+        // On a ring the tile stays bare; its name and count sit outside, away from the centre.
+        const w = Math.max(textWidth(p, id), textWidth(p, count));
+        const at = ringLabelBox(p, t, w, 2 * LINE_PX);
+        if (at === null) continue;
+        ctx.textAlign = "center";
+        halo(p, id, at.x, at.y - LINE_PX / 2, hot);
+        halo(p, count, at.x, at.y + LINE_PX / 2, colors.text3);
+        ctx.textAlign = "left";
+        continue;
+      }
       const room = g.w * p.k - 12;
       if (room < 24 || g.h * p.k < 24) continue;
-      const id = index.groups[t].id;
-      const full = `${id} ${index.groups[t].count}`;
-      const text = textWidth(p, full) <= room ? full : textWidth(p, id) <= room ? id : "";
-      if (text)
-        halo(
-          p,
-          text,
-          sx(p, g.x) + 6,
-          sy(p, g.y) + 12,
-          groupSel(p, t) === 2 ? colors.text : colors.text2,
-        );
+      if (textWidth(p, id) > room) continue;
+      halo(p, id, sx(p, g.x) + 6, sy(p, g.y) + 12, hot);
+      if (g.h * p.k >= 40) {
+        // "39 idle" where it fits, else the bare number: every tile keeps its count.
+        const short = count.split(" ")[0];
+        const line = textWidth(p, count) <= room ? count : textWidth(p, short) <= room ? short : "";
+        if (line) halo(p, line, sx(p, g.x) + 6, sy(p, g.y) + 12 + LINE_PX, colors.text3);
+      }
     }
     return;
   }
   for (let i = 0; i < p.groupCount; i++) {
     const g = layout.groups[p.sc.groups[i]];
     if (!g.framed) continue;
+    if (!g.bar && layout.ring !== null) {
+      const id = index.groups[p.sc.groups[i]].id;
+      const w = textWidth(p, id);
+      const at = ringLabelBox(p, p.sc.groups[i], w, LINE_PX);
+      if (at === null) continue;
+      ctx.textAlign = "center";
+      halo(p, id, at.x, at.y, groupSel(p, p.sc.groups[i]) === 2 ? colors.text : colors.text2);
+      ctx.textAlign = "left";
+      p.labels.push(at.x - w / 2, at.y - 7, at.x + w / 2, at.y + 7);
+      continue;
+    }
     // The header row, left of the switch bar when there is one. A group with no switch has no
     // header: its name goes just above the frame. Leaf names that would touch it are dropped.
     const left = sx(p, g.x) + 6;

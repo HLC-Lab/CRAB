@@ -18,6 +18,7 @@ function swatchStyle(code: number): Record<string, string> {
   <div class="fab-card" :style="{ left: `${left}px`, top: `${top}px` }" data-testid="fabric-card">
     <div class="fc-head">
       <span class="fc-title">{{ card.title }}</span>
+      <span v-if="card.titleId" class="fc-id">{{ card.titleId }}</span>
       <span v-if="card.subtitle" class="fc-sub">{{ card.subtitle }}</span>
     </div>
     <div v-for="row in card.rows" :key="row.label" class="fc-row">
@@ -25,7 +26,9 @@ function swatchStyle(code: number): Record<string, string> {
         <b aria-hidden="true">{{ STATE_GLYPHS[row.swatch] }}</b>
       </i>
       <span class="fc-label">{{ row.label }}</span>
-      <span class="fc-value">{{ row.value }}</span>
+      <span class="fc-value"
+        >{{ row.value }}<span v-if="row.muted" class="fc-id"> {{ row.muted }}</span></span
+      >
     </div>
     <div v-if="card.hosts" class="fc-hosts">{{ card.hosts }}</div>
   </div>
@@ -52,6 +55,10 @@ function swatchStyle(code: number): Record<string, string> {
   gap: 8px;
   color: var(--text);
   font-weight: 600;
+}
+.fc-id {
+  color: var(--text3);
+  font-weight: 400;
 }
 .fc-sub {
   color: var(--text3);

@@ -3,7 +3,10 @@
 import { BUCKET_COUNT, UNKNOWN_BUCKET } from "@/lib/fabricIndex";
 import { NODE_SIZE } from "@/lib/fabricLayout";
 import { jobColor } from "@/lib/fabricDrawJobs";
-import { roundedPath, sx, sy, type Ctx, type Pass } from "@/lib/fabricDrawCore";
+import { nodesShown, roundedPath, sx, sy, type Ctx, type Pass } from "@/lib/fabricDrawCore";
+
+/** Nodes while cable load is on the map: pushed back so the load ramp is the loudest colour. */
+export const TRAFFIC_NODE_ALPHA = 0.35;
 
 function chipPath(p: Pass, node: number, size: number, radius: number): void {
   const { layout } = p.f;
@@ -99,15 +102,24 @@ function nodeCode(p: Pass, node: number): number {
 }
 
 export function drawNodes(p: Pass): void {
-  if (!p.layers.nodes || p.nodeCount === 0) return;
+  if (!nodesShown(p) || p.nodeCount === 0) return;
   const { ctx } = p;
   const { colors } = p.f;
   const overlay = p.f.overlay ?? null;
   const light = overlay?.highlight ?? null;
-  const size = Math.max(1, p.k * NODE_SIZE);
+  // At cell level a node is one small plain square; close up it is a chip with a glyph.
+  const size = Math.max(1.5, p.k * NODE_SIZE);
   const radius = p.k >= 10 ? Math.min(p.k * 0.16, 6) : 0;
-  // With jobs on the map the nodes of no job step back, and a lit job pushes the others back too.
-  ctx.globalAlpha = light !== null ? 0.2 : overlay !== null ? 0.5 : 1;
+  // With cable load on the map the nodes step back from the load ramp; with jobs on the map the
+  // nodes of no job step back, and a lit job pushes the others back too.
+  const dim = p.f.cableLoad ? TRAFFIC_NODE_ALPHA : 1;
+  ctx.globalAlpha = p.f.cableLoad
+    ? TRAFFIC_NODE_ALPHA
+    : light !== null
+      ? 0.2
+      : overlay !== null
+        ? 0.5
+        : 1;
   for (let b = 0; b < BUCKET_COUNT; b++) {
     ctx.beginPath();
     let any = false;
@@ -122,11 +134,11 @@ export function drawNodes(p: Pass): void {
     ctx.fillStyle = colors.states[b];
     ctx.fill();
   }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = dim;
   if (overlay !== null) {
     // Jobs outside the lit one first, faded; then the lit job (or every job) at full strength.
     for (const lit of light !== null ? [false, true] : [true]) {
-      ctx.globalAlpha = lit ? 1 : 0.3;
+      ctx.globalAlpha = lit ? dim : Math.min(dim, 0.3);
       let current = 0;
       for (let i = 0; i < p.nodeCount; i++) {
         const node = p.sc.nodes[i];
@@ -142,10 +154,11 @@ export function drawNodes(p: Pass): void {
         ctx.fill();
       }
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = dim;
   }
-  if (p.k >= 9 && p.nodeCount <= 6000) drawGlyphs(p);
-  if (p.k >= 28) drawNodeNames(p);
+  if (p.layers.nodes && p.k >= 9 && p.nodeCount <= 6000) drawGlyphs(p);
+  if (p.layers.nodes && p.k >= 28) drawNodeNames(p);
+  ctx.globalAlpha = 1;
 }
 
 function drawGlyphs(p: Pass): void {

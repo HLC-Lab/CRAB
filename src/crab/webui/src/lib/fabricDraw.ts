@@ -1,8 +1,9 @@
 // Draws the fabric map on a 2D canvas context from the layout's geometry. One call, `drawFabric`,
-// paints a whole frame for a view: group tiles and state fractions when zoomed out, leaf bars and
-// uplinks in between, ports, node cables and node chips when close. Everything that repeats
-// (cables, chips, rings) is batched into one path per style, and nothing allocates per node, so a
-// 50 000 node frame is a few thousand calls. State is shown by colour and by a glyph in the chip.
+// paints a whole frame for a view: group tiles with a count when zoomed out, leaf bars, uplinks and
+// one small square per node in between, ports, node cables and node chips when close. Everything
+// that repeats (cables, chips, rings) is batched into one path per style, and nothing allocates per
+// node, so a 50 000 node frame is a few thousand calls. State is shown by the colour of a node's
+// square and, close up, by a glyph in the chip. Nothing in the overview is a bar of state.
 // The passes live in the fabricDraw* modules next to this one.
 
 import type { FabricIndex } from "@/lib/fabricIndex";
@@ -15,7 +16,6 @@ import {
   computeSelection,
   drawBars,
   drawFrames,
-  drawLeafBands,
   drawNodeCables,
   drawPanels,
   drawPorts,
@@ -111,10 +111,7 @@ export function drawFabric(ctx: Ctx, f: DrawFrame): void {
   if (f.cableLoad?.node) drawNodeLoadCables(p);
   else drawNodeCables(p);
   drawBars(p);
-  if (p.lod === "cell") {
-    if (jobsOf(p) !== null) drawJobBands(p);
-    else drawLeafBands(p);
-  }
+  if (p.lod === "cell" && jobsOf(p) !== null) drawJobBands(p);
   drawPorts(p);
   drawNodes(p);
   drawJobLeaves(p);

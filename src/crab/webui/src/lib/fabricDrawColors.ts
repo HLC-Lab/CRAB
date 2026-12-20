@@ -20,6 +20,8 @@ export interface FabColors {
   cable: string;
   local: string;
   global: string;
+  /** A global link at rest, when no group is hovered or selected: faint. */
+  globalQuiet: string;
   torus: string;
   select: string;
   hover: string;
@@ -50,6 +52,7 @@ export const DEFAULT_COLORS: FabColors = {
   cable: "rgba(160, 168, 200, 0.42)",
   local: "rgba(160, 168, 200, 0.4)",
   global: "rgba(200, 206, 232, 0.6)",
+  globalQuiet: "rgba(200, 206, 232, 0.12)",
   torus: "rgba(160, 168, 200, 0.55)",
   select: "#ff6b8a",
   hover: "#eceef6",
@@ -118,6 +121,7 @@ export function readColors(get: (name: string) => string): FabColors {
     cable: pick("--fab-cable", d.cable),
     local: pick("--fab-local", d.local),
     global: pick("--fab-global", d.global),
+    globalQuiet: pick("--fab-global-quiet", d.globalQuiet),
     torus: pick("--fab-torus", d.torus),
     select: pick("--fab-select", d.select),
     hover: pick("--fab-hover", d.hover),

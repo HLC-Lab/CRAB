@@ -7,19 +7,27 @@ import { STATE_GLYPHS } from "@/lib/fabricDraw";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import { stateName } from "@/lib/fabricMapCard";
 
-const props = defineProps<{
-  /** The bar's text pieces: "10 nodes", "1 cell", "1 leaf", "4 GPUs/node". */
-  parts: string[];
-  /** Selected nodes per state bucket; null without live state. */
-  mix: number[] | null;
-  selected: number;
-  /** What undo and redo would revert or reapply, or null when there is nothing to do. */
-  undoLabel: string | null;
-  redoLabel: string | null;
-  /** "copied", "failed" or empty: the outcome of the last copy. */
-  copyNote: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** The bar's text pieces: "10 nodes", "1 cell", "1 leaf", "4 GPUs/node". */
+    parts: string[];
+    /** Selected nodes per state bucket; null without live state. */
+    mix: number[] | null;
+    selected: number;
+    /** What undo and redo would revert or reapply, or null when there is nothing to do. */
+    undoLabel: string | null;
+    redoLabel: string | null;
+    /** "copied", "failed" or empty: the outcome of the last copy. */
+    copyNote: string;
+    /** Whether the hostlist can be copied: the node picker has no use for it. */
+    canCopy?: boolean;
+  }>(),
+  { canCopy: true },
+);
 const emit = defineEmits<{ copy: []; undo: []; redo: []; clear: [] }>();
+
+/** How to select: the empty bar says it in its tooltip and to a screen reader, not on screen. */
+const HOW = "Click a cell or a leaf, shift-drag a box, or type a hostlist.";
 
 const STATE_NAMES: string[] = [...STATE_ORDER, "unknown"];
 const chips = computed(() =>
@@ -32,17 +40,21 @@ const chips = computed(() =>
 
 <template>
   <footer class="fv-result" aria-label="Selection">
-    <p class="rb-parts" role="status" data-testid="fabric-result">
+    <p
+      class="rb-parts"
+      role="status"
+      data-testid="fabric-result"
+      :aria-describedby="selected === 0 ? 'rb-how' : undefined"
+    >
       <template v-if="selected > 0">
         <span v-for="(part, i) in parts" :key="part">
           <span v-if="i > 0" class="rb-dot" aria-hidden="true">·</span>{{ part }}
         </span>
         <span class="rb-sr"> selected</span>
       </template>
-      <span v-else class="rb-empty">
-        Nothing selected. Click a cell or a leaf, shift-drag a box, or type a hostlist.
-      </span>
+      <span v-else class="rb-empty" :title="HOW">Nothing selected</span>
     </p>
+    <span id="rb-how" class="rb-sr">{{ HOW }}</span>
 
     <ul v-if="selected > 0 && chips.length" class="rb-mix" aria-label="State of the selected nodes">
       <li v-for="c in chips" :key="c.b">
@@ -55,7 +67,9 @@ const chips = computed(() =>
 
     <div class="rb-actions">
       <span v-if="copyNote" class="rb-copied" role="status">{{ copyNote }}</span>
-      <button type="button" :disabled="selected === 0" @click="emit('copy')">Copy hostlist</button>
+      <button v-if="canCopy" type="button" :disabled="selected === 0" @click="emit('copy')">
+        Copy hostlist
+      </button>
       <button
         type="button"
         :disabled="undoLabel === null"

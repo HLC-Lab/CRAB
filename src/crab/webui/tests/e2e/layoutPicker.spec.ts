@@ -108,9 +108,22 @@ test("pick a leaf on the cluster: the preview line, then the group gets switch1 
   await dialog.getByLabel("Hostlist").fill("node[0001-0004]");
   await expect(dialog.getByLabel("On one leaf switch")).toBeChecked();
   await expect(dialog.getByTestId("picker-preview")).toContainText(
-    "Would run on 4 nodes, 1 leaf in 1 level1, 1 busy, expected start 14:30",
+    "Would run on 4 nodes, 1 leaf in 1 cell, 1 busy, expected start 14:30",
   );
   expect(seen.previews.length).toBeGreaterThan(0);
+  // The dialog is for choosing nodes: no Traffic mode and no Copy hostlist. Its form is set in
+  // the workspace's own type (the hostlist box's), not in a second one.
+  await expect(dialog.getByRole("button", { name: "Traffic", exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Copy hostlist" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Jobs", exact: true })).toBeVisible();
+  const fontOf = (locator: ReturnType<typeof dialog.locator>) =>
+    locator.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return `${style.fontFamily} ${style.fontSize}`;
+    });
+  const hostlistFont = await fontOf(dialog.getByLabel("Hostlist"));
+  expect(await fontOf(dialog.getByTestId("picker-preview"))).toBe(hostlistFont);
+  expect(await fontOf(dialog.locator(".npd-form").first())).toBe(hostlistFont);
   await shot(page, "S16-picker-1600x1000");
   await page.setViewportSize({ width: 1280, height: 800 });
   await shot(page, "S16-picker-1280x800");
@@ -131,8 +144,9 @@ test("two leaves of one cell offer within, and pin ties the file to the cluster"
   await page.getByRole("button", { name: "Choose on cluster" }).click();
   const dialog = page.getByRole("dialog", { name: /Choose nodes for victim/ });
   await dialog.getByLabel("Hostlist").fill("node[0001-0004,0011-0014]");
-  await expect(dialog.getByLabel("Within one level1")).toBeChecked();
+  await expect(dialog.getByLabel("Within one cell")).toBeChecked();
   await expect(dialog.getByLabel("On one leaf switch")).toHaveCount(0);
+  await shot(page, "P-ui-cells23-w1440-dark-picker-within");
 
   await dialog.getByLabel("These exact hosts").check();
   await expect(dialog).toContainText("This config then only runs on lab.");

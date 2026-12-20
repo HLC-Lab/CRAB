@@ -84,6 +84,22 @@ describe("zoomAt and fitView", () => {
     expect(view.y + 50 * view.k).toBeLessThanOrEqual(780);
   });
 
+  it("fit can keep more room above the world than at the sides, for a control in the corner", () => {
+    // Width limits: (1000 - 40) / 100 = 9.6; the 60 px at the top shift the world down.
+    const wide = fitView({ w: 100, h: 50 }, 1000, 800, 20, Infinity, 60);
+    expect(wide.k).toBeCloseTo(9.6, 9);
+    expect(wide.y).toBeCloseTo(60 + (720 - 50 * 9.6) / 2, 9);
+    // Height limits: 400 - 20 - 60 = 320 pixels for 100 units, exactly.
+    const tall = fitView({ w: 100, h: 100 }, 1000, 400, 20, Infinity, 60);
+    expect(tall.k).toBeCloseTo(3.2, 9);
+    expect(tall.y).toBeCloseTo(60, 9);
+    expect(tall.y + 100 * tall.k).toBeCloseTo(400 - 20, 9);
+    // With no top given it is the margin, as before.
+    expect(fitView({ w: 100, h: 50 }, 1000, 800, 20)).toEqual(
+      fitView({ w: 100, h: 50 }, 1000, 800, 20, Infinity, 20),
+    );
+  });
+
   it("fit never goes beyond a maximum scale for a rect", () => {
     const view = fitRect({ x: 5, y: 5, w: 2, h: 1 }, 1000, 800, 20, 40);
     expect(view.k).toBe(40);
@@ -137,11 +153,13 @@ describe("what the map says in words", () => {
   it("describes a leaf: ports to nodes, uplink, state counts and the hostlist", () => {
     const g = index.groupIndexOf.get("sw0001")!;
     const card = describeTarget(index, layout, applied, null, { kind: "leaf", group: g });
-    expect(card.title).toBe("sw0001");
+    expect(card.title).toBe("leaf 1.1");
+    expect(card.titleId).toBe("sw0001");
+    expect(card.subtitle).toBe("leaf switch");
     const ports = card.rows.find((r) => r.label === "ports to nodes")!;
     expect(ports.value).toBe("10");
     const uplink = card.rows.find((r) => r.label === "uplink")!;
-    expect(uplink.value).toBe("1 → cell001");
+    expect(uplink.value).toBe("1 → cell 1");
     const counted = card.rows.filter((r) => r.swatch !== undefined);
     expect(counted.reduce((sum, r) => sum + Number(r.value), 0)).toBe(10);
     expect(card.hosts).toBe("node[0001-0010]");
@@ -154,8 +172,10 @@ describe("what the map says in words", () => {
     const card = describeTarget(index, layout, applied, selection, { kind: "node", node });
     expect(card.title).toBe("node0001");
     expect(card.rows.find((r) => r.label === "profile")!.value).toBe("4 × a100, 32 cpu, 500 GB");
-    expect(card.rows.find((r) => r.label === "leaf")!.value).toBe("sw0001");
-    expect(card.rows.find((r) => r.label === "in")!.value).toBe("cell001, top");
+    const leafRow = card.rows.find((r) => r.label === "leaf")!;
+    expect(leafRow.value).toBe("leaf 1.1");
+    expect(leafRow.muted).toBe("sw0001");
+    expect(card.rows.find((r) => r.label === "in")!.value).toBe("cell 1, top");
     expect(card.rows.find((r) => r.label === "selected")!.value).toBe("yes");
   });
 
@@ -228,5 +248,23 @@ describe("what the map says in words when node states are partial", () => {
   it("a complete answer keeps the idle count", () => {
     expect(mapSummary(index, layout, applied)).toContain(" idle");
     expect(mapSummary(index, layout, applied)).not.toContain("unknown");
+  });
+});
+
+describe("the hover card's names", () => {
+  it("a cell says cell 7, the raw id beside it and no level1", () => {
+    const g = index.groupIndexOf.get("cell007")!;
+    const card = describeTarget(index, layout, applied, null, { kind: "group", group: g });
+    expect(card.title).toBe("cell 7");
+    expect(card.titleId).toBe("cell007");
+    expect(card.subtitle).toBe("cell, 180 nodes");
+    expect(card.rows.find((r) => r.label === "in")!.value).toBe("top");
+  });
+
+  it("the root has no label: its own id is the title and nothing repeats it", () => {
+    const g = index.roots[0];
+    const card = describeTarget(index, layout, applied, null, { kind: "group", group: g });
+    expect(card.title).toBe(index.groups[g].id);
+    expect(card.titleId).toBe("");
   });
 });

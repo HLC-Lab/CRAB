@@ -11,6 +11,7 @@
 import type { LayoutPick, LayoutPickGroup, LayoutPreviewAnswer } from "@/api/types";
 import { cloneLayout, type LayoutDraft, type LayoutGroupDraft } from "@/lib/config";
 import type { FabricIndex } from "@/lib/fabricIndex";
+import { leafNoun, pluralNoun, unitNoun } from "@/lib/fabricNames";
 import { expandHostlist } from "@/lib/hostlist";
 import { availableForms, layoutFromSets, type Form } from "@/lib/layoutFromSelection";
 
@@ -292,20 +293,17 @@ export interface PreviewContext {
 }
 
 /** The names the fabric gives its levels, with plain fallbacks. */
-export function levelNames(index: FabricIndex): { leaf: string; unit: string | null } {
-  const leaf = index.levels[0]?.name.trim() || "leaf";
-  const unit = index.levels.length >= 3 ? index.levels[1].name.trim() || null : null;
+export function levelNames(
+  index: FabricIndex,
+  hint?: string | null,
+): { leaf: string; unit: string | null } {
+  const leaf = leafNoun(index);
+  const unit = index.levels.length >= 3 ? unitNoun(index, hint) : null;
   return { leaf, unit };
 }
 
-function pluralOf(name: string): string {
-  if (name === "leaf") return "leaves";
-  if (/(s|x|ch|sh)$/.test(name)) return `${name}es`;
-  return `${name}s`;
-}
-
 function counted(n: number, name: string): string {
-  return `${n} ${n === 1 ? name : pluralOf(name)}`;
+  return `${n} ${n === 1 ? name : pluralNoun(name)}`;
 }
 
 /** "14:30" out of "2026-12-20T14:30:00+01:00": the cluster's own clock, not converted. */

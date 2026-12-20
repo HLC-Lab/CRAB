@@ -2,16 +2,26 @@
 // the drag box.
 
 import { NODE_SIZE, type Rect } from "@/lib/fabricLayout";
-import { crisp, frameRadius, roundedPath, sx, sy, type Ctx, type Pass } from "@/lib/fabricDrawCore";
+import { crisp, frameRadius, roundedPath, sx, sy, type Pass } from "@/lib/fabricDrawCore";
 import { baseWidth, traceCable } from "@/lib/fabricDrawCables";
 import { barPx } from "@/lib/fabricDrawGroups";
 import { stubOf } from "@/lib/fabricDrawTraffic";
 
-function addHalfRing(ctx: Ctx, x: number, y: number, w: number, h: number): void {
-  // Two sides only: the top and the left edge.
-  ctx.moveTo(x + w, y);
-  ctx.lineTo(x, y);
-  ctx.lineTo(x, y + h);
+/** A group with every node selected is outlined solid; one with some selected, the same but dashed. */
+const PARTIAL_DASH = [4, 3];
+/** A selected chip gets its inner ring from this many pixels wide. */
+const INNER_RING_MIN_PX = 8;
+
+/** Below this scale a leaf of a fully selected cell is not outlined on its own. */
+const LEAF_RING_MIN_K = 14;
+
+/** Whether a framed group above `group` is selected whole. */
+function insideSelectedCell(p: Pass, group: number): boolean {
+  const { layout } = p.f;
+  for (let g = layout.groups[group].parent; g >= 0; g = layout.groups[g].parent) {
+    if (layout.groups[g].framed && p.sc.selState[g] === 2) return true;
+  }
+  return false;
 }
 
 export function drawGroupRings(p: Pass): void {
@@ -24,7 +34,12 @@ export function drawGroupRings(p: Pass): void {
   else {
     for (let i = 0; i < p.groupCount; i++)
       if (layout.groups[p.sc.groups[i]].framed) rects.push(p.sc.groups[i]);
-    for (let i = 0; i < p.leafCount; i++) rects.push(p.sc.leaves[i]);
+    // A leaf inside a whole selected cell needs no outline of its own while it is small: the
+    // cell's says it. Closer up each leaf is outlined again.
+    for (let i = 0; i < p.leafCount; i++) {
+      if (p.k < LEAF_RING_MIN_K && insideSelectedCell(p, p.sc.leaves[i])) continue;
+      rects.push(p.sc.leaves[i]);
+    }
   }
   for (const wantFull of [true, false]) {
     ctx.beginPath();
@@ -37,14 +52,15 @@ export function drawGroupRings(p: Pass): void {
       const y = sy(p, r.y) - o;
       const w = r.w * p.k + 2 * o;
       const h = r.h * p.k + 2 * o;
-      if (wantFull) roundedPath(ctx, x, y, w, h, frameRadius(p));
-      else addHalfRing(ctx, x, y, w, h);
+      roundedPath(ctx, x, y, w, h, frameRadius(p));
       any = true;
     }
     if (!any) continue;
     ctx.lineWidth = 2;
     ctx.strokeStyle = p.f.colors.select;
+    if (!wantFull) ctx.setLineDash(PARTIAL_DASH);
     ctx.stroke();
+    if (!wantFull) ctx.setLineDash([]);
   }
 }
 
@@ -69,6 +85,21 @@ export function drawNodeRings(p: Pass): void {
   if (!any) return;
   ctx.lineWidth = big ? 2 : 1.25;
   ctx.strokeStyle = p.f.colors.select;
+  ctx.stroke();
+  // A 1 px ring just inside the chip too, where the chip is big enough to hold one.
+  if (p.k < INNER_RING_MIN_PX) return;
+  const inset = 1.5;
+  const chip = Math.max(1, p.k * NODE_SIZE) - 2 * inset;
+  const inner = Math.max(0, (big ? Math.min(p.k * 0.16, 6) : 0) - inset);
+  ctx.beginPath();
+  for (let i = 0; i < p.nodeCount; i++) {
+    const node = p.sc.nodes[i];
+    if (!selection.has(node)) continue;
+    const x = sx(p, p.f.layout.nodeX[node] - NODE_SIZE / 2) + inset;
+    const y = sy(p, p.f.layout.nodeY[node] - NODE_SIZE / 2) + inset;
+    roundedPath(ctx, x, y, chip, chip, inner);
+  }
+  ctx.lineWidth = 1;
   ctx.stroke();
 }
 

@@ -308,29 +308,36 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="root" class="fabric-map">
-    <canvas
-      ref="canvas"
-      class="fm-canvas"
-      role="img"
-      tabindex="0"
-      :aria-label="summary"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerCancel"
-      @pointerleave="onLeave"
-      @dblclick="onDoubleClick"
-      @wheel="onWheel"
-      @keydown="onKeyDown"
-    ></canvas>
+  <div class="fabric-map">
+    <!-- The stage is the canvas's box. The key sits under it, so fit and zoom never run under it. -->
+    <div ref="root" class="fm-stage">
+      <canvas
+        ref="canvas"
+        class="fm-canvas"
+        role="img"
+        tabindex="0"
+        :aria-label="summary"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerCancel"
+        @pointerleave="onLeave"
+        @dblclick="onDoubleClick"
+        @wheel="onWheel"
+        @keydown="onKeyDown"
+      ></canvas>
 
-    <div class="fm-tools">
-      <button type="button" aria-label="Zoom in" title="Zoom in (+)" @click="zoomBy(1.5)">+</button>
-      <button type="button" aria-label="Zoom out" title="Zoom out (-)" @click="zoomBy(1 / 1.5)">
-        &minus;
-      </button>
-      <button type="button" title="Fit the whole map (0)" @click="fit">Fit</button>
+      <div class="fm-tools">
+        <button type="button" aria-label="Zoom in" title="Zoom in (+)" @click="zoomBy(1.5)">
+          +
+        </button>
+        <button type="button" aria-label="Zoom out" title="Zoom out (-)" @click="zoomBy(1 / 1.5)">
+          &minus;
+        </button>
+        <button type="button" title="Fit the whole map (0)" @click="fit">Fit</button>
+      </div>
+
+      <FabricHoverCard v-if="card" :card="card" :left="cardPos.left" :top="cardPos.top" />
     </div>
 
     <FabricKey
@@ -340,8 +347,6 @@ defineExpose({
       :source="source ?? 'none'"
     />
 
-    <FabricHoverCard v-if="card" :card="card" :left="cardPos.left" :top="cardPos.top" />
-
     <div class="fm-sr" aria-live="polite">{{ announcement }}</div>
   </div>
 </template>
@@ -349,13 +354,22 @@ defineExpose({
 <style scoped>
 .fabric-map {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
   min-height: 320px;
   overflow: hidden;
   background: var(--bg);
 }
+.fm-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
 .fm-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;

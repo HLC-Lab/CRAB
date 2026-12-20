@@ -158,13 +158,13 @@ describe("jobs on the whole machine", () => {
     expect(got).toEqual(want);
   });
 
-  it("drops the state bars of the tiles, which State mode keeps", () => {
+  it("draws no bar of state on a tile, with or without jobs", () => {
     const stateFills = (o: Overlay | null) => {
       const { ctx, fills } = fakeCtx();
       drawFabric(ctx, frame(view, { ...MACHINE, overlay: o }));
       return fills.filter((f) => COLORS.states.includes(f.style) && f.op === "fillRect").length;
     };
-    expect(stateFills(null)).toBeGreaterThan(0);
+    expect(stateFills(null)).toBe(0);
     expect(stateFills(overlay())).toBe(0);
   });
 
@@ -176,12 +176,14 @@ describe("jobs on the whole machine", () => {
 });
 
 describe("jobs on a cell", () => {
-  it("is the cell level, with the state mix as a pale base under the jobs", () => {
+  it("is the cell level, with each node's state as its own pale square beside the jobs, never a bar", () => {
     expect(lodAt(layout, cellView.k)).toBe("cell");
     const { ctx, fills } = fakeCtx();
     drawFabric(ctx, frame(cellView, { ...CELL_CANVAS, overlay: overlay() }));
-    const pale = fills.filter((f) => COLORS.states.includes(f.style) && f.alpha === 0.4);
-    expect(pale.length).toBeGreaterThan(0);
+    const isState = (f: Fill) => COLORS.states.includes(f.style);
+    const squares = fills.filter((f) => isState(f) && f.op === "fill" && f.alpha === 0.5);
+    expect(squares.length).toBeGreaterThan(0);
+    expect(fills.filter((f) => isState(f) && f.op === "fillRect")).toHaveLength(0);
     expect(fills.filter(isJob).length).toBeGreaterThan(0);
   });
 

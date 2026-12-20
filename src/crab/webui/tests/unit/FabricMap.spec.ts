@@ -16,7 +16,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Fabric } from "@/api/types";
 import { DEFAULT_COLORS, drawFabric } from "@/lib/fabricDraw";
 import { applyStates, buildFabricIndex, type FabricIndex } from "@/lib/fabricIndex";
-import { layoutFabric, type FabricLayout } from "@/lib/fabricLayout";
+import { NODE_SIZE, layoutFabric, type FabricLayout } from "@/lib/fabricLayout";
+import { NODE_PX_CAP, TOOLS_INSET } from "@/lib/fabricMapView";
 import { describeTarget, layoutInputOf } from "@/lib/fabricMapCard";
 import {
   FabricMapController,
@@ -191,7 +192,7 @@ describe("hover", () => {
     );
     const ports = card.rows.find((row) => row.label === "ports to nodes");
     expect(ports?.value).toBe("10");
-    expect(card.rows.find((row) => row.label === "uplink")?.value).toContain("cell001");
+    expect(card.rows.find((row) => row.label === "uplink")?.value).toContain("cell 1");
   });
 
   it("Escape clears the hover and tells the listener", () => {
@@ -280,6 +281,31 @@ describe("pan, zoom and keys", () => {
     expect(ctl.view.k).toBeLessThan(k0 * 1.5);
     expect(ctl.step(1200)).toBe(false);
     expect(ctl.view.k).toBeCloseTo(k0 * 1.5, 9);
+  });
+});
+
+describe("zoom limits of the fit", () => {
+  it("the fitted map keeps clear of the zoom control in the top-right corner", () => {
+    const r = rig(cells.fabric);
+    const { view } = r.ctl;
+    expect(view.y).toBeGreaterThanOrEqual(TOOLS_INSET - 1e-9);
+    expect(view.y + r.layout.world.h * view.k).toBeLessThanOrEqual(800 - 24 + 1e-9);
+  });
+
+  it("a leaf zoomed to shows its nodes at most 40 px wide, and the wheel can still go closer", () => {
+    const r = rig(cells.fabric);
+    const g = r.index.groupIndexOf.get("sw0001")!;
+    r.ctl.zoomToGroup(g, false);
+    expect(r.ctl.lod).toBe("leaf");
+    expect(r.ctl.view.k).toBeLessThanOrEqual(NODE_PX_CAP / NODE_SIZE + 1e-9);
+    expect(r.ctl.view.k).toBeGreaterThan(30);
+    r.ctl.zoomBy(2, undefined, undefined, false);
+    expect(r.ctl.view.k).toBeGreaterThan(NODE_PX_CAP / NODE_SIZE);
+  });
+
+  it("a tiny fabric is not fitted past the same cap", () => {
+    const r = rig(read("lab4").fabric);
+    expect(r.ctl.view.k).toBeLessThanOrEqual(NODE_PX_CAP / NODE_SIZE + 1e-9);
   });
 });
 
@@ -453,7 +479,7 @@ describe("a 50 000 node frame", () => {
     expect(counted.calls).toBeLessThan(250 * 40);
   });
 
-  it("draws every leaf of the whole map at cell level in under 150 ms, still nothing per node", () => {
+  it("draws every leaf of the whole map at cell level in under 150 ms, a square per node and a fill per state", () => {
     const box = { width: 2600, height: 1600 };
     const ctl = controller(box.width, box.height);
     expect(ctl.lod).toBe("cell");
@@ -462,7 +488,8 @@ describe("a 50 000 node frame", () => {
     const start = performance.now();
     frame(ctl.view, null, box);
     expect(performance.now() - start).toBeLessThan(150);
-    // 5000 leaves: a bar, a state band and an uplink each; never one call per node (50 000).
+    // 5000 leaves: a bar and an uplink each, and one rect per node (50 000) in a path per state:
+    // a few calls per node at most, never a fill per node.
     expect(counted.calls).toBeLessThan(5000 * 40);
   });
 
@@ -611,6 +638,33 @@ describe("the components, rendered on the server", () => {
     expect(html).toContain(idle.toLocaleString("en-US"));
   });
 
+  it("the key is a strip after the map's stage, not inside it, and says nothing without a state", async () => {
+    const { default: FabricMap } = await load("/src/components/fabric/FabricMap.vue");
+    const index = buildFabricIndex(cells.fabric);
+    const input = layoutInputOf(cells.fabric, index);
+    const render = async (states: ReturnType<typeof applyStates> | null) =>
+      renderToString(
+        createSSRApp({
+          render: () =>
+            h(FabricMap, { input, states, selection: new NodeSelection(index.hosts.length) }),
+        }),
+      );
+    const html = await render(applyStates(index, cells.states));
+    const stage = html.indexOf('class="fm-stage"');
+    const key = html.indexOf('data-testid="fabric-key-state"');
+    expect(stage).toBeGreaterThan(-1);
+    expect(key).toBeGreaterThan(stage);
+    // Everything of the stage (canvas, zoom control) closes before the key opens.
+    const before = html.slice(stage, key);
+    expect(before).toContain("<canvas");
+    expect(before).toContain("fm-tools");
+    expect(html.slice(key)).not.toContain("<canvas");
+    // With no node state there is no state line; the page's notice says it.
+    const bare = await render(null);
+    expect(bare).not.toContain("No live node state");
+    expect(bare).not.toContain("fk-state");
+  });
+
   it("the group list is a tree of the groups with node counts, as text", async () => {
     const { default: FabricGroupList } = await load("/src/components/fabric/FabricGroupList.vue");
     const index = buildFabricIndex(cells.fabric);
@@ -629,8 +683,15 @@ describe("the components, rendered on the server", () => {
     );
     expect(html).toContain('role="tree"');
     expect(html.match(/role="treeitem"/g)).toHaveLength(24);
-    expect(html).toContain("4248 nodes");
-    expect(html).toContain("cell001");
+    // One figure per row ("1,538 idle"), the group's size and raw id in the row's title, and the
+    // display name ("cell 1") as the text.
+    const idle = expandHostlist(cells.states.idle).length;
+    expect(html).toContain(`>${idle.toLocaleString("en-US")} idle<`);
+    expect(html).toContain("· 4,248 nodes");
+    expect(html).toContain('title="cell001 · 180 nodes"');
+    expect(html).toContain(">cell 1<");
+    expect(html).not.toContain("cell001<");
+    expect(html).not.toContain("nodes,");
     // The selected cell says so to a screen reader; the others do not.
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
     expect(html).toContain("selected");

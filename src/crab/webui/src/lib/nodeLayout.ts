@@ -616,7 +616,8 @@ export function boxesOverlap(
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-const VIEW_W = 1440;
+/** The drawer is about this wide, so the 12 px labels are drawn at their own size. */
+const VIEW_W = 1000;
 const CX0 = 24;
 const CX1 = VIEW_W - 24;
 const GH = 84;
@@ -736,9 +737,9 @@ export function layoutNode(model: NodeModel): NodeLayout {
     }
     return true;
   };
-  search: for (const gw of [144, 132, 120, 108, 96]) {
-    for (const p of [96, 80, 64]) {
-      for (const gg of [90, 64, 40, 24]) {
+  search: for (const gw of [144, 132, 120, 108, 96, 88, 80]) {
+    for (const p of [96, 80, 64, 52, 44]) {
+      for (const gg of [90, 64, 40, 24, 16]) {
         GW = gw;
         GG = gg;
         pitch = p;
@@ -1018,17 +1019,21 @@ export function layoutNode(model: NodeModel): NodeLayout {
 
   // Stubs: one per NIC port, up to the leaf
   const stubs: StubGeom[] = [];
+  // Every port goes to the node's one leaf: the name is said once, on the first stub.
+  let named = false;
   for (const c of model.nics) {
     const b = nicBoxes[c.index];
     const ports = Math.max(1, c.ports.length);
     for (let k = 0; k < ports; k += 1) {
+      const label = model.leaf !== null && !named ? `→ ${model.leaf}` : "";
+      if (label !== "") named = true;
       stubs.push({
         id: `stub-nic${c.index}-${k}`,
         ends: [`nic${c.index}`],
         x: b.x + b.w / 2 + (k - (ports - 1) / 2) * pitch,
         y0: b.y,
         y1: CT - 14,
-        label: model.leaf !== null ? `→ leaf ${model.leaf}` : "",
+        label,
       });
     }
   }

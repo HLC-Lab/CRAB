@@ -13,6 +13,7 @@ import {
   type AppliedStates,
   type FabricIndex,
 } from "@/lib/fabricIndex";
+import { pluralNoun, unitNoun } from "@/lib/fabricNames";
 import type { NodeSelection } from "@/lib/selection";
 
 // ---------------------------------------------------------------------------------------------
@@ -238,7 +239,8 @@ export function fabricCounts(index: FabricIndex, hint: string | null | undefined
       else if (g.level === 1 && hasCells(index)) groups += 1;
     }
   }
-  const noun: [string, string] = hint === "dragonfly" ? ["group", "groups"] : ["cell", "cells"];
+  const unit = unitNoun(index, hint);
+  const noun: [string, string] = [unit, pluralNoun(unit)];
   return { nodes: index.hosts.length, groups, groupNoun: noun, leaves };
 }
 

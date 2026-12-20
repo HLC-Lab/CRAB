@@ -88,6 +88,9 @@
   --node-hot: #d6dbf2;
   --node-core: #3a8fd6;
   --node-missing: #8a92b0;
+
+  /* A global link at rest on a ring of groups: faint until its group is hovered or selected. */
+  --fab-global-quiet: rgba(200, 206, 232, 0.12);
 }
 
 /* Native number-input spinner reset, shared by every stepper-backed field. */
@@ -168,6 +171,8 @@ html.light {
   --node-hot: #0c0e1a;
   --node-core: #2f7fc4;
   --node-missing: #585f7c;
+
+  --fab-global-quiet: rgba(40, 48, 110, 0.18);
 }
 
 *,

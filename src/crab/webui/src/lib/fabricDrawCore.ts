@@ -78,6 +78,11 @@ export function roundedPath(ctx: Ctx, x: number, y: number, w: number, h: number
   else ctx.rect(x, y, w, h);
 }
 
+/** Whether the nodes are painted at all: as chips close up, as one small square each at cell level. */
+export function nodesShown(p: Pass): boolean {
+  return p.layers.nodes || p.lod === "cell";
+}
+
 export function collect(p: Pass): void {
   const { layout } = p.f;
   let leaves = 0;
@@ -100,7 +105,7 @@ export function collect(p: Pass): void {
       p.sc.nodes[nodes++] = node;
     }
   };
-  if (p.layers.nodes) {
+  if (nodesShown(p)) {
     for (let i = 0; i < leaves; i++) {
       const group = layout.groups[p.sc.leaves[i]];
       for (let j = 0; j < group.nodeCount; j++) take(layout.leafNodes[group.nodeStart + j]);

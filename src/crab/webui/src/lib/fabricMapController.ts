@@ -3,12 +3,21 @@
 // what it holds; tests feed it the same calls.
 
 import type { FabricIndex } from "@/lib/fabricIndex";
-import { hitTest, lodAt, queryBox, type FabricLayout, type Lod } from "@/lib/fabricLayout";
+import {
+  NODE_SIZE,
+  hitTest,
+  lodAt,
+  queryBox,
+  type FabricLayout,
+  type Lod,
+} from "@/lib/fabricLayout";
 import type { KeyInput, MapListener, PointerInput, SelectionChange } from "@/lib/fabricMapInput";
 import { NodeSelection } from "@/lib/selection";
 import {
   DEFAULT_MARGIN,
   MAX_SCALE,
+  NODE_PX_CAP,
+  TOOLS_INSET,
   easeInOut,
   fitRect,
   fitView,
@@ -30,7 +39,7 @@ import {
   type HoverTarget,
 } from "@/lib/fabricMapHit";
 
-const FIT_MAX_SCALE = 80;
+const FIT_MAX_SCALE = NODE_PX_CAP / NODE_SIZE;
 
 const ANIMATION_MS = 200;
 const ZOOM_STEP = 1.5;
@@ -130,7 +139,14 @@ export class FabricMapController {
 
   /** The whole map in view; a tiny fabric is not blown up past `FIT_MAX_SCALE`. */
   private fitTarget(): View {
-    return fitView(this.layout.world, this.width, this.height, DEFAULT_MARGIN, FIT_MAX_SCALE);
+    return fitView(
+      this.layout.world,
+      this.width,
+      this.height,
+      DEFAULT_MARGIN,
+      FIT_MAX_SCALE,
+      TOOLS_INSET,
+    );
   }
 
   fit(animate = true): void {
@@ -146,7 +162,9 @@ export class FabricMapController {
   zoomToGroup(group: number, animate = true): void {
     const g = this.layout.groups[group];
     if (!g || !g.placed) return;
-    this.goTo(fitRect(g, this.width, this.height, 40, this.limits.max), animate);
+    // A zoomed group shows its nodes at most `NODE_PX_CAP` wide; the wheel can still go further in.
+    const max = Math.min(this.limits.max, NODE_PX_CAP / NODE_SIZE);
+    this.goTo(fitRect(g, this.width, this.height, 40, max), animate);
   }
 
   // Looking

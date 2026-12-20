@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The keyboard and screen reader twin of the fabric map: the groups as a tree with their node
 // counts. Arrow keys move and open, Space toggles a group's selection, Enter zooms the map to
-// it. It never changes the selection itself: it asks the map (toggle, zoom), so both stay in step.
+// it; a click on a row toggles it and a click on its caret opens or closes it. It never changes the selection itself: it asks the map (toggle, zoom), so both stay in step.
 import { computed, nextTick, ref } from "vue";
 import {
   BUCKET_COUNT,
@@ -10,6 +10,7 @@ import {
   type AppliedStates,
   type FabricIndex,
 } from "@/lib/fabricIndex";
+import { groupTitle } from "@/lib/fabricNames";
 import { groupListKey, groupRows } from "@/lib/fabricMapCard";
 import type { GroupState, NodeSelection } from "@/lib/selection";
 
@@ -21,6 +22,8 @@ const props = defineProps<{
   version: number;
   /** The states cover only some nodes: the rest are unknown, so the rows count those, not idle. */
   partial?: boolean;
+  /** The fabric's layout hint: on a dragonfly the cells are called groups. */
+  hint?: string | null;
 }>();
 const emit = defineEmits<{ toggle: [group: number]; zoom: [group: number] }>();
 
@@ -36,15 +39,46 @@ function stateOf(group: number): GroupState {
   return props.selection ? props.selection.groupState(props.index.groups[group].ranges) : "none";
 }
 
-function countText(group: number): string {
+function nameOf(group: number): string {
+  return groupTitle(props.index, group, props.hint);
+}
+
+/** The row's tooltip: the raw switch id and the size of the group. */
+function titleOf(group: number): string {
+  const g = props.index.groups[group];
+  return `${g.id} · ${g.count.toLocaleString("en-US")} nodes`;
+}
+
+/**
+ * The one figure at the right of a row: how many nodes are idle. Without a state answer it is the
+ * size of the group. On a site that hides node details only some nodes have a state, so the row
+ * says how many do, and nothing at all when none does.
+ */
+function figure(group: number): string {
   void props.version;
-  const nodes = `${props.index.groups[group].count} nodes`;
-  if (props.states === null) return nodes;
+  const g = props.index.groups[group];
+  if (props.states === null) return `${g.count.toLocaleString("en-US")} nodes`;
+  const counts = props.states.counts;
   if (props.partial) {
-    return `${nodes}, ${props.states.counts[group * BUCKET_COUNT + UNKNOWN_BUCKET]} unknown`;
+    const known = g.count - counts[group * BUCKET_COUNT + UNKNOWN_BUCKET];
+    return known > 0 ? `${known.toLocaleString("en-US")} known` : "";
   }
-  const idle = props.states.counts[group * BUCKET_COUNT + STATE_ORDER.indexOf("idle")];
-  return `${nodes}, ${idle} idle`;
+  const idle = counts[group * BUCKET_COUNT + STATE_ORDER.indexOf("idle")];
+  return `${idle.toLocaleString("en-US")} idle`;
+}
+
+/** The second click of a double click is not another toggle: the row would flip back. */
+function onRowClick(event: MouseEvent, group: number) {
+  if (event.detail > 1) return;
+  emit("toggle", group);
+}
+
+function toggleOpen(row: { group: number; expandable: boolean; expanded: boolean }) {
+  if (!row.expandable) return;
+  const next = new Set(expanded.value);
+  if (row.expanded) next.delete(row.group);
+  else next.add(row.group);
+  expanded.value = next;
 }
 
 function moveTo(row: number) {
@@ -87,20 +121,20 @@ function setItem(el: unknown, row: number) {
       :aria-expanded="row.expandable ? row.expanded : undefined"
       :aria-selected="stateOf(row.group) === 'all'"
       :tabindex="i === focused ? 0 : -1"
+      :title="titleOf(row.group)"
       :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
       @keydown="onKey($event, i)"
       @focus="focused = i"
-      @click="emit('toggle', row.group)"
-      @dblclick="emit('zoom', row.group)"
+      @click="onRowClick($event, row.group)"
     >
-      <span class="fl-caret" aria-hidden="true">{{
+      <span class="fl-caret" aria-hidden="true" @click.stop="toggleOpen(row)">{{
         row.expandable ? (row.expanded ? "▾" : "▸") : ""
       }}</span>
       <span class="fl-mark" aria-hidden="true">{{
         stateOf(row.group) === "all" ? "■" : stateOf(row.group) === "partial" ? "▣" : "□"
       }}</span>
-      <span class="fl-name">{{ index.groups[row.group].id }}</span>
-      <span class="fl-count">{{ countText(row.group) }}</span>
+      <span class="fl-name">{{ nameOf(row.group) }}</span>
+      <span class="fl-count">{{ figure(row.group) }}</span>
       <span class="fl-sr">
         {{
           stateOf(row.group) === "all"
@@ -136,6 +170,7 @@ function setItem(el: unknown, row: number) {
   color: var(--text2);
   white-space: nowrap;
   cursor: pointer;
+  user-select: none;
 }
 .fl-row:hover {
   background: var(--bg2);
@@ -150,6 +185,9 @@ function setItem(el: unknown, row: number) {
 .fl-caret {
   width: 10px;
   color: var(--text3);
+}
+.fl-caret:hover {
+  color: var(--text);
 }
 .fl-mark {
   color: var(--text3);

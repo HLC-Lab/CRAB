@@ -18,21 +18,32 @@ export const MAX_SCALE = 140;
 
 export const DEFAULT_MARGIN = 24;
 
+/** The zoom control sits in the top-right corner (10 px off, 28 px tall): a fit keeps clear of it. */
+export const TOOLS_INSET = 48;
+
+/** A node is never fitted bigger than this many pixels wide: a leaf's nodes top out here. */
+export const NODE_PX_CAP = 40;
+
 export function toWorld(view: View, px: number, py: number): { x: number; y: number } {
   return { x: (px - view.x) / view.k, y: (py - view.y) / view.k };
 }
 
-/** The view that shows the whole world, centred, with `margin` pixels around it. */
+/**
+ * The view that shows the whole world, centred, with `margin` pixels around it and `top` pixels
+ * above it (the margin unless given).
+ */
 export function fitView(
   world: { w: number; h: number },
   vw: number,
   vh: number,
   margin = DEFAULT_MARGIN,
   maxK = Infinity,
+  top = margin,
 ): View {
-  const fit = Math.min((vw - 2 * margin) / world.w, (vh - 2 * margin) / world.h);
+  const room = vh - margin - top;
+  const fit = Math.min((vw - 2 * margin) / world.w, room / world.h);
   const k = Math.max(1e-6, Math.min(maxK, fit));
-  return { k, x: (vw - world.w * k) / 2, y: (vh - world.h * k) / 2 };
+  return { k, x: (vw - world.w * k) / 2, y: top + (room - world.h * k) / 2 };
 }
 
 /** The view that shows one rect, centred, at most `maxK` pixels per unit. */

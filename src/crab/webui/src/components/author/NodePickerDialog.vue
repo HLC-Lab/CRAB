@@ -84,7 +84,9 @@ const form = computed<Form | null>(() =>
     : (forms.value[0] ?? null),
 );
 
-const names = computed(() => (fabric.index === null ? null : levelNames(fabric.index)));
+const names = computed(() =>
+  fabric.index === null ? null : levelNames(fabric.index, fabric.answer?.fabric?.layout_hint),
+);
 const FORM_LABELS: Record<Form, () => string> = {
   leaf: () => {
     const leaf = names.value?.leaf ?? "leaf";
@@ -264,7 +266,7 @@ function apply() {
 }
 .npd-seed {
   margin: 0;
-  font: var(--t-sm) var(--sans);
+  font: var(--t-sm) var(--mono);
   color: var(--warn);
 }
 .npd-body {
@@ -294,14 +296,14 @@ function apply() {
   margin: 0;
   padding: 0;
   border: 0;
-  font: var(--t-md) var(--sans);
+  font: var(--t-sm) var(--mono);
   color: var(--text);
 }
 .npd-forms legend {
   float: left;
   margin-right: 14px;
   padding: 0;
-  font: var(--t-sm) var(--sans);
+  font: var(--t-sm) var(--mono);
   color: var(--text3);
 }
 .npd-form {
@@ -314,12 +316,12 @@ function apply() {
   accent-color: var(--accent);
 }
 .npd-tie {
-  font: var(--t-sm) var(--sans);
+  font: var(--t-sm) var(--mono);
   color: var(--warn);
 }
 .npd-hint {
   margin: 0;
-  font: var(--t-md) var(--sans);
+  font: var(--t-sm) var(--mono);
   color: var(--text3);
 }
 .npd-buttons {
@@ -328,7 +330,7 @@ function apply() {
 }
 .npd-btn {
   padding: 0.38rem 0.9rem;
-  font: var(--t-md) var(--sans);
+  font: var(--t-sm) var(--mono);
   color: var(--text);
   background: var(--bg2);
   border: 1px solid var(--border);
@@ -351,7 +353,7 @@ function apply() {
 .npd-preview {
   min-height: 1.3em;
   margin: 8px 0 0;
-  font: var(--t-md) var(--sans);
+  font: var(--t-sm) var(--mono);
   color: var(--text2);
 }
 .npd-preview.error {

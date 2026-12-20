@@ -12,6 +12,7 @@ import {
   type FabricIndex,
 } from "@/lib/fabricIndex";
 import { type FabricLayout, type LayoutCable, type LayoutInput } from "@/lib/fabricLayout";
+import { groupTitle, levelNoun } from "@/lib/fabricNames";
 import { compressHostlist } from "@/lib/hostlist";
 import { NodeSelection, type IndexRange } from "@/lib/selection";
 import { cacheOf, type HoverTarget } from "@/lib/fabricMapHit";
@@ -19,6 +20,8 @@ import { cacheOf, type HoverTarget } from "@/lib/fabricMapHit";
 export interface CardRow {
   label: string;
   value: string;
+  /** The raw switch id behind a display name in `value`, drawn muted beside it. */
+  muted?: string;
   /** A state bucket code when the row counts nodes in that state: the card draws its swatch. */
   swatch?: number;
 }
@@ -26,6 +29,8 @@ export interface CardRow {
 export interface HoverCard {
   kind: HoverTarget["kind"];
   title: string;
+  /** The raw id of the group when `title` is a display name for it; else empty. */
+  titleId?: string;
   subtitle: string;
   rows: CardRow[];
   /** Compact hostlist of the nodes under a leaf or group; empty when there are too many to list. */
@@ -38,9 +43,9 @@ export function stateName(code: number): string {
   return code === UNKNOWN_BUCKET ? "unknown" : STATE_ORDER[code];
 }
 
-/** The name of a level: its declared name, else `level N`. */
-function levelName(index: FabricIndex, level: number): string {
-  return index.levels.find((l) => l.index === level)?.name ?? `level ${level}`;
+/** The layout hint the names need: a ring layout is a dragonfly, whose cells are groups. */
+function hintOf(layout: FabricLayout): string | null {
+  return layout.strategy === "ring" ? "dragonfly" : null;
 }
 
 function leavesUnder(index: FabricIndex, group: number): number {
@@ -93,6 +98,7 @@ function describeNode(
   states: AppliedStates | null,
   selection: NodeSelection | null,
   node: number,
+  hint: string | null,
 ): HoverCard {
   const rows: CardRow[] = [];
   const code = states ? states.codes[node] : -1;
@@ -100,13 +106,17 @@ function describeNode(
   const profile = profileText(index, node);
   if (profile) rows.push({ label: "profile", value: profile });
   const chain = chainOf(index, node);
-  if (chain.length > 0) rows.push({ label: "leaf", value: index.groups[chain[0]].id });
+  if (chain.length > 0) {
+    const raw = index.groups[chain[0]].id;
+    const name = groupTitle(index, chain[0], hint);
+    rows.push({ label: "leaf", value: name, ...(name !== raw ? { muted: raw } : {}) });
+  }
   if (chain.length > 1) {
     rows.push({
       label: "in",
       value: chain
         .slice(1)
-        .map((g) => index.groups[g].id)
+        .map((g) => groupTitle(index, g, hint))
         .join(", "),
     });
   }
@@ -139,6 +149,7 @@ function describeGroup(
   leaf: boolean,
 ): HoverCard {
   const g = index.groups[group];
+  const hint = hintOf(layout);
   const rows: CardRow[] = [];
   if (leaf) {
     rows.push({ label: "ports to nodes", value: String(layout.groups[group].portCount) });
@@ -146,21 +157,22 @@ function describeGroup(
     if (g.parent !== -1 && cable >= 0) {
       rows.push({
         label: "uplink",
-        value: `${layout.cables[cable].mult} → ${index.groups[g.parent].id}`,
+        value: `${layout.cables[cable].mult} → ${groupTitle(index, g.parent, hint)}`,
       });
     }
   } else {
     rows.push({ label: "leaves", value: String(leavesUnder(index, group)) });
     rows.push({ label: "nodes", value: String(g.count) });
-    if (g.parent !== -1) rows.push({ label: "in", value: index.groups[g.parent].id });
+    if (g.parent !== -1) rows.push({ label: "in", value: groupTitle(index, g.parent, hint) });
   }
   rows.push(...countRows(index, states, group));
   rows.push(...selectedRow(selection, g.ranges, g.count));
-  const name = levelName(index, g.level);
+  const title = groupTitle(index, group, hint);
   return {
     kind: leaf ? "leaf" : "group",
-    title: g.id,
-    subtitle: leaf ? `leaf switch, ${name}` : `${name}, ${g.count} nodes`,
+    title,
+    titleId: title !== g.id ? g.id : "",
+    subtitle: leaf ? "leaf switch" : `${levelNoun(index, g.level, hint)}, ${g.count} nodes`,
     rows,
     hosts: hostsOf(index, g.ranges, g.count),
   };
@@ -174,7 +186,9 @@ export function describeTarget(
   selection: NodeSelection | null,
   target: HoverTarget,
 ): HoverCard {
-  if (target.kind === "node") return describeNode(index, states, selection, target.node);
+  if (target.kind === "node") {
+    return describeNode(index, states, selection, target.node, hintOf(layout));
+  }
   if (target.kind === "cable") {
     const cable = layout.cables[target.cable];
     const rows: CardRow[] = [

@@ -1,16 +1,19 @@
 <script setup lang="ts">
-// The map's key: in State mode each node state with its glyph, swatch and node count, then the kinds
-// of cable on screen. In Jobs mode the jobs rail carries the legend, so the key keeps only the
-// cables; in Traffic mode it says what thickness and dashes mean for the source on the map. It is
-// a picture of the same numbers the group list and the hover card give as text, so it is hidden
-// from screen readers. Counts cover the nodes the facets let through.
+// The map's key: one thin strip under the canvas, never over it. In State mode each node state
+// with its glyph, swatch and node count, then the kinds of cable on screen. In Jobs mode the jobs
+// rail carries the legend, so the key keeps only the cables; in Traffic mode it says what
+// thickness and dashes mean for the source on the map. It says nothing about a missing node
+// state: the page's notice does. It is a picture of the same numbers the group list and the hover
+// card give as text, so it is hidden from screen readers. Counts cover the nodes the facets let
+// through.
+import { computed } from "vue";
 import { STATE_GLYPHS } from "@/lib/fabricDraw";
 import type { FabricMode } from "@/lib/fabricFacets";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import { stateName } from "@/lib/fabricMapCard";
 import type { TrafficSource } from "@/lib/trafficMeasured";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     /** Nodes per state bucket (`BUCKET_COUNT` entries); null when there is no live state. */
     counts: number[] | null;
@@ -32,75 +35,74 @@ const KIND_LABEL: Record<string, string> = {
   global: "global link",
   torus: "torus link",
 };
+
+/** Whether the strip has anything to say; an empty one is not drawn at all. */
+const shown = computed(() => {
+  if (props.mode === "traffic") return true;
+  if (props.kinds.length > 0) return true;
+  return props.mode === "state" && props.counts !== null;
+});
 </script>
 
 <template>
-  <div
-    v-if="mode === 'traffic'"
-    class="fabric-key"
-    aria-hidden="true"
-    data-testid="fabric-key-traffic"
-  >
-    <div v-if="source !== 'none'" class="fk-load">
-      <span class="fk-scale">
-        <i
-          v-for="n in 6"
-          :key="n"
-          :style="{ background: `var(--fab-load-${n - 1})`, height: `${n + 1}px` }"
-        ></i>
+  <div v-if="shown" class="fabric-key" aria-hidden="true" :data-testid="`fabric-key-${mode}`">
+    <template v-if="mode === 'traffic'">
+      <span v-if="source !== 'none'" class="fk-load">
+        <span class="fk-scale">
+          <i
+            v-for="n in 6"
+            :key="n"
+            :style="{ background: `var(--fab-load-${n - 1})`, height: `${n + 1}px` }"
+          ></i>
+        </span>
+        <span>{{
+          source === "measured" ? "share of link rate" : "share of the busiest cable"
+        }}</span>
       </span>
-      <span>{{ source === "measured" ? "share of link rate" : "share of the busiest cable" }}</span>
-    </div>
-    <div class="fk-load">
-      <s class="fk-dash"></s>
-      <span>{{ source === "none" ? "no data on any cable" : "no data" }}</span>
-    </div>
-  </div>
-  <div
-    v-else-if="mode === 'jobs' && !kinds.length"
-    class="fabric-key fk-empty"
-    aria-hidden="true"
-  ></div>
-  <div v-else class="fabric-key" aria-hidden="true" :data-testid="`fabric-key-${mode}`">
-    <template v-if="mode === 'state'">
-      <template v-if="counts">
-        <div v-for="(n, b) in counts" v-show="n > 0" :key="b" class="fk-state">
+      <span class="fk-load">
+        <s class="fk-dash"></s>
+        <span>{{ source === "none" ? "no data on any cable" : "no data" }}</span>
+      </span>
+    </template>
+    <template v-else>
+      <template v-if="mode === 'state' && counts">
+        <span v-for="(n, b) in counts" v-show="n > 0" :key="b" class="fk-state">
           <i class="fk-sw" :style="{ background: `var(--fab-${STATE_NAMES[b]})` }">
             <b>{{ STATE_GLYPHS[b] }}</b>
           </i>
           <span>{{ stateName(b) }}</span>
           <span class="fk-n">{{ n.toLocaleString("en-US") }}</span>
-        </div>
+        </span>
       </template>
-      <div v-else class="fk-note">No live node state</div>
-    </template>
-    <div v-if="kinds.length" class="fk-cables" :class="{ bare: mode !== 'state' }">
-      <span v-for="kind in kinds" :key="kind" class="fk-cable">
-        <s :class="`k-${kind}`"></s>{{ KIND_LABEL[kind] }}
+      <span v-if="kinds.length" class="fk-cables">
+        <span v-for="kind in kinds" :key="kind" class="fk-cable">
+          <s :class="`k-${kind}`"></s>{{ KIND_LABEL[kind] }}
+        </span>
       </span>
-    </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .fabric-key {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  padding: 8px 10px;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 16px;
+  min-height: 28px;
+  padding: 4px 12px;
   background: var(--bg1);
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border-top: 1px solid var(--border);
   font: var(--t-sm) var(--mono);
   color: var(--text2);
   pointer-events: none;
 }
 .fk-state {
-  display: grid;
-  grid-template-columns: 12px 78px auto;
+  display: inline-flex;
   align-items: center;
-  gap: 0 8px;
-  line-height: 19px;
+  gap: 6px;
+  line-height: 18px;
 }
 .fk-sw {
   display: inline-flex;
@@ -117,19 +119,13 @@ const KIND_LABEL: Record<string, string> = {
   color: var(--fab-ink);
 }
 .fk-n {
-  text-align: right;
-  color: var(--text3);
-}
-.fk-note {
   color: var(--text3);
 }
 .fk-cables {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 7px;
-  padding-top: 7px;
-  border-top: 1px solid var(--border);
+  gap: 3px 14px;
+  margin-left: auto;
   color: var(--text3);
 }
 .fk-cable {
@@ -137,19 +133,11 @@ const KIND_LABEL: Record<string, string> = {
   align-items: center;
   gap: 6px;
 }
-.fk-cables.bare {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-.fk-empty {
-  display: none;
-}
 .fk-load {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  line-height: 19px;
+  line-height: 18px;
 }
 .fk-scale {
   display: inline-flex;
@@ -185,26 +173,13 @@ const KIND_LABEL: Record<string, string> = {
   border-top: 1px solid var(--fab-torus);
 }
 @media (max-width: 36rem) {
-  /* A phone's map is small: the key becomes a short strip instead of a block. */
+  /* A phone's strip is tighter and the cables follow the states on the same line. */
   .fabric-key {
-    right: 8px;
-    bottom: 8px;
-    left: 8px;
-    display: flex;
-    flex-wrap: wrap;
     gap: 1px 12px;
-    padding: 5px 8px;
-  }
-  .fk-state {
-    display: inline-grid;
-    grid-template-columns: 12px auto auto;
-    gap: 0 5px;
-    line-height: 17px;
+    padding: 3px 8px;
   }
   .fk-cables {
-    width: 100%;
-    margin-top: 3px;
-    padding-top: 3px;
+    margin-left: 0;
   }
 }
 </style>

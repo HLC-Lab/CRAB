@@ -28,8 +28,9 @@ const result = ref<HostlistApply>({ error: null, unknown: [] });
 let seen = props.selection.version;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-// A real example for the placeholder: the first nodes of this fabric.
-const placeholder = computed(() => compressHostlist(props.index.hosts.slice(0, 3)));
+// A real example for the placeholder: the first nodes of this fabric. It says "e.g." so it is never
+// taken for a typed selection.
+const placeholder = computed(() => `e.g. ${compressHostlist(props.index.hosts.slice(0, 3))}`);
 
 const note = computed(() => {
   if (result.value.error !== null) return result.value.error;
@@ -121,6 +122,7 @@ defineExpose({ focus: () => input.value?.focus() });
 <style scoped>
 .fv-hostlist {
   position: relative;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -133,7 +135,9 @@ defineExpose({ focus: () => input.value?.focus() });
   color: var(--text3);
 }
 .hl-input {
+  flex: 0 1 300px;
   width: 300px;
+  min-width: 220px;
   max-width: 100%;
   height: 28px;
   padding: 0 10px;

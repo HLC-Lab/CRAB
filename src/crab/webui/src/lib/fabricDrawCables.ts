@@ -92,11 +92,61 @@ export function baseWidth(p: Pass, kind: LayoutCable["kind"]): number {
   return Math.max(1, Math.min(2, p.k * 0.04));
 }
 
+/**
+ * The top-level groups whose global links stand out: the hovered one and every one with a selected
+ * node. Null when there are none, so every global link rests quiet.
+ */
+function hotTiles(p: Pass): Set<number> | null {
+  const { layout, index } = p.f;
+  const hot = new Set<number>();
+  const target = p.f.hover;
+  if (target !== null && target.kind !== "cable") {
+    let g = target.kind === "node" ? index.leafOf[target.node] : target.group;
+    while (g >= 0 && p.cache.tileFlag[g] !== 1) g = layout.groups[g].parent;
+    if (g >= 0) hot.add(g);
+  }
+  const selection = p.f.selection;
+  if (selection !== null && p.selected > 0) {
+    for (const t of layout.tiles) {
+      if (selection.groupState(index.groups[t].ranges) !== "none") hot.add(t);
+    }
+  }
+  return hot.size > 0 ? hot : null;
+}
+
+/** Global links at rest: faint, so a ring of many groups is not a hairball. Links of a hot group are drawn in full. */
+function drawGlobalCables(p: Pass): void {
+  const { ctx } = p;
+  const { cables } = p.f.layout;
+  const { cableFrom, cableTo } = p.cache;
+  const hot = hotTiles(p);
+  for (const loud of [false, true]) {
+    ctx.beginPath();
+    let any = false;
+    for (let i = 0; i < cables.length; i++) {
+      const c = cables[i];
+      if (c.kind !== "global" || !cableDrawn(p, c, i) || !cableSeen(p, c)) continue;
+      const touches = hot !== null && (hot.has(cableFrom[i]) || hot.has(cableTo[i]));
+      if (touches !== loud) continue;
+      traceCable(p, c);
+      any = true;
+    }
+    if (!any) continue;
+    ctx.lineWidth = baseWidth(p, "global");
+    ctx.strokeStyle = loud ? p.f.colors.global : p.f.colors.globalQuiet;
+    ctx.stroke();
+  }
+}
+
 export function drawCables(p: Pass, kind: LayoutCable["kind"]): void {
   const { ctx } = p;
   const { cables } = p.f.layout;
   const load = p.f.cableLoad ?? null;
   ctx.lineCap = "butt";
+  if (load === null && kind === "global") {
+    drawGlobalCables(p);
+    return;
+  }
   if (load === null) {
     ctx.beginPath();
     let any = false;
@@ -157,7 +207,49 @@ export function drawCables(p: Pass, kind: LayoutCable["kind"]): void {
   }
 }
 
-const BUNDLE_LABEL_AT = [0.5, 0.3, 0.7, 0.2, 0.8];
+// Where along its line a bundle's label sits, in order of preference. A cable closing a torus
+// dimension starts at 30%, not the middle, and the others fall back to the far side (70%): two
+// bundles that cross keep their labels apart.
+const BUNDLE_LABEL_AT = [0.5, 0.7, 0.3, 0.8, 0.2];
+const WRAP_LABEL_AT = [0.3, 0.7, 0.2, 0.8, 0.5];
+/** Labels closer than this many pixels in height may not share a stretch of the line. */
+const LABEL_CLEAR_PX = 16;
+/** A label (its middle and both ends) keeps at least this far from the line of any other bundle. */
+const LINE_CLEAR_PX = 11;
+
+type Bundle = Pass["cache"]["bundles"][number];
+
+/**
+ * Whether a label centred on the screen point, `half` wide each way, strikes the line of a bundle
+ * other than `own`: its middle or either end is within `LINE_CLEAR_PX` of it.
+ */
+function onOtherBundle(p: Pass, own: Bundle, x: number, y: number, half: number): boolean {
+  const ends = [x - half + 4, x, x + half - 4];
+  for (const o of p.cache.bundles) {
+    if (o === own) continue;
+    const x1 = sx(p, o.x1);
+    const y1 = sy(p, o.y1);
+    const dx = sx(p, o.x2) - x1;
+    const dy = sy(p, o.y2) - y1;
+    const len2 = dx * dx + dy * dy;
+    for (const px of ends) {
+      const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * dx + (y - y1) * dy) / len2));
+      if (Math.hypot(px - (x1 + t * dx), y - (y1 + t * dy)) < LINE_CLEAR_PX) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether a label box (half a width `half` wide, 14 px tall) centred on the point overlaps a plane. */
+function overPanel(p: Pass, x: number, y: number, half: number): boolean {
+  for (const panel of p.f.layout.panels) {
+    const x0 = sx(p, panel.x);
+    const y0 = sy(p, panel.y);
+    if (x + half > x0 && x - half < x0 + panel.w * p.k && y + 7 > y0 && y - 7 < y0 + panel.h * p.k)
+      return true;
+  }
+  return false;
+}
 
 export function drawBundles(p: Pass): void {
   const { ctx } = p;
@@ -181,19 +273,31 @@ export function drawBundles(p: Pass): void {
   for (const b of bundles) {
     const text = `${b.n} ×${b.wrap ? " ↻" : ""}`;
     const half = textWidth(p, text) / 2 + 4;
-    for (const t of BUNDLE_LABEL_AT) {
-      const x = sx(p, b.x1 + (b.x2 - b.x1) * t);
-      const y = sy(p, b.y1 + (b.y2 - b.y1) * t) - 10;
-      if (x < 0 || x > p.f.width || y < 0 || y > p.f.height) continue;
-      let free = true;
-      for (let i = 0; i < placed.length; i += 3) {
-        if (Math.abs(x - placed[i]) < half + placed[i + 2] && Math.abs(y - placed[i + 1]) < 14)
-          free = false;
+    // Strictest first: off every other line and off the planes. Where the gap between planes is too
+    // narrow for that, the label keeps clear of the lines at its middle only, and at the last
+    // resort it only keeps clear of other labels: a label is never dropped for want of room.
+    let done = false;
+    for (let level = 0; level < 3 && !done; level++) {
+      for (const t of b.wrap ? WRAP_LABEL_AT : BUNDLE_LABEL_AT) {
+        const x = sx(p, b.x1 + (b.x2 - b.x1) * t);
+        const y = sy(p, b.y1 + (b.y2 - b.y1) * t) - 10;
+        if (x < 0 || x > p.f.width || y < 0 || y > p.f.height) continue;
+        if (level === 0 && (onOtherBundle(p, b, x, y, half) || overPanel(p, x, y, half))) continue;
+        if (level === 1 && onOtherBundle(p, b, x, y, 4)) continue;
+        let free = true;
+        for (let i = 0; i < placed.length; i += 3) {
+          if (
+            Math.abs(x - placed[i]) < half + placed[i + 2] &&
+            Math.abs(y - placed[i + 1]) < LABEL_CLEAR_PX
+          )
+            free = false;
+        }
+        if (!free) continue;
+        halo(p, text, x, y);
+        placed.push(x, y, half);
+        done = true;
+        break;
       }
-      if (!free) continue;
-      halo(p, text, x, y);
-      placed.push(x, y, half);
-      break;
     }
   }
   ctx.textAlign = "left";
