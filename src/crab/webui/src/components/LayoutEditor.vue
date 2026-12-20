@@ -17,7 +17,14 @@ import {
 const props = defineProps<{
   layout: LayoutDraft;
   scope: "job" | "experiment";
+  /** Job scope: show "Choose on cluster" in each group row; the owner of the dialog listens. */
+  choosable?: boolean;
+  /** With `choosable`: false (no cluster connected) disables the button. */
+  canChoose?: boolean;
+  /** The sentences to show under a group's row, e.g. what its pick wrote. */
+  notesOf?: (group: LayoutGroupDraft) => string[];
 }>();
+const emit = defineEmits<{ choose: [index: number] }>();
 const l = computed(() => props.layout);
 const isJob = computed(() => props.scope === "job");
 
@@ -133,6 +140,25 @@ const idleWaitJson = computed(() =>
                 spellcheck="false"
               />
             </label>
+            <button
+              v-if="choosable"
+              type="button"
+              class="choose-group"
+              :disabled="!canChoose || !g.name.trim()"
+              :title="
+                !canChoose
+                  ? 'Connect a cluster to choose nodes on it'
+                  : !g.name.trim()
+                    ? 'Name the group first'
+                    : 'Pick the nodes on the cluster fabric map'
+              "
+              @click="emit('choose', i)"
+            >
+              Choose on cluster
+            </button>
+          </template>
+          <template v-if="notesOf">
+            <p v-for="note in notesOf(g)" :key="note" class="g-note">{{ note }}</p>
           </template>
         </div>
         <button
@@ -287,6 +313,29 @@ input[type="checkbox"] {
 }
 .group-hosts {
   width: 10rem;
+}
+.choose-group {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  color: var(--accent);
+  cursor: pointer;
+  font-family: var(--sans);
+  font-size: var(--t-sm);
+  padding: 0.4rem 0.45rem;
+}
+.choose-group:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.choose-group:disabled {
+  color: var(--text3);
+  cursor: default;
+}
+.g-note {
+  flex: 0 0 100%;
+  margin: 0;
+  color: var(--text3);
+  font-size: var(--t-sm);
 }
 .remove-group {
   flex: 0 0 auto;

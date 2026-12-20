@@ -161,7 +161,7 @@ function duplicateExperiment(i: number): void {
 
         <!-- GLOBAL · Layout -->
         <template v-else-if="view.kind === 'global' && view.id === 'layout'">
-          <LayoutPane />
+          <LayoutPane :source-cluster="sourceCluster" />
         </template>
 
         <!-- GLOBAL · Run settings (convergence, output & advanced, slurm) -->

@@ -1,8 +1,11 @@
 import { defineStore } from "pinia";
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, toRaw } from "vue";
 import { api, ApiError } from "@/api/client";
-import type { LibraryEntry } from "@/api/types";
-import { type Draft, emptyDraft, fromConfig, toConfig } from "@/lib/config";
+import type { CrabConfig, LibraryEntry } from "@/api/types";
+import { type Draft, type LayoutGroupDraft, emptyDraft, fromConfig, toConfig } from "@/lib/config";
+import type { FabricIndex } from "@/lib/fabricIndex";
+import type { Form } from "@/lib/layoutFromSelection";
+import { PickMemory, applyPick, previewLayout } from "@/lib/layoutPicks";
 
 function msg(e: unknown): string {
   return e instanceof ApiError ? e.message : "Unexpected error";
@@ -148,6 +151,49 @@ export const useAuthorStore = defineStore("author", () => {
     return true;
   }
 
+  // Picks made on a cluster's fabric map for the groups of the global layout. The memory lives in
+  // this session only and never reaches the config; `pickTick` tells the notes to redraw.
+  const picks = new PickMemory(toRaw);
+  const pickTick = ref(0);
+
+  /** The config the draft would be with these nodes picked for a group (nothing is changed). */
+  function pickConfig(
+    index: FabricIndex,
+    remote: string,
+    group: number,
+    nodes: string[],
+    form: Form,
+  ): CrabConfig {
+    const layout = previewLayout({
+      index,
+      remote,
+      layout: draft.layout,
+      memory: picks,
+      target: group,
+      nodes,
+      form,
+    });
+    return toConfig({ ...toRaw(draft), layout });
+  }
+
+  /** Write the pick into the group's fields. Throws, changing nothing, when it cannot be written. */
+  function applyGroupPick(
+    index: FabricIndex,
+    remote: string,
+    group: number,
+    nodes: string[],
+    form: Form,
+  ): void {
+    applyPick({ index, remote, layout: draft.layout, memory: picks, target: group, nodes, form });
+    pickTick.value += 1;
+  }
+
+  /** What the picker wants the author to know about a group it wrote, until the group is edited. */
+  function pickNotes(group: LayoutGroupDraft): string[] {
+    void pickTick.value;
+    return picks.notesOf(group);
+  }
+
   return {
     library,
     entryId,
@@ -165,5 +211,8 @@ export const useAuthorStore = defineStore("author", () => {
     duplicate,
     remove,
     importJson,
+    pickConfig,
+    applyGroupPick,
+    pickNotes,
   };
 });

@@ -71,6 +71,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
   let server: ViteDevServer;
   let load: <T>(path: string) => Promise<T>;
   let FabricView: Component;
+  let FabricWorkspace: Component;
   let RemotesView: Component;
   let useFabricStore: () => ReturnType<typeof import("@/stores/fabric").useFabricStore>;
   let useRemotesStore: () => ReturnType<typeof import("@/stores/remotes").useRemotesStore>;
@@ -97,6 +98,9 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     });
     load = (path) => server.ssrLoadModule(path) as never;
     FabricView = (await load<{ default: Component }>("/src/views/FabricView.vue")).default;
+    FabricWorkspace = (
+      await load<{ default: Component }>("/src/components/fabric/FabricWorkspace.vue")
+    ).default;
     RemotesView = (await load<{ default: Component }>("/src/views/RemotesView.vue")).default;
     useFabricStore = (
       await load<{ useFabricStore: typeof useFabricStore }>("/src/stores/fabric.ts")
@@ -135,19 +139,30 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     return { html: await renderToString(app), router };
   }
 
-  /** The view's own top-level bindings (handlers, computeds), reached through `setup` in an app. */
-  async function pageBindings(component: Component, path: string, pinia: Pinia) {
+  /**
+   * The page's own top-level bindings (handlers, computeds), reached through `setup` in an app.
+   * They live in the workspace component the page renders, so the workspace's setup runs with the
+   * props the page would give it: the remote and the mode of the path.
+   */
+  async function pageBindings(path: string, pinia: Pinia) {
+    const component = FabricWorkspace;
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: "/remotes/:name/fabric", component }],
     });
     await router.push(path);
     await router.isReady();
+    const route = router.currentRoute.value;
+    const props = {
+      name: String(route.params.name),
+      mode: route.query.mode ?? "state",
+      variant: "page",
+    };
     let bindings: any = null; // eslint-disable-line @typescript-eslint/no-explicit-any -- the compiled view's bindings
     const setup = (component as unknown as { setup: (p: unknown, c: unknown) => unknown }).setup;
     const app = createSSRApp({
       setup() {
-        bindings = setup({}, { emit() {}, expose() {}, attrs: {}, slots: {} });
+        bindings = setup(props, { emit() {}, expose() {}, attrs: {}, slots: {} });
         return () => null;
       },
     });
@@ -306,11 +321,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
 
   it("opening a node (double-click, Enter) puts it in the URL; Esc and Close take it out", async () => {
     const { pinia, store } = await loaded(cells);
-    const { router, bindings } = await pageBindings(
-      FabricView,
-      "/remotes/lab/fabric?mode=jobs",
-      pinia,
-    );
+    const { router, bindings } = await pageBindings("/remotes/lab/fabric?mode=jobs", pinia);
     const at = store.index!.indexOf.get("node0007")!;
     bindings.openNode(at);
     await vi.waitFor(() => expect(router.currentRoute.value.query.node).toBe("node0007"));
@@ -333,7 +344,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     queue.start("lab");
     await vi.waitFor(() => expect(queue.model).not.toBeNull());
     queue.stop();
-    const { bindings } = await pageBindings(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
+    const { bindings } = await pageBindings("/remotes/lab/fabric?mode=jobs", pinia);
     const job = queue.model!.running[3];
     bindings.selectJobRow(job, "replace");
     expect(store.selection!.count()).toBe(job.nodes.length);
@@ -349,7 +360,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     queue.start("lab");
     await vi.waitFor(() => expect(queue.model).not.toBeNull());
     queue.stop();
-    const { bindings } = await pageBindings(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
+    const { bindings } = await pageBindings("/remotes/lab/fabric?mode=jobs", pinia);
     const model = queue.model!;
     const job = model.running[0];
     bindings.onMapHover({ kind: "node", node: job.nodes[2] });
