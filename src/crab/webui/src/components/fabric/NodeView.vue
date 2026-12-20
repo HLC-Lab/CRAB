@@ -698,7 +698,7 @@ const KEY_LABEL: Record<string, string> = {
         <g
           v-for="l in layout.links.filter((x) => x.kind === 'nvlink')"
           :key="l.id"
-          :class="['lk', 'nv', linkClass(l.id)]"
+          :class="['lk', 'nvl', linkClass(l.id)]"
           data-kind="nvlink"
           :data-link="l.id"
         >
@@ -1066,7 +1066,7 @@ const KEY_LABEL: Record<string, string> = {
 .nv.inmap .nv-btn {
   flex: none;
 }
-.nv.inmap .lk.nv text {
+.nv.inmap .lk.nvl text {
   font-size: 12px;
 }
 .nv.inmap .nv-job,
@@ -1253,13 +1253,13 @@ const KEY_LABEL: Record<string, string> = {
   stroke-width: 2.2;
   fill: none;
 }
-.lk.nv.hot .out {
+.lk.nvl.hot .out {
   stroke: var(--node-hot);
 }
-.lk.nv .lab {
+.lk.nvl .lab {
   fill: var(--bg1);
 }
-.lk.nv text {
+.lk.nvl text {
   font-size: 11px;
   font-weight: 600;
   fill: var(--text);
