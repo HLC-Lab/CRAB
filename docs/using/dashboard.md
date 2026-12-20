@@ -396,6 +396,26 @@ Each group has **Rerun N failed**, and the same selection mode as the job page. 
 experiments must come from one submission. Runs without a record in this dashboard show `logs
 unavailable` and cannot be rerun here.
 
+## Node details a site hides
+
+Some sites set Slurm's `PrivateData=nodes`, so a normal user cannot read node details: `sinfo` and
+`scontrol show node` fail with `Access/permission denied`. The dashboard reads the cluster's
+[fabric](../glossary.md#fabric) with [`crab fabric`](../reference/cli.md#crab-fabric), and on such
+a site that data has the switch tree and nothing more:
+
+- The hosts and the switches over them are known, from `scontrol show topology`. Partitions, GPU
+  counts, hardware and the state of other people's nodes are unknown, and the answer says so
+  (`node_facts: "hidden"` and a note) instead of showing them as empty or idle.
+- Only the nodes of your own running jobs have a state (allocated). The state answer is marked
+  `partial`: a host with no state is unknown, not free.
+- One node can still be described when you have a running job on it: the dashboard probes it
+  through your job (`srun --overlap`, no new job) and takes the cores, memory, GPUs and network
+  cards from the probe. On a node you have no job on, only a probe cached earlier can say anything.
+- Checking a layout that needs CRAB to pick nodes (`switch` labels or `within`) cannot work there:
+  the check says that CRAB cannot pick nodes before the run.
+- If the switch tree cannot be read either, there is no fabric to show, and the note names both
+  causes.
+
 ## Read results
 
 The **Results** page has two tabs, `Jobs` and `Compare`. **Refresh** on the right reloads the list from the clusters.

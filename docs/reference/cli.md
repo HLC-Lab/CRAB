@@ -73,7 +73,9 @@ switches (`leaf-a1`) and `above` the distinct switches one level higher (`cell-a
 `met` says whether the layout was met and `reasons` why not; check it first. When `met` is false,
 `groups` holds the best placement found (possibly partial or empty, not what would run) and
 `all_idle` is false. `unavailable` is set when `sinfo` could not be read, and then every group is
-empty. `facts` is where the switches came from: `"slurm"` (`scontrol show topology`), `"preset"`
+empty. A cluster that hides node details from users (Slurm `PrivateData=nodes`, where `sinfo` fails
+with `Access/permission denied`) gets `met` false and an `unavailable` that says so: CRAB cannot pick
+nodes before the run there. `facts` is where the switches came from: `"slurm"` (`scontrol show topology`), `"preset"`
 (the preset's `switches` map) or `null`. With preset facts, `leaves` holds the map's label and
 `above` is empty. `all_idle`, `busy` (host to Slurm state) and `expected_start` say whether the job
 would start at once or wait for busy nodes. `expected_start` is ISO 8601 with the cluster's UTC
@@ -274,6 +276,18 @@ the separate `--state` answer.
   tree lists at more than one level is kept at its lowest level, with a note.
 - When `sinfo` is missing, fails or prints no nodes, the answer is `available: false` with a
   `note`, for the fabric and for `--state`.
+- Some sites set `PrivateData=nodes`, so a normal user's `sinfo` and `scontrol show node` fail with
+  `Access/permission denied` and print nothing. CRAB tells that from a broken `sinfo` and builds
+  the fabric from `scontrol show topology` alone: the hosts are those of the switch tree, and
+  every host is in one profile with `source` `"unknown"` (no partition, GPUs, features, CPUs or
+  memory). The answer then carries `"node_facts": "hidden"` and a note in `fabric.notes`. If the
+  switch tree cannot be read either, the answer is `available: false` and its `note` names both
+  causes. A reader must treat a profile with `source` `"unknown"` as "no hardware known", not as
+  "no GPUs".
+- With `--state` on such a site only the nodes of your own running jobs have a state (from
+  `squeue -u YOU`): they are listed under `allocated`, every other host is absent, which means
+  unknown. The answer adds `"partial": true`, `"node_facts": "hidden"` and a `note`. With no
+  running job `states` is empty; if `squeue` fails too, the answer is `available: false`.
 - With a local preset the hosts come from the preset. A preset `switches` map places them
   (`source` is `"preset-switches"`); without one they are a flat group. The profiles are one for
   each distinct core count, with the GPU count of the preset's `topology` block.
@@ -350,6 +364,14 @@ Shows what one node is made of and what it is doing: its Slurm profile, the pres
   file for each node). When the live probe is not possible or fails, the answer uses the newest
   cached probe of the same node, else the newest of another node with the same hardware profile.
   `notes` says why. `crab probe --save` adds a probe to the cache by hand.
+- On a site that hides node details (`PrivateData=nodes`, see [`crab fabric`](#crab-fabric)) the
+  `sinfo` line is refused, so the profile comes from the probe instead. With your own running job on
+  the node the live probe runs the same way, the state is `"allocated"`, and the profile is the
+  probe's: `cpus` (sockets x cores x threads), `memory_mb`, `gpus` and a `gpu_type` such as `h100`;
+  `gres` is `null` and `features` and `partitions` are empty. `sources.profile` names the probe's
+  source. Without a job of yours there, the cached probe of that node is used if there is one;
+  otherwise the answer is `available: false`, saying you have no running job on the node to probe
+  it. Such an answer carries `"node_facts": "hidden"`.
 - With a local preset no Slurm command runs: the profile comes from the preset's hosts (cores and
   the GPU count of its `topology`). A live probe runs only when `HOST` is this machine (the name up
   to the first dot matches); any other host answers from the cache.
@@ -371,9 +393,11 @@ The JSON has these keys, always all of them:
 | `job` | `{id, name, user}` of your running job on the node (the one the live probe ran through), else `null`. |
 | `topology` | The preset's declared [`topology`](presets.md#topology) block, else `null`. |
 | `probe` | The `node` of `crab probe --json` (GPUs, NIC ports, `cpu`, `memory`, `gpu_info`, `gpu_links`), else `null`. |
-| `sources` | Where each part came from: `profile` is `"slurm"` or `"preset"`; `probe` is `"probe-live"`, `"probe-cache-host"`, `"probe-cache-profile"` or `null`. |
+| `sources` | Where each part came from: `profile` is `"slurm"` or `"preset"` (on a site that hides node details, the probe's source); `probe` is `"probe-live"`, `"probe-cache-host"`, `"probe-cache-profile"` or `null`. |
 | `probed_at` | When the probe was taken, such as `2026-01-01T00:00:00Z`; a cached probe keeps its own time. `null` without a probe. |
 | `notes` | Plain-text remarks: why there is no live probe, why a cached probe stands in, the probe's own warnings. |
+
+One more key, `node_facts`, is present only when it is `"hidden"`: the site hides node details from users.
 
 Without `--json` the answer is a short summary: the state, the profile, your job, whether the preset
 declares a topology, a line for the probe and the notes.
