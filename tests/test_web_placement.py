@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip("fastapi", reason="web extra not installed")
 
+from crab.cli import contract  # noqa: E402
 from crab.cli.contract import CONTRACT_SCHEMA  # noqa: E402
 from crab.web.connections.transport import CmdResult  # noqa: E402
 from crab.web.models.placement import placement_from_record  # noqa: E402
@@ -22,29 +23,38 @@ from test_web_jobs import (  # noqa: E402
 )
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "crab_run_layout.json"
-DATA_DIR = "/leonardo/data/msgsize_scaling_study_2026-07-04_20-03-37-168111"
+DATA_DIR = "/cluster/data/msgsize_scaling_study_2026-07-04_20-03-37-168111"
 
 
 class RunRecordTransport(ScriptedTransport):
-    """A ScriptedTransport whose job folder holds `record_text` as `crab_run.json` (None: no file)."""
+    """A ScriptedTransport that answers `crab logs --layout --json` like the real CLI would.
+
+    `record_text` is the content of the job folder's `crab_run.json` (None: no file); the answer
+    is built by `contract.gather_layout_record` on a real folder, so it is the CLI's own shape.
+    """
 
     record_text: str | None = None
+    folder: Path
 
     async def run(self, command: str, timeout: float | None = 30.0) -> CmdResult:
-        if "crab_run.json" in command:
+        if "crab logs" in command and "--layout" in command:
             self.calls.append(command)
-            if self.record_text is None:
-                return CmdResult(1, "", "head: cannot open: No such file or directory")
-            return CmdResult(0, self.record_text, "")
+            assert "--json" in command
+            assert DATA_DIR in command
+            record = self.folder / "crab_run.json"
+            if self.record_text is not None:
+                record.write_text(self.record_text)
+            return CmdResult(0, json.dumps(contract.gather_layout_record(self.folder)), "")
         return await super().run(command, timeout)
 
 
-def _factory(record_text: str | None):
+def _factory(record_text: str | None, folder: Path):
     history = json.dumps({"schema": CONTRACT_SCHEMA, "experiments": [_history_row()]})
 
     def make() -> RunRecordTransport:
         transport = RunRecordTransport(history_json=history)
         transport.record_text = record_text
+        transport.folder = folder
         return transport
 
     return make
@@ -52,14 +62,19 @@ def _factory(record_text: str | None):
 
 def _detail(tmp_path: Path, record_text: str | None) -> dict:
     _seed_job(tmp_path, job_id="1000001", data_dir=DATA_DIR, config_name="msgsize_scaling_study")
-    with _client(tmp_path, _factory(record_text)) as client:
+    folder = tmp_path / "job_folder"
+    folder.mkdir()
+    with _client(tmp_path, _factory(record_text, folder)) as client:
         client.post("/api/remotes", json=_leonardo_profile())
         client.post("/api/remotes/leonardo/connect")
         resp = client.get("/api/jobs/leonardo:1000001/experiments")
         assert resp.status_code == 200
         body = resp.json()
         transport = client.app.state.manager.get("leonardo")
-        assert any(f"{DATA_DIR}/crab_run.json" in c for c in transport.calls)
+        assert any(
+            "crab logs" in c and "--layout" in c and "--json" in c and DATA_DIR in c
+            for c in transport.calls
+        )
         return body
 
 
@@ -136,7 +151,7 @@ def test_a_record_without_switch_facts_keeps_the_hosts_with_null_switches():
 def test_a_cluster_that_cannot_be_read_does_not_fail_the_job_page(tmp_path: Path):
     class Failing(RunRecordTransport):
         async def run(self, command: str, timeout: float | None = 30.0) -> CmdResult:
-            if "crab_run.json" in command:
+            if "--layout" in command:
                 raise OSError("connection reset")
             return await ScriptedTransport.run(self, command, timeout)
 

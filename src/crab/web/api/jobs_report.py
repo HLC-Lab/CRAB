@@ -10,7 +10,6 @@ order of the `/api/jobs` routes stays the same as before the split.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 
@@ -22,16 +21,12 @@ from crab.web.connections.manager import ConnectionManager
 from crab.web.connections.transport import Transport
 from crab.web.errors import NotFoundError, RemoteConnectionError
 from crab.web.models.placement import JobPlacement, placement_from_record
-from crab.web.remoteops.crab_cli import remote_path_expr, run_crab_json
+from crab.web.remoteops.crab_cli import RemotePath, run_crab_json
 from crab.web.store.jobs import JobRecord
 from crab.web.store.profiles import Profile
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 logger = logging.getLogger(__name__)
-
-# The engine writes the job's layout record into this file of the job folder.
-_RUN_RECORD = "crab_run.json"
-_RUN_RECORD_MAX_BYTES = 4_000_000
 
 
 def _manager(request: Request) -> ConnectionManager:
@@ -129,23 +124,23 @@ class JobDetail(BaseModel):
 async def _job_placement(request: Request, rec: JobRecord) -> JobPlacement | None:
     """The job's placement from its `crab_run.json`, never raising: a job page works without it.
 
-    Read from the cluster and cached like the history, so a disconnected cluster shows the last
-    copy. A missing file, a job without a `layout`, a malformed file or a cluster that cannot be
-    reached all give None.
+    Read through `crab logs --layout --json` on the cluster and cached like the history, so a
+    disconnected cluster shows the last copy. A missing file, a job without a `layout`, an
+    unreadable file or a cluster that cannot be reached all give None.
     """
 
     async def fetch() -> dict:
         transport = _live_transport(rec.cluster, request)
-        path = remote_path_expr(f"{rec.data_dir.rstrip('/')}/{_RUN_RECORD}")
-        result = await transport.run(f"head -c {_RUN_RECORD_MAX_BYTES} {path}", timeout=30.0)
-        if not result.ok:
-            return {"placement": None}
-        try:
-            record = json.loads(result.stdout)
-        except ValueError as error:
-            logger.warning("ignoring an unreadable %s of job %s: %s", _RUN_RECORD, rec.id, error)
-            return {"placement": None}
-        layout = record.get("layout") if isinstance(record, dict) else None
+        result = await run_crab_json(
+            transport,
+            _profiles(request).get(rec.cluster),
+            ["logs", "--data-dir", RemotePath(rec.data_dir), "--layout", "--json"],
+            timeout=30.0,
+        )
+        note = result.get("note")
+        if note:
+            logger.warning("ignoring an unreadable crab_run.json of job %s: %s", rec.id, note)
+        layout = result.get("layout")
         placement = placement_from_record(layout) if layout is not None else None
         return {"placement": placement.model_dump() if placement is not None else None}
 
