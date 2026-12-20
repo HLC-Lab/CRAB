@@ -65,6 +65,13 @@
   --fab-load-2: #4fc9c0;
   --fab-load-3: #ecc94b;
   --fab-load-4: #f56565;
+
+  /* Node interior: wires, NVLink tubes, hover highlight, missing-data outline. */
+  --node-wire: #6b7399;
+  --node-tube: #7d88bd;
+  --node-hot: #d6dbf2;
+  --node-core: #3a8fd6;
+  --node-missing: #8a92b0;
 }
 
 /* Native number-input spinner reset, shared by every stepper-backed field. */
@@ -124,6 +131,12 @@ html.light {
   --fab-load-2: #1f8f86;
   --fab-load-3: #b58900;
   --fab-load-4: #c0392b;
+
+  --node-wire: #7a82ac;
+  --node-tube: #5a66a8;
+  --node-hot: #0c0e1a;
+  --node-core: #2f7fc4;
+  --node-missing: #585f7c;
 }
 
 *,

@@ -1,0 +1,961 @@
+<script setup lang="ts">
+// The inside of one node: NICs on top with the leaf each port plugs into, PCIe switches, GPUs with
+// their NVLinks, and the CPU sockets with their NUMA domains, cores and memory. Self-contained:
+// it loads its own data through the node detail store and draws it from the pure model in
+// `lib/nodeLayout`. What the payload does not know is said as missing, with its reason, and is
+// not drawn as if known; every part names its source (slurm, preset, probe-live, probe-cache...).
+import { computed, onMounted, ref, watch } from "vue";
+import type { FabricIndex } from "@/lib/fabricIndex";
+import { STATE_ORDER } from "@/lib/fabricIndex";
+import {
+  buildNodeModel,
+  fitText,
+  formatKb,
+  formatMib,
+  formatRate,
+  layerName,
+  layoutNode,
+  matrixView,
+  relatedParts,
+  type DomainPart,
+  type GpuPart,
+  type NicPart,
+  type NodeJobInfo,
+  type Related,
+} from "@/lib/nodeLayout";
+import { useNodeDetailStore } from "@/stores/nodeDetail";
+import NodeMatrix from "./NodeMatrix.vue";
+
+const props = defineProps<{
+  /** The remote (cluster) the node belongs to. */
+  remote: string;
+  /** The node's host name. */
+  host: string;
+  /** The remote's fabric index, to name the leaf switch of each NIC port. */
+  index?: FabricIndex | null;
+  /** The node's job as the caller knows it (the queue has the time left); else the payload's. */
+  job?: NodeJobInfo | null;
+  /** Start with the matrix table showing. */
+  initialMatrix?: boolean;
+  /** Start with this part hovered (`gpu0`, `nic1`, `numa0`). */
+  initialHover?: string | null;
+}>();
+
+const emit = defineEmits<{ close: [] }>();
+
+const store = useNodeDetailStore();
+const entry = computed(() => store.entry(props.remote, props.host));
+
+function ensure() {
+  void store.load(props.remote, props.host);
+}
+onMounted(ensure);
+watch(() => [props.remote, props.host], ensure);
+
+const hovered = ref<string | null>(props.initialHover ?? null);
+const showMatrix = ref(props.initialMatrix ?? false);
+watch(
+  () => props.host,
+  () => {
+    hovered.value = null;
+  },
+);
+
+const leaf = computed<string | null>(() => {
+  const index = props.index;
+  if (index == null) return null;
+  const i = index.indexOf.get(props.host);
+  if (i === undefined) return null;
+  const g = index.leafOf[i];
+  return g === -1 || g === undefined ? null : index.groups[g].id;
+});
+
+const model = computed(() =>
+  entry.value.answer !== null ? buildNodeModel(entry.value.answer, { leaf: leaf.value }) : null,
+);
+const layout = computed(() => (model.value !== null ? layoutNode(model.value) : null));
+const matrix = computed(() => (model.value !== null ? matrixView(model.value) : null));
+const related = computed<Related>(() =>
+  layout.value !== null
+    ? relatedParts(layout.value, hovered.value)
+    : { hot: new Set(), soft: new Set(), links: new Set() },
+);
+
+// The matrix needs a table; without one the toggle is off and says why.
+const matrixOn = computed(() => showMatrix.value && matrix.value !== null);
+
+function partClass(id: string): string {
+  if (hovered.value === null) return "";
+  if (id === hovered.value) return "hover";
+  if (related.value.hot.has(id)) return "rel";
+  if (related.value.soft.has(id)) return "soft";
+  return "dim";
+}
+function linkClass(id: string): string {
+  if (hovered.value === null) return "";
+  return related.value.links.has(id) ? "hot" : "dim";
+}
+function setHover(id: string | null) {
+  hovered.value = id;
+}
+
+// Texts
+
+function stateColor(state: string | null): string {
+  return state !== null && (STATE_ORDER as readonly string[]).includes(state)
+    ? `var(--fab-${state})`
+    : "var(--fab-other)";
+}
+
+const jobInfo = computed<NodeJobInfo | null>(() => props.job ?? model.value?.job ?? null);
+
+const counts = computed(() => {
+  const m = model.value;
+  if (m === null) return "";
+  const bits: string[] = [];
+  if (m.gpus.length > 0) {
+    const name = m.gpus[0].name;
+    bits.push(`${m.gpus.length} × ${name ?? "GPU"}`);
+  } else {
+    bits.push("no GPUs");
+  }
+  if (m.hasProbe) bits.push(`${m.nics.length} NIC${m.nics.length === 1 ? "" : "s"}`);
+  const cores = m.domains.reduce((a, d) => a + d.cores, 0);
+  if (cores > 0) bits.push(`${cores} cores`);
+  if (m.totalMemKb !== null) bits.push(formatKb(m.totalMemKb));
+  return bits.join(" · ");
+});
+
+const summary = computed(() => {
+  const m = model.value;
+  if (m === null) return "";
+  return `Inside ${m.host}: ${counts.value}`;
+});
+
+/** Text with `code` spans split out, so the reasons can show commands in mono. */
+function pieces(text: string): { code: boolean; text: string }[] {
+  return text
+    .split("`")
+    .map((t, i) => ({ code: i % 2 === 1, text: t }))
+    .filter((p) => p.text !== "");
+}
+
+function rate(c: NicPart): string {
+  const p = c.ports[0];
+  if (p === undefined || p.rateMbps === null)
+    return c.ports.length > 0 ? "rate unknown" : "ports unknown";
+  const count = c.ports.length > 1 ? `${c.ports.length} × ` : "";
+  return `${count}${formatRate(p.rateMbps)} ${layerName(p.layer)}`.trim();
+}
+function nicLine3(c: NicPart): string {
+  const down = c.ports.filter((p) => p.up === false).length;
+  if (down > 0) return `${down} port${down > 1 ? "s" : ""} down`;
+  if (!c.known) return "links unknown";
+  if (c.gpus.length === 0) return "no GPU on its switch";
+  return `${c.dist ?? "PIX"} · ${gpuRange(c.gpus)}`;
+}
+/** `0,1,2,3` to `GPU0-3`, `0,2` to `GPU0,2`. */
+function gpuRange(list: number[]): string {
+  const sorted = [...list].sort((a, b) => a - b);
+  const consecutive = sorted.every((v, i) => i === 0 || v === sorted[i - 1] + 1);
+  if (sorted.length > 2 && consecutive) return `GPU${sorted[0]}-${sorted[sorted.length - 1]}`;
+  return `GPU${sorted.join(",")}`;
+}
+function gpuLine2(g: GpuPart): string {
+  const bits = [g.name ?? "type unknown"];
+  if (g.memMib !== null) bits.push(formatMib(g.memMib));
+  return bits.join(" · ");
+}
+/** The box's third line: memory and NUMA domain, or why there is no more. */
+function gpuLine3(g: GpuPart): string {
+  if (!model.value?.hasProbe) return "no probe yet";
+  const bits: string[] = [];
+  if (g.memMib !== null) bits.push(formatMib(g.memMib));
+  bits.push(g.numa !== null ? `NUMA ${g.numa}` : "NUMA unknown");
+  return bits.join(" · ");
+}
+function domainRight(d: DomainPart): string {
+  return model.value?.domainsKnown ? `cores ${d.cpuList}` : "NUMA layout unknown";
+}
+
+function title(lines: string[], source: string): string {
+  return [...lines, `source: ${source}`].join("\n");
+}
+function gpuTitle(g: GpuPart): string {
+  return title(
+    [
+      `GPU${g.index} ${gpuLine2(g)}`,
+      g.pci !== null ? `PCI ${g.pci}` : "PCI address unknown",
+      g.numa !== null ? `NUMA ${g.numa}` : "NUMA unknown",
+    ],
+    g.source,
+  );
+}
+function nicTitle(c: NicPart): string {
+  return title(
+    [
+      `NIC${c.index} ${c.name} ${rate(c)}`,
+      c.pci !== null ? `PCI ${c.pci}` : "PCI address unknown",
+      c.numa !== null ? `NUMA ${c.numa}` : "NUMA unknown",
+      nicLine3(c),
+    ],
+    c.source,
+  );
+}
+function domainTitle(d: DomainPart): string {
+  return title(
+    [
+      model.value?.domainsKnown
+        ? `NUMA ${d.id}, cores ${d.cpuList}`
+        : "All cores (NUMA layout unknown)",
+      `${d.cores} cores`,
+      d.memKb !== null ? `${formatKb(d.memKb)} memory` : "memory per domain unknown",
+    ],
+    d.source,
+  );
+}
+
+const probeLine = computed(() => {
+  const m = model.value;
+  if (m === null) return "";
+  if (!m.hasProbe) return "No probe: the numbers are Slurm's";
+  const when = m.probedAt !== null ? ` · ${m.probedAt}` : "";
+  return `Topology from ${m.probeSource ?? "probe"}${when}`;
+});
+
+/** One matrix row as text: `NV4 GPU1 GPU2 · PIX NIC0`. */
+function rowText(label: string): string {
+  const view = matrix.value;
+  if (view === null) return "";
+  const row = view.rows.find((r) => r.label === label);
+  if (row === undefined) return "";
+  const by = new Map<string, string[]>();
+  row.cells.forEach((code, i) => {
+    if (code === "X" || code === "") return;
+    if (!by.has(code)) by.set(code, []);
+    by.get(code)!.push(view.labels[i]);
+  });
+  return [...by].map(([code, names]) => `${code} ${names.join(" ")}`).join(" · ");
+}
+
+const readout = computed<[string, string, string]>(() => {
+  const m = model.value;
+  const id = hovered.value;
+  if (m === null) return ["", "", ""];
+  if (id === null) return [probeLine.value, "", ""];
+  if (id.startsWith("gpu")) {
+    const g = m.gpus[Number(id.slice(3))];
+    if (g === undefined) return [probeLine.value, "", ""];
+    return [
+      `GPU${g.index} · ${gpuLine2(g)}${g.pci !== null ? ` · ${g.pci}` : ""}`,
+      rowText(`GPU${g.index}`) !== ""
+        ? `topo -m: ${rowText(`GPU${g.index}`)}`
+        : "no topo -m row for this GPU",
+      `source: ${g.source}`,
+    ];
+  }
+  if (id.startsWith("nic")) {
+    const c = m.nics[Number(id.slice(3))];
+    if (c === undefined) return [probeLine.value, "", ""];
+    const label = m.links?.nics.find((l) => m.links!.nicNames[l] === c.name);
+    return [
+      `NIC${c.index} ${c.name} · ${rate(c)}${c.pci !== null ? ` · ${c.pci}` : ""}`,
+      label !== undefined && rowText(label) !== "" ? `topo -m: ${rowText(label)}` : nicLine3(c),
+      `source: ${c.source}`,
+    ];
+  }
+  if (id.startsWith("numa")) {
+    const d = m.domains.find((x) => `numa${x.id}` === id);
+    if (d === undefined) return [probeLine.value, "", ""];
+    const dev = [
+      ...m.gpus.filter((g) => g.numa === d.id).map((g) => `GPU${g.index}`),
+      ...m.nics.filter((c) => c.numa === d.id).map((c) => `NIC${c.index}`),
+    ];
+    return [
+      `${m.domainsKnown ? `NUMA ${d.id}` : "All cores"} · ${d.cores} cores${d.memKb !== null ? ` · ${formatKb(d.memKb)} memory` : ""}`,
+      dev.length > 0 ? `attached: ${dev.join(" ")}` : "no GPU or NIC attached",
+      `source: ${d.source}`,
+    ];
+  }
+  if (id === "nvsw") {
+    return [
+      `NVSwitch · every GPU pair ${m.nvswitch?.label ?? ""}`,
+      `${m.gpus.length} GPUs`,
+      `source: ${m.gpus[0]?.source ?? ""}`,
+    ];
+  }
+  return [probeLine.value, "", ""];
+});
+
+// SVG helpers
+
+function coreX(d: { grid: { x: number; size: number; cols: number } }, c: number): number {
+  return d.grid.x + (c % d.grid.cols) * (d.grid.size + 3);
+}
+function coreY(d: { grid: { y: number; size: number; cols: number } }, c: number): number {
+  return d.grid.y + Math.floor(c / d.grid.cols) * (d.grid.size + 3);
+}
+function domainOf(id: number): DomainPart | undefined {
+  return model.value?.domains.find((d) => d.id === id);
+}
+const KEY_LABEL: Record<string, string> = {
+  nvlink: "NVLink",
+  switch: "PCIe switch",
+  host: "host bridge",
+  numa: "across NUMA",
+};
+</script>
+
+<template>
+  <section class="nv" :aria-label="`Node ${host}`" @keydown.esc="emit('close')">
+    <header class="nv-head">
+      <h2 class="nv-title">{{ host }}</h2>
+      <span v-if="model !== null" class="nv-counts">{{ counts }}</span>
+      <span class="nv-sp"></span>
+      <span v-if="entry.refreshing" class="nv-busy" role="status">Refreshing…</span>
+      <button
+        type="button"
+        class="nv-btn"
+        :aria-pressed="matrixOn ? 'true' : 'false'"
+        :disabled="matrix === null"
+        :title="matrix === null ? 'The probe has no `nvidia-smi topo -m` table for this node' : ''"
+        @click="showMatrix = !showMatrix"
+      >
+        Matrix
+      </button>
+      <button
+        type="button"
+        class="nv-btn"
+        :disabled="entry.refreshing || entry.status === 'loading'"
+        title="Ask the cluster again"
+        @click="store.refresh(remote, host)"
+      >
+        Refresh
+      </button>
+      <button type="button" class="nv-btn" aria-label="Close node view" @click="emit('close')">
+        Close
+      </button>
+    </header>
+
+    <div v-if="model !== null" class="nv-strip">
+      <span class="nv-state">
+        <i :style="{ background: stateColor(model.state) }"></i>{{ model.state ?? "state unknown" }}
+      </span>
+      <span v-if="jobInfo !== null" class="nv-job">
+        <em>job {{ jobInfo.id }}</em> · {{ jobInfo.name
+        }}<template v-if="jobInfo.user"> · {{ jobInfo.user }}</template
+        ><template v-if="jobInfo.timeLeft"> · {{ jobInfo.timeLeft }} left</template>
+      </span>
+      <span v-else class="nv-none">no job of yours</span>
+    </div>
+
+    <div
+      v-if="model !== null && (model.missing.length > 0 || model.notes.length > 0)"
+      class="nv-missing"
+    >
+      <p v-for="m in model.missing" :key="m" class="nv-reason">
+        <template v-for="(p, i) in pieces(m)" :key="i"
+          ><code v-if="p.code">{{ p.text }}</code
+          ><template v-else>{{ p.text }}</template></template
+        >
+      </p>
+      <p v-for="n in model.notes" :key="n" class="nv-note">{{ n }}</p>
+    </div>
+    <p v-if="entry.error !== null && entry.answer !== null" class="nv-stale" role="alert">
+      Could not refresh: {{ entry.error }}. Showing the last answer.
+    </p>
+
+    <div class="nv-body">
+      <p
+        v-if="entry.status === 'idle' || entry.status === 'loading'"
+        class="nv-state-msg"
+        role="status"
+      >
+        Loading {{ host }}…
+      </p>
+      <div v-else-if="entry.status === 'error'" class="nv-state-msg" role="alert">
+        <p>{{ entry.error }}</p>
+        <button type="button" class="nv-btn" @click="store.load(remote, host)">Try again</button>
+      </div>
+
+      <NodeMatrix v-else-if="matrixOn && matrix !== null" :view="matrix" :hovered="hovered" />
+
+      <svg
+        v-else-if="layout !== null && model !== null"
+        class="nv-svg"
+        :viewBox="`0 0 ${layout.width} ${layout.height}`"
+        role="group"
+        :aria-label="summary"
+        preserveAspectRatio="xMidYMin meet"
+      >
+        <rect
+          class="chassis"
+          :x="layout.chassis.x"
+          :y="layout.chassis.y"
+          :width="layout.chassis.w"
+          :height="layout.chassis.h"
+          rx="10"
+        />
+        <line
+          v-for="(d, i) in layout.dividers"
+          :key="`div${i}`"
+          :class="['divider', { sock: d.cross }]"
+          :x1="d.x"
+          :x2="d.x"
+          :y1="d.y0"
+          :y2="d.y1"
+        />
+        <!-- Links under the parts: cross-NUMA, PCIe, host bridge -->
+        <g
+          v-for="l in layout.links.filter((x) => x.kind !== 'nvlink')"
+          :key="l.id"
+          :class="['lk', l.kind, linkClass(l.id)]"
+          :data-kind="l.kind"
+          :data-link="l.id"
+        >
+          <path :class="l.kind === 'numa' ? 'xn' : l.kind === 'host' ? 'hb' : 'wire'" :d="l.path" />
+        </g>
+        <g v-for="g in layout.groups" :key="`j${g.id}`">
+          <circle
+            v-if="g.junction !== null"
+            :class="['dot', partClass(g.id) === 'dim' ? 'dim' : '']"
+            :cx="g.junction.x"
+            :cy="g.junction.y"
+            r="5"
+          />
+        </g>
+
+        <!-- Socket headers, over the wires that run down to the domains -->
+        <g v-for="s in layout.sockets" :key="`sock${s.id}`">
+          <text class="t1 halo" :x="s.x0 + 4" :y="s.y + 15">socket {{ s.id }}</text>
+          <text class="t3 halo" :x="s.x0 + 4 + 9 * 7.8 + 8" :y="s.y + 15">
+            {{ model.cpuModel ?? "" }}{{ model.cpuModel ? " · " : "" }}{{ s.cores }} cores
+          </text>
+          <line class="sockline" :x1="s.x0" :x2="s.x1" :y1="s.y + 19.5" :y2="s.y + 19.5" />
+        </g>
+
+        <!-- NUMA domains -->
+        <g
+          v-for="d in layout.domains"
+          :key="d.id"
+          :class="['part', 'numa', partClass(d.id)]"
+          :data-part="d.id"
+          tabindex="0"
+          @mouseenter="setHover(d.id)"
+          @mouseleave="setHover(null)"
+          @focus="setHover(d.id)"
+          @blur="setHover(null)"
+        >
+          <title>{{ domainTitle(domainOf(d.domain)!) }}</title>
+          <rect class="body" :x="d.x" :y="d.y" :width="d.w" :height="d.h" rx="6" />
+          <text class="t1" :x="d.x + 16" :y="d.y + 29">
+            {{ model.domainsKnown ? `NUMA ${d.domain}` : "cores" }}
+          </text>
+          <text class="t3 tr" :x="d.x + d.w - 16" :y="d.y + 29">
+            {{ fitText(domainRight(domainOf(d.domain)!), d.w / 2) }}
+          </text>
+          <rect
+            v-for="c in domainOf(d.domain)!.cores"
+            :key="c"
+            class="core"
+            :x="coreX(d, c - 1)"
+            :y="coreY(d, c - 1)"
+            :width="d.grid.size"
+            :height="d.grid.size"
+            rx="2.5"
+          />
+          <rect class="memb" :x="d.x + 16" :y="d.memY" :width="d.w - 32" height="28" rx="4" />
+          <text class="t3" :x="d.x + 26" :y="d.memY + 18">memory</text>
+          <text class="t2 tr" :x="d.x + d.w - 26" :y="d.memY + 18">
+            {{
+              domainOf(d.domain)!.memKb !== null ? formatKb(domainOf(d.domain)!.memKb!) : "unknown"
+            }}
+          </text>
+        </g>
+
+        <!-- NVSwitch bar, then NVLinks over everything under the GPUs -->
+        <g
+          v-if="layout.nvswitch !== null"
+          :class="['part', partClass('nvsw')]"
+          data-part="nvsw"
+          tabindex="0"
+          @mouseenter="setHover('nvsw')"
+          @mouseleave="setHover(null)"
+          @focus="setHover('nvsw')"
+          @blur="setHover(null)"
+        >
+          <title>
+            {{
+              title(
+                [`NVSwitch, every GPU pair ${model.nvswitch?.label}`],
+                model.gpus[0]?.source ?? "",
+              )
+            }}
+          </title>
+          <rect
+            class="body"
+            :x="layout.nvswitch.x"
+            :y="layout.nvswitch.y"
+            :width="layout.nvswitch.w"
+            :height="layout.nvswitch.h"
+            rx="5"
+          />
+          <text
+            class="t1 tc"
+            :x="layout.nvswitch.x + layout.nvswitch.w / 2"
+            :y="layout.nvswitch.y + 16.5"
+          >
+            NVSwitch
+          </text>
+        </g>
+        <g
+          v-for="l in layout.links.filter((x) => x.kind === 'nvlink')"
+          :key="l.id"
+          :class="['lk', 'nv', linkClass(l.id)]"
+          data-kind="nvlink"
+          :data-link="l.id"
+        >
+          <path class="out" :d="l.path" />
+          <path class="in" :d="l.path" />
+          <template v-if="l.labelAt !== null">
+            <rect
+              v-if="l.labelAt.boxed"
+              class="lab"
+              :x="l.labelAt.x - 17"
+              :y="l.labelAt.y - 8"
+              width="34"
+              height="16"
+              rx="3"
+            />
+            <text
+              :class="l.labelAt.boxed ? 'tc' : ''"
+              :x="l.labelAt.x"
+              :y="l.labelAt.y + (l.labelAt.boxed ? 4 : 0)"
+            >
+              {{ l.label }}
+            </text>
+          </template>
+        </g>
+        <text
+          v-if="layout.nvNote !== null && layout.nvNoteAt !== null"
+          class="t3 halo"
+          :x="layout.nvNoteAt.x"
+          :y="layout.nvNoteAt.y"
+        >
+          {{ layout.nvNote }}
+        </text>
+
+        <!-- Leaf stubs -->
+        <g
+          v-for="s in layout.stubs"
+          :key="s.id"
+          :class="['lk', 'stubg', linkClass(s.id)]"
+          data-kind="stub"
+          :data-link="s.id"
+        >
+          <path class="stub" :d="`M${s.x} ${s.y0}L${s.x} ${s.y1}`" />
+          <rect class="jack" :x="s.x - 4" :y="layout.chassis.y - 2" width="8" height="4" rx="1" />
+          <circle class="stub-end" :cx="s.x" :cy="s.y1" r="2.5" />
+          <text v-if="s.label !== ''" class="t2 tc" :x="s.x" :y="s.y1 - 12">{{ s.label }}</text>
+        </g>
+
+        <!-- NICs -->
+        <g
+          v-for="n in layout.nics"
+          :key="n.id"
+          :class="['part', 'nic', partClass(n.id)]"
+          :data-part="n.id"
+          tabindex="0"
+          @mouseenter="setHover(n.id)"
+          @mouseleave="setHover(null)"
+          @focus="setHover(n.id)"
+          @blur="setHover(null)"
+        >
+          <title>{{ nicTitle(model.nics[n.index]) }}</title>
+          <rect class="body" :x="n.x" :y="n.y" :width="n.w" :height="n.h" rx="6" />
+          <text class="t1" :x="n.x + 12" :y="n.y + 24">NIC{{ n.index }}</text>
+          <text class="t3 tr" :x="n.x + n.w - 12" :y="n.y + 24">
+            {{ model.nics[n.index].name }}
+          </text>
+          <text class="t2" :x="n.x + 12" :y="n.y + 44">
+            {{ fitText(rate(model.nics[n.index]), n.w - 24) }}
+          </text>
+          <text class="t3" :x="n.x + 12" :y="n.y + 62">
+            {{ fitText(nicLine3(model.nics[n.index]), n.w - 24) }}
+          </text>
+        </g>
+
+        <!-- GPUs -->
+        <g
+          v-for="g in layout.gpus"
+          :key="g.id"
+          :class="['part', 'gpu', { missing: !model.hasProbe }, partClass(g.id)]"
+          :data-part="g.id"
+          tabindex="0"
+          @mouseenter="setHover(g.id)"
+          @mouseleave="setHover(null)"
+          @focus="setHover(g.id)"
+          @blur="setHover(null)"
+        >
+          <title>{{ gpuTitle(model.gpus[g.index]) }}</title>
+          <rect class="body" :x="g.x" :y="g.y" :width="g.w" :height="g.h" rx="6" />
+          <text class="t1" :x="g.x + 12" :y="g.y + 24">GPU{{ g.index }}</text>
+          <text class="t2" :x="g.x + 12" :y="g.y + 45">
+            {{ fitText(model.gpus[g.index].name ?? "type unknown", g.w - 24) }}
+          </text>
+          <text class="t3" :x="g.x + 12" :y="g.y + 66">{{ gpuLine3(model.gpus[g.index]) }}</text>
+        </g>
+      </svg>
+    </div>
+
+    <footer v-if="model !== null && layout !== null" class="nv-foot">
+      <div class="nv-read" aria-live="polite">
+        <div>{{ readout[0] }}</div>
+        <div class="nv-read2">
+          {{ readout[1] }}<span v-if="readout[2]"> · {{ readout[2] }}</span>
+        </div>
+      </div>
+      <div v-if="!matrixOn && layout.kinds.length > 0" class="nv-key" aria-hidden="true">
+        <span v-for="k in layout.kinds" :key="k">
+          <svg viewBox="0 0 30 10" class="key-svg">
+            <template v-if="k === 'nvlink'">
+              <path d="M1 5H29" class="out" />
+              <path d="M1 5H29" class="in" />
+            </template>
+            <template v-else-if="k === 'switch'">
+              <path d="M1 5H29" class="wire" />
+              <circle cx="15" cy="5" r="4" class="dot" />
+            </template>
+            <path v-else-if="k === 'host'" d="M1 5H29" class="hb" />
+            <path v-else d="M1 5H29" class="xn" />
+          </svg>
+          {{ KEY_LABEL[k] }}
+        </span>
+      </div>
+    </footer>
+  </section>
+</template>
+
+<style scoped>
+.nv {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--t-sm) var(--mono);
+}
+.nv-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.nv-title {
+  font: 600 var(--t-lg) var(--sans);
+  letter-spacing: 0.01em;
+}
+.nv-counts {
+  color: var(--text3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-sp {
+  flex: 1;
+}
+.nv-busy {
+  color: var(--text3);
+}
+.nv-btn {
+  height: 28px;
+  padding: 0 14px;
+  font: var(--t-sm) var(--mono);
+  color: var(--text);
+  background: none;
+  border: 1px solid var(--border2);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.nv-btn:hover:not(:disabled) {
+  border-color: var(--text3);
+}
+.nv-btn[aria-pressed="true"] {
+  background: var(--sel-bg);
+  border-color: var(--text3);
+}
+.nv-btn:disabled {
+  color: var(--text3);
+  cursor: default;
+}
+.nv-btn:focus-visible,
+.part:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.nv-strip {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  padding: 8px 24px;
+  color: var(--text2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.nv-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.nv-state i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+.nv-job em {
+  font-style: normal;
+  color: var(--text);
+}
+.nv-none {
+  color: var(--text3);
+}
+.nv-missing {
+  padding: 0 24px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nv-reason {
+  color: var(--text);
+}
+.nv-reason code {
+  color: var(--text);
+  background: var(--bg2);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.nv-note {
+  color: var(--text3);
+}
+.nv-stale {
+  padding: 0 24px 8px;
+  color: var(--danger);
+}
+.nv-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.nv-state-msg {
+  padding: 32px 24px;
+  color: var(--text2);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+.nv-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 900px;
+}
+.nv-svg text {
+  font-family: var(--mono);
+  fill: var(--text2);
+  font-size: 12px;
+  text-rendering: geometricPrecision;
+}
+.t1 {
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--text) !important;
+}
+.t3 {
+  fill: var(--text3) !important;
+}
+/* Text that wires run across: a ring of the chassis colour keeps it readable. */
+.halo {
+  paint-order: stroke;
+  stroke: var(--bg1);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.tr {
+  text-anchor: end;
+}
+.tc {
+  text-anchor: middle;
+}
+.chassis {
+  fill: var(--bg1);
+  stroke: var(--border2);
+  stroke-width: 1;
+}
+.divider {
+  stroke: var(--border);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+.divider.sock {
+  stroke: var(--border2);
+}
+.sockline {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.part,
+.lk,
+.dot {
+  transition: opacity 0.15s ease;
+}
+.part {
+  cursor: default;
+}
+.part .body {
+  fill: var(--bg2);
+  stroke: var(--border2);
+  stroke-width: 1;
+}
+.part.numa .body {
+  fill: var(--bg);
+  stroke: var(--border);
+}
+.part.missing .body {
+  stroke: var(--node-missing);
+  stroke-dasharray: 5 4;
+}
+.part.hover .body,
+.part.rel .body {
+  stroke: var(--node-hot);
+}
+.dim {
+  opacity: 0.28;
+}
+.soft {
+  opacity: 0.72;
+}
+.core {
+  fill: var(--bg);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.memb {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.wire {
+  stroke: var(--node-wire);
+  stroke-width: 1.5;
+  fill: none;
+}
+.hb {
+  stroke: var(--text3);
+  stroke-width: 1.6;
+  stroke-dasharray: 1.5 4.5;
+  stroke-linecap: round;
+  fill: none;
+}
+.xn {
+  stroke: var(--text3);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+  fill: none;
+}
+.dot {
+  fill: var(--bg2);
+  stroke: var(--node-wire);
+  stroke-width: 1.5;
+}
+.lk.hot .wire,
+.lk.hot .hb,
+.lk.hot .stub,
+.lk.hot .xn {
+  stroke: var(--node-hot);
+}
+.nv .out {
+  stroke: var(--node-tube);
+  stroke-width: 6;
+  fill: none;
+}
+.nv .in {
+  stroke: var(--bg1);
+  stroke-width: 2.2;
+  fill: none;
+}
+.lk.nv.hot .out {
+  stroke: var(--node-hot);
+}
+.lk.nv .lab {
+  fill: var(--bg1);
+}
+.lk.nv text {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--text);
+}
+.stub {
+  stroke: var(--text3);
+  stroke-width: 1.5;
+  fill: none;
+}
+.jack {
+  fill: var(--text3);
+}
+.stub-end {
+  fill: var(--text3);
+}
+.nv-foot {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 8px 24px;
+  min-height: 54px;
+  background: var(--bg1);
+  border-top: 1px solid var(--border);
+  color: var(--text3);
+}
+.nv-read {
+  flex: 1;
+  min-width: 0;
+  line-height: 19px;
+  color: var(--text);
+}
+.nv-read > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nv-read2 {
+  color: var(--text3);
+}
+.nv-key {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  color: var(--text2);
+  white-space: nowrap;
+}
+.nv-key span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.key-svg {
+  width: 30px;
+  height: 10px;
+  overflow: visible;
+}
+@media (prefers-reduced-motion: reduce) {
+  .part,
+  .lk,
+  .dot {
+    transition: none;
+  }
+}
+</style>

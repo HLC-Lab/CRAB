@@ -1,0 +1,1136 @@
+// The inside of one node: the node detail payload (`crab fabric --node`) turned into a model of the
+// hardware, and the model turned into SVG geometry. Pure: no DOM, no fetch.
+//
+// Everything the payload does not say stays unknown in the model (a `null`, a `known: false`, a
+// line in `missing`); the view shows it as missing and never as drawn fact. The payload's parts:
+//   profile   Slurm's numbers (cpus, memory, gres)            source "slurm"
+//   topology  the cluster preset's node type (numa, gpus...)   source "preset"
+//   probe     what `crab probe` read on the node itself        source = `sources.probe`
+//             (cpu, memory, gpu_info, gpu_links = `nvidia-smi topo -m`, gpus, nics, numa_cpulists)
+
+import type { NodeDetailAnswer } from "@/api/types";
+
+type Obj = Record<string, unknown>;
+
+function isObj(v: unknown): v is Obj {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function num(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+function str(v: unknown): string | null {
+  return typeof v === "string" && v !== "" ? v : null;
+}
+function objs(v: unknown): Obj[] {
+  return Array.isArray(v) ? v.filter(isObj) : [];
+}
+
+/** `0-3,8,10-11` to the cpu numbers it names; a malformed piece is skipped. */
+export function parseCpuList(text: string): number[] {
+  const out: number[] = [];
+  for (const part of text.split(",")) {
+    const m = part.trim().match(/^(\d+)(?:-(\d+))?$/);
+    if (m === null) continue;
+    const a = Number(m[1]);
+    const b = m[2] === undefined ? a : Number(m[2]);
+    for (let c = a; c <= b && c - a < 100000; c += 1) out.push(c);
+  }
+  return out;
+}
+
+/** A job on the node as the caller knows it (the queue store has the time left; the payload does not). */
+export interface NodeJobInfo {
+  id: string;
+  name: string;
+  user?: string | null;
+  timeLeft?: string | null;
+}
+
+// Formatting
+
+export function formatRate(mbps: number | null): string {
+  if (mbps === null) return "";
+  return mbps >= 1000 ? `${Math.round((mbps / 1000) * 10) / 10} Gb/s` : `${mbps} Mb/s`;
+}
+export function formatKb(kb: number): string {
+  const gb = kb / 1048576;
+  return gb >= 1024 ? `${Math.round((gb / 1024) * 10) / 10} TB` : `${Math.round(gb)} GB`;
+}
+export function formatMib(mib: number): string {
+  return `${Math.round(mib / 1024)} GB`;
+}
+/** `InfiniBand` to `IB`, `Ethernet` to `Eth`. */
+export function layerName(layer: string | null): string {
+  return layer === "InfiniBand" ? "IB" : layer === "Ethernet" ? "Eth" : (layer ?? "");
+}
+/** `4: ACTIVE` is up; `1: DOWN` and the like are not; no state is unknown. */
+function portUp(state: string | null): boolean | null {
+  if (state === null) return null;
+  return /ACTIVE/i.test(state);
+}
+/** Cut a label to what fits `px` pixels of the 12 px mono face, with an ellipsis. */
+export function fitText(text: string, px: number): string {
+  const max = Math.max(3, Math.floor(px / 7.3));
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
+// The model
+
+export interface DomainPart {
+  id: number;
+  /** Physical cores in the domain. */
+  cores: number;
+  cpuList: string;
+  memKb: number | null;
+  socket: number;
+  source: string;
+}
+export interface SocketPart {
+  id: number;
+  /** Indices into `domains`. */
+  domains: number[];
+  cores: number;
+}
+export interface GpuPart {
+  index: number;
+  name: string | null;
+  memMib: number | null;
+  pci: string | null;
+  numa: number | null;
+  /** Where name and memory came from. */
+  source: string;
+}
+export interface NicPort {
+  dev: string;
+  rateMbps: number | null;
+  layer: string | null;
+  up: boolean | null;
+}
+export interface NicPart {
+  index: number;
+  /** The card, e.g. `mlx5_0`; its ports are `mlx5_0:1`, `mlx5_0:2`. */
+  name: string;
+  ports: NicPort[];
+  numa: number | null;
+  pci: string | null;
+  /** `PIX`, `PXB` when the matrix or preset says the card shares a PCIe switch with a GPU. */
+  dist: string | null;
+  /** GPUs on the same PCIe switch. */
+  gpus: number[];
+  /** False when no GPU/NIC matrix row says how the card relates to the GPUs. */
+  known: boolean;
+  source: string;
+}
+export interface NvPair {
+  a: number;
+  b: number;
+  label: string;
+}
+export interface LinksTable {
+  gpus: string[];
+  nics: string[];
+  nicNames: Record<string, string>;
+  matrix: Record<string, Record<string, string>>;
+  cpuAffinity: Record<string, string>;
+  numaAffinity: Record<string, string>;
+}
+export interface NodeModel {
+  host: string;
+  state: string | null;
+  job: { id: string; name: string; user: string | null } | null;
+  cpuModel: string | null;
+  totalMemKb: number | null;
+  cpus: number | null;
+  domains: DomainPart[];
+  /** False when the NUMA layout is only a guess from the Slurm profile (one box of all cores). */
+  domainsKnown: boolean;
+  sockets: SocketPart[];
+  gpus: GpuPart[];
+  nics: NicPart[];
+  nvPairs: NvPair[];
+  nvswitch: { label: string } | null;
+  /** The NVLink pairs exist but are too many to draw; the matrix has them. */
+  nvOmitted: boolean;
+  links: LinksTable | null;
+  hasProbe: boolean;
+  /** `sources.probe` of the payload (`probe-live`, `probe-cache-host`...), or null. */
+  probeSource: string | null;
+  probedAt: string | null;
+  leaf: string | null;
+  /** What is not known, each with its reason. */
+  missing: string[];
+  /** The backend's own notes. */
+  notes: string[];
+}
+
+/** A group of all-NV pairs on more than this many GPUs is an NVSwitch, not a direct mesh. */
+const DIRECT_MESH_MAX = 4;
+/** More NVLink partners than this per GPU are listed in the matrix, not drawn. */
+const MAX_PARTNERS = 4;
+
+export function shortGpuName(name: string, dropMemory = false): string {
+  const short = name.replace(/^NVIDIA\s+/i, "").replace(/^AMD\s+/i, "");
+  return dropMemory ? short.replace(/[-\s]\d+\s?GB\b.*$/i, "") || short : short;
+}
+
+/** `Intel(R) Xeon(R) Platinum 8358 CPU @ 2.60GHz` to `Intel Xeon Platinum 8358 @ 2.60GHz`. */
+export function shortCpuName(name: string | null): string | null {
+  if (name === null) return null;
+  return name
+    .replace(/\((R|TM)\)/gi, "")
+    .replace(/\sCPU\b/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function coresIn(cpus: number[], probe: Obj | null): number {
+  const set = new Set(cpus);
+  const threads = probe?.core_threads;
+  if (Array.isArray(threads) && threads.length > 0) {
+    let n = 0;
+    for (const core of threads) {
+      if (Array.isArray(core) && typeof core[0] === "number" && set.has(core[0])) n += 1;
+    }
+    return n;
+  }
+  return cpus.length;
+}
+
+function buildDomains(
+  detail: NodeDetailAnswer,
+  probe: Obj | null,
+  topo: Obj | null,
+  probeSrc: string,
+): { domains: DomainPart[]; known: boolean } {
+  let lists: Obj | null = null;
+  let source = probeSrc;
+  if (probe !== null && isObj(probe.numa_cpulists) && Object.keys(probe.numa_cpulists).length > 0) {
+    lists = probe.numa_cpulists;
+  } else if (topo !== null && isObj(topo.numa) && Object.keys(topo.numa).length > 0) {
+    lists = topo.numa;
+    source = "preset";
+  }
+  const cpu = probe !== null && isObj(probe.cpu) ? probe.cpu : null;
+  const memory = probe !== null && isObj(probe.memory) ? probe.memory : null;
+  const numaKb = memory !== null && isObj(memory.numa_kb) ? memory.numa_kb : null;
+  if (lists === null) {
+    const total = detail.profile?.cpus ?? null;
+    if (total === null) return { domains: [], known: false };
+    const memMb = detail.profile?.memory_mb ?? null;
+    return {
+      domains: [
+        {
+          id: 0,
+          cores: total,
+          cpuList: `0-${total - 1}`,
+          memKb: memMb === null ? null : memMb * 1024,
+          socket: 0,
+          source: "slurm",
+        },
+      ],
+      known: false,
+    };
+  }
+  const ids = Object.keys(lists)
+    .map(Number)
+    .filter((n) => Number.isInteger(n))
+    .sort((a, b) => a - b);
+  const sockets = cpu !== null && isObj(cpu.socket_cpulists) ? cpu.socket_cpulists : null;
+  const socketCount = cpu !== null ? (num(cpu.sockets) ?? 1) : 1;
+  const domains = ids.map((id, i): DomainPart => {
+    const list = str(lists![String(id)]) ?? "";
+    const cpus = parseCpuList(list);
+    let socket = Math.floor((i * socketCount) / ids.length);
+    if (sockets !== null && cpus.length > 0) {
+      for (const [sid, text] of Object.entries(sockets)) {
+        if (typeof text === "string" && parseCpuList(text).includes(cpus[0])) socket = Number(sid);
+      }
+    }
+    return {
+      id,
+      cores: coresIn(cpus, probe),
+      cpuList: list,
+      memKb: numaKb === null ? null : num(numaKb[String(id)]),
+      socket,
+      source,
+    };
+  });
+  return { domains, known: true };
+}
+
+function buildLinks(probe: Obj | null): LinksTable | null {
+  const raw = probe !== null && isObj(probe.gpu_links) ? probe.gpu_links : null;
+  if (raw === null || !isObj(raw.matrix)) return null;
+  const strings = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  const dict = (v: unknown): Record<string, string> => {
+    const out: Record<string, string> = {};
+    if (isObj(v))
+      for (const [k, val] of Object.entries(v)) if (typeof val === "string") out[k] = val;
+    return out;
+  };
+  const matrix: Record<string, Record<string, string>> = {};
+  for (const [row, cells] of Object.entries(raw.matrix)) matrix[row] = dict(cells);
+  return {
+    gpus: strings(raw.gpus),
+    nics: strings(raw.nics),
+    nicNames: dict(raw.nic_names),
+    matrix,
+    cpuAffinity: dict(raw.cpu_affinity),
+    numaAffinity: dict(raw.numa_affinity),
+  };
+}
+
+function cell(links: LinksTable, a: string, b: string): string | null {
+  return links.matrix[a]?.[b] ?? links.matrix[b]?.[a] ?? null;
+}
+
+function numaOrNull(v: unknown): number | null {
+  const n = num(v);
+  return n !== null && n >= 0 ? n : null;
+}
+
+export function buildNodeModel(
+  detail: NodeDetailAnswer,
+  opts?: { leaf?: string | null },
+): NodeModel {
+  const probe = isObj(detail.probe) ? (detail.probe as Obj) : null;
+  const topo = isObj(detail.topology) ? (detail.topology as Obj) : null;
+  const probeSrc = detail.sources?.probe ?? "probe";
+  const missing: string[] = [];
+  const links = buildLinks(probe);
+
+  const { domains, known: domainsKnown } = buildDomains(detail, probe, topo, probeSrc);
+  const cpu = probe !== null && isObj(probe.cpu) ? probe.cpu : null;
+
+  // Sockets: from the probe's cpu block only.
+  const sockets: SocketPart[] = [];
+  if (cpu !== null && domainsKnown) {
+    for (const [i, d] of domains.entries()) {
+      let s = sockets.find((x) => x.id === d.socket);
+      if (s === undefined) {
+        s = { id: d.socket, domains: [], cores: 0 };
+        sockets.push(s);
+      }
+      s.domains.push(i);
+      s.cores += d.cores;
+    }
+    sockets.sort((a, b) => a.id - b.id);
+  }
+
+  // GPUs
+  const info = objs(probe?.gpu_info);
+  const pgpus = objs(probe?.gpus);
+  const tgpus = objs(topo?.gpus);
+  const count = Math.max(info.length, pgpus.length, tgpus.length, detail.profile?.gpus ?? 0);
+  const gpus: GpuPart[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const gi = info.find((g) => g.index === i) ?? info[i];
+    const infoName = gi !== undefined ? str(gi.name) : null;
+    const slurmName = detail.profile?.gpu_type ? detail.profile.gpu_type.toUpperCase() : null;
+    const affinity = links?.numaAffinity[`GPU${i}`];
+    gpus.push({
+      index: i,
+      // The memory size has its own field: drop it from the name (`H100 80GB HBM3` is `H100`).
+      name:
+        infoName !== null
+          ? shortGpuName(infoName, gi !== undefined && num(gi.memory_mib) !== null)
+          : slurmName,
+      memMib: gi !== undefined ? num(gi.memory_mib) : null,
+      pci: str(pgpus[i]?.pci) ?? (gi !== undefined ? str(gi.pci) : null) ?? str(tgpus[i]?.pci),
+      // `nvidia-smi topo -m` says which NUMA domain a GPU is nearest to; the sysfs reading in
+      // `gpus` and the preset follow it.
+      numa:
+        (affinity !== undefined ? numaOrNull(Number(affinity)) : null) ??
+        numaOrNull(pgpus[i]?.numa) ??
+        numaOrNull(tgpus[i]?.numa),
+      source: infoName !== null ? probeSrc : "slurm",
+    });
+  }
+
+  // NICs, grouped into cards by the device name before the colon
+  const nicRows = objs(probe?.nics);
+  const nicSource = nicRows.length > 0 ? probeSrc : "preset";
+  const rows = nicRows.length > 0 ? nicRows : objs(topo?.nics);
+  const cards = new Map<string, NicPart>();
+  for (const row of rows) {
+    const dev = str(row.dev);
+    if (dev === null) continue;
+    const base = dev.split(":")[0];
+    let card = cards.get(base);
+    if (card === undefined) {
+      card = {
+        index: cards.size,
+        name: base,
+        ports: [],
+        numa: numaOrNull(row.numa),
+        pci: str(row.pci),
+        dist: str(row.dist),
+        gpus: [],
+        known: false,
+        source: nicSource,
+      };
+      cards.set(base, card);
+    }
+    card.ports.push({
+      dev,
+      rateMbps: num(row.rate_mbps),
+      layer: str(row.link_layer),
+      up: portUp(str(row.state)),
+    });
+    // The preset names the nearest GPU and the distance; a matrix overrides it below.
+    const near = num(row.near_gpu);
+    const dist = str(row.dist);
+    if (links === null && near !== null && (dist === "PIX" || dist === "PXB")) {
+      if (!card.gpus.includes(near)) card.gpus.push(near);
+      card.known = true;
+      card.dist = dist;
+    }
+  }
+  if (links !== null) {
+    // A card the probe does not list but the matrix does still counts.
+    for (const label of links.nics) {
+      const name = links.nicNames[label];
+      if (name !== undefined && !cards.has(name)) {
+        cards.set(name, {
+          index: cards.size,
+          name,
+          ports: [],
+          numa: null,
+          pci: null,
+          dist: null,
+          gpus: [],
+          known: false,
+          source: probeSrc,
+        });
+      }
+    }
+    for (const card of cards.values()) {
+      const label = links.nics.find((l) => links.nicNames[l] === card.name);
+      if (label === undefined) continue;
+      card.known = true;
+      card.gpus = [];
+      card.dist = null;
+      for (const g of gpus) {
+        const kind = cell(links, `GPU${g.index}`, label);
+        if (kind === "PIX" || kind === "PXB") {
+          card.gpus.push(g.index);
+          if (card.dist !== "PIX") card.dist = kind;
+        }
+      }
+    }
+  }
+  const nics = [...cards.values()];
+
+  // NVLink
+  let nvPairs: NvPair[] = [];
+  let nvswitch: { label: string } | null = null;
+  let nvOmitted = false;
+  if (links !== null) {
+    for (let a = 0; a < gpus.length; a += 1) {
+      for (let b = a + 1; b < gpus.length; b += 1) {
+        const kind = cell(links, `GPU${a}`, `GPU${b}`);
+        if (kind !== null && /^NV\d+$/.test(kind)) nvPairs.push({ a, b, label: kind });
+      }
+    }
+    const full = gpus.length > 1 && nvPairs.length === (gpus.length * (gpus.length - 1)) / 2;
+    if (full && gpus.length > DIRECT_MESH_MAX && new Set(nvPairs.map((p) => p.label)).size === 1) {
+      nvswitch = { label: nvPairs[0].label };
+      nvPairs = [];
+    } else {
+      const partners = new Map<number, number>();
+      for (const p of nvPairs) {
+        partners.set(p.a, (partners.get(p.a) ?? 0) + 1);
+        partners.set(p.b, (partners.get(p.b) ?? 0) + 1);
+      }
+      if ([...partners.values()].some((n) => n > MAX_PARTNERS)) {
+        nvOmitted = true;
+        nvPairs = [];
+      }
+    }
+  }
+
+  // What is missing, with the reason
+  const hasProbe = probe !== null;
+  if (!hasProbe) {
+    missing.push(
+      "No probe yet: run a job on this node, or run `crab probe --save` there. " +
+        "Cores, memory and GPU counts below come from Slurm; NICs, NUMA domains and wiring are unknown.",
+    );
+  } else {
+    if (gpus.length > 0 && links === null) {
+      missing.push("GPU links unknown: the probe has no `nvidia-smi topo -m` data for this node.");
+    }
+    if (nics.length === 0)
+      missing.push("NICs unknown: the probe found none, and the preset lists none.");
+  }
+  if (gpus.length > 0 && !hasProbe) {
+    missing.push("GPU links and NUMA placement unknown without a probe.");
+  }
+  if (nvOmitted) {
+    missing.push("Too many NVLink pairs to draw: see the matrix for the full table.");
+  }
+
+  const memory = probe !== null && isObj(probe.memory) ? probe.memory : null;
+  const totalKb =
+    memory !== null && num(memory.total_kb) !== null
+      ? num(memory.total_kb)
+      : detail.profile?.memory_mb != null
+        ? detail.profile.memory_mb * 1024
+        : null;
+
+  return {
+    host: detail.host,
+    state: detail.state ?? null,
+    job: detail.job ? { id: detail.job.id, name: detail.job.name, user: detail.job.user } : null,
+    cpuModel: cpu !== null ? shortCpuName(str(cpu.model)) : null,
+    totalMemKb: totalKb,
+    cpus: detail.profile?.cpus ?? null,
+    domains,
+    domainsKnown,
+    sockets,
+    gpus,
+    nics,
+    nvPairs,
+    nvswitch,
+    nvOmitted,
+    links,
+    hasProbe,
+    probeSource: detail.sources?.probe ?? null,
+    probedAt: detail.probed_at ?? null,
+    leaf: opts?.leaf ?? null,
+    missing,
+    notes: detail.notes ?? [],
+  };
+}
+
+// The matrix
+
+export interface MatrixRow {
+  label: string;
+  cells: string[];
+  cpuAffinity: string | null;
+  numaAffinity: string | null;
+}
+export interface MatrixView {
+  labels: string[];
+  rows: MatrixRow[];
+  nicNames: Record<string, string>;
+}
+
+/** The raw `nvidia-smi topo -m` table, or null when the probe has none. */
+export function matrixView(model: NodeModel): MatrixView | null {
+  const links = model.links;
+  if (links === null) return null;
+  const labels = [...links.gpus, ...links.nics];
+  const rows = labels.map((row): MatrixRow => {
+    return {
+      label: row,
+      cells: labels.map((col) => (col === row ? "X" : (cell(links, row, col) ?? ""))),
+      cpuAffinity: links.cpuAffinity[row] ?? null,
+      numaAffinity: links.numaAffinity[row] ?? null,
+    };
+  });
+  return { labels, rows, nicNames: links.nicNames };
+}
+
+// Geometry
+
+export interface Box {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export interface GpuBox extends Box {
+  index: number;
+}
+export interface NicBox extends Box {
+  index: number;
+}
+export interface DomainBox extends Box {
+  domain: number;
+  /** The core grid: cell size, columns, rows, and where it starts. */
+  grid: { size: number; cols: number; rows: number; x: number; y: number };
+  memY: number;
+}
+export interface GroupGeom {
+  id: string;
+  gpus: number[];
+  nics: number[];
+  /** The NUMA domain id the group hangs from, or null when unknown. */
+  numa: number | null;
+  junction: { x: number; y: number } | null;
+}
+export type LinkKind = "nvlink" | "switch" | "host" | "numa";
+export interface LinkGeom {
+  id: string;
+  kind: LinkKind;
+  path: string;
+  /** Part ids the link joins; a group id stands for the PCIe switch. */
+  ends: string[];
+  label: string | null;
+  /** Where the label goes; boxed on a line, plain beside a stub; null when there is none. */
+  labelAt: { x: number; y: number; boxed: boolean } | null;
+}
+export interface StubGeom {
+  id: string;
+  ends: string[];
+  x: number;
+  y0: number;
+  y1: number;
+  label: string;
+}
+export interface SocketGeom {
+  id: number;
+  x0: number;
+  x1: number;
+  y: number;
+  cores: number;
+}
+export interface NodeLayout {
+  width: number;
+  height: number;
+  chassis: Box;
+  nics: NicBox[];
+  gpus: GpuBox[];
+  domains: DomainBox[];
+  groups: GroupGeom[];
+  links: LinkGeom[];
+  stubs: StubGeom[];
+  nvswitch: Box | null;
+  /** Said once when every NVLink pair has the same label. */
+  nvNote: string | null;
+  nvNoteAt: { x: number; y: number } | null;
+  sockets: SocketGeom[];
+  dividers: { x: number; y0: number; y1: number; cross: boolean }[];
+  /** The link kinds drawn, for the key. */
+  kinds: LinkKind[];
+}
+
+export function boxesOverlap(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+const VIEW_W = 1440;
+const CX0 = 24;
+const CX1 = VIEW_W - 24;
+const GH = 84;
+const NH = 70;
+const PAD = 16;
+const HEAD = 22;
+const MEMH = 28;
+const GAP_NG = 72;
+const SOCK_H = 22;
+const BOT = 20;
+
+function gridFor(n: number, w: number, h: number, cap: number) {
+  let best: { rows: number; cols: number; size: number } | null = null;
+  for (let rows = 1; rows <= Math.max(1, n); rows += 1) {
+    const cols = Math.ceil(Math.max(1, n) / rows);
+    const size = Math.floor(
+      Math.min((w - 3 * (cols - 1)) / cols, (h - 3 * (rows - 1)) / rows, cap),
+    );
+    if (size < 6) continue;
+    if (best === null || size > best.size) best = { rows, cols, size };
+  }
+  return best ?? { rows: 1, cols: Math.max(1, n), size: 6 };
+}
+
+interface Group {
+  gpus: number[];
+  nics: number[];
+  col: number;
+  w: number;
+  x: number;
+  cx: number;
+  /** The free space left of the group in its column. */
+  gap: number;
+}
+
+export function layoutNode(model: NodeModel): NodeLayout {
+  const domains = model.domains;
+  const n = Math.max(1, domains.length);
+  const hasG = model.gpus.length > 0;
+  const hasNic = model.nics.length > 0;
+  const socketOfCol = (i: number) => domains[i]?.socket ?? 0;
+  const gapAfter = (i: number) => (socketOfCol(i) === socketOfCol(i + 1) ? 20 : 44);
+  let gapSum = 0;
+  for (let i = 0; i < n - 1; i += 1) gapSum += gapAfter(i);
+  const AX0 = CX0 + 24;
+  const AX1 = CX1 - 24;
+  const colW = (AX1 - AX0 - gapSum) / n;
+  const cols: { x: number; cx: number }[] = [];
+  {
+    let x = AX0;
+    for (let i = 0; i < n; i += 1) {
+      cols.push({ x, cx: x + colW / 2 });
+      x += colW + (i < n - 1 ? gapAfter(i) : 0);
+    }
+  }
+  const colOf = (numa: number | null): number => {
+    if (numa === null) return 0;
+    const i = domains.findIndex((d) => d.id === numa);
+    return i < 0 ? 0 : i;
+  };
+
+  // Groups: devices that share one PCIe switch (a NIC with the GPUs it is PIX/PXB to).
+  const parent = new Map<string, string>();
+  const find = (k: string): string => {
+    let r = k;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    parent.set(k, r);
+    return r;
+  };
+  model.gpus.forEach((g) => parent.set(`gpu${g.index}`, `gpu${g.index}`));
+  model.nics.forEach((c) => parent.set(`nic${c.index}`, `nic${c.index}`));
+  for (const c of model.nics) {
+    for (const g of c.gpus) {
+      if (parent.has(`gpu${g}`)) parent.set(find(`nic${c.index}`), find(`gpu${g}`));
+    }
+  }
+  const byRoot = new Map<string, Group>();
+  const order: Group[] = [];
+  const addTo = (id: string, isGpu: boolean) => {
+    const root = find(id);
+    let g = byRoot.get(root);
+    if (g === undefined) {
+      g = { gpus: [], nics: [], col: 0, w: 0, x: 0, cx: 0, gap: 24 };
+      byRoot.set(root, g);
+      order.push(g);
+    }
+    if (isGpu) g.gpus.push(Number(id.slice(3)));
+    else g.nics.push(Number(id.slice(3)));
+  };
+  model.gpus.forEach((g) => addTo(`gpu${g.index}`, true));
+  model.nics.forEach((c) => addTo(`nic${c.index}`, false));
+  // A group sits in the column of its first GPU, else of its first NIC.
+  for (const g of order) {
+    g.col =
+      g.gpus.length > 0 ? colOf(model.gpus[g.gpus[0]].numa) : colOf(model.nics[g.nics[0]].numa);
+  }
+  order.sort(
+    (a, b) => a.col - b.col || (a.gpus[0] ?? 1000 + a.nics[0]) - (b.gpus[0] ?? 1000 + b.nics[0]),
+  );
+
+  // Sizes: shrink the GPU boxes and gaps until every column's groups fit.
+  let GW = 144;
+  let GG = 90;
+  let pitch = 96;
+  const nicWidth = (c: NicPart) => Math.max(GW, c.ports.length * pitch + 8);
+  const sizeOf = (g: Group) => {
+    const gSpan = g.gpus.length > 0 ? g.gpus.length * GW + (g.gpus.length - 1) * GG : 0;
+    const nSpan =
+      g.nics.reduce((a, i) => a + nicWidth(model.nics[i]), 0) + Math.max(0, g.nics.length - 1) * 24;
+    return Math.max(gSpan, nSpan);
+  };
+  const fits = () => {
+    for (let c = 0; c < n; c += 1) {
+      const gs = order.filter((g) => g.col === c);
+      const total = gs.reduce((a, g) => a + sizeOf(g), 0) + (gs.length + 1) * 24;
+      if (total > colW) return false;
+    }
+    return true;
+  };
+  search: for (const gw of [144, 132, 120, 108, 96]) {
+    for (const p of [96, 80, 64]) {
+      for (const gg of [90, 64, 40, 24]) {
+        GW = gw;
+        GG = gg;
+        pitch = p;
+        if (fits()) break search;
+      }
+    }
+  }
+  for (const g of order) g.w = sizeOf(g);
+
+  // Place groups evenly in their column.
+  for (let c = 0; c < n; c += 1) {
+    const gs = order.filter((g) => g.col === c);
+    const free = colW - gs.reduce((a, g) => a + g.w, 0);
+    const gap = free / (gs.length + 1);
+    let x = cols[c].x + gap;
+    for (const g of gs) {
+      g.gap = gap;
+      g.x = x;
+      g.cx = x + g.w / 2;
+      x += g.w + gap;
+    }
+  }
+
+  // NVLink geometry needs the GPU x positions: place the GPU and NIC boxes first (y later).
+  const gpuBoxes: GpuBox[] = [];
+  const nicBoxes: NicBox[] = [];
+  for (const g of order) {
+    g.gpus.forEach((gi, k) => {
+      const cx = g.cx + (k - (g.gpus.length - 1) / 2) * (GW + GG);
+      gpuBoxes[gi] = { id: `gpu${gi}`, index: gi, x: cx - GW / 2, y: 0, w: GW, h: GH };
+    });
+    const total =
+      g.nics.reduce((a, i) => a + nicWidth(model.nics[i]), 0) + (g.nics.length - 1) * 24;
+    let nx = g.cx - total / 2;
+    for (const i of g.nics) {
+      const w = nicWidth(model.nics[i]);
+      nicBoxes[i] = { id: `nic${i}`, index: i, x: nx, y: 0, w, h: NH };
+      nx += w + 24;
+    }
+  }
+  const gx = (i: number) => gpuBoxes[i].x + GW / 2;
+
+  // NVLink lanes under the GPU row
+  interface Lane {
+    a: number;
+    b: number;
+    label: string;
+    xa: number;
+    xb: number;
+    lane: number;
+  }
+  const partners = model.gpus.map(() => [] as number[]);
+  for (const p of model.nvPairs) {
+    partners[p.a].push(p.b);
+    partners[p.b].push(p.a);
+  }
+  const endX = (g: number, partner: number): number => {
+    const left = partners[g].filter((j) => j < g).sort((a, b) => g - a - (g - b));
+    const right = partners[g].filter((j) => j > g).sort((a, b) => b - g - (a - g));
+    const list = [...left, ...right];
+    const k = list.indexOf(partner);
+    return gpuBoxes[g].x + 30 + ((GW - 30 - 12) * (k + 1)) / (list.length + 1);
+  };
+  const lanes: Lane[][] = [];
+  const pairs: Lane[] = model.nvPairs.map((p) => ({
+    a: p.a,
+    b: p.b,
+    label: p.label,
+    xa: endX(p.a, p.b),
+    xb: endX(p.b, p.a),
+    lane: 0,
+  }));
+  [...pairs]
+    .sort((p, q) => p.b - p.a - (q.b - q.a) || p.a - q.a)
+    .forEach((p) => {
+      let l = 0;
+      for (; ; l += 1) {
+        const clash = (lanes[l] ?? []).some((o) => !(p.xb + 8 < o.xa || o.xb + 8 < p.xa));
+        if (!clash) break;
+      }
+      (lanes[l] = lanes[l] ?? []).push(p);
+      p.lane = l;
+    });
+  const sameLabel = pairs.length > 0 && new Set(pairs.map((p) => p.label)).size === 1;
+  const nvNote = sameLabel ? `${pairs[0].label} between every pair` : null;
+  const showLabels = pairs.length > 0 && !sameLabel;
+  const LANE0 = showLabels ? 28 : 22;
+  const LANEH = showLabels ? 25 : 17;
+  let nvH = 0;
+  if (pairs.length > 0) nvH = LANE0 + (lanes.length - 1) * LANEH + 22 + (nvNote !== null ? 20 : 0);
+  if (model.nvswitch !== null) nvH = 78;
+
+  // Domain boxes
+  const gridH = hasG ? 100 : 220;
+  const cap = hasG ? 30 : 42;
+  const domBoxes: DomainBox[] = [];
+  let maxBoxH = 0;
+  const dgrids = (n === 1 && domains.length === 0 ? [] : domains).map((d) => {
+    const g = gridFor(d.cores, colW - 2 * PAD, gridH, cap);
+    const gw = g.cols * g.size + (g.cols - 1) * 3;
+    const gh = g.rows * g.size + (g.rows - 1) * 3;
+    const h = PAD + HEAD + 12 + gh + 14 + MEMH + PAD;
+    maxBoxH = Math.max(maxBoxH, h);
+    return { g, gw, gh };
+  });
+
+  // Vertical stack
+  const CT = hasNic ? 56 : 16;
+  const nicY = CT + (hasNic ? 40 : 0);
+  const gpuY = hasNic ? nicY + NH + GAP_NG : CT + 40;
+  const bandTop = hasG ? gpuY + GH : hasNic ? nicY + NH : CT;
+  const bandBottom = hasG ? bandTop + nvH : bandTop;
+  const GAP_NS = hasG ? 44 : hasNic ? 90 : 24;
+  const socketsKnown = model.sockets.length > 0;
+  const sockY = bandBottom + GAP_NS;
+  const boxTop = sockY + (socketsKnown ? SOCK_H : 0);
+  const chassisBottom = boxTop + maxBoxH + BOT;
+
+  nicBoxes.forEach((b) => (b.y = nicY));
+  gpuBoxes.forEach((b) => (b.y = gpuY));
+  domains.forEach((d, i) => {
+    const { g, gw, gh } = dgrids[i];
+    const x = cols[i].x;
+    domBoxes.push({
+      id: `numa${d.id}`,
+      domain: d.id,
+      x,
+      y: boxTop,
+      w: colW,
+      h: maxBoxH,
+      grid: {
+        size: g.size,
+        cols: g.cols,
+        rows: g.rows,
+        x: x + (colW - gw) / 2,
+        y: boxTop + PAD + HEAD + 12,
+      },
+      memY: boxTop + maxBoxH - PAD - MEMH,
+    });
+    void gh;
+  });
+
+  // Groups, their wires and uplinks
+  const links: LinkGeom[] = [];
+  const groups: GroupGeom[] = [];
+  let linkN = 0;
+  const addLink = (l: Omit<LinkGeom, "id">) => links.push({ id: `l${linkN++}`, ...l });
+  const jy = nicY + NH + GAP_NG / 2;
+  order.forEach((g, gi) => {
+    const id = `grp${gi}`;
+    const numa = g.gpus.length > 0 ? model.gpus[g.gpus[0]].numa : model.nics[g.nics[0]].numa;
+    const dom = domBoxes[colOf(numa)];
+    const sw = g.gpus.length > 0 && g.nics.length > 0;
+    const left = Math.min(...g.gpus.map((i) => gpuBoxes[i].x), ...g.nics.map((i) => nicBoxes[i].x));
+    const xUp = Math.max(dom?.x ?? left, left - Math.min(14, Math.max(0, g.gap) / 2));
+    const geom: GroupGeom = {
+      id,
+      gpus: g.gpus,
+      nics: g.nics,
+      numa: numa !== null && domBoxes.length > 0 ? domains[colOf(numa)].id : null,
+      junction: null,
+    };
+    groups.push(geom);
+    const hasUp = geom.numa !== null;
+    const numaId = hasUp ? `numa${geom.numa}` : null;
+    if (sw) {
+      const xs = [...g.gpus.map(gx), ...g.nics.map((i) => nicBoxes[i].x + nicBoxes[i].w / 2)];
+      const x0 = Math.min(...xs);
+      const x1 = Math.max(...xs);
+      geom.junction = { x: g.cx, y: jy };
+      if (x1 > x0)
+        addLink({
+          kind: "switch",
+          path: `M${x0} ${jy}L${x1} ${jy}`,
+          ends: [id],
+          label: null,
+          labelAt: null,
+        });
+      for (const i of g.nics) {
+        const cx = nicBoxes[i].x + nicBoxes[i].w / 2;
+        addLink({
+          kind: "switch",
+          path: `M${cx} ${nicY + NH}L${cx} ${jy}`,
+          ends: [id, `nic${i}`],
+          label: null,
+          labelAt: null,
+        });
+      }
+      for (const i of g.gpus) {
+        addLink({
+          kind: "switch",
+          path: `M${gx(i)} ${jy}L${gx(i)} ${gpuY}`,
+          ends: [id, `gpu${i}`],
+          label: null,
+          labelAt: null,
+        });
+      }
+      if (hasUp) {
+        addLink({
+          kind: "switch",
+          path: `M${x0} ${jy}L${xUp} ${jy}L${xUp} ${boxTop}`,
+          ends: [id, numaId!],
+          label: null,
+          labelAt: null,
+        });
+      }
+    } else if (hasUp) {
+      // Alone on its host bridge: a dotted line from the left side down to the domain.
+      const b = g.gpus.length > 0 ? gpuBoxes[g.gpus[0]] : nicBoxes[g.nics[0]];
+      const my = b.y + b.h / 2;
+      addLink({
+        kind: "host",
+        path: `M${b.x} ${my}L${xUp} ${my}L${xUp} ${boxTop}`,
+        ends: [id, numaId!],
+        label: null,
+        labelAt: null,
+      });
+    }
+  });
+  // The group ids the parts belong to, for the link ends of the parts of a lone device.
+  for (const l of links) {
+    if (l.kind === "host") {
+      const gid = l.ends[0];
+      const g = groups.find((x) => x.id === gid)!;
+      for (const i of g.gpus) l.ends.push(`gpu${i}`);
+      for (const i of g.nics) l.ends.push(`nic${i}`);
+    }
+  }
+
+  // Cross-NUMA links between neighbouring boxes
+  for (let i = 0; i < domBoxes.length - 1; i += 1) {
+    const a = domBoxes[i];
+    const b = domBoxes[i + 1];
+    const y = a.y + a.h / 2;
+    addLink({
+      kind: "numa",
+      path: `M${a.x + a.w} ${y}L${b.x} ${y}`,
+      ends: [a.id, b.id],
+      label: null,
+      labelAt: null,
+    });
+  }
+
+  // NVLinks
+  let nvswitch: Box | null = null;
+  if (model.nvswitch !== null && model.gpus.length > 0) {
+    const barY = gpuY + GH + 40;
+    const xa = gpuBoxes[0].x;
+    const xb = gpuBoxes[gpuBoxes.length - 1].x + GW;
+    nvswitch = { id: "nvsw", x: xa, y: barY, w: xb - xa, h: 24 };
+    for (const g of model.gpus) {
+      const cx = gx(g.index);
+      addLink({
+        kind: "nvlink",
+        path: `M${cx} ${gpuY + GH}L${cx} ${barY}`,
+        ends: [`gpu${g.index}`, "nvsw"],
+        label: model.nvswitch.label,
+        labelAt: { x: cx + 10, y: gpuY + GH + 24, boxed: false },
+      });
+    }
+  }
+  for (const p of pairs) {
+    const y0 = gpuY + GH;
+    const d = LANE0 + p.lane * LANEH;
+    const r = 9;
+    const path =
+      `M${p.xa} ${y0}L${p.xa} ${y0 + d - r}Q${p.xa} ${y0 + d} ${p.xa + r} ${y0 + d}` +
+      `L${p.xb - r} ${y0 + d}Q${p.xb} ${y0 + d} ${p.xb} ${y0 + d - r}L${p.xb} ${y0}`;
+    addLink({
+      kind: "nvlink",
+      path,
+      ends: [`gpu${p.a}`, `gpu${p.b}`],
+      label: p.label,
+      labelAt: showLabels ? { x: (p.xa + p.xb) / 2, y: y0 + d, boxed: true } : null,
+    });
+  }
+
+  // Stubs: one per NIC port, up to the leaf
+  const stubs: StubGeom[] = [];
+  for (const c of model.nics) {
+    const b = nicBoxes[c.index];
+    const ports = Math.max(1, c.ports.length);
+    for (let k = 0; k < ports; k += 1) {
+      stubs.push({
+        id: `stub-nic${c.index}-${k}`,
+        ends: [`nic${c.index}`],
+        x: b.x + b.w / 2 + (k - (ports - 1) / 2) * pitch,
+        y0: b.y,
+        y1: CT - 14,
+        label: model.leaf !== null ? `→ leaf ${model.leaf}` : "",
+      });
+    }
+  }
+
+  const sockets: SocketGeom[] = model.sockets.map((s) => ({
+    id: s.id,
+    x0: cols[s.domains[0]].x,
+    x1: cols[s.domains[s.domains.length - 1]].x + colW,
+    y: sockY,
+    cores: s.cores,
+  }));
+  const dividers = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    dividers.push({
+      x: cols[i].x + colW + gapAfter(i) / 2,
+      y0: CT + 10,
+      y1: (socketsKnown ? sockY : boxTop) - 8,
+      cross: socketOfCol(i) !== socketOfCol(i + 1),
+    });
+  }
+
+  const kinds: LinkKind[] = [];
+  for (const k of ["nvlink", "switch", "host", "numa"] as LinkKind[]) {
+    if (links.some((l) => l.kind === k)) kinds.push(k);
+  }
+  const chassis: Box = { id: "chassis", x: CX0, y: CT, w: CX1 - CX0, h: chassisBottom - CT };
+  return {
+    width: VIEW_W,
+    height: chassisBottom + 24,
+    chassis,
+    nics: nicBoxes,
+    gpus: gpuBoxes,
+    domains: domBoxes,
+    groups,
+    links,
+    stubs,
+    nvswitch,
+    nvNote,
+    nvNoteAt: nvNote !== null ? { x: AX0 + 44, y: gpuY + GH + nvH - 8 } : null,
+    sockets,
+    dividers,
+    kinds,
+  };
+}
+
+// Hover
+
+export interface Related {
+  /** Parts drawn at full strength, the hovered one included. */
+  hot: Set<string>;
+  /** Parts drawn a little dimmed: NVLink partners. */
+  soft: Set<string>;
+  /** Ids of the links and stubs to light. */
+  links: Set<string>;
+}
+
+/** What lights up when `id` (`gpu0`, `nic1`, `numa0`, `nvsw`) is hovered. */
+export function relatedParts(layout: NodeLayout, id: string | null): Related {
+  const hot = new Set<string>();
+  const soft = new Set<string>();
+  const lit = new Set<string>();
+  if (id === null) return { hot, soft, links: lit };
+  hot.add(id);
+  const groupOf = (part: string) =>
+    layout.groups.find(
+      (g) => g.gpus.some((i) => `gpu${i}` === part) || g.nics.some((i) => `nic${i}` === part),
+    );
+  if (id.startsWith("gpu")) {
+    const g = groupOf(id);
+    if (g !== undefined) {
+      hot.add(g.id);
+      if (g.numa !== null) hot.add(`numa${g.numa}`);
+      g.nics.forEach((i) => hot.add(`nic${i}`));
+    }
+    for (const l of layout.links) {
+      if (l.kind !== "nvlink" || !l.ends.includes(id)) continue;
+      for (const e of l.ends) {
+        if (e === "nvsw") hot.add(e);
+        else if (e !== id) soft.add(e);
+      }
+    }
+    if (layout.nvswitch !== null) layout.gpus.forEach((b) => b.id !== id && soft.add(b.id));
+  } else if (id.startsWith("nic")) {
+    const g = groupOf(id);
+    if (g !== undefined) {
+      hot.add(g.id);
+      if (g.numa !== null) hot.add(`numa${g.numa}`);
+      g.gpus.forEach((i) => hot.add(`gpu${i}`));
+    }
+  } else if (id.startsWith("numa")) {
+    for (const g of layout.groups) {
+      if (`numa${g.numa}` !== id) continue;
+      hot.add(g.id);
+      g.gpus.forEach((i) => hot.add(`gpu${i}`));
+      g.nics.forEach((i) => hot.add(`nic${i}`));
+    }
+  } else if (id === "nvsw") {
+    layout.gpus.forEach((b) => soft.add(b.id));
+  }
+  const on = (ends: string[], kind: LinkKind | "stub") =>
+    ends.every((e) => hot.has(e)) || (kind === "nvlink" && ends.includes(id));
+  for (const l of layout.links) if (on(l.ends, l.kind)) lit.add(l.id);
+  for (const s of layout.stubs) if (on(s.ends, "stub")) lit.add(s.id);
+  return { hot, soft, links: lit };
+}
