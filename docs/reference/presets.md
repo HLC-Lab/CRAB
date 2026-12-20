@@ -196,7 +196,8 @@ value that is not a string is refused when the preset loads.
 
 The first name is the level of the leaf switches, the next one the level that groups leaf switches, and so on. The
 dashboard and `crab fabric` use the names to label a group, such as "cell 7" instead of "level1 7".
-A level without a name falls back to `level1`, `level2`, ... (the leaf level is `leaf`). The names
+A level without a name falls back to `level1`, `level2`, ... in `crab fabric` (the leaf level is `leaf`); the
+dashboard calls the first of them `cell` (`group` on a dragonfly). The names
 change no placement. The list must not be empty, and each name must be a non-empty string that
 appears once; anything else is refused when the preset loads.
 

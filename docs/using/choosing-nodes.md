@@ -39,7 +39,8 @@ is chosen until you pick another.
 
 The names follow the cluster: if the preset's [`fabric_levels`](../reference/presets.md#fabric_levels)
 names the leaf level `tor` and the level over it `rack`, the choices read `On one tor` and
-`Within one rack`. Without such names the leaf level reads `leaf switch` and the level over it `level1`.
+`Within one rack`. Without such names the leaf level reads `leaf switch` and the level over it `cell` (`group` on a
+dragonfly).
 
 ### On one leaf switch
 
