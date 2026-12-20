@@ -1,0 +1,11 @@
+{
+  "schema": 2,
+  "fabric_version": 1,
+  "states": {
+    "allocated": "node[0001-0002]"
+  },
+  "taken_at": "2026-01-01T00:00:00Z",
+  "partial": true,
+  "node_facts": "hidden",
+  "note": "Only the nodes of your own jobs have a state: this cluster hides the others."
+}

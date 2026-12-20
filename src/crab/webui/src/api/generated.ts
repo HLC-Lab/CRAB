@@ -1040,6 +1040,9 @@ export interface components {
     /**
      * FabricAnswer
      * @description The static fabric, or `available: false` with a note; plus where the copy came from.
+     *
+     *     `node_facts` is "hidden" when the site hides node details from users (Slurm
+     *     `PrivateData=nodes`): the fabric is the switch tree alone, with one unknown profile.
      */
     FabricAnswer: {
       /** Schema */
@@ -1051,6 +1054,8 @@ export interface components {
       available?: boolean | null;
       /** Note */
       note?: string | null;
+      /** Node Facts */
+      node_facts?: string | null;
       /** Cached At */
       cached_at: string;
       /** From Cache */
@@ -1136,6 +1141,9 @@ export interface components {
     /**
      * FabricStateAnswer
      * @description Node states as a compressed hostlist per state, or `available: false` with a note.
+     *
+     *     `partial` is true when only some hosts have a state (the others are unknown): on a cluster
+     *     that hides node details (`node_facts` "hidden") only the nodes of the user's own jobs do.
      */
     FabricStateAnswer: {
       /** Schema */
@@ -1152,6 +1160,13 @@ export interface components {
       available?: boolean | null;
       /** Note */
       note?: string | null;
+      /**
+       * Partial
+       * @default false
+       */
+      partial: boolean;
+      /** Node Facts */
+      node_facts?: string | null;
     };
     /** FetchAccepted */
     FetchAccepted: {
@@ -1401,7 +1416,9 @@ export interface components {
      *     `topology` block and `probe` the node dict of ``crab probe --json`` (GPUs, NIC ports, CPU,
      *     memory, `gpu_info`, `gpu_links`); both are free-form objects and null when absent.
      *     `probed_at` is when the probe was taken (a cached probe keeps its own time). An
-     *     `available: false` answer has only `host` and `notes`.
+     *     `available: false` answer has only `host` and `notes`. `node_facts` is "hidden" when the site
+     *     hides node details from users: the profile then comes from the probe (`sources.profile` is a
+     *     probe source) and `state` is "allocated" only with the user's own job on the node.
      */
     NodeDetailAnswer: {
       /** Schema */
@@ -1429,6 +1446,8 @@ export interface components {
       probed_at?: string | null;
       /** Notes */
       notes?: string[];
+      /** Node Facts */
+      node_facts?: string | null;
     };
     /**
      * NodeDetailJob
@@ -1467,8 +1486,8 @@ export interface components {
     };
     /**
      * NodeDetailSources
-     * @description Where each part came from: `profile` is "slurm" or "preset"; `probe` is "probe-live",
-     *     "probe-cache-host", "probe-cache-profile" or null (no probe).
+     * @description Where each part came from: `profile` is "slurm", "preset" or (node details hidden) a probe
+     *     source; `probe` is "probe-live", "probe-cache-host", "probe-cache-profile" or null (no probe).
      */
     NodeDetailSources: {
       /** Profile */

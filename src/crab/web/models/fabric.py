@@ -74,7 +74,11 @@ class Fabric(BaseModel):
 
 
 class FabricAnswer(BaseModel):
-    """The static fabric, or `available: false` with a note; plus where the copy came from."""
+    """The static fabric, or `available: false` with a note; plus where the copy came from.
+
+    `node_facts` is "hidden" when the site hides node details from users (Slurm
+    `PrivateData=nodes`): the fabric is the switch tree alone, with one unknown profile.
+    """
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -83,12 +87,17 @@ class FabricAnswer(BaseModel):
     fabric: Fabric | None = None
     available: bool | None = None
     note: str | None = None
+    node_facts: str | None = None
     cached_at: str
     from_cache: bool
 
 
 class FabricStateAnswer(BaseModel):
-    """Node states as a compressed hostlist per state, or `available: false` with a note."""
+    """Node states as a compressed hostlist per state, or `available: false` with a note.
+
+    `partial` is true when only some hosts have a state (the others are unknown): on a cluster
+    that hides node details (`node_facts` "hidden") only the nodes of the user's own jobs do.
+    """
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -98,6 +107,8 @@ class FabricStateAnswer(BaseModel):
     taken_at: str | None = None
     available: bool | None = None
     note: str | None = None
+    partial: bool = False
+    node_facts: str | None = None
 
 
 class NodeDetailProfile(BaseModel):
@@ -121,8 +132,8 @@ class NodeDetailJob(BaseModel):
 
 
 class NodeDetailSources(BaseModel):
-    """Where each part came from: `profile` is "slurm" or "preset"; `probe` is "probe-live",
-    "probe-cache-host", "probe-cache-profile" or null (no probe)."""
+    """Where each part came from: `profile` is "slurm", "preset" or (node details hidden) a probe
+    source; `probe` is "probe-live", "probe-cache-host", "probe-cache-profile" or null (no probe)."""
 
     profile: str | None = None
     probe: str | None = None
@@ -135,7 +146,9 @@ class NodeDetailAnswer(BaseModel):
     `topology` block and `probe` the node dict of ``crab probe --json`` (GPUs, NIC ports, CPU,
     memory, `gpu_info`, `gpu_links`); both are free-form objects and null when absent.
     `probed_at` is when the probe was taken (a cached probe keeps its own time). An
-    `available: false` answer has only `host` and `notes`.
+    `available: false` answer has only `host` and `notes`. `node_facts` is "hidden" when the site
+    hides node details from users: the profile then comes from the probe (`sources.profile` is a
+    probe source) and `state` is "allocated" only with the user's own job on the node.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -152,3 +165,4 @@ class NodeDetailAnswer(BaseModel):
     sources: NodeDetailSources = Field(default_factory=NodeDetailSources)
     probed_at: str | None = None
     notes: list[str] = Field(default_factory=list)
+    node_facts: str | None = None
