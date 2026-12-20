@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from crab.core.allocation.hostlist import expand_hostlist
+from crab.core.allocation.node_detail import NodeJob
 from crab.core.allocation.queue import SQUEUE_FORMAT
 from crab.core.execution.scheduler.base import CancelResult, JobStatus, worker_command
 from crab.log import CrabLogger
@@ -20,6 +21,12 @@ from crab.log import CrabLogger
 # binary is absent and subprocess.CalledProcessError on a non-zero exit: both
 # are caught by the scheduler methods for graceful degradation. Injectable for tests.
 CommandRunner = Callable[[list[str]], str]
+# Runs a command that may take long and returns stdout; it raises subprocess.TimeoutExpired when
+# the command does not finish in the given seconds, and CalledProcessError on a non-zero exit.
+TimedRunner = Callable[[list[str], float], str]
+
+# The `sinfo -o` columns of the node facts: hostlist, features, GRES, CPUs, memory, partition, state.
+_NODE_FACTS_FORMAT = "%N|%f|%G|%c|%m|%P|%T"
 
 # sinfo marks a node state with a trailing flag: `*` not responding, `~` power save,
 # `#` powering up, `!` pending, `%` reboot, `$` powered down, `@` powering down,
@@ -32,6 +39,10 @@ _UNUSABLE_PREFIXES = ("down", "drain", "drng", "fail", "maint", "resv", "unk", "
 
 def _default_runner(cmd: list[str]) -> str:
     return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL)
+
+
+def _default_timed_runner(cmd: list[str], timeout: float) -> str:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=True).stdout
 
 
 def _split_nodelist(s: str) -> list[str]:
@@ -74,14 +85,21 @@ class SlurmScheduler:
             interpreter is a venv's and that file exists.
         runner: runs the status, cancel and node-description commands (`squeue`, `sacct`,
             `scancel`, `sinfo`) and returns stdout; defaults to a real subprocess call.
+        timed_runner: runs the one command with a time limit (`srun` for a node probe) and
+            returns stdout; defaults to a real subprocess call.
     """
 
     def __init__(
-        self, logger: CrabLogger, crab_root: str, runner: CommandRunner | None = None
+        self,
+        logger: CrabLogger,
+        crab_root: str,
+        runner: CommandRunner | None = None,
+        timed_runner: TimedRunner | None = None,
     ) -> None:
         self.log = logger
         self.crab_root = crab_root
         self._run = runner or _default_runner
+        self._run_timed = timed_runner or _default_timed_runner
 
     def generate_header(
         self,
@@ -302,7 +320,7 @@ class SlurmScheduler:
         partition, state). A missing `sinfo`, a non-zero exit or empty output gives None.
         """
         try:
-            text = self._run(["sinfo", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"])
+            text = self._run(["sinfo", "-h", "-o", _NODE_FACTS_FORMAT])
         except (OSError, subprocess.SubprocessError):
             return None
         return text if text.strip() else None
@@ -323,6 +341,49 @@ class SlurmScheduler:
             return self._run(command)
         except (OSError, subprocess.SubprocessError):
             return None
+
+    def node_line(self, host: str) -> str | None:
+        """What `sinfo -N -n HOST` says about one node, in the columns of `node_facts_text`.
+
+        One line per partition the node is in. An unknown node prints nothing (that is ``""``);
+        a missing `sinfo` or a non-zero exit gives None.
+        """
+        try:
+            return self._run(["sinfo", "-N", "-n", host, "-h", "-o", _NODE_FACTS_FORMAT])
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    def own_job_on(self, host: str) -> NodeJob | None:
+        """The current user's first running job on the node, or None.
+
+        The command is ``squeue --me -t R -w HOST -h -o %A|%u|%j`` (job id, user, name; `%A` is the
+        job's own id, also for a job array task). A failing `squeue`, no job or an unreadable line
+        gives None.
+        """
+        try:
+            text = self._run(["squeue", "--me", "-t", "R", "-w", host, "-h", "-o", "%A|%u|%j"])
+        except (OSError, subprocess.SubprocessError):
+            return None
+        for line in text.splitlines():
+            job_id, _, rest = line.strip().partition("|")
+            user, _, name = rest.partition("|")
+            if job_id and user:
+                return NodeJob(id=job_id, user=user, name=name)
+        return None
+
+    def probe_via_job(self, job: str, host: str, argv: list[str], timeout: float) -> str:
+        """Run `argv` on the node inside the user's running job, and return its stdout.
+
+        The command is ``srun --overlap --jobid JOB -w HOST -N1 -n1 <argv>``: one task that shares
+        the job's resources, so it starts at once and takes none from the job. It submits nothing.
+
+        Raises:
+            subprocess.TimeoutExpired: it did not finish in `timeout` seconds.
+            subprocess.CalledProcessError: it exited non-zero.
+            OSError: `srun` is missing.
+        """
+        command = ["srun", "--overlap", "--jobid", job, "-w", host, "-N1", "-n1", *argv]
+        return self._run_timed(command, timeout)
 
     def config_text(self) -> str | None:
         """The output of `scontrol show config`, or None when it is unreadable or empty.

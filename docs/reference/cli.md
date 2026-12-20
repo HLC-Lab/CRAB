@@ -244,16 +244,18 @@ crab nodes -p local --json
 
 ## `crab fabric`
 
-Shows the cluster's switch tree, its node hardware, and (with `--state`) the state of every node.
+Shows the cluster's switch tree, its node hardware, and (with `--state`) the state of every node,
+or (with `--node`) one node in detail.
 
 ```bash
-crab fabric [-p PRESET] [--state] [--json]
+crab fabric [-p PRESET] [--state | --node HOST] [--json]
 ```
 
 | Flag | Meaning | Default |
 |------|---------|---------|
 | `-p`, `--preset` | Read this preset's fabric. A Slurm preset still asks Slurm, and adds its [`fabric_levels`](presets.md#fabric_levels) names and its [`switches`](presets.md#switches) map. A local preset never runs a Slurm command: its hosts are the fabric. A preset with an unset `<YOUR_...>` mark is refused, as in `crab run`. | none: ask Slurm, with no level names and no map |
-| `--state` | Print only the node states, from one `sinfo` call, instead of the fabric. | off: print the fabric |
+| `--state` | Print only the node states, from one `sinfo` call, instead of the fabric. Cannot be combined with `--node`. | off: print the fabric |
+| `--node HOST` | Show one node instead of the fabric (see [`crab fabric --node`](#crab-fabric-node)). `HOST` is one plain node name, not a host list. Cannot be combined with `--state`. | off: print the fabric |
 | `--json` | Print compact JSON on one line instead of text. | off |
 
 The [fabric](../glossary.md#fabric) is the tree of switches over the nodes, level 0 being the leaf
@@ -327,7 +329,53 @@ never measured: the preset declares it, and the payload marks it with `source: "
 ```bash
 crab fabric -p PRESET --json
 crab fabric -p PRESET --state
+crab fabric -p PRESET --node node0001 --json
 ```
+
+### `crab fabric --node`
+
+Shows what one node is made of and what it is doing: its Slurm profile, the preset's declared
+`topology` block, and the richest probe available. It never submits a job.
+
+- The profile and state come from one `sinfo -N -n HOST`: CPUs, memory, GRES, features, partitions
+  and the state bucket (one of the `--state` buckets). Two nodes with the same CPUs, memory, GRES
+  and features are the same hardware.
+- A live probe runs `crab probe --json` on the node through your own running job there: CRAB asks
+  `squeue --me -t R -w HOST` for your job and runs `srun --overlap --jobid JOB -w HOST -N1 -n1 python
+  -m crab probe --json`, with a limit of 60 s. `--overlap` shares the job's resources, so the probe
+  starts at once and takes none from the job. Without a running job of yours on the node, no `srun`
+  runs. A job that holds only some of the node's GPUs shows only those; the probe's warning says so.
+- A live probe is saved to the probe cache, `data/probes/<host>.json` under the CRAB root (one
+  file for each node). When the live probe is not possible or fails, the answer uses the newest
+  cached probe of the same node, else the newest of another node with the same hardware profile.
+  `notes` says why. `crab probe --save` adds a probe to the cache by hand.
+- With a local preset no Slurm command runs: the profile comes from the preset's hosts (cores and
+  the GPU count of its `topology`). A live probe runs only when `HOST` is this machine (the name up
+  to the first dot matches); any other host answers from the cache.
+- A host that Slurm does not list (or a local preset does not list) is `available: false`, with the
+  host named in `notes`. A name that is not one plain node name (a host list, a leading `-`, a
+  slash) and a preset that does not exist or does not parse are errors: exit 1, and `--json` gives
+  `{"schema": 2, "error": "..."}`.
+
+The JSON has these keys, always all of them:
+
+| Key | Meaning |
+|-----|---------|
+| `schema` | The contract schema, as everywhere. |
+| `node_detail_version` | Version of this payload, `1`. |
+| `host` | The node asked for. |
+| `available` | `false` when the node is unknown or `sinfo` failed; then only `host`, `sources` and `notes` carry anything. |
+| `state` | The state bucket from `sinfo` (`"idle"`, `"mixed"`, ...), `null` with a local preset. |
+| `profile` | `cpus`, `memory_mb`, `gres` (the raw GRES text), `gpus`, `gpu_type`, `features` and `partitions`. Any of the numbers and texts can be `null`. A local preset gives only `cpus` and `gpus`. |
+| `job` | `{id, name, user}` of your running job on the node (the one the live probe ran through), else `null`. |
+| `topology` | The preset's declared [`topology`](presets.md#topology) block, else `null`. |
+| `probe` | The `node` of `crab probe --json` (GPUs, NIC ports, `cpu`, `memory`, `gpu_info`, `gpu_links`), else `null`. |
+| `sources` | Where each part came from: `profile` is `"slurm"` or `"preset"`; `probe` is `"probe-live"`, `"probe-cache-host"`, `"probe-cache-profile"` or `null`. |
+| `probed_at` | When the probe was taken, such as `2026-01-01T00:00:00Z`; a cached probe keeps its own time. `null` without a probe. |
+| `notes` | Plain-text remarks: why there is no live probe, why a cached probe stands in, the probe's own warnings. |
+
+Without `--json` the answer is a short summary: the state, the profile, your job, whether the preset
+declares a topology, a line for the probe and the notes.
 
 ## `crab jobs`
 
@@ -340,7 +388,7 @@ crab jobs [-p PRESET] [--mine] [--json]
 | Flag | Meaning | Default |
 |------|---------|---------|
 | `-p`, `--preset` | Use this preset. A Slurm preset still asks Slurm. A local preset has no queue: the answer is `available: false`, and no command runs. A preset with an unset `<YOUR_...>` mark is refused, as in `crab run`. | none: ask Slurm |
-| `--mine` | Ask `squeue` for your own jobs only (`-u <your login name>`). | off: ask for every job the site shows you |
+| `--mine` | Ask `squeue` for your own jobs only (`-u <your login name>`). The login name comes from the password database, then from `getpass`; if neither knows it, the answer is `available: false` with the note `cannot determine the login name`. | off: ask for every job the site shows you |
 | `--json` | Print compact JSON on one line instead of a table. | off |
 
 CRAB runs `squeue -h -t R,PD -o '%i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b'`: the id, user, name,
@@ -348,11 +396,17 @@ state, node count, nodes, time used, time limit, time left, reason, start time, 
 partition and GRES per node of every running and pending job. Without `--mine` it also reads
 `scontrol show config` once, to learn whether the site hides other users' jobs.
 
-- A site can set `PrivateData=jobs`: `squeue` then shows you only your own jobs, and the machine
-  looks emptier than it is. The answer says so in `visibility` instead of hiding it.
-- A job name that contains `|` cannot be split: Slurm does not escape it. CRAB skips that line and
-  counts it in `skipped`. A line with a bad node count or a state other than `RUNNING` or
-  `PENDING` is skipped the same way.
+- A site can set `PrivateData=jobs`: `squeue` then shows you only your own jobs (unless your
+  account is exempt, such as operators and admins), and the machine looks emptier than it is. The
+  answer says so in `visibility` instead of hiding it.
+- Slurm does not escape a `|` in a job name. The id and the user come first on each line and eleven
+  fixed fields come last, so CRAB takes everything between them as the name: a name with `|` is
+  kept whole.
+- `squeue` prints more states than `RUNNING` and `PENDING`. These count as running: `RUNNING`,
+  `CONFIGURING`, `RESIZING`, `SIGNALING`, `STAGE_OUT` and `COMPLETING`. These count as pending:
+  `PENDING` (and any state that starts with it), `REQUEUED`, `REQUEUE_HOLD`, `REQUEUE_FED`,
+  `SPECIAL_EXIT` and `RESV_DEL_HOLD`. A line with any other state, a bad node count or fewer than
+  fourteen fields is skipped and counted in `skipped`.
 - When `squeue` is missing or fails, the answer is `{"schema": 2, "available": false, "note": "..."}`.
   An empty queue is not a failure: both lists are empty.
 - A preset that does not exist or does not parse is an error: the command exits 1, and `--json`
@@ -369,7 +423,7 @@ with), `visibility`, `running`, `pending`, `counts` and `skipped`.
 
 | Key | Meaning |
 |-----|---------|
-| `visibility` | What the call could see: `"all"`, `"own"` (the site hides other users' jobs), `"mine"` (you passed `--mine`) or `"unknown"` (`scontrol show config` was unreadable or has no `PrivateData` line). |
+| `visibility` | What the call could see: `"all"`, `"own"` (the site hides other users' jobs, unless your account is exempt: operators and admins), `"mine"` (you passed `--mine`) or `"unknown"` (`scontrol show config` was unreadable or has no `PrivateData` line). |
 | `running` | The running jobs, the largest `node_count` first, then by id. |
 | `pending` | The pending jobs, by `start` (soonest first, jobs with no `start` last), then by id. |
 | `counts` | `running` and `pending` (the list lengths) and `nodes_busy` (the number of distinct hosts the running jobs hold; a job with an unreadable host list adds none). |
@@ -382,7 +436,8 @@ Each job has:
 | `id` | The job id as Slurm prints it, a string: an array task is `1000001_7`, a pending array is `1000001_[1-9]`. |
 | `user` | The user who owns the job. |
 | `name` | The job name. Jobs that CRAB submits are named `crab_<info>`. |
-| `state` | `"RUNNING"` or `"PENDING"`. |
+| `state` | The bucket the job is listed in: `"RUNNING"` or `"PENDING"`. |
+| `slurm_state` | The state as Slurm printed it, such as `"COMPLETING"` (listed as running) or `"REQUEUE_HOLD"` (listed as pending). |
 | `nodes` | The hosts of a running job, as one compressed host list such as `node[0001-0004]`, as printed. Empty text for a pending job. |
 | `node_count` | The number of nodes the job holds or asks for. |
 | `elapsed`, `limit`, `left` | Time used, time limit and time left, as Slurm prints them (`1:02:03`, `1-00:00:00`). `null` when Slurm prints nothing for them: a pending job has no `left`. |
@@ -768,7 +823,7 @@ and the block is the same. Run it on a compute node, inside an allocation: a log
 paste the block into a preset override.
 
 ```bash
-crab probe [--sysfs DIR] [--node-file FILE] [--json]
+crab probe [--sysfs DIR] [--node-file FILE] [--save] [--json]
 crab probe --check (-p PRESET | --topology-file FILE) [--sysfs DIR] [--node-file FILE] [--json]
 ```
 
@@ -776,6 +831,7 @@ crab probe --check (-p PRESET | --topology-file FILE) [--sysfs DIR] [--node-file
 |------|---------|---------|
 | `--sysfs DIR` | The sysfs root to read, for a copy of `/sys`. | `/sys` |
 | `--node-file FILE` | Rebuild the block from a file saved with `crab probe --json`, without reading sysfs. Use it to build a block on another machine. | none |
+| `--save` | Also keep the answer in the probe cache, `data/probes/<host>.json` under the CRAB root, where [`crab fabric --node`](#crab-fabric-node) finds it. The file also holds the time and the node's hardware profile (one `sinfo` call; left out when `sinfo` is missing), so the probe can stand in for other nodes of the same hardware. A failed write prints a message on stderr and does not fail the probe. | off |
 | `--check` | Check this node against a topology instead of describing it (see [`crab probe --check`](#crab-probe-check)). | off |
 | `-p`, `--preset` | With `--check`: the preset whose `topology` to check against. | none |
 | `--topology-file FILE` | With `--check`: a topology block, or a `crab probe --json` file, to check against. | none |

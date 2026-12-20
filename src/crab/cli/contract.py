@@ -22,6 +22,9 @@ import glob
 import importlib.util
 import json
 import os
+import pwd
+import socket
+import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timezone
@@ -41,6 +44,13 @@ from crab.core.allocation.fabric import (
     with_layout_hint,
 )
 from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
+from crab.core.allocation.node_detail import (
+    PROBE_TIMEOUT_S,
+    local_node_detail,
+    parse_node_line,
+    slurm_node_detail,
+    valid_host,
+)
 from crab.core.allocation.node_facts import parse_sinfo_facts
 from crab.core.allocation.queue import parse_squeue, private_data_hides_jobs, queue_to_json
 from crab.core.allocation.topology import (
@@ -51,8 +61,9 @@ from crab.core.allocation.topology import (
 from crab.core.execution.scheduler.base import CancelResult, Scheduler
 from crab.core.execution.scheduler.local import LocalScheduler
 from crab.core.execution.scheduler.local_state import route
-from crab.core.execution.scheduler.slurm import CommandRunner, SlurmScheduler
+from crab.core.execution.scheduler.slurm import CommandRunner, SlurmScheduler, TimedRunner
 from crab.core.execution.settings import ExecutionSettings
+from crab.core.execution.topology import to_json as topology_to_json
 from crab.log import CrabLogger
 
 # Bump on any breaking change to the shapes below. Reported by `crab info` so
@@ -370,9 +381,11 @@ def gather_benchmarks(
 # --------------------------------------------------------------------------- #
 # scheduler (Slurm commands run behind the Scheduler interface)
 # --------------------------------------------------------------------------- #
-def _slurm_scheduler(runner: CommandRunner | None) -> SlurmScheduler:
+def _slurm_scheduler(
+    runner: CommandRunner | None, timed_runner: TimedRunner | None = None
+) -> SlurmScheduler:
     # A logger with no handlers writes nothing: stdout stays clean JSON.
-    return SlurmScheduler(CrabLogger(), str(_CRAB_ROOT), runner=runner)
+    return SlurmScheduler(CrabLogger(), str(_CRAB_ROOT), runner=runner, timed_runner=timed_runner)
 
 
 # --------------------------------------------------------------------------- #
@@ -595,9 +608,107 @@ def gather_fabric(
 
 
 # --------------------------------------------------------------------------- #
+# node detail (one node: its sinfo profile, preset topology and best probe)
+# --------------------------------------------------------------------------- #
+def data_root() -> Path:
+    """The ``data/`` folder under the CRAB root: where experiment data and the probe cache live."""
+    return _CRAB_ROOT / "data"
+
+
+def node_profile_key(host: str, runner: CommandRunner | None = None) -> str | None:
+    """The hardware profile key of a node from one ``sinfo`` call, or None when sinfo cannot say.
+
+    Two nodes with the same key are the same hardware: a cached probe of one stands in for the other.
+    """
+    text = _slurm_scheduler(runner).node_line(host)
+    line = parse_node_line(host, text) if text else None
+    return line.profile_key() if line is not None else None
+
+
+def _run_local_probe(argv: list[str], timeout: float) -> str:
+    """Run `argv` here and return its stdout (a local preset's live probe)."""
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=True).stdout
+
+
+def gather_node_detail(
+    host: str,
+    runner: CommandRunner | None = None,
+    preset: str | None = None,
+    crab_root: Path | None = None,
+    now: Callable[[], datetime] | None = None,
+    data_dir: Path | None = None,
+    timed_runner: TimedRunner | None = None,
+    local_runner: Callable[[list[str], float], str] | None = None,
+    this_host: str | None = None,
+    timeout: float = PROBE_TIMEOUT_S,
+) -> dict[str, Any]:
+    """One node in detail: the answer of ``crab fabric --node HOST --json``.
+
+    The answer is ``{"schema", "node_detail_version", "host", "available", "state", "profile",
+    "job", "topology", "probe", "sources", "probed_at", "notes"}``; see
+    `crab.core.allocation.node_detail`. On Slurm the profile and state come from one ``sinfo``,
+    and the live probe runs through the user's own running job on the node (never a new job),
+    falling back to the probe cache under ``<data>/probes``. A local preset takes the profile from
+    its hosts and probes live only when `host` is this machine. `topology` is the preset's own
+    `topology` block, or null.
+
+    `data_dir` is the ``data/`` folder (default: ``<crab_root>/data``); `local_runner` and
+    `timed_runner` run the local probe and ``srun``; `this_host` is this machine's name.
+
+    A host that is not a plain node name, or a preset that is unknown or does not parse, gives
+    ``{"schema", "error"}``.
+    """
+    if not valid_host(host):
+        return {"schema": CONTRACT_SCHEMA, "error": f"{host!r} is not a node name."}
+    settings: ExecutionSettings | None = None
+    if preset is not None:
+        try:
+            settings = _preset_settings(preset, Path(crab_root) if crab_root else _CRAB_ROOT)
+        except (KeyError, ValueError, OSError) as exc:
+            return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
+    topology = (
+        topology_to_json(settings.topology)
+        if settings is not None and settings.topology is not None
+        else None
+    )
+    taken_at = _taken_at(now)
+    root = Path(data_dir) if data_dir is not None else data_root()
+    if settings is not None and settings.scheduler == "local":
+        return local_node_detail(
+            host,
+            {entry.name: entry.cores for entry in settings.hosts},
+            len(settings.topology.gpus) if settings.topology is not None else 0,
+            this_host if this_host is not None else socket.gethostname(),
+            local_runner if local_runner is not None else _run_local_probe,
+            root,
+            topology,
+            taken_at,
+            CONTRACT_SCHEMA,
+            timeout,
+        )
+    return slurm_node_detail(
+        host,
+        _slurm_scheduler(runner, timed_runner),
+        root,
+        topology,
+        taken_at,
+        CONTRACT_SCHEMA,
+        timeout,
+    )
+
+
+# --------------------------------------------------------------------------- #
 # jobs (the cluster queue: one squeue, one scontrol show config)
 # --------------------------------------------------------------------------- #
 def _login_user() -> str:
+    """The login name of the user running CRAB: the password database first, then `getpass`.
+
+    Empty text when neither knows it.
+    """
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except (KeyError, OSError):
+        pass
     try:
         return getpass.getuser()
     except (KeyError, OSError):
@@ -644,6 +755,8 @@ def gather_jobs(
         if settings.scheduler == "local":
             return _fabric_unavailable("local cluster: no queue")
     current_user = user if user is not None else _login_user()
+    if mine and not current_user:
+        return _fabric_unavailable("cannot determine the login name")
     scheduler = _slurm_scheduler(runner)
     text = scheduler.queue_text(current_user if mine else None)
     if text is None:

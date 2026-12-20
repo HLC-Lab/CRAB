@@ -123,11 +123,40 @@ def handle_nodes(args):
         sys.exit(1)
 
 
+def _node_detail_human(d):
+    """Print the short summary of a `crab fabric --node` answer."""
+    if not d["available"]:
+        for note in d["notes"]:
+            print(note)
+        return
+    profile = d["profile"]
+    cpus = "?" if profile["cpus"] is None else profile["cpus"]
+    gpu_type = f" ({profile['gpu_type']})" if profile["gpu_type"] else ""
+    print(f"{d['host']}: {d['state'] or 'state unknown'}")
+    print(f"profile ({d['sources']['profile']}): cpus={cpus}, {profile['gpus']} GPUs{gpu_type}")
+    if d["job"]:
+        print(f"your job: {d['job']['id']} {d['job']['name']}")
+    print(f"topology: {'declared by the preset' if d['topology'] else 'none declared'}")
+    if d["probe"]:
+        node = d["probe"]
+        print(
+            f"probe ({d['sources']['probe']}, {d['probed_at']}): "
+            f"{len(node['gpus'])} GPUs, {len(node['nics'])} NIC ports"
+        )
+    else:
+        print("probe: none")
+    for note in d["notes"]:
+        print(f"note: {note}")
+
+
 def _fabric_human(d):
-    """Print the short summary of a `crab fabric` answer (static or `--state`)."""
+    """Print the short summary of a `crab fabric` answer (static, `--state` or `--node`)."""
     from crab.core.allocation.hostlist import expand_hostlist
 
     if "error" in d:
+        return
+    if "node_detail_version" in d:
+        _node_detail_human(d)
         return
     if d.get("available") is False:
         print(f"sinfo unavailable: {d.get('note', 'n/a')}")
@@ -165,7 +194,10 @@ def handle_fabric(args):
 
     from crab.cli import contract
 
-    data = contract.gather_fabric(preset=args.preset, state=args.state)
+    if args.node:
+        data = contract.gather_node_detail(args.node, preset=args.preset)
+    else:
+        data = contract.gather_fabric(preset=args.preset, state=args.state)
     if args.json:
         print(json.dumps(data, separators=(",", ":")))
     else:
@@ -491,10 +523,20 @@ def cli_router():
     parser_fabric.add_argument(
         "-p", "--preset", default=None, help="Show this preset's fabric (local: its hosts)."
     ).completer = _preset_completer
-    parser_fabric.add_argument(
+    fabric_mode = parser_fabric.add_mutually_exclusive_group()
+    fabric_mode.add_argument(
         "--state",
         action="store_true",
         help="Print only the node states (one sinfo call).",
+    )
+    fabric_mode.add_argument(
+        "--node",
+        default=None,
+        metavar="HOST",
+        help=(
+            "Show one node: its Slurm profile, the preset's topology and the best probe (live "
+            "through your own running job on it, else cached). Submits no job."
+        ),
     )
     _add_json_flag(parser_fabric).set_defaults(func=handle_fabric)
 

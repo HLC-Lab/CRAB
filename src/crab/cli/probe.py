@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from crab.cli import contract
+from crab.core.allocation import node_detail
 from crab.core.execution.node_check import (
     NVIDIA_SMI_TIMEOUT_S,
     Used,
@@ -206,6 +207,25 @@ def _check(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _save(node: dict[str, Any], result: dict[str, Any]) -> None:
+    """`--save`: keep the answer in the probe cache the dashboard's node detail reads.
+
+    The file is `<data root>/probes/<short host name>.json`. The hardware profile key (one `sinfo`
+    call) lets the node detail use this probe for other nodes of the same hardware; without
+    `sinfo` the key is left out. A failed write is reported on stderr and does not fail the probe.
+    """
+    host = node_detail.short_name(node["hostname"])
+    moment = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        path = node_detail.save_probe(
+            contract.data_root(), host, result, moment, contract.node_profile_key(host)
+        )
+    except OSError as error:
+        print(f"crab: could not save the probe: {error}", file=sys.stderr)
+        return
+    print(f"crab: saved the probe to {path}", file=sys.stderr)
+
+
 def handle_probe(args: argparse.Namespace) -> None:
     if args.check:
         _check(args)
@@ -223,7 +243,10 @@ def handle_probe(args: argparse.Namespace) -> None:
         warnings += _live_warnings(
             node["hostname"], os.environ, len(block["gpus"]), block["gpu_vendor"], visible
         )
-    contract.emit({"node": node, "topology": block, "warnings": warnings}, args.json, _human)
+    result = {"node": node, "topology": block, "warnings": warnings}
+    if getattr(args, "save", False):
+        _save(node, result)
+    contract.emit(result, args.json, _human)
 
 
 def register(subparsers: Any) -> None:
@@ -248,6 +271,14 @@ def register(subparsers: Any) -> None:
     parser.add_argument(
         "--topology-file",
         help="With --check: a topology block, or a `crab probe --json` file, to check against.",
+    )
+    parser.add_argument(
+        "--save",
+        action="store_true",
+        help=(
+            "Also keep the answer in the probe cache (<data>/probes/<host>.json), where the "
+            "dashboard's node detail finds it."
+        ),
     )
     parser.add_argument(
         "--json", action="store_true", help="Emit machine-readable JSON instead of text."

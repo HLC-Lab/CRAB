@@ -15,6 +15,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -165,11 +166,52 @@ def test_mine_asks_squeue_for_the_user_and_skips_the_config_call() -> None:
 
 
 def test_the_user_defaults_to_the_login_user(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("getpass.getuser", lambda: QUEUE_ME)
+    monkeypatch.setattr(contract, "_login_user", lambda: QUEUE_ME)
     runner = synth("lab4")
     data = contract.gather_jobs(runner=runner, now=lambda: FIXED_NOW)
 
     assert data["user"] == QUEUE_ME
+
+
+def test_the_login_name_comes_from_the_password_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(contract.pwd, "getpwuid", lambda uid: SimpleNamespace(pw_name="from_pwd"))
+    monkeypatch.setattr("getpass.getuser", lambda: "from_env")
+
+    assert contract._login_user() == "from_pwd"
+
+
+def test_the_login_name_falls_back_to_getpass_then_to_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_entry(uid: int) -> None:
+        raise KeyError(uid)
+
+    monkeypatch.setattr(contract.pwd, "getpwuid", no_entry)
+    monkeypatch.setattr("getpass.getuser", lambda: "from_env")
+    assert contract._login_user() == "from_env"
+
+    def no_name() -> str:
+        raise OSError("no user")
+
+    monkeypatch.setattr("getpass.getuser", no_name)
+    assert contract._login_user() == ""
+
+
+def test_mine_without_a_login_name_is_unavailable_and_runs_no_command(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(contract, "_login_user", lambda: "")
+    runner = synth("lab4")
+    data = contract.gather_jobs(runner=runner, mine=True, now=lambda: FIXED_NOW)
+
+    assert data == {
+        "schema": 2,
+        "available": False,
+        "note": "cannot determine the login name",
+    }
+    assert runner.calls == []
 
 
 @pytest.mark.parametrize("failure", [FileNotFoundError("squeue"), failing(SQUEUE_CMD)])
@@ -235,7 +277,7 @@ def _crab(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
 
 def _slurm_from(monkeypatch: pytest.MonkeyPatch, runner: Recorder) -> None:
     monkeypatch.setattr(slurm, "_default_runner", runner)
-    monkeypatch.setattr("getpass.getuser", lambda: QUEUE_ME)
+    monkeypatch.setattr(contract, "_login_user", lambda: QUEUE_ME)
 
 
 def test_the_cli_prints_compact_json(
