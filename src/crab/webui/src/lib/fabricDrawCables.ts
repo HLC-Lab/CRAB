@@ -1,6 +1,7 @@
 // Cables: links between groups (global, torus, bundled lattice cables), uplinks and local arcs,
 // each kind batched into one path per style and coloured by load when a load is given.
 
+import { wiredUplinks } from "@/lib/fabricCoreWiring";
 import type { LayoutCable, Stub } from "@/lib/fabricLayout";
 import {
   DIM_ALPHA,
@@ -72,6 +73,21 @@ export function traceCable(p: Pass, c: LayoutCable, stub: Stub | null = null): v
     }
   }
   ctx.lineTo(crisp(p, sx(p, c.x2)), crisp(p, sy(p, c.y2)));
+}
+
+/**
+ * Whether the selection lights this uplink cable by drawing its own line. Not for the cable of an
+ * island with core wiring: the straight bundles to each core group are that island's way up (lit by
+ * `drawFocusLinks`), and the cable's own line, which runs round the other islands to the same place,
+ * stays where it was, dimmed with the links the selection does not light.
+ */
+export function litCable(p: Pass, i: number): boolean {
+  return p.focus !== null && p.focus.cables[i] === 1 && !wiredUplink(p, i);
+}
+
+/** Whether the island's bundles to the core stand for this uplink cable. */
+export function wiredUplink(p: Pass, i: number): boolean {
+  return wiredUplinks(p.f.layout, p.f.index)[i] === 1;
 }
 
 /** Whether this level shows an uplink at all (as a line or as a fan). */
@@ -171,7 +187,7 @@ export function drawCables(p: Pass, kind: LayoutCable["kind"]): void {
     for (let i = 0; i < cables.length; i++) {
       const c = cables[i];
       if (c.kind !== kind || !cableDrawn(p, c, i) || !cableSeen(p, c)) continue;
-      if (focus !== null && focus.cables[i] === 1) continue;
+      if (focus !== null && litCable(p, i)) continue;
       traceCable(p, c);
       any = true;
     }

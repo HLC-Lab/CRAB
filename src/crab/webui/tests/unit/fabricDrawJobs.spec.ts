@@ -314,3 +314,40 @@ describe("planned and own marks", () => {
     expect(strokes.some((s) => s.style === COLORS.mine)).toBe(true);
   });
 });
+
+describe("the forecast marks", () => {
+  // A colour no other stroke has, so the forecast's dashes can be told from the planned ones.
+  const FORECAST_COLORS: FabColors = { ...COLORS, text: "#000007" };
+  const leaf = index.groups.findIndex((g) => g.level === 0 && g.count > 0);
+  const nodes = new Uint8Array(index.hosts.length);
+  const leaves = new Uint8Array(index.groups.length);
+  const first = index.groups[leaf].ranges[0][0];
+  nodes[first] = 1;
+  leaves[leaf] = 1;
+  const leafView = fitRect(layout.groups[leaf], 600, 300, 8, 140);
+  const strokedForecast = (view: View, canvas: object, extra: Partial<Overlay>) => {
+    const { ctx, calls, strokes } = fakeCtx();
+    drawFabric(ctx, frame(view, { ...canvas, colors: FORECAST_COLORS, overlay: overlay(extra) }));
+    return {
+      dashed: calls.setLineDash ?? 0,
+      strokes: strokes.filter((s) => s.style === "#000007"),
+    };
+  };
+
+  it("dashes each forecast node in the text colour at node level", () => {
+    expect(lodAt(layout, leafView.k)).toBe("leaf");
+    const on = strokedForecast(leafView, { width: 600, height: 300 }, { forecast: nodes });
+    expect(on.strokes.length).toBeGreaterThan(0);
+    expect(on.dashed).toBeGreaterThan(0);
+    const off = strokedForecast(leafView, { width: 600, height: 300 }, {});
+    expect(off.strokes).toHaveLength(0);
+  });
+
+  it("dashes the leaf of a forecast node where a node is too small to show by itself", () => {
+    const cellView = cellViewOf(cellOf(leaf));
+    const on = strokedForecast(cellView, CELL_CANVAS, { leafForecast: leaves });
+    expect(on.strokes.length).toBeGreaterThan(0);
+    const off = strokedForecast(cellView, CELL_CANVAS, {});
+    expect(off.strokes).toHaveLength(0);
+  });
+});

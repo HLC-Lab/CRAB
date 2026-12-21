@@ -29,7 +29,8 @@ import { describeTarget, mapSummary, type CardRow } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import { layoutHint } from "@/lib/fabricNames";
 import { networkTag } from "@/lib/fabricPhysical";
-import { nodeBox, type ZoomBox } from "@/lib/fabricNodeZoom";
+import { FLY_MS, nodeBox, nodeCamera, type ZoomBox } from "@/lib/fabricNodeZoom";
+import type { View } from "@/lib/fabricMapView";
 import { zoomPath, type ZoomCrumb } from "@/lib/fabricZoomPath";
 import { buildHighlight } from "@/lib/jobOverlay";
 import type { NodeSelection } from "@/lib/selection";
@@ -353,11 +354,70 @@ function nodeBoxOf(node: number): ZoomBox | null {
   return nodeBox(layout.value, props.input.index, controller.view, size.value, node);
 }
 
+// The camera move into a node: the map's own view flies to the node's tile and comes back when the
+// interior closes. `returnView` is where the map was before it flew.
+let returnView: View | null = null;
+let returnNode = -1;
+
+/** The world point at the middle of the stage under a view: where the camera is aimed. */
+function aimOf(view: View, w: number, h: number): { x: number; y: number } {
+  return { x: (w / 2 - view.x) / view.k, y: (h / 2 - view.y) / view.k };
+}
+
+/**
+ * Start the camera flying to the tile of a node, and say where the tile will be when it arrives
+ * (the box the interior fades in over). Null, and nothing moves, when the node has no place, the
+ * view is already about as close as the flight would get (a zoom that reached the node by the
+ * wheel), or a flight is already out.
+ */
+function flyToNode(node: number): ZoomBox | null {
+  const ctl = controller;
+  if (ctl === null || returnView !== null) return null;
+  const area = size.value;
+  const cam = nodeCamera(layout.value, area, node);
+  if (cam === null || ctl.view.k >= cam.view.k * 0.8) return null;
+  returnView = { ...ctl.view };
+  returnNode = node;
+  ctl.flyTo(cam.view, FLY_MS, aimOf(cam.view, area.w, area.h));
+  return cam.box;
+}
+
+/** Where the node's tile is once the camera has flown to it, or null when it did not fly. */
+function arrivedBox(node: number): ZoomBox | null {
+  if (controller === null || returnView === null || returnNode !== node) return null;
+  return nodeCamera(layout.value, size.value, node)?.box ?? null;
+}
+
+/**
+ * Fly the camera back to where it was before it flew into a node, in `ms` (0 cuts back at once).
+ * False when it never flew.
+ */
+function flyBack(ms: number = FLY_MS): boolean {
+  const ctl = controller;
+  if (ctl === null || returnView === null) return false;
+  const target = returnView;
+  returnView = null;
+  const area = size.value;
+  const cam = nodeCamera(layout.value, area, returnNode);
+  const anchor = cam !== null ? aimOf(cam.view, area.w, area.h) : aimOf(target, area.w, area.h);
+  ctl.flyTo(target, ms, anchor);
+  return true;
+}
+
+/** Forget the flight without moving (the page took the camera elsewhere). */
+function forgetFlight() {
+  returnView = null;
+}
+
 defineExpose({
   fit,
   toggleGroup,
   zoomToGroup,
   nodeBox: nodeBoxOf,
+  flyToNode,
+  arrivedBox,
+  flyBack,
+  forgetFlight,
 });
 </script>
 

@@ -14,7 +14,7 @@ import {
   type Fan,
   type Pass,
 } from "@/lib/fabricDrawCore";
-import { baseWidth, cableSeen, traceCable, uplinkShown } from "@/lib/fabricDrawCables";
+import { baseWidth, wiredUplink, cableSeen, traceCable, uplinkShown } from "@/lib/fabricDrawCables";
 import { traceNodeCables } from "@/lib/fabricDrawGroups";
 import { traceFans } from "@/lib/fabricDrawPhysical";
 import type { Focus } from "@/lib/fabricFocus";
@@ -93,7 +93,7 @@ function drawLit(p: Pass, focus: Focus, preview: boolean): void {
   ctx.beginPath();
   any = false;
   for (let i = 0; i < layout.cables.length; i++) {
-    if (focus.cables[i] === 0) continue;
+    if (focus.cables[i] === 0 || wiredUplink(p, i)) continue;
     const c = layout.cables[i];
     if (c.kind !== "uplink" || !uplinkShown(p, i)) continue;
     const fan = fanOfCable(p, i);

@@ -17,6 +17,7 @@ import type {
   FabricStateAnswer,
   FetchAccepted,
   FetchStatus,
+  ForecastAnswer,
   Health,
   JobDetail,
   JobListItem,
@@ -28,6 +29,7 @@ import type {
   Profile,
   ProgressResponse,
   PullResult,
+  PulseAnswer,
   QueueAnswer,
   ReceiptImport,
   ReceiptImportResult,
@@ -154,11 +156,35 @@ export const api = {
       request<NodeDetailAnswer>(
         `/api/remotes/${encodeURIComponent(name)}/fabric/node/${encodeURIComponent(host)}`,
       ),
-    // The cluster's running and pending jobs (live, never cached); `mine` asks for your own only.
-    queue: (name: string, opts?: { mine?: boolean }) =>
-      request<QueueAnswer>(
-        `/api/remotes/${encodeURIComponent(name)}/queue${opts?.mine ? "?mine=true" : ""}`,
+    // The cluster's running and pending jobs (live, never cached); `mine` asks for your own only,
+    // `usage` adds the live CPU, memory and energy of your own running jobs where the site allows it.
+    queue: (name: string, opts?: { mine?: boolean; usage?: boolean }) => {
+      const query = new URLSearchParams();
+      if (opts?.mine) query.set("mine", "true");
+      if (opts?.usage) query.set("usage", "true");
+      const text = query.toString();
+      return request<QueueAnswer>(
+        `/api/remotes/${encodeURIComponent(name)}/queue${text ? `?${text}` : ""}`,
+      );
+    },
+    // The whole machine's job counters and partition totals (`sdiag`); cached 60 s on the laptop,
+    // `refresh` asks the cluster again.
+    pulse: (name: string, opts?: { refresh?: boolean }) =>
+      request<PulseAnswer>(
+        `/api/remotes/${encodeURIComponent(name)}/pulse${opts?.refresh ? "?refresh=true" : ""}`,
       ),
+    // Where and when a job shape would start (`sbatch --test-only`: nothing is submitted); never cached.
+    forecast: (name: string, shape: { nodes?: number; gpus_per_node?: number; time?: string }) => {
+      const query = new URLSearchParams();
+      if (shape.nodes !== undefined) query.set("nodes", String(shape.nodes));
+      if (shape.gpus_per_node !== undefined)
+        query.set("gpus_per_node", String(shape.gpus_per_node));
+      if (shape.time) query.set("time", shape.time);
+      const text = query.toString();
+      return request<ForecastAnswer>(
+        `/api/remotes/${encodeURIComponent(name)}/forecast${text ? `?${text}` : ""}`,
+      );
+    },
     // What `crab validate -p <preset>` says about a draft config on the cluster: errors, warnings and
     // the nodes the layout would pick (never cached; the draft is staged on the cluster to check it).
     layoutPreview: (name: string, config: CrabConfig) =>

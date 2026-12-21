@@ -18,6 +18,7 @@ import {
   type RunningJob,
 } from "@/lib/jobOverlay";
 import type { SelectMode } from "@/lib/selection";
+import { usageLine, usageView, type UsageView } from "@/lib/jobUsage";
 
 const props = defineProps<{
   model: JobModel | null;
@@ -98,6 +99,20 @@ function pick(job: RunningJob, event: MouseEvent) {
   emit("select", job, event.altKey ? "subtract" : event.shiftKey ? "add" : "replace");
 }
 
+/** The live usage of one of your running jobs (when the queue was asked for it), or null. */
+function usageOf(job: RunningJob): UsageView | null {
+  return job.job.mine ? usageView(job.job) : null;
+}
+
+/** The tooltip of the usage line: each step on its own line. */
+function usageTitle(job: RunningJob): string {
+  const view = usageOf(job);
+  if (view === null) return "";
+  return view.steps
+    .map((s) => `${s.step}: ${s.cpu || "no CPU figure"}, ${s.rss || "no memory figure"}`)
+    .join("\n");
+}
+
 function startText(job: PendingJob): string {
   return props.model ? waitText(job.job, props.model.generatedAt) : "";
 }
@@ -171,6 +186,13 @@ function startText(job: PendingJob): string {
               <span class="jr-num">{{ r.job.node_count }}</span>
               <span class="jr-time">{{ r.job.elapsed ?? "" }}</span>
               <span class="jr-name" :class="{ crab: r.job.crab }">{{ r.job.name }}</span>
+              <span
+                v-if="usageOf(r)"
+                class="jr-usage"
+                :title="usageTitle(r)"
+                :data-testid="`job-usage-${r.job.id}`"
+                >{{ usageLine(usageOf(r)!) }}</span
+              >
             </button>
           </li>
         </ul>
@@ -342,6 +364,12 @@ function startText(job: PendingJob): string {
 }
 .jr-row.pending .jr-reason {
   grid-column: 2 / -1;
+  color: var(--text3);
+}
+/* Your running job's CPU time per step, peak memory and energy, under its row. */
+.jr-usage {
+  grid-column: 2 / -1;
+  overflow-wrap: anywhere;
   color: var(--text3);
 }
 .jr-row:hover,

@@ -164,7 +164,7 @@ describe("a selection lights the links up to the core", () => {
   const lit = (rec: ReturnType<typeof draw>) =>
     rec.segments.filter((s) => s.style === colors.select && s.alpha === 1);
 
-  it("lights an island's wiring, its uplink and its leaves' fans, in the selection colour", () => {
+  it("lights an island's wiring and its leaves' fans, in the selection colour", () => {
     const rec = draw(fit, { selection: selectionOf([a, b]) });
     const wiring = coreWiring(layout, index).filter((l) => l.island === island);
     expect(wiring).toHaveLength(5);
@@ -176,8 +176,9 @@ describe("a selection lights the links up to the core", () => {
         `core group ${l.block}`,
       ).toBe(true);
     }
-    // 5 core links, the island's rail and one bundle per leaf (at least: the fan lines come on top).
-    expect(lit(rec).length).toBeGreaterThanOrEqual(5 + 1 + index.groups[island].children.length);
+    // 5 core links and one bundle per leaf (at least: the fan lines come on top). The island's own
+    // cable is not lit: its straight bundles are its way up (see the next test).
+    expect(lit(rec).length).toBeGreaterThanOrEqual(5 + index.groups[island].children.length);
   });
 
   it("dims the links it does not light, and lights none of them", () => {
@@ -192,6 +193,45 @@ describe("a selection lights the links up to the core", () => {
     const rec = draw(fit, { selection: selectionOf() });
     expect(rec.segments.some((s) => s.alpha === DIM_ALPHA)).toBe(false);
     expect(lit(rec)).toHaveLength(0);
+  });
+
+  it("lights the island's straight bundles to each core group, not the L its cable takes round the CPU islands", () => {
+    const rec = draw(fit, { selection: selectionOf([a, b]) });
+    const rail = layout.cables[cache.uplinkOf[island]];
+    // The cable of a GPU island runs up the left margin of the map: a vertical line at its far left.
+    const left = rail.via!.reduce((m, v, i) => (i % 2 === 0 ? Math.min(m, v) : m), Infinity);
+    const px = left * fit.k + fit.x;
+    const onRail = (s: { x1: number; x2: number }) =>
+      Math.abs(s.x1 - px) < 1.5 && Math.abs(s.x2 - px) < 1.5;
+    expect(rec.segments.some((s) => onRail(s) && s.style === colors.select)).toBe(false);
+    // The old line stays where it was, dimmed with the other links the selection does not light.
+    expect(rec.segments.some((s) => onRail(s) && s.alpha <= DIM_ALPHA)).toBe(true);
+    // The straight bundles to each core group are lit.
+    const wiring = coreWiring(layout, index).filter((l) => l.island === island);
+    for (const l of wiring) {
+      expect(
+        lit(rec).some(
+          (s) =>
+            Math.abs(s.x1 - (l.x1 * fit.k + fit.x)) < 0.01 &&
+            Math.abs(s.x2 - (l.x2 * fit.k + fit.x)) < 0.01 &&
+            Math.abs(s.y2 - (l.y2 * fit.k + fit.y)) < 0.01,
+        ),
+        `core group ${l.block}`,
+      ).toBe(true);
+    }
+  });
+
+  it("does the same close to the island, where its cable is on screen too", () => {
+    const g = layout.groups[island];
+    const view = viewOn(4, g.x + g.w / 2, g.y + g.h / 2, 720, 450);
+    const rec = draw(view, { selection: selectionOf([a, b]) });
+    const rail = layout.cables[cache.uplinkOf[island]];
+    const left = rail.via!.reduce((m, v, i) => (i % 2 === 0 ? Math.min(m, v) : m), Infinity);
+    const px = left * view.k + view.x;
+    const onRail = (s: { x1: number; x2: number }) =>
+      Math.abs(s.x1 - px) < 1.5 && Math.abs(s.x2 - px) < 1.5;
+    expect(lit(rec).some(onRail)).toBe(false);
+    expect(lit(rec).length).toBeGreaterThan(0);
   });
 
   it("lights one node's cable and its leaf's bundle", () => {

@@ -221,6 +221,22 @@ export type LayoutPickGroup = components["schemas"]["LayoutPickGroup"];
 /** One running or pending job; `nodes` is empty while pending, `expected_nodes` what Slurm plans. */
 export type QueueJob = components["schemas"]["QueueJob"];
 export type QueueCounts = components["schemas"]["QueueCounts"];
+/** The live usage of an own running job (`sstat`): one entry per step; `energy_j` is on the job. */
+export type JobUsage = components["schemas"]["JobUsage"];
+export type JobUsageStep = components["schemas"]["JobUsageStep"];
+/**
+ * GET /api/remotes/{name}/pulse: the machine's job counters (`sdiag`) and each partition's totals,
+ * two independent parts that may be null with a reason under `reasons`. Cached 60 s on the laptop.
+ */
+export type PulseAnswer = components["schemas"]["PulseAnswer"];
+export type Pulse = components["schemas"]["Pulse"];
+export type PulseCycle = components["schemas"]["PulseCycle"];
+export type PulsePartition = components["schemas"]["PulsePartition"];
+/**
+ * GET /api/remotes/{name}/forecast: where and when a job shape would start (`sbatch --test-only`,
+ * nothing is submitted), or Slurm's refusal in `refused`. Never cached.
+ */
+export type ForecastAnswer = components["schemas"]["ForecastAnswer"];
 /**
  * GET /api/remotes/{name}/traffic: measured NIC traffic of the nodes of your own running jobs
  * (live, never cached), plus the per-link loads of the admin file the preset names. `hosts` maps a

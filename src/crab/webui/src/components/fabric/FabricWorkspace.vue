@@ -41,6 +41,7 @@ import FabricHostlistBox from "@/components/fabric/FabricHostlistBox.vue";
 import FabricMap from "@/components/fabric/FabricMap.vue";
 import FabricResultBar from "@/components/fabric/FabricResultBar.vue";
 import FabricTopBar from "@/components/fabric/FabricTopBar.vue";
+import ForecastBox from "@/components/fabric/ForecastBox.vue";
 import JobsRail from "@/components/fabric/JobsRail.vue";
 import NodeView from "@/components/fabric/NodeView.vue";
 import TrafficPanel from "@/components/fabric/TrafficPanel.vue";
@@ -66,7 +67,23 @@ import type { CableLoad, Overlay } from "@/lib/fabricDraw";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
 import { levelCrumbs } from "@/lib/fabricNodeLevel";
-import { ZOOM_CLOSED, ZOOM_MS, nextZoom, zoomStyle, type NodeZoom } from "@/lib/fabricNodeZoom";
+import {
+  FLY_MS,
+  ZOOM_CLOSED,
+  ZOOM_MS,
+  nextZoom,
+  zoomStyle,
+  type NodeZoom,
+  type ZoomBox,
+} from "@/lib/fabricNodeZoom";
+import {
+  defaultForm,
+  forecastMarks,
+  forecastNodes,
+  type ForecastQuery,
+} from "@/lib/fabricForecast";
+import { pulseLine, pulseReason, pulseTitle } from "@/lib/fabricPulse";
+import { usageView } from "@/lib/jobUsage";
 import { prefersReducedMotion } from "@/lib/fabricMapCanvas";
 import { kindOfGroup, leafFactOptions } from "@/lib/fabricPhysical";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
@@ -89,6 +106,8 @@ import {
   type TrafficSource,
 } from "@/lib/trafficMeasured";
 import { useFabricStore } from "@/stores/fabric";
+import { useForecastStore } from "@/stores/forecast";
+import { usePulseStore } from "@/stores/pulse";
 import { useQueueStore } from "@/stores/queue";
 import { useTrafficStore } from "@/stores/traffic";
 
@@ -111,6 +130,8 @@ const localNode = ref<string | null>(null);
 const store = useFabricStore();
 const queue = useQueueStore();
 const traffic = useTrafficStore();
+const pulse = usePulseStore();
+const forecast = useForecastStore();
 
 const name = computed(() => props.name);
 const mode = computed(() => props.mode);
@@ -184,6 +205,15 @@ const notice = computed(() => {
 // A state answer that names no node (a preset without Slurm) is no live state at all.
 const states = computed(() => (hasLiveState(store.states) ? store.states : null));
 
+// The machine pulse in the header: the page only (the picker dialog is for choosing nodes). When the
+// site gives no counters the strip is absent and the reason is the tooltip of the notice line.
+const pulseText = computed(() => (picker ? "" : pulseLine(pulse.answer)));
+const pulseTip = computed(() => (picker ? "" : pulseTitle(pulse.answer)));
+const pulseNote = computed(() => {
+  const reason = picker ? null : pulseReason(pulse.answer);
+  return reason === null ? undefined : `No machine counters here: ${reason}`;
+});
+
 // Facets: the mask follows the states and the facets, not the selection.
 const mask = computed(() =>
   store.index ? facetMask(store.index, states.value, facets.value) : null,
@@ -232,13 +262,14 @@ const crumbs = computed<ZoomCrumb[]>(() =>
 );
 /** A crumb leaves the node level, if it is open, and zooms the map to its group. */
 function zoomTo(group: number | null) {
-  if (nodeHost.value !== null) closeNode();
+  if (nodeHost.value !== null) closeNode(false);
   if (group === null) map.value?.fit();
   else map.value?.zoomToGroup(group);
 }
 
 function retry() {
   void store.load(name.value, { refresh: true });
+  void pulse.refresh();
 }
 
 function changed() {
@@ -284,17 +315,49 @@ const dominance = computed(() =>
 const overlay = computed<Overlay | null>(() => {
   const model = queue.model;
   const dom = dominance.value;
-  if (!jobsOn.value || model === null || dom === null) return null;
+  const index = store.index;
+  if (!jobsOn.value || index === null) return null;
+  const marks = forecastDrawn.value;
+  const ahead = marks === null ? {} : { forecast: marks.nodes, leafForecast: marks.leaves };
+  if (model !== null && dom !== null) {
+    return markRaw({
+      colors: model.colors,
+      outline: model.outline,
+      expected: model.expected,
+      leafColor: dom.color,
+      leafShare: dom.share,
+      leafMine: dom.mine,
+      leafExpected: dom.expected,
+      ...ahead,
+    });
+  }
+  if (marks === null) return null;
+  // No queue to colour (a site that hides it): an empty job overlay still carries the forecast.
+  const groups = index.groups.length;
   return markRaw({
-    colors: model.colors,
-    outline: model.outline,
-    expected: model.expected,
-    leafColor: dom.color,
-    leafShare: dom.share,
-    leafMine: dom.mine,
-    leafExpected: dom.expected,
+    colors: new Uint16Array(index.hosts.length),
+    leafColor: new Uint16Array(groups),
+    leafShare: new Float32Array(groups),
+    ...ahead,
   });
 });
+
+// "Where would it land?": the nodes Slurm would give the asked shape, drawn dashed on the map.
+const forecastIdx = computed<number[]>(() =>
+  store.index !== null && forecast.remote === name.value
+    ? forecastNodes(store.index, forecast.answer)
+    : [],
+);
+const forecastDrawn = computed(() =>
+  store.index !== null && forecastIdx.value.length > 0
+    ? markRaw(forecastMarks(store.index, forecastIdx.value))
+    : null,
+);
+const forecastDefaults = computed(() => defaultForm(store.index));
+
+function askForecast(query: ForecastQuery) {
+  void forecast.run(name.value, query);
+}
 
 // The job lit from the map's pointer, and the one lit from the rail's: the rail wins.
 const mapJob = shallowRef<RunningJob | null>(null);
@@ -428,14 +491,24 @@ const nodeHost = computed<string | null>(() => {
   return store.index.indexOf.has(host) ? host : null;
 });
 
-const nodeJob = computed<NodeJobInfo | null>(() => {
+const nodeRunning = computed<RunningJob | null>(() => {
   const model = queue.model;
   const host = nodeHost.value;
   if (model === null || host === null || store.index === null) return null;
   const at = store.index.indexOf.get(host);
-  const job = at === undefined ? null : jobAtNode(model, at);
+  return at === undefined ? null : jobAtNode(model, at);
+});
+
+const nodeJob = computed<NodeJobInfo | null>(() => {
+  const job = nodeRunning.value;
   if (job === null) return null;
   return { id: job.job.id, name: job.job.name, user: job.job.user, timeLeft: job.job.left ?? null };
+});
+
+/** The live usage of your own job on the open node, when the queue was asked for it. */
+const nodeUsage = computed(() => {
+  const job = nodeRunning.value;
+  return job !== null && job.job.mine ? usageView(job.job) : null;
 });
 
 /** The leaf of the open node, or -1. */
@@ -489,19 +562,28 @@ const sheetStyle = computed<CSSProperties>(() => ({ ...zoomStyle(zoom.value) }))
 
 function startOpening(at: number) {
   clearZoomTimer();
+  if (zoom.value.phase !== "closed") return;
   const area = areaSize();
-  const animate = canAnimate() && area.w > 0;
-  const from = animate && store.index !== null ? (map.value?.nodeBox(at) ?? null) : null;
+  const animate = canAnimate() && area.w > 0 && store.index !== null;
+  // The camera first: the map's own view flies to the node's tile. A zoom that already got there
+  // (the wheel) has nothing to fly, and the sheet grows from the tile where it stands.
+  const flown = animate ? (map.value?.flyToNode(at) ?? null) : null;
+  const from = flown ?? (animate ? (map.value?.nodeBox(at) ?? null) : null);
   zoom.value = nextZoom(ZOOM_CLOSED, { type: "open", from, area, animate });
   if (zoom.value.phase !== "opening") return;
-  // One frame at the tile, then the move; the sheet is settled when it has had its time.
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => (zoom.value = nextZoom(zoom.value, { type: "run" })));
-  });
-  zoomTimer = setTimeout(() => {
-    zoom.value = nextZoom(zoom.value, { type: "settled" });
-    zoomTimer = null;
-  }, ZOOM_MS + 50);
+  // The interior waits at the tile, transparent, while the camera flies; then one frame there, and
+  // it fades in and grows to fill the area. The sheet is settled when it has had its time.
+  const grow = () => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => (zoom.value = nextZoom(zoom.value, { type: "run" })));
+    });
+    zoomTimer = setTimeout(() => {
+      zoom.value = nextZoom(zoom.value, { type: "settled" });
+      zoomTimer = null;
+    }, ZOOM_MS + 50);
+  };
+  if (flown === null) grow();
+  else zoomTimer = setTimeout(grow, FLY_MS + 30);
 }
 
 let returnFocus: HTMLElement | null = null;
@@ -532,18 +614,31 @@ function setNode(host: string | null) {
   }
 }
 
-function closeNode() {
+/**
+ * Leave the node's interior. The interior shrinks into the node's tile, then the camera flies back
+ * to where the map was; the node leaves the URL when that is done. `restore` false (a crumb that
+ * zooms the map somewhere else itself) leaves the camera alone and cuts.
+ */
+function closeNode(restore = true) {
   const host = nodeHost.value;
   if (host === null || zoom.value.phase === "closing") return;
   const at = store.index?.indexOf.get(host);
-  const from = at === undefined || !canAnimate() ? null : (map.value?.nodeBox(at) ?? null);
+  let from: ZoomBox | null = null;
+  if (restore && at !== undefined && canAnimate()) {
+    from = map.value?.arrivedBox(at) ?? map.value?.nodeBox(at) ?? null;
+  }
   clearZoomTimer();
   zoom.value = nextZoom(zoom.value, { type: "close", from, animate: from !== null });
   if (zoom.value.phase === "closing") {
-    // The sheet shrinks into the tile first; the node leaves the URL when it is gone.
-    zoomTimer = setTimeout(finishClose, ZOOM_MS + 20);
+    zoomTimer = setTimeout(() => {
+      zoomTimer = null;
+      if (map.value?.flyBack(FLY_MS)) zoomTimer = setTimeout(finishClose, FLY_MS + 30);
+      else finishClose();
+    }, ZOOM_MS + 20);
     return;
   }
+  if (restore) map.value?.flyBack(0);
+  else map.value?.forgetFlight();
   finishClose();
 }
 
@@ -563,9 +658,23 @@ const queueActive = computed(
   () => hasFabric.value && (jobsOn.value || trafficOn.value || nodeHost.value !== null),
 );
 
+// Your own jobs' live usage (`sstat`, `sacct`) is asked for only while Jobs mode is open, or the open
+// node is one of your own running jobs.
+const usageWanted = computed(
+  () => hasFabric.value && (jobsOn.value || (nodeRunning.value?.job.mine ?? false)),
+);
+
 function syncQueue() {
-  if (queueActive.value) queue.start(name.value);
+  if (queueActive.value) queue.start(name.value, { usage: usageWanted.value });
   else queue.stop();
+}
+
+// The pulse is read while the page shows a fabric.
+const pulseActive = computed(() => hasFabric.value && !picker);
+
+function syncPulse() {
+  if (pulseActive.value) pulse.start(name.value);
+  else pulse.stop();
 }
 
 // The measurement runs `srun` steps on the cluster: only while the Traffic mode is open.
@@ -575,6 +684,8 @@ function syncTraffic() {
 }
 
 watch(queueActive, syncQueue);
+watch(usageWanted, (on) => queue.wantUsage(on));
+watch(pulseActive, syncPulse);
 watch(trafficActive, syncTraffic);
 watch(jobsOn, () => {
   mapJob.value = null;
@@ -618,6 +729,7 @@ function start(remote: string) {
 
 onMounted(() => {
   start(name.value);
+  syncPulse();
   syncQueue();
   syncTraffic();
   if (!picker) window.addEventListener("keydown", onKey);
@@ -628,6 +740,7 @@ onBeforeUnmount(() => {
   store.stopPolling();
   queue.stop();
   traffic.stop();
+  pulse.stop();
   if (copyTimer !== null) clearTimeout(copyTimer);
   clearZoomTimer();
 });
@@ -636,8 +749,11 @@ watch(name, (next) => {
   if (!next) return;
   queue.stop();
   traffic.stop();
+  pulse.stop();
+  forecast.forget(next);
   preferred.value = null;
   start(next);
+  syncPulse();
   syncQueue();
   syncTraffic();
 });
@@ -663,6 +779,8 @@ watch(name, (next) => {
       :has-fabric="hasFabric"
       @update:mode="setMode"
       :path="crumbs"
+      :pulse="pulseText"
+      :pulse-title="pulseTip"
       @toggle-panel="panelOpen = !panelOpen"
       @refresh="retry"
       @zoom-to="zoomTo"
@@ -688,7 +806,7 @@ watch(name, (next) => {
     </div>
 
     <template v-else-if="hasFabric && input && store.index && store.selection && summary">
-      <p v-if="notice" class="fv-notice">{{ notice }}</p>
+      <p v-if="notice" class="fv-notice" :title="pulseNote">{{ notice }}</p>
 
       <div class="fv-tools">
         <FabricFacets
@@ -750,7 +868,8 @@ watch(name, (next) => {
               :in-map="true"
               :leaf-facts="nodeLeafFacts"
               :shared-by="nodeSharedBy"
-              @close="closeNode"
+              :usage="nodeUsage"
+              @close="closeNode()"
             />
           </aside>
         </div>
@@ -792,6 +911,17 @@ watch(name, (next) => {
               </details>
             </template>
             <template v-else-if="jobsOn">
+              <ForecastBox
+                v-if="!queue.unavailable"
+                class="fv-forecast"
+                :defaults="forecastDefaults"
+                :loading="forecast.loading"
+                :answer="forecast.remote === name ? forecast.answer : null"
+                :error="forecast.error"
+                :known="forecastIdx.length"
+                @ask="askForecast"
+                @clear="forecast.clear()"
+              />
               <JobsRail
                 :model="queue.model"
                 :banner="queue.banner"
@@ -948,6 +1078,11 @@ watch(name, (next) => {
 }
 .fv-panel.jobs {
   width: 410px;
+}
+.fv-forecast {
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
 }
 .fv-groups {
   margin-top: 14px;

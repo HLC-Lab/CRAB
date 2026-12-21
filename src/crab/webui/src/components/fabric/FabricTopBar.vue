@@ -27,8 +27,18 @@ withDefaults(
     panelAvailable?: boolean;
     /** The groups the map is zoomed into, outermost first; empty in the fit view. */
     path?: ZoomCrumb[];
+    /** The whole machine's pulse: "2,852 running · 4,819 waiting · cycle 25 s"; empty shows nothing. */
+    pulse?: string;
+    /** The pulse's tooltip: each partition's totals. */
+    pulseTitle?: string;
   }>(),
-  { modes: () => [...FABRIC_MODES], panelAvailable: true, path: () => [] },
+  {
+    modes: () => [...FABRIC_MODES],
+    panelAvailable: true,
+    path: () => [],
+    pulse: "",
+    pulseTitle: "",
+  },
 );
 const emit = defineEmits<{
   /** Zoom the map back out to a group of the path; null is the whole map. */
@@ -91,6 +101,10 @@ const PANEL_TITLES: Record<FabricMode, string> = {
       </button>
     </h1>
     <p v-if="summary" class="fv-summary" data-testid="fabric-summary">{{ summary }}</p>
+    <!-- The whole machine in one line (running, waiting, the scheduler's cycle); each partition's totals on hover. -->
+    <p v-if="pulse" class="fv-pulse" :title="pulseTitle || undefined" data-testid="fabric-pulse">
+      {{ pulse }}
+    </p>
     <!-- A saved switch tree is the normal case (it rarely changes): the live state's time is what
          matters, and the tree's date stays in the tooltip, not in a warning colour. -->
     <p
@@ -198,10 +212,15 @@ const PANEL_TITLES: Record<FabricMode, string> = {
   cursor: pointer;
 }
 .fv-summary,
+.fv-pulse,
 .fv-time {
   margin: 0;
   font: var(--t-sm) var(--mono);
   color: var(--text2);
+}
+.fv-pulse {
+  color: var(--text2);
+  cursor: help;
 }
 .fv-time {
   color: var(--text3);

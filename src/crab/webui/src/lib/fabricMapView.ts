@@ -92,6 +92,23 @@ export function easeInOut(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 }
 
+/**
+ * A frame of a flight from view `a` to view `b` at `t` (0 to 1) towards a world point, the camera's
+ * target: the scale grows geometrically, and the target's place on the screen moves in a straight
+ * line from where `a` has it to where `b` has it. A zoom of many times in one move therefore keeps
+ * the target on screen all the way (a plain blend of the two views' centres would swing it far out).
+ */
+export function anchoredView(a: View, b: View, t: number, anchor: { x: number; y: number }): View {
+  if (t <= 0) return { ...a };
+  if (t >= 1) return { ...b };
+  const k = a.k * (b.k / a.k) ** t;
+  const ax = anchor.x * a.k + a.x;
+  const ay = anchor.y * a.k + a.y;
+  const bx = anchor.x * b.k + b.x;
+  const by = anchor.y * b.k + b.y;
+  return { k, x: ax + (bx - ax) * t - anchor.x * k, y: ay + (by - ay) * t - anchor.y * k };
+}
+
 /** In between two views: the scale geometrically, the world point at the viewport centre linearly. */
 export function lerpView(a: View, b: View, t: number, vw: number, vh: number): View {
   const k = a.k * (b.k / a.k) ** t;

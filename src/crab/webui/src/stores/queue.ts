@@ -48,6 +48,8 @@ export const useQueueStore = defineStore("queue", () => {
   let serial = 0;
   let inFlight = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  // Whether the poll asks for the live usage of your own running jobs (`usage=true`).
+  let usage = false;
   // The colours of the last model, so a job keeps its colour from poll to poll.
   let assignments: Assignments | undefined;
 
@@ -89,7 +91,9 @@ export const useQueueStore = defineStore("queue", () => {
     loading.value = true;
     const mine = serial;
     try {
-      const fresh = await api.remotes.queue(name);
+      const fresh = await (usage
+        ? api.remotes.queue(name, { usage: true })
+        : api.remotes.queue(name));
       if (mine !== serial) return;
       error.value = null;
       answer.value = markRaw(fresh);
@@ -115,11 +119,15 @@ export const useQueueStore = defineStore("queue", () => {
     }
   }
 
-  /** Fetch the queue now and then every `QUEUE_POLL_MS`, while the tab is visible. */
-  function start(name: string) {
+  /**
+   * Fetch the queue now and then every `QUEUE_POLL_MS`, while the tab is visible. `usage` adds the
+   * live CPU, memory and energy of your own running jobs to each answer.
+   */
+  function start(name: string, opts?: { usage?: boolean }) {
     if (pollRemote === name) return;
     if (pollRemote !== null) stop();
     pollRemote = name;
+    usage = opts?.usage === true;
     // The same remote again (the rail was closed and opened) keeps its last answer and colours.
     if (remote.value !== name) {
       remote.value = name;
@@ -131,6 +139,18 @@ export const useQueueStore = defineStore("queue", () => {
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", onVisibility);
     }
+    void poll();
+  }
+
+  /** Turn the usage on or off while polling; a change polls at once, the same value does nothing. */
+  function wantUsage(on: boolean) {
+    if (usage === on) return;
+    usage = on;
+    if (pollRemote === null) return;
+    // The answer on its way was asked for the old way: drop it and ask again.
+    serial += 1;
+    inFlight = false;
+    clearTimer();
     void poll();
   }
 
@@ -146,5 +166,17 @@ export const useQueueStore = defineStore("queue", () => {
     }
   }
 
-  return { remote, answer, model, error, loading, version, banner, unavailable, start, stop };
+  return {
+    remote,
+    answer,
+    model,
+    error,
+    loading,
+    version,
+    banner,
+    unavailable,
+    start,
+    wantUsage,
+    stop,
+  };
 });

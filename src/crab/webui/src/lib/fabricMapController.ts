@@ -15,6 +15,7 @@ import type { KeyInput, MapListener, PointerInput, SelectionChange } from "@/lib
 import { hitCoreLink } from "@/lib/fabricCoreWiring";
 import { NodeSelection } from "@/lib/selection";
 import {
+  anchoredView,
   fitMargin,
   MAX_SCALE,
   NODE_PX_CAP,
@@ -63,6 +64,10 @@ interface Animation {
   from: View;
   to: View;
   start: number;
+  /** Milliseconds the move takes. */
+  ms: number;
+  /** The world point a camera flight aims at; the move is a plain blend of the views without it. */
+  anchor: { x: number; y: number } | null;
 }
 
 export class FabricMapController {
@@ -120,7 +125,31 @@ export class FabricMapController {
       this.listener.invalidate();
       return;
     }
-    this.animation = { from: { ...this.view }, to: target, start: -1 };
+    this.animation = {
+      from: { ...this.view },
+      to: target,
+      start: -1,
+      ms: ANIMATION_MS,
+      anchor: null,
+    };
+    this.listener.invalidate();
+  }
+
+  /**
+   * The camera's flight: the view goes to `target` in `ms`, aimed at a world point (the node the
+   * map is zooming into), which stays on screen all the way. A reduced-motion setting cuts to the
+   * target. A pointer that grabs the map, or the wheel, ends the flight where it is.
+   */
+  flyTo(target: View, ms: number, anchor: { x: number; y: number }): void {
+    this.fitted = false;
+    if (this.reducedMotion() || ms <= 0) {
+      this.animation = null;
+      this.view = target;
+      this.refreshHover();
+      this.listener.invalidate();
+      return;
+    }
+    this.animation = { from: { ...this.view }, to: target, start: -1, ms, anchor };
     this.listener.invalidate();
   }
 
@@ -129,14 +158,18 @@ export class FabricMapController {
     const a = this.animation;
     if (a === null) return false;
     if (a.start < 0) a.start = now;
-    const t = (now - a.start) / ANIMATION_MS;
+    const t = (now - a.start) / a.ms;
     if (t >= 1) {
       this.view = a.to;
       this.animation = null;
       this.refreshHover();
       return false;
     }
-    this.view = lerpView(a.from, a.to, easeInOut(Math.max(0, t)), this.width, this.height);
+    const eased = easeInOut(Math.max(0, t));
+    this.view =
+      a.anchor !== null
+        ? anchoredView(a.from, a.to, eased, a.anchor)
+        : lerpView(a.from, a.to, eased, this.width, this.height);
     return true;
   }
 

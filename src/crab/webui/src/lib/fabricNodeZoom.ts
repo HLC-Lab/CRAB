@@ -12,6 +12,9 @@ import type { View } from "@/lib/fabricMapView";
 /** How long the move takes, in milliseconds. */
 export const ZOOM_MS = 300;
 
+/** How long the map's own camera takes to fly to the node's tile (and back), in milliseconds. */
+export const FLY_MS = 380;
+
 /** The CSS easing of the move: slow at both ends. */
 export const ZOOM_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
 
@@ -135,4 +138,28 @@ export function nodeBox(
   const w = Math.max(x1 - x0, 12);
   const h = Math.max(y1 - y0, 12);
   return { x: x0 - (w - (x1 - x0)) / 2, y: y0, w, h };
+}
+
+/** The share of the map's height the node's tile has when the camera has arrived. */
+const TILE_SHARE = 0.7;
+
+/**
+ * The camera's target for a node: the view that puts the node's tile, a square, in the middle of
+ * the map's area at 70% of its height (or half its width, if that is less), and the box the tile
+ * has there. The camera flies to this view, and the interior fades in over `box` and grows to the
+ * whole area. Null when the node has no place on the map or the area has no size.
+ */
+export function nodeCamera(
+  layout: FabricLayout,
+  area: { w: number; h: number },
+  node: number,
+): { view: View; box: ZoomBox } | null {
+  const cx = layout.nodeX[node];
+  const cy = layout.nodeY[node];
+  if (cx === undefined || cy === undefined || Number.isNaN(cx) || Number.isNaN(cy)) return null;
+  if (area.w <= 0 || area.h <= 0) return null;
+  const side = Math.min(area.h * TILE_SHARE, area.w * 0.5);
+  const k = side / NODE_SIZE;
+  const view: View = { k, x: area.w / 2 - cx * k, y: area.h / 2 - cy * k };
+  return { view, box: { x: (area.w - side) / 2, y: (area.h - side) / 2, w: side, h: side } };
 }

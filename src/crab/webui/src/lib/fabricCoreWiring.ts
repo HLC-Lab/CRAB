@@ -122,3 +122,23 @@ export function hitCoreLink(
   }
   return found;
 }
+
+const wired = new WeakMap<FabricLayout, Uint8Array>();
+
+/**
+ * 1 for each cable of the layout that is the uplink of an island with core wiring. The straight
+ * bundles of `coreWiring` are that island's way to the core at every zoom: a selection lights them,
+ * not the cable's own line, which runs round the other islands to reach the same place.
+ */
+export function wiredUplinks(layout: FabricLayout, index: FabricIndex): Uint8Array {
+  const known = wired.get(layout);
+  if (known !== undefined) return known;
+  const mask = new Uint8Array(layout.cables.length);
+  const cache = cacheOf(layout, index);
+  for (const link of coreWiring(layout, index)) {
+    const cable = cache.uplinkOf[link.island];
+    if (cable >= 0) mask[cable] = 1;
+  }
+  wired.set(layout, mask);
+  return mask;
+}

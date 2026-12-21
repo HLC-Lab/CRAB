@@ -29,6 +29,7 @@ import {
   type NodeJobInfo,
   type Related,
 } from "@/lib/nodeLayout";
+import { memoryShare, usageLine, type UsageView } from "@/lib/jobUsage";
 import { useNodeDetailStore } from "@/stores/nodeDetail";
 import NodeMatrix from "./NodeMatrix.vue";
 
@@ -43,6 +44,8 @@ const props = defineProps<{
   hint?: string | null;
   /** The node's job as the caller knows it (the queue has the time left); else the payload's. */
   job?: NodeJobInfo | null;
+  /** The live usage of your job on this node (CPU per step, peak memory, energy), when the queue has it. */
+  usage?: UsageView | null;
   /** Start with the matrix table showing. */
   initialMatrix?: boolean;
   /** Start with this part hovered (`gpu0`, `nic1`, `numa0`). */
@@ -207,6 +210,15 @@ function stateColor(state: string | null): string {
 }
 
 const jobInfo = computed<NodeJobInfo | null>(() => props.job ?? model.value?.job ?? null);
+
+/** The usage line of your job, and its peak memory as a share of the node's memory. */
+const usageText = computed(() => (props.usage ? usageLine(props.usage) : ""));
+const memShare = computed(() => memoryShare(props.usage ?? null, model.value?.totalMemKb ?? null));
+const memTitle = computed(() =>
+  memShare.value === null || props.usage == null || model.value?.totalMemKb == null
+    ? ""
+    : `Peak memory ${props.usage.peak} of ${formatKb(model.value.totalMemKb)} on the node`,
+);
 
 const counts = computed(() => {
   const m = model.value;
@@ -505,6 +517,18 @@ const KEY_LABEL: Record<string, string> = {
           ><template v-if="jobInfo.timeLeft"> · {{ jobInfo.timeLeft }} left</template>
         </span>
         <span v-else-if="!inMap" class="nv-none">no job of yours</span>
+        <span v-if="usageText !== ''" class="nv-usage" data-testid="node-usage">
+          {{ usageText }}
+          <span
+            v-if="memShare !== null"
+            class="nv-mem"
+            role="img"
+            :aria-label="memTitle"
+            :title="memTitle"
+            data-testid="node-mem"
+            ><i :style="{ width: `${Math.max(2, Math.round(memShare * 100))}%` }"></i
+          ></span>
+        </span>
       </div>
     </div>
 
@@ -983,6 +1007,26 @@ const KEY_LABEL: Record<string, string> = {
 }
 .nv-none {
   color: var(--text3);
+}
+/* Your job's CPU time per step, peak memory and energy; the bar is the peak against the node's memory. */
+.nv-usage {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text2);
+}
+.nv-mem {
+  display: inline-block;
+  width: 64px;
+  height: 4px;
+  background: var(--bg3);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.nv-mem i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
 }
 .nv-missing {
   padding: 0 24px 8px;

@@ -157,6 +157,12 @@ export interface Overlay {
   /** Per node: 1 on the planned nodes of pending jobs, drawn dashed. */
   expected?: Uint8Array;
   /**
+   * Per node, and per group index for the leaves that hold one: 1 on the nodes Slurm would give a
+   * job shape the visitor asked about ("where would it land?"), drawn dashed in the text colour.
+   */
+  forecast?: Uint8Array;
+  leafForecast?: Uint8Array;
+  /**
    * Per group index (leaves only): the colour id of the job that holds most of the leaf, the share
    * of the leaf's nodes it holds, whether the leaf has nodes of your own jobs, and whether it has
    * planned nodes of a pending job. Drawn where a node is too small to show by itself.

@@ -110,6 +110,26 @@ rail:
 The queue is read every 30 seconds while this mode (or the Traffic mode, or an open node view) is
 showing.
 
+**Your own running jobs** carry a second line in the rail: the CPU time of each step, the peak
+memory and the energy (for example `batch 00:12:05 · peak 3.1 GiB · 4.2 kJ`). The node view of one
+of your jobs shows the same line, with a thin bar for the peak memory against the node's memory.
+The numbers are asked for (`sstat` and `sacct`) only while Jobs mode, or a node of your own job, is
+open; a site that denies either leaves it out.
+
+**The machine pulse** is one line in the page header: the running and waiting jobs of the whole
+machine and the scheduler's backfill cycle (`2,852 running · 4,819 waiting · cycle 25 s`). Hover it
+for each partition's nodes, CPUs and GPUs. It is read when the page opens, every minute while the
+tab is visible, and on **Refresh**. A site that does not let you read the scheduler's counters
+shows no line; the reason is the tooltip of the note under the header.
+
+**Where would it land?** at the top of the rail asks Slurm where a job of a given shape would run,
+without submitting anything (`sbatch --test-only`). Give the number of nodes, the GPUs per node
+(the most a node here has, to start with) and the time limit, then press **Ask**. The answer says
+when Slurm expects to start it, in the cluster's own clock (`in 2 d 7 h · Wed 16:16`), the partition
+and how many nodes, and the nodes it would take are outlined with a bold dashed line on the map.
+When Slurm refuses the shape, its message is shown as it is. **Clear** takes the outline away. It is
+an estimate: the queue moves, and the nodes can be different when the job really starts.
+
 !!! note "Some sites show you only your own jobs"
     Some sites set Slurm's `PrivateData=jobs`, so `squeue` lists only your jobs and the machine
     looks emptier than it is. The rail then says `This cluster shows only your jobs`. Treat a free
@@ -258,7 +278,9 @@ preset when it has one.
 | `crab fabric --json` | The switch tree and the hardware profiles. `--json` prints one line of JSON. |
 | `crab fabric --state --json` | The state of every node. `--state` prints the states instead of the tree. |
 | `crab fabric --node HOST --json` | The node view. `--node HOST` describes the one node `HOST`. |
-| `crab jobs --json` | The jobs rail and the Jobs mode. |
+| `crab jobs --json` | The jobs rail and the Jobs mode. `--usage` adds the usage of your own running jobs. |
+| `crab fabric --pulse --json` | The machine pulse in the header. `--pulse` prints the scheduler's counters and the partitions' totals. |
+| `crab fabric --forecast --json` | "Where would it land?". `--forecast` runs `sbatch --test-only` for the shape, with `--nodes`, `--gpus-per-node` and `--time`. |
 | `crab traffic --json` | The measured traffic. |
 
 What a site can hide or leave out changes what the map shows:

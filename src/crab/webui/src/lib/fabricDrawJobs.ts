@@ -121,7 +121,7 @@ function path(p: Pass, list: Px[], pad: number, radius: number): void {
     roundedPath(p.ctx, r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad, radius);
 }
 
-/** Outlines on top: own jobs, planned nodes (dashed), and the hovered job. */
+/** Outlines on top: own jobs, planned nodes (dashed), the forecast (dashed, bolder) and the hovered job. */
 export function drawJobMarks(p: Pass): void {
   const overlay = jobsOf(p);
   if (overlay === null) return;
@@ -129,6 +129,7 @@ export function drawJobMarks(p: Pass): void {
   const { colors } = p.f;
   const light = overlay.highlight ?? null;
   const planned: Px[] = [];
+  const ahead: Px[] = [];
   const own: Px[] = [];
   const hot: Px[] = [];
   if (p.layers.nodes) {
@@ -144,6 +145,7 @@ export function drawJobMarks(p: Pass): void {
         h: size,
       };
       if (overlay.expected && overlay.expected[node] === 1) planned.push(at);
+      if (overlay.forecast && overlay.forecast[node] === 1) ahead.push(at);
       if (light !== null && light.nodes[node] === 1) hot.push(at);
     }
   } else if (p.lod === "cell" || p.lod === "machine") {
@@ -152,6 +154,7 @@ export function drawJobMarks(p: Pass): void {
       const r = leafPx(p, g);
       if (r === null || r.w < 3) continue;
       if (overlay.leafExpected && overlay.leafExpected[g] === 1) planned.push(r);
+      if (overlay.leafForecast && overlay.leafForecast[g] === 1) ahead.push(r);
       if (overlay.leafMine && overlay.leafMine[g] === 1 && p.lod === "cell") own.push(r);
       if (light !== null && light.leaves[g] === 1) hot.push(r);
     }
@@ -163,6 +166,17 @@ export function drawJobMarks(p: Pass): void {
     ctx.setLineDash([3, 2]);
     ctx.lineWidth = 1.25;
     ctx.strokeStyle = colors.text2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (ahead.length > 0) {
+    // Where a job shape would land: longer dashes, the full text colour and a heavier line, so it
+    // reads apart from the planned nodes of the pending jobs.
+    ctx.beginPath();
+    path(p, ahead, 2.5, radius + 1);
+    ctx.setLineDash([5, 3]);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = colors.text;
     ctx.stroke();
     ctx.setLineDash([]);
   }
