@@ -43,7 +43,7 @@ _FIELD_KEYS = frozenset({"nodes", "time", "gres", "account", "qos", "partition"}
 _EXTRA = ("constraint", "reservation", "cpus-per-task", "gpus-per-node", "mem")
 
 _START = re.compile(
-    r"Job\s+\d+\s+to\s+start\s+at\s+(\S+)\s+using\s+(\d+)\s+processors\s+"
+    r"Job\s+\d+\s+to\s+start\s+at\s+(\S+)(?:\s+\S+){0,3}?\s+using\s+(\d+)\s+processors\s+"
     r"on\s+nodes?\s+(\S+)\s+in\s+partition\s+(\S+)"
 )
 _ERROR_LINE = re.compile(r"^(?:sbatch:\s*)?error:\s*(.*\S)\s*$")

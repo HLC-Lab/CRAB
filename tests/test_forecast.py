@@ -96,6 +96,19 @@ def test_a_single_node_line_reads_too() -> None:
     assert parsed["refused"] is None
 
 
+def test_a_word_between_the_start_time_and_using_is_skipped() -> None:
+    # A real Slurm build prints "... to start at <time> a using ...".
+    text = (
+        "sbatch: Job 1000003 to start at 2026-12-23T20:32:40 a using 160 processors "
+        "on nodes node[0001-0002] in partition gpu01\n"
+    )
+    parsed = parse_test_only(0, "", text)
+
+    assert parsed["start"] == "2026-12-23T20:32:40+00:00"
+    assert parsed["nodes"] == ["node0001", "node0002"]
+    assert parsed["processors"] == 160
+
+
 def test_the_start_line_is_found_among_other_stderr_lines() -> None:
     text = "sbatch: warning: something\n" + START_LINE
     assert parse_test_only(0, "", text)["partition"] == "gpu01"
