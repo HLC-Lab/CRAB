@@ -16,6 +16,8 @@ import type { SceneGeo } from "@/lib/fabricSceneGeo";
 import { queryCablesCrossing } from "@/lib/fabricSceneGrid";
 import type { SceneLit } from "@/lib/fabricSceneFocus";
 import { drawLabels } from "@/lib/fabricSceneLabels";
+import { drawInteriorText, drawInteriors } from "@/lib/fabricSceneNodeDraw";
+import type { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
 import {
   lodWeights,
@@ -55,6 +57,10 @@ export interface SceneDrawInput {
   /** The lit path and its colour; the rest of the map is dimmed. */
   lit: SceneLit | null;
   litColor: string;
+  /** The node interiors per kind, drawn in the tiles from level E. */
+  interiors?: NodeInteriors | null;
+  /** The part of a node's interior under the pointer (`gpu0`...), outlined. */
+  hoverPart?: { node: number; id: string } | null;
   overlays?: SceneOverlay[];
 }
 
@@ -210,6 +216,23 @@ export function drawScene(
   drawSwitches(f);
   const nTiles = collectTiles(f);
   drawTiles(f, nTiles);
+  if (input.interiors != null && f.wt.E1 > 0.01) {
+    drawInteriors({
+      ctx,
+      scene: input.scene,
+      layout: input.layout,
+      colors: input.colors,
+      view,
+      width,
+      height,
+      wt: f.wt,
+      dim: f.dim,
+      interiors: input.interiors,
+      hoverPart: input.hoverPart ?? null,
+      tileIds,
+      tileCount: nTiles,
+    });
+  }
   drawSelection(f, nTiles);
   drawGlyphs(f, nTiles);
   if (input.lit !== null) drawLit(f, nTiles);
@@ -217,6 +240,23 @@ export function drawScene(
   screenTransform(f);
   ctx.globalAlpha = 1;
   drawLabels(ctx, input, view, width, height, f.wt, tileIds, nTiles);
+  if (input.interiors != null && f.wt.E1 > 0.01) {
+    drawInteriorText(ctx, {
+      scene: input.scene,
+      layout: input.layout,
+      colors: input.colors,
+      view,
+      width,
+      height,
+      dim: f.dim,
+      interiors: input.interiors,
+      hoverPart: input.hoverPart ?? null,
+      tileIds,
+      tileCount: nTiles,
+      wt: f.wt,
+      dpr,
+    });
+  }
   if (input.overlays) {
     const frame: OverlayFrame = {
       scene: input.scene,
@@ -231,6 +271,55 @@ export function drawScene(
   }
   ctx.globalAlpha = 1;
   return f.stats;
+}
+
+/**
+ * Only the lit path changed (a hover): draw the veil over the picture that is kept and the lit path
+ * on top of it, in css px. No text and no map: `drawScene` draws the whole picture again when the
+ * camera settles. Does nothing without a lit path.
+ */
+export function drawHighlight(
+  ctx: CanvasRenderingContext2D,
+  input: SceneDrawInput,
+  view: View,
+  width: number,
+  height: number,
+  dpr: number,
+): void {
+  if (input.lit === null) return;
+  const k = view.k;
+  const tw = TILE_W * k;
+  const pad = 8 / k;
+  const f: Frame = {
+    ctx,
+    input,
+    view,
+    width,
+    height,
+    dpr,
+    k,
+    hair: 1 / k,
+    tw,
+    wt: lodWeights(tw),
+    dim: DIM_ALPHA,
+    x0: -view.x / k - pad,
+    y0: -view.y / k - pad,
+    x1: (width - view.x) / k + pad,
+    y1: (height - view.y) / k + pad,
+    stats: { level: levelOf(tw), tileWidth: tw, tiles: 0, cables: 0, switches: 0 },
+  };
+  screenTransform(f);
+  ctx.globalAlpha = 1 - DIM_ALPHA;
+  ctx.fillStyle = input.colors.bg;
+  ctx.fillRect(0, 0, width, height);
+  worldTransform(f);
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "round";
+  collectCables(f);
+  const nTiles = collectTiles(f);
+  drawLit(f, nTiles);
+  screenTransform(f);
+  ctx.globalAlpha = 1;
 }
 
 function drawFrames(f: Frame): void {
@@ -624,11 +713,11 @@ function drawSelection(f: Frame, count: number): void {
 
 /** The state glyph inside a tile that is wide enough to show it (level D). */
 function drawGlyphs(f: Frame, count: number): void {
-  if (f.wt.D < 0.02 || count === 0 || count > 4000) return;
+  if (f.wt.stateGlyph < 0.02 || count === 0 || count > 4000) return;
   const { ctx, input } = f;
   const { layout, colors } = input;
   const r = Math.min(8, Math.max(1.6, f.tw * 0.13)) / f.k;
-  ctx.globalAlpha = f.wt.D * f.dim;
+  ctx.globalAlpha = f.wt.stateGlyph * f.dim;
   ctx.lineWidth = Math.max(1, f.tw * 0.05) * f.hair;
   ctx.lineCap = "round";
   for (let b = 0; b < BUCKET_COUNT; b++) {

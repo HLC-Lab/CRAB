@@ -41,7 +41,14 @@ import { SceneController, type SelectionChange } from "@/lib/fabricSceneControll
 import { focusOfSelection, focusOfTarget, type SceneLit } from "@/lib/fabricSceneFocus";
 import { sameSceneTarget, type SceneTarget } from "@/lib/fabricSceneHit";
 import { drawTop } from "@/lib/fabricSceneLabels";
-import { drawScene, type SceneDrawInput, type DrawStats } from "@/lib/fabricSceneRender";
+import { interiorCard, interiorHit } from "@/lib/fabricSceneNode";
+import { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
+import {
+  drawHighlight,
+  drawScene,
+  type SceneDrawInput,
+  type DrawStats,
+} from "@/lib/fabricSceneRender";
 import { buildSceneBundle, sceneZoomPath, type SceneBundle } from "@/lib/fabricSceneUse";
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
 import type { View } from "@/lib/fabricMapView";
@@ -71,6 +78,8 @@ const props = defineProps<{
   match?: Uint8Array | null;
   /** The states cover only some nodes: the summary counts unknown, not idle. */
   partial?: boolean;
+  /** The remote whose node details fill the interiors (no requests without it). */
+  remote?: string | null;
 }>();
 const emit = defineEmits<{
   select: [change: SelectionChange];
@@ -82,6 +91,7 @@ const emit = defineEmits<{
 const root = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const hoverTarget = shallowRef<SceneTarget | null>(null);
+const hoverPart = shallowRef<{ node: number; id: string } | null>(null);
 const pointer = ref({ x: 0, y: 0 });
 const size = ref({ w: 0, h: 0 });
 const tick = ref(0);
@@ -125,6 +135,8 @@ const summary = computed(() => {
 });
 
 let controller: SceneController | null = null;
+let interiors: NodeInteriors | null = null;
+let baseCanvas: HTMLCanvasElement | null = null;
 let colors: FabColors = DEFAULT_COLORS;
 let colorsStale = true;
 let dpr = 1;
@@ -176,9 +188,9 @@ function focusNow(ctl: SceneController): { lit: SceneLit | null; color: string }
   return { lit: focusOfSelection(b.scene, b.geo, props.selection), color: colors.select };
 }
 
-function drawInput(ctl: SceneController): SceneDrawInput {
+function drawInput(ctl: SceneController, withLit = true): SceneDrawInput {
   const b = bundle.value as SceneBundle;
-  const focus = focusNow(ctl);
+  const focus = withLit ? focusNow(ctl) : { lit: null, color: colors.select };
   return {
     scene: b.scene,
     layout: b.layout,
@@ -188,8 +200,102 @@ function drawInput(ctl: SceneController): SceneDrawInput {
     selection: props.selection,
     lit: focus.lit,
     litColor: focus.color,
+    interiors,
+    hoverPart: hoverPart.value,
     overlays: [],
   };
+}
+
+/** Draw the crisp picture for the current view: the base into its cache, then the stage over it. */
+function renderCrisp(ctx: CanvasRenderingContext2D, ctl: SceneController, view: View): void {
+  const bw = Math.max(1, Math.round(width * dpr));
+  const bh = Math.max(1, Math.round(height * dpr));
+  if (baseCanvas === null) baseCanvas = document.createElement("canvas");
+  if (baseCanvas.width !== bw) baseCanvas.width = bw;
+  if (baseCanvas.height !== bh) baseCanvas.height = bh;
+  const bctx = baseCanvas.getContext("2d");
+  if (bctx === null) return;
+  const baseIn = drawInput(ctl, false);
+  drawScene(bctx, baseIn, view, width, height, dpr, stats);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(baseCanvas, 0, 0, baseCanvas.width, baseCanvas.height, 0, 0, width, height);
+  const fullIn = drawInput(ctl, true);
+  if (fullIn.lit !== null) drawHighlight(ctx, fullIn, view, width, height, dpr);
+  drawTop(ctx, {
+    input: baseIn,
+    view,
+    width,
+    height,
+    dpr,
+    hover: hoverPart.value ? null : ctl.hover,
+    pinned: ctl.pinned,
+    box: ctl.box,
+  });
+  wantVisibleInteriors(ctl);
+  report(ctl, fullIn.lit);
+}
+
+/** Draw only the kept crisp picture and the highlight over it (a hover). */
+function renderHighlight(ctx: CanvasRenderingContext2D, ctl: SceneController, view: View): boolean {
+  if (baseCanvas === null) return false;
+  const baseIn = drawInput(ctl, false);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(baseCanvas, 0, 0, baseCanvas.width, baseCanvas.height, 0, 0, width, height);
+  const fullIn = drawInput(ctl, true);
+  if (fullIn.lit !== null) drawHighlight(ctx, fullIn, view, width, height, dpr);
+  drawTop(ctx, {
+    input: baseIn,
+    view,
+    width,
+    height,
+    dpr,
+    hover: hoverPart.value ? null : ctl.hover,
+    pinned: ctl.pinned,
+    box: ctl.box,
+  });
+  report(ctl, fullIn.lit);
+  return true;
+}
+
+/** Ask once per kind for the node details of the tiles in view as their tiles come near 30 px. */
+function wantVisibleInteriors(ctl: SceneController): void {
+  const b = bundle.value;
+  if (b === null || interiors === null) return;
+  if (TILE_W * ctl.view.k < 28) return;
+  const k = ctl.view.k;
+  const pad = 8 / k;
+  const ids: number[] = [];
+  b.geo.grids.tiles.query(
+    -ctl.view.x / k - pad,
+    -ctl.view.y / k - pad,
+    (ctl.width - ctl.view.x) / k + pad,
+    (ctl.height - ctl.view.y) / k + pad,
+    ids,
+  );
+  for (const n of ids) interiors.want(n);
+}
+
+/** At load, ask for the kinds whose leaves are already in view (still never more than once per kind). */
+function wantKindsInView(ctl: SceneController): void {
+  const b = bundle.value;
+  if (b === null || interiors === null || ctl.width <= 0) return;
+  const k = ctl.view.k;
+  const pad = 8 / k;
+  const x0 = -ctl.view.x / k - pad;
+  const y0 = -ctl.view.y / k - pad;
+  const x1 = (ctl.width - ctl.view.x) / k + pad;
+  const y1 = (ctl.height - ctl.view.y) / k + pad;
+  for (const leaf of b.scene.leaves) {
+    const r = b.geo.leafBlock[leaf.index];
+    if (r.x1 < x0 || r.x0 > x1 || r.y1 < y0 || r.y0 > y1) continue;
+    if (leaf.nodeStart < leaf.nodeEnd) interiors.want(leaf.nodeStart);
+  }
 }
 
 function paint(): void {
@@ -210,21 +316,13 @@ function paint(): void {
       : null;
   const action = scheduler.next(bitmap !== null, place !== null && covers(place, width, height));
   if (action === "idle") return;
-  if (action === "crisp") {
+  if (action === "crisp" || (action === "highlight" && baseCanvas === null)) {
     dropBitmap();
-    const input = drawInput(ctl);
-    drawScene(ctx, input, view, width, height, dpr, stats);
-    drawTop(ctx, {
-      input,
-      view,
-      width,
-      height,
-      dpr,
-      hover: ctl.hover,
-      pinned: ctl.pinned,
-      box: ctl.box,
-    });
-    report(ctl, input.lit);
+    renderCrisp(ctx, ctl, view);
+    return;
+  }
+  if (action === "highlight") {
+    if (!renderHighlight(ctx, ctl, view)) renderCrisp(ctx, ctl, view);
     return;
   }
   if (action === "rebuild") {
@@ -237,7 +335,7 @@ function paint(): void {
     if (bitmap.height !== bh) bitmap.height = bh;
     const bctx = bitmap.getContext("2d");
     if (bctx === null) return;
-    drawScene(bctx, drawInput(ctl), ov.view, ov.w, ov.h, dpr, stats);
+    drawScene(bctx, drawInput(ctl, false), ov.view, ov.w, ov.h, dpr, stats);
     bitmapView = ov.view;
     scheduler.bitmapDrawn();
   }
@@ -249,7 +347,9 @@ function paint(): void {
   ctx.fillStyle = colors.bg;
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height, p.dx, p.dy, p.dw, p.dh);
-  reportPath(ctl);
+  const fullIn = drawInput(ctl, true);
+  if (fullIn.lit !== null) drawHighlight(ctx, fullIn, view, width, height, dpr);
+  report(ctl, fullIn.lit);
 }
 
 function report(ctl: SceneController, lit: SceneLit | null): void {
@@ -280,6 +380,20 @@ function build(): void {
   emit("zoom-path", []);
   const b = bundle.value;
   if (b === null) return;
+  interiors = new NodeInteriors({
+    scene: b.scene,
+    loader: (host) => {
+      const remote = props.remote;
+      if (!remote) return Promise.resolve(null);
+      return import("@/api/client").then((m) => m.api.remotes.fabricNode(remote, host));
+    },
+    onChange: () => {
+      if (controller === null) return;
+      dropBitmap();
+      scheduler.invalidate();
+      request();
+    },
+  });
   controller = new SceneController(
     { scene: b.scene, layout: b.layout, geo: b.geo },
     props.input.index,
@@ -287,6 +401,10 @@ function build(): void {
     {
       invalidate: () => {
         scheduler.invalidate();
+        request();
+      },
+      highlight: () => {
+        scheduler.highlight();
         request();
       },
       gesture: () => scheduler.gesture(),
@@ -310,8 +428,11 @@ function build(): void {
     prefersReducedMotion,
   );
   hoverTarget.value = null;
+  hoverPart.value = null;
   dropBitmap();
+  baseCanvas = null;
   if (width > 0) controller.setSize(width, height);
+  if (controller.width > 0) wantKindsInView(controller);
   scheduler.invalidate();
   paint();
   request();
@@ -330,6 +451,39 @@ function measure(): void {
   controller?.setSize(width, height);
   scheduler.invalidate();
   paint();
+  request();
+}
+
+/** The part of the hovered node's interior under the pointer, or null. */
+function refreshHoverPart(): void {
+  const ctl = controller;
+  const b = bundle.value;
+  let next: { node: number; id: string } | null = null;
+  const target = ctl?.hover ?? null;
+  if (
+    ctl !== null &&
+    b !== null &&
+    interiors !== null &&
+    target !== null &&
+    target.kind === "node"
+  ) {
+    if (TILE_W * ctl.view.k >= 100) {
+      const n = b.geo.nodeOfHost[target.node];
+      if (n >= 0) {
+        const interior = interiors.interiorOf(n);
+        if (interior !== null) {
+          const wx = (pointer.value.x - ctl.view.x) / ctl.view.k;
+          const wy = (pointer.value.y - ctl.view.y) / ctl.view.k;
+          const hit = interiorHit(interior, wx - b.layout.nodes.x[n], wy - b.layout.nodes.y[n]);
+          if (hit !== null) next = { node: target.node, id: hit.id };
+        }
+      }
+    }
+  }
+  const old = hoverPart.value;
+  if ((old?.node ?? -1) === (next?.node ?? -1) && (old?.id ?? "") === (next?.id ?? "")) return;
+  hoverPart.value = next;
+  scheduler.invalidate();
   request();
 }
 
@@ -355,6 +509,7 @@ function onPointerMove(event: PointerEvent) {
   const p = pointerOf(event);
   pointer.value = { x: p.x, y: p.y };
   controller?.pointerMove(p);
+  refreshHoverPart();
 }
 function onPointerUp(event: PointerEvent) {
   controller?.pointerUp(pointerOf(event));
@@ -364,10 +519,18 @@ function onPointerCancel(event: PointerEvent) {
 }
 function onWheel(event: WheelEvent) {
   event.preventDefault();
-  controller?.wheel(pointerOf(event), event.deltaY, event.deltaMode);
+  const p = pointerOf(event);
+  pointer.value = { x: p.x, y: p.y };
+  controller?.wheel(p, event.deltaY, event.deltaMode);
+  refreshHoverPart();
 }
 function onLeave() {
   controller?.pointerLeave();
+  if (hoverPart.value !== null) {
+    hoverPart.value = null;
+    scheduler.invalidate();
+    request();
+  }
 }
 function onDoubleClick(event: MouseEvent) {
   controller?.doubleClick(pointerOf(event));
@@ -398,7 +561,19 @@ const card = computed(() => {
   void stamp.value;
   const target = hoverTarget.value;
   const b = bundle.value;
-  if (target === null || b === null) return null;
+  if (b === null) return null;
+  const part = hoverPart.value;
+  if (part !== null && interiors !== null) {
+    const n = b.geo.nodeOfHost[part.node];
+    if (n >= 0) {
+      const interior = interiors.interiorOf(n);
+      if (interior !== null) {
+        const partCard = interiorCard(interior, part.id, null);
+        if (partCard !== null) return partCard;
+      }
+    }
+  }
+  if (target === null) return null;
   const base = describeSceneTarget(b.scene, b.geo, props.states, props.selection, target);
   const extra =
     props.cardExtra && (target.kind === "node" || target.kind === "leaf" || target.kind === "group")
@@ -500,18 +675,27 @@ function nodeBoxOf(node: number): ZoomBox | null {
   };
 }
 
-// The node's interior is a sheet over the map (the camera flight into the canvas is step Q5): there
-// is no flight, so these answer "did not fly" and the sheet grows from the tile.
-function flyToNode(): ZoomBox | null {
-  return null;
+// Opening a node is a camera flight to its tile (the interior is already drawn in the tile).
+function flyToNode(node: number, animate = true): boolean {
+  const ctl = controller;
+  if (ctl === null) return false;
+  const ok = ctl.flyToNode(node, animate);
+  if (ok) request();
+  return ok;
 }
 function arrivedBox(): ZoomBox | null {
   return null;
 }
-function flyBack(): boolean {
-  return false;
+function flyBack(animate = true): boolean {
+  const ctl = controller;
+  if (ctl === null) return false;
+  const ok = ctl.flyBack(animate);
+  if (ok) request();
+  return ok;
 }
-function forgetFlight(): void {}
+function forgetFlight(): void {
+  controller?.forgetFlight();
+}
 
 defineExpose({
   fit,
@@ -522,6 +706,7 @@ defineExpose({
   arrivedBox,
   flyBack,
   forgetFlight,
+  openedNode: () => controller?.openedNode ?? null,
 });
 </script>
 

@@ -210,7 +210,9 @@ describe("the hover cards", () => {
   it("says a node's links on its card", () => {
     const node = index.groups[at("sw091")].ranges[0][0];
     const card = describeTarget(index, layout, null, null, { kind: "node", node });
-    expect(card.rows.find((r) => r.label === "node links")?.value).toBe("4 × 200 Gb/s");
+    expect(card.rows.find((r) => r.label === "node links")?.value).toBe(
+      "4 × 200 Gb/s · one per GPU",
+    );
   });
 
   it("says a leaf without a kind has no documented facts", () => {

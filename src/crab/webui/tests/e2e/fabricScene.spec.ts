@@ -45,6 +45,10 @@ async function open(page: Page, name = "physical7k.json"): Promise<void> {
       json: { schema: 2, available: false, note: "No queue in this test.", jobs: [] },
     }),
   );
+  await page.route(/\/api\/remotes\/[^/]+\/fabric\/node\/[^/]+$/, (route) => {
+    const host = decodeURIComponent(route.request().url().split("/fabric/node/")[1]);
+    return route.fulfill({ json: { ...fixture("node-documented.json"), host } });
+  });
   await page.goto("/remotes/lab/fabric");
 }
 
@@ -177,4 +181,170 @@ test("the machine fit shows no card and no lit path until the pointer is on some
   await open(page);
   await expect(page.getByTestId("fabric-card")).toHaveCount(0);
   await expect(stage(page)).toHaveAttribute("data-lit", "0");
+});
+
+/** Average colour of a 48 x 30 downsample of the map canvas, for frame continuity. */
+async function canvasSnap(page: Page): Promise<number[]> {
+  return page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>("canvas.fm-canvas");
+    if (c === null) return [];
+    const off = document.createElement("canvas");
+    off.width = 48;
+    off.height = 30;
+    const g = off.getContext("2d")!;
+    g.drawImage(c, 0, 0, 48, 30);
+    const d = g.getImageData(0, 0, 48, 30).data;
+    const out: number[] = [];
+    for (let i = 0; i < d.length; i += 4) out.push((d[i] + d[i + 1] + d[i + 2]) / 3);
+    return out;
+  });
+}
+
+function meanDiff(a: number[], b: number[]): number {
+  if (a.length !== b.length || a.length === 0) return 255;
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+
+function spread(a: number[]): number {
+  if (a.length === 0) return 0;
+  const mean = a.reduce((s, v) => s + v, 0) / a.length;
+  const variance = a.reduce((s, v) => s + (v - mean) ** 2, 0) / a.length;
+  return Math.sqrt(variance);
+}
+
+test("wheel from fit to a leaf and into a node shows the interior with no navigation, swap or spinner", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(stage(page)).toBeVisible();
+  const url = page.url();
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("canvas.fm-canvas")!.dataset.mark = "same";
+  });
+  const box = (await stage(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.58, box.y + box.height * 0.6);
+  for (let i = 0; i < 90 && (await level(page)) !== "D"; i++) {
+    await page.mouse.wheel(0, -120);
+    await page.waitForTimeout(90);
+    expect(page.url()).toBe(url);
+  }
+  expect(await level(page)).toBe("D");
+  // Find a node tile under the pointer, then keep wheeling on it until the interior is there.
+  let found: { x: number; y: number } | null = null;
+  for (let r = 0; r < 14 && found === null; r++) {
+    for (let c = 0; c < 18 && found === null; c++) {
+      const x = box.x + box.width * (0.16 + c * 0.04);
+      const y = box.y + box.height * (0.2 + r * 0.05);
+      await page.mouse.move(x, y);
+      await page.waitForTimeout(35);
+      const card = page.getByTestId("fabric-card");
+      if ((await card.count()) > 0 && /node\d+/.test((await card.textContent()) ?? "")) {
+        found = { x, y };
+      }
+    }
+  }
+  expect(found).not.toBeNull();
+  await page.mouse.move(found!.x, found!.y);
+  for (let i = 0; i < 30 && (await level(page)) !== "E"; i++) {
+    await page.mouse.wheel(0, -120);
+    await page.waitForTimeout(100);
+    expect(page.url()).toBe(url);
+  }
+  expect(await level(page)).toBe("E");
+  expect(await tileWidth(page)).toBeGreaterThanOrEqual(110);
+  // No view swap, no navigation, no spinner or loading line.
+  expect(await page.locator("canvas.fm-canvas").getAttribute("data-mark")).toBe("same");
+  expect(page.url()).toBe(url);
+  await expect(page.getByTestId("fabric-node")).toHaveCount(0);
+  await expect(page.locator('[aria-busy="true"], [role="progressbar"], .spinner')).toHaveCount(0);
+  expect(await page.getByText(/Loading /).count()).toBe(0);
+});
+
+test("opening a node flies the camera, docks the panel, and Esc flies back; hovering a GPU shows its card", async ({
+  page,
+}) => {
+  await open(page);
+  const url = page.url();
+  const { cx, cy } = await zoomToLeaf(page);
+  const leafTile = await tileWidth(page);
+  const before = await canvasSnap(page);
+  expect(spread(before)).toBeGreaterThan(2);
+
+  // Record a frame every 100 ms while the camera flies to the node.
+  await page.evaluate(() => {
+    const w = window as unknown as { __frames: number[][]; __timer: number };
+    w.__frames = [];
+    const c = document.querySelector<HTMLCanvasElement>("canvas.fm-canvas")!;
+    const off = document.createElement("canvas");
+    off.width = 48;
+    off.height = 30;
+    const g = off.getContext("2d")!;
+    const snap = () => {
+      g.drawImage(c, 0, 0, 48, 30);
+      const d = g.getImageData(0, 0, 48, 30).data;
+      const out: number[] = [];
+      for (let i = 0; i < d.length; i += 4) out.push((d[i] + d[i + 1] + d[i + 2]) / 3);
+      return out;
+    };
+    w.__timer = window.setInterval(() => w.__frames.push(snap()), 100);
+  });
+  // Double-click the node tile: open node flies the camera and opens the docked panel.
+  await page.mouse.move(cx, cy);
+  await page.mouse.dblclick(cx, cy);
+  await page.waitForTimeout(1000);
+  const frames = await page.evaluate(() => {
+    const w = window as unknown as { __frames: number[][]; __timer: number };
+    window.clearInterval(w.__timer);
+    return w.__frames;
+  });
+  expect(frames.length).toBeGreaterThanOrEqual(4);
+  for (let i = 0; i < frames.length; i++) {
+    expect(spread(frames[i]), `frame ${i} is not blank`).toBeGreaterThan(2);
+    if (i > 0) {
+      expect(meanDiff(frames[i - 1], frames[i]), `frames ${i - 1} to ${i}`).toBeLessThan(70);
+    }
+  }
+
+  const dock = page.getByTestId("fabric-node");
+  await expect(dock).toBeVisible();
+  await expect(dock).toContainText(/node\d+/);
+  expect(page.url()).not.toBe(url);
+  expect(page.url()).toMatch(/node=/);
+  await expect(stage(page)).toHaveAttribute("data-level", "E");
+  expect(await tileWidth(page)).toBeGreaterThan(300);
+  // Docked beside the map, not laid over it.
+  const mapBox = (await page.locator(".fv-map").boundingBox())!;
+  const dockBox = (await dock.boundingBox())!;
+  expect(dockBox.x).toBeGreaterThanOrEqual(mapBox.x + mapBox.width - 1);
+  expect(dockBox.y).toBeLessThan(mapBox.y + mapBox.height);
+
+  // Hover a GPU inside the interior: its card names the GPU, its PCI address and its source.
+  const canvasBox = (await page.locator("canvas.fm-canvas").boundingBox())!;
+  let foundGpu = false;
+  for (let r = 0; r < 16 && !foundGpu; r++) {
+    for (let c = 0; c < 20 && !foundGpu; c++) {
+      const x = canvasBox.x + canvasBox.width * (0.12 + c * 0.04);
+      const y = canvasBox.y + canvasBox.height * (0.12 + r * 0.05);
+      await page.mouse.move(x, y);
+      await page.waitForTimeout(30);
+      const card = page.getByTestId("fabric-card");
+      const text = (await card.count()) > 0 ? ((await card.textContent()) ?? "") : "";
+      if (/GPU\d/.test(text)) {
+        foundGpu = true;
+        expect(text).toMatch(/PCI/);
+        expect(text).toMatch(/documented|probe/);
+      }
+    }
+  }
+  expect(foundGpu).toBe(true);
+
+  // Esc flies back to the camera before the node opened and closes the panel.
+  await page.keyboard.press("Escape");
+  await expect(dock).toHaveCount(0);
+  await page.waitForTimeout(700);
+  expect(page.url()).toBe(url);
+  const backTile = await tileWidth(page);
+  expect(Math.abs(backTile - leafTile)).toBeLessThan(leafTile * 0.35 + 4);
 });

@@ -160,7 +160,10 @@ export function kindRows(index: FabricIndex, group: number): CardLine[] {
   return rows;
 }
 
-/** A node's documented links to its leaf, as card rows; empty when its leaf's kind has none. */
+/**
+ * A node's documented links to its leaf, as card rows; empty when its leaf's kind has none. The
+ * preset's note follows the count after a separator, in the same row: "4 × 200 Gb/s · one per GPU".
+ */
 export function nodeLinkRows(index: FabricIndex, node: number): CardLine[] {
   const leaf = index.leafOf[node];
   const nl = leaf === undefined || leaf < 0 ? null : (kindOfGroup(index, leaf)?.node_links ?? null);
@@ -168,8 +171,7 @@ export function nodeLinkRows(index: FabricIndex, node: number): CardLine[] {
   return [
     {
       label: "node links",
-      value: nodeLinksText(nl),
-      ...(nl.note ? { muted: nl.note } : {}),
+      value: nl.note ? `${nodeLinksText(nl)} · ${nl.note}` : nodeLinksText(nl),
     },
   ];
 }

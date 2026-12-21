@@ -25,7 +25,9 @@ describe("level by tile width", () => {
     [13, "C"],
     [33.9, "C"],
     [34, "D"],
-    [400, "D"],
+    [109.9, "D"],
+    [110, "E"],
+    [400, "E"],
   ])("a tile %f px wide is level %s", (tw, level) => {
     expect(levelOf(tw)).toBe(level);
   });

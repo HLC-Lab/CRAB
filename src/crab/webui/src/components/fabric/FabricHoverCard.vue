@@ -21,13 +21,13 @@ function swatchStyle(code: number): Record<string, string> {
       <span v-if="card.titleId" class="fc-id">{{ card.titleId }}</span>
       <span v-if="card.subtitle" class="fc-sub">{{ card.subtitle }}</span>
     </div>
-    <div v-for="row in card.rows" :key="row.label" class="fc-row">
+    <div v-for="row in card.rows" :key="`${row.label}|${row.value}`" class="fc-row">
       <i v-if="row.swatch !== undefined" class="fc-sw" :style="swatchStyle(row.swatch)">
         <b aria-hidden="true">{{ STATE_GLYPHS[row.swatch] }}</b>
       </i>
-      <span class="fc-label">{{ row.label }}</span>
-      <span class="fc-value"
-        >{{ row.value }}<span v-if="row.muted" class="fc-id"> {{ row.muted }}</span></span
+      <span v-if="row.label" class="fc-label">{{ row.label }}</span>
+      <span class="fc-value" :class="{ lone: !row.label }"
+        >{{ row.value }}<span v-if="row.muted" class="fc-id">{{ ` ${row.muted}` }}</span></span
       >
     </div>
     <div v-if="card.hosts" class="fc-hosts">{{ card.hosts }}</div>
@@ -89,6 +89,11 @@ function swatchStyle(code: number): Record<string, string> {
   margin-left: auto;
   padding-left: 14px;
   color: var(--text);
+}
+/* A row with no label (a line of a part's tooltip) reads from the left. */
+.fc-value.lone {
+  margin-left: 0;
+  padding-left: 0;
 }
 .fc-hosts {
   margin-top: 5px;

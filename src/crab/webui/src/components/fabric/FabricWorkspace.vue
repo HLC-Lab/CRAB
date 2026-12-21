@@ -44,6 +44,7 @@ import FabricResultBar from "@/components/fabric/FabricResultBar.vue";
 import FabricTopBar from "@/components/fabric/FabricTopBar.vue";
 import ForecastBox from "@/components/fabric/ForecastBox.vue";
 import JobsRail from "@/components/fabric/JobsRail.vue";
+import NodePanel from "@/components/fabric/NodePanel.vue";
 import NodeView from "@/components/fabric/NodeView.vue";
 import TrafficPanel from "@/components/fabric/TrafficPanel.vue";
 import {
@@ -146,7 +147,8 @@ const panelOpen = ref(isWide());
 const facets = ref<Facets>(NO_FACETS());
 const copyNote = ref("");
 const hostlistBox = ref<InstanceType<typeof FabricHostlistBox> | null>(null);
-const map = ref<InstanceType<typeof FabricMap> | InstanceType<typeof FabricSceneMap> | null>(null);
+const map = ref<InstanceType<typeof FabricMap> | null>(null);
+const sceneMapRef = ref<InstanceType<typeof FabricSceneMap> | null>(null);
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 const hasFabric = computed(() => store.status === "ready" && store.index !== null);
@@ -175,6 +177,20 @@ const sceneBundle = computed(() => {
   return built === null ? null : markRaw(built);
 });
 const sceneMap = computed(() => useSceneMap(sceneBundle.value, mode.value));
+const dockedNode = computed(() => nodeHost.value !== null && sceneMap.value);
+
+function groupToggle(group: number) {
+  if (sceneMap.value) sceneMapRef.value?.toggleGroup(group);
+  else map.value?.toggleGroup(group);
+}
+function groupZoom(group: number) {
+  if (sceneMap.value) sceneMapRef.value?.zoomToGroup(group);
+  else map.value?.zoomToGroup(group);
+}
+function mapFit() {
+  if (sceneMap.value) sceneMapRef.value?.fit();
+  else map.value?.fit();
+}
 
 const hint = computed(() => store.answer?.fabric?.layout_hint ?? null);
 const counts = computed(() => (store.index ? fabricCounts(store.index, hint.value) : null));
@@ -272,9 +288,16 @@ const crumbs = computed<ZoomCrumb[]>(() =>
 );
 /** A crumb leaves the node level, if it is open, and zooms the map to its group. */
 function zoomTo(group: number | null) {
-  if (nodeHost.value !== null) closeNode(false);
-  if (group === null) map.value?.fit();
-  else map.value?.zoomToGroup(group);
+  if (nodeHost.value !== null) {
+    if (sceneMap.value) {
+      // The scene map's crumb flies back to where the camera was before the node opened.
+      closeNode();
+      return;
+    }
+    closeNode(false);
+  }
+  if (group === null) mapFit();
+  else groupZoom(group);
 }
 
 function retry() {
@@ -612,6 +635,17 @@ function openNode(at: number) {
   if (nodeHost.value === null && typeof document !== "undefined") {
     returnFocus = document.activeElement as HTMLElement | null;
   }
+  if (sceneMap.value) {
+    // The scene map keeps the map: the docked panel opens beside it and the camera flies to the
+    // node's tile once the map has taken the smaller stage size the dock leaves it.
+    setNode(host);
+    void nextTick(() => {
+      requestAnimationFrame(() => {
+        if (sceneMap.value && nodeHost.value === host) sceneMapRef.value?.flyToNode(at);
+      });
+    });
+    return;
+  }
   if (nodeHost.value === null) startOpening(at);
   setNode(host);
 }
@@ -631,7 +665,14 @@ function setNode(host: string | null) {
  */
 function closeNode(restore = true) {
   const host = nodeHost.value;
-  if (host === null || zoom.value.phase === "closing") return;
+  if (host === null) return;
+  if (sceneMap.value) {
+    if (restore) sceneMapRef.value?.flyBack();
+    else sceneMapRef.value?.forgetFlight();
+    finishClose();
+    return;
+  }
+  if (zoom.value.phase === "closing") return;
   const at = store.index?.indexOf.get(host);
   let from: ZoomBox | null = null;
   if (restore && at !== undefined && canAnimate()) {
@@ -660,6 +701,17 @@ function finishClose() {
     returnFocus?.focus?.({ preventScroll: true });
     returnFocus = null;
   });
+}
+
+/** Close the docked panel but keep the camera where it is (the panel's Close button). */
+function closePanelOnly() {
+  if (nodeHost.value === null) return;
+  if (sceneMap.value) {
+    sceneMapRef.value?.forgetFlight();
+    finishClose();
+    return;
+  }
+  closeNode();
 }
 
 // The queue is polled only while something shows it: Jobs mode (and Traffic mode, whose estimate
@@ -839,8 +891,9 @@ watch(name, (next) => {
         <div ref="mapArea" class="fv-map">
           <FabricSceneMap
             v-if="sceneMap"
-            ref="map"
+            ref="sceneMapRef"
             :input="input"
+            :remote="name"
             :states="states"
             :selection="store.selection"
             :version="store.version"
@@ -879,7 +932,7 @@ watch(name, (next) => {
             <span>source</span> {{ SOURCE_TAG[source] }}
           </p>
           <aside
-            v-if="nodeHost"
+            v-if="nodeHost && !sceneMap"
             class="fv-node level"
             :data-phase="zoom.phase"
             :style="sheetStyle"
@@ -902,7 +955,26 @@ watch(name, (next) => {
           </aside>
         </div>
         <aside
-          v-if="panelShown"
+          v-if="nodeHost && sceneMap"
+          class="fv-dock fv-node-docked"
+          role="dialog"
+          aria-label="Node details"
+          data-testid="fabric-node"
+        >
+          <NodePanel
+            :remote="name"
+            :host="nodeHost"
+            :index="store.index"
+            :job="nodeJob"
+            :hint="hint"
+            :shared-by="nodeSharedBy"
+            :usage="nodeUsage"
+            @back="closeNode()"
+            @close="closePanelOnly()"
+          />
+        </aside>
+        <aside
+          v-if="panelShown && !dockedNode"
           id="fabric-panel"
           class="fv-panel"
           :class="{ jobs: jobsOn }"
@@ -933,8 +1005,8 @@ watch(name, (next) => {
                   :version="store.version"
                   :partial="store.statePartial"
                   :hint="hint"
-                  @toggle="map?.toggleGroup($event)"
-                  @zoom="map?.zoomToGroup($event)"
+                  @toggle="groupToggle($event)"
+                  @zoom="groupZoom($event)"
                 />
               </details>
             </template>
@@ -973,8 +1045,8 @@ watch(name, (next) => {
                   :version="store.version"
                   :partial="store.statePartial"
                   :hint="hint"
-                  @toggle="map?.toggleGroup($event)"
-                  @zoom="map?.zoomToGroup($event)"
+                  @toggle="groupToggle($event)"
+                  @zoom="groupZoom($event)"
                 />
               </details>
             </template>
@@ -986,8 +1058,8 @@ watch(name, (next) => {
               :version="store.version"
               :partial="store.statePartial"
               :hint="hint"
-              @toggle="map?.toggleGroup($event)"
-              @zoom="map?.zoomToGroup($event)"
+              @toggle="groupToggle($event)"
+              @zoom="groupZoom($event)"
             />
           </div>
         </aside>
@@ -1096,6 +1168,17 @@ watch(name, (next) => {
   border-left: 1px solid var(--border);
   background: var(--bg);
 }
+/* The open node's side panel, docked beside the map: the interior stays on the canvas, the panel
+   holds its specs, matrix, job and your own usage. */
+.fv-dock {
+  position: relative;
+  flex: none;
+  width: 380px;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  overflow: hidden;
+}
 .fv-panel-body {
   position: absolute;
   inset: 0;
@@ -1176,6 +1259,15 @@ watch(name, (next) => {
   }
   .fv-panel.jobs {
     width: min(410px, 100%);
+  }
+  .fv-dock {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    width: min(380px, 100%);
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
   }
   .fv-tools {
     flex-wrap: wrap;

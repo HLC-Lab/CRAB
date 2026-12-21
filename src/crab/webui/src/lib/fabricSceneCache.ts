@@ -72,6 +72,8 @@ export type FrameAction =
   | "idle"
   /** Draw the crisp picture straight onto the stage. */
   | "crisp"
+  /** Only the lit path changed: the kept crisp picture, with the highlight drawn over it. */
+  | "highlight"
   /** Draw the bitmap again at the current view, then place it. */
   | "rebuild"
   /** Place the bitmap that is there. */
@@ -92,6 +94,7 @@ export const BROWSER_TIMERS: Timers = {
 export class FrameScheduler {
   private gesturing = false;
   private dirty = true;
+  private lit = false;
   private lastBitmap = -Infinity;
   private timer: unknown = null;
 
@@ -124,14 +127,27 @@ export class FrameScheduler {
     this.dirty = true;
   }
 
+  /** Only the lit path changed (a hover): the kept picture stays, the highlight is drawn again. */
+  highlight(): void {
+    this.lit = true;
+  }
+
   /** What the next frame does; `hasBitmap` and `bitmapCovers` describe the cache. */
   next(hasBitmap: boolean, bitmapCovers: boolean): FrameAction {
     if (!this.gesturing) {
-      if (!this.dirty) return "idle";
-      this.dirty = false;
-      return "crisp";
+      if (this.dirty) {
+        this.dirty = false;
+        this.lit = false;
+        return "crisp";
+      }
+      if (this.lit) {
+        this.lit = false;
+        return "highlight";
+      }
+      return "idle";
     }
     this.dirty = false;
+    this.lit = false;
     const now = this.timers.now();
     if (!hasBitmap || (!bitmapCovers && now - this.lastBitmap >= RERENDER_MS)) {
       this.lastBitmap = now;

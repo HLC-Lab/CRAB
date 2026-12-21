@@ -215,13 +215,13 @@ describe("hover and opening nodes", () => {
     expect(r.opened).toEqual([r.bundle.scene.nodes.host[100]]);
   });
 
-  it("zooming in on a hovered node past a 160 px tile opens it", () => {
+  it("zooming in on a hovered node past a 160 px tile shows the interior and does not open it", () => {
     const r = rig("physical7k");
     const [x, y] = zoomOnNode(r, 150, 150);
     r.ctl.pointerMove({ x, y, id: 1, button: 0, ...NO_KEYS });
     r.ctl.wheel({ x, y, id: 1, button: 0, ...NO_KEYS }, -120, 0);
     expect(r.ctl.tileWidth).toBeGreaterThan(160);
-    expect(r.opened).toHaveLength(1);
+    expect(r.opened).toHaveLength(0);
   });
 
   it("Enter opens the hovered node, or the one selected node", () => {

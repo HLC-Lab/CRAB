@@ -19,6 +19,7 @@ import {
   type View,
 } from "@/lib/fabricMapView";
 import { clampCamera, CAMERA_MAX_K } from "@/lib/fabricSceneCamera";
+import { flightMs, flightTarget, flightView } from "@/lib/fabricSceneFlight";
 import { groupRect } from "@/lib/fabricSceneGeo";
 import {
   hitScene,
@@ -39,12 +40,15 @@ const PAN_STEP = 60;
 const CLICK_SLOP = 4;
 /** A tile is never fitted wider than this many css px. */
 export const FIT_TILE_PX = 150;
-/** Zooming in on a node past this tile width (css px) opens its interior. */
-export const NODE_ENTER_TILE_PX = 160;
 
 export interface SceneListener {
-  /** Draw again: the hover, the pin or a drag box changed. */
+  /** Draw again: the pin, a selection or a drag box changed. */
   invalidate(): void;
+  /**
+   * Only the lit path changed (a hover): draw the highlight over the picture that is kept, not the
+   * whole picture. A listener without it gets `invalidate`.
+   */
+  highlight?(): void;
   /** The camera moved (a wheel step, a drag, a pinch, a flight, a key): use the bitmap path. */
   gesture(): void;
   select(change: SelectionChange): void;
@@ -64,6 +68,9 @@ interface Animation {
   from: View;
   to: View;
   start: number;
+  ms: number;
+  /** A flight to or from a node (log zoom, centre on 1/k), not the plain blend of two views. */
+  flight: boolean;
 }
 
 export class SceneController {
@@ -81,6 +88,12 @@ export class SceneController {
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private animation: Animation | null = null;
   private last: { x: number; y: number } | null = null;
+  /** The node (index into the fabric's hosts) the camera flew to, until Back or `forgetFlight`. */
+  private opened: number | null = null;
+  /** The camera the first flight to a node started from: where Back goes. */
+  private returnView: View | null = null;
+  /** The camera has arrived at the open node and nobody has moved it since. */
+  private atNode = false;
 
   constructor(
     public rig: SceneRig,
@@ -106,6 +119,16 @@ export class SceneController {
     return TILE_W * this.view.k;
   }
 
+  /** A flight to or from a node is under way. */
+  get flying(): boolean {
+    return this.animation !== null && this.animation.flight;
+  }
+
+  /** The node the camera flew to (a host index), or null. */
+  get openedNode(): number | null {
+    return this.opened;
+  }
+
   setSize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
     const first = this.width === 0;
@@ -114,7 +137,11 @@ export class SceneController {
     this.width = width;
     this.height = height;
     this.minK = this.fitTarget().k * 0.5;
-    if (first || this.fitted) {
+    const at = this.opened !== null && this.atNode ? this.nodeTarget(this.opened) : null;
+    if (at !== null && !first) {
+      // The stage changed under an open node (the panel docked beside it): the tile keeps its share.
+      this.view = at;
+    } else if (first || this.fitted) {
       this.view = this.fitTarget();
       this.fitted = true;
     } else {
@@ -152,16 +179,19 @@ export class SceneController {
 
   // Moving the view
 
-  private goTo(target: View, animate: boolean): void {
+  private goTo(target: View, animate: boolean, flight = false): void {
     this.fitted = false;
+    this.atNode = false;
     const to = this.clamp(target);
     if (!animate || this.reducedMotion()) {
       this.animation = null;
       this.view = to;
+      this.atNode = flight && this.opened !== null;
       this.moved();
       return;
     }
-    this.animation = { from: { ...this.view }, to, start: -1 };
+    const ms = flight ? flightMs(this.view, to) : ANIMATION_MS;
+    this.animation = { from: { ...this.view }, to, start: -1, ms, flight };
     this.listener.gesture();
     this.listener.invalidate();
   }
@@ -177,16 +207,72 @@ export class SceneController {
     const a = this.animation;
     if (a === null) return false;
     if (a.start < 0) a.start = now;
-    const t = (now - a.start) / ANIMATION_MS;
+    const t = (now - a.start) / a.ms;
     if (t >= 1) {
       this.view = a.to;
       this.animation = null;
+      this.atNode = a.flight && this.opened !== null;
       this.moved();
       return false;
     }
-    this.view = lerpView(a.from, a.to, easeInOut(Math.max(0, t)), this.width, this.height);
+    const e = easeInOut(Math.max(0, t));
+    this.view = a.flight
+      ? flightView(a.from, a.to, e, this.width, this.height)
+      : lerpView(a.from, a.to, e, this.width, this.height);
     this.listener.gesture();
     return true;
+  }
+
+  // Flying to a node and back
+
+  /** The view that shows the node's tile at 70% of the stage's height, or null for an unknown node. */
+  private nodeTarget(host: number): View | null {
+    const n = this.rig.geo.nodeOfHost[host];
+    if (n === undefined || n < 0 || this.width <= 0) return null;
+    const { layout } = this.rig;
+    const tile = { x: layout.nodes.x[n], y: layout.nodes.y[n], w: TILE_W, h: TILE_H };
+    return this.clamp(flightTarget(tile, this.width, this.height));
+  }
+
+  /**
+   * Fly the camera to a node (a host index) so its tile is 70% of the stage's height: log-k easing,
+   * 300 to 500 ms, cancelled by any wheel or drag, a cut with reduced motion. The camera it started
+   * from is kept for `flyBack`. False for a node the map does not draw.
+   */
+  flyToNode(host: number, animate = true): boolean {
+    const target = this.nodeTarget(host);
+    if (target === null) return false;
+    if (this.opened === null) this.returnView = { ...this.view };
+    this.opened = host;
+    this.goTo(target, animate, true);
+    return true;
+  }
+
+  /**
+   * Fly back to where the camera was before the first flight to a node; a node opened some other way
+   * (a link) goes back to its leaf. False when no node is open.
+   */
+  flyBack(animate = true): boolean {
+    const host = this.opened;
+    if (host === null) return false;
+    const back = this.returnView;
+    this.opened = null;
+    this.returnView = null;
+    this.atNode = false;
+    if (back !== null) {
+      this.goTo(back, animate, true);
+      return true;
+    }
+    const leaf = this.leafOfHost(host);
+    if (leaf >= 0) this.zoomToGroup(this.rig.scene.leaves[leaf].group, animate);
+    return true;
+  }
+
+  /** The node stays where it is on screen: it is no longer "open", and Back has nowhere to go. */
+  forgetFlight(): void {
+    this.opened = null;
+    this.returnView = null;
+    this.atNode = false;
   }
 
   fit(animate = true): void {
@@ -237,7 +323,13 @@ export class SceneController {
     if (sameSceneTarget(this.hover, target)) return;
     this.hover = target;
     this.listener.hover(target);
-    this.listener.invalidate();
+    this.highlight();
+  }
+
+  /** Only the lit path changed: ask for the highlight, not the whole picture. */
+  private highlight(): void {
+    if (this.listener.highlight) this.listener.highlight();
+    else this.listener.invalidate();
   }
 
   private refreshHover(): void {
@@ -278,6 +370,7 @@ export class SceneController {
       );
       this.pinch.distance = distance;
       this.fitted = false;
+      this.atNode = false;
       this.listener.gesture();
       this.listener.invalidate();
       return;
@@ -294,6 +387,7 @@ export class SceneController {
       this.listener.invalidate();
     } else {
       this.fitted = false;
+      this.atNode = false;
       this.view = this.clamp({
         ...drag.view,
         x: drag.view.x + p.x - drag.sx,
@@ -343,12 +437,11 @@ export class SceneController {
       }),
     );
     this.fitted = false;
+    this.atNode = false;
     this.last = { x: p.x, y: p.y };
+    // Zooming in on a node only shows more of it: the interior is drawn in the tile (level E), so
+    // there is nothing to open and nothing that moves the camera but the wheel.
     this.moved();
-    // Keep zooming in on a node and the map goes one level deeper: into the node.
-    if (deltaY < 0 && this.tileWidth >= NODE_ENTER_TILE_PX && this.hover?.kind === "node") {
-      this.listener.openNode(this.hover.node);
-    }
   }
 
   doubleClick(p: PointerInput): void {
@@ -425,7 +518,7 @@ export class SceneController {
     if (target.kind === "pair") {
       this.pin = target;
       this.pinVersion = selection.version;
-      this.listener.invalidate();
+      this.highlight();
       return;
     }
     const label =
@@ -518,6 +611,7 @@ export class SceneController {
     this.animation = null;
     this.view = this.clamp({ ...this.view, x: this.view.x + dx, y: this.view.y + dy });
     this.fitted = false;
+    this.atNode = false;
     this.moved();
     return true;
   }
