@@ -15,7 +15,7 @@ import { layoutFor, type SceneLayout } from "@/lib/fabricSceneLayout";
 import { buildScene, type Scene } from "@/lib/fabricSceneModel";
 import { FIT_TILE_PX } from "@/lib/fabricSceneController";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
-import { DEFAULT_MARGIN, TOOLS_INSET, fitView } from "@/lib/fabricMapView";
+import { DEFAULT_MARGIN, TOOLS_INSET, fitRect, fitView } from "@/lib/fabricMapView";
 import { TILE_W } from "@/lib/fabricSceneLayout";
 
 export interface SceneBundle {
@@ -77,13 +77,12 @@ export function sceneZoomPath(
   if (island === undefined) return path;
   const ir = geo.islandRect[island.index];
   if (fills(ir) && !island.short) push(island.group);
-  const islandFit = fitView(
-    { w: Math.max(1, ir.x1 - ir.x0), h: Math.max(1, ir.y1 - ir.y0) },
+  const islandFit = fitRect(
+    { x: ir.x0, y: ir.y0, w: Math.max(1, ir.x1 - ir.x0), h: Math.max(1, ir.y1 - ir.y0) },
     width,
     height,
-    DEFAULT_MARGIN,
-    FIT_TILE_PX / TILE_W,
-    Math.max(TOOLS_INSET, DEFAULT_MARGIN),
+    40,
+    60 / TILE_W,
   ).k;
   const pastIsland = island.short || island.leaves.length <= 1 || view.k > 1.12 * islandFit;
   const leaf = island.leaves.map((l) => scene.leaves[l]).find((l) => holds(geo.leafBox[l.index]));

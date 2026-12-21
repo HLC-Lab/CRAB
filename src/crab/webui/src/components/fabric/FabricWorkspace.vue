@@ -288,10 +288,12 @@ const crumbs = computed<ZoomCrumb[]>(() =>
   levelCrumbs(zoomed.value, nodeHost.value, store.index, hint.value),
 );
 /** A crumb leaves the node level, if it is open, and zooms the map to its group. */
-function zoomTo(group: number | null) {
+async function zoomTo(group: number | null) {
   if (nodeHost.value !== null) {
     if (sceneMap.value) {
-      closeNode(false);
+      sceneMapRef.value?.forgetFlight();
+      await finishClose();
+      await nextTick();
       if (group === null) mapFit();
       else groupZoom(group);
       return;
@@ -689,11 +691,15 @@ function openNode(at: number) {
 }
 
 /** Put the open node in the URL (page) or keep it here (picker). */
-function setNode(host: string | null) {
-  if (picker) localNode.value = host;
-  else if (router !== null && route !== null) {
-    void router.replace({ query: withNode(route.query, host) });
+function setNode(host: string | null): Promise<void> {
+  if (picker) {
+    localNode.value = host;
+    return Promise.resolve();
   }
+  if (router !== null && route !== null) {
+    return router.replace({ query: withNode(route.query, host) }).then(() => undefined);
+  }
+  return Promise.resolve();
 }
 
 /**
@@ -731,14 +737,15 @@ function closeNode(restore = true) {
   finishClose();
 }
 
-function finishClose() {
+function finishClose(): Promise<void> {
   zoomTimer = null;
   zoom.value = nextZoom(zoom.value, { type: "closed" });
-  setNode(null);
+  const done = setNode(null);
   void nextTick(() => {
     returnFocus?.focus?.({ preventScroll: true });
     returnFocus = null;
   });
+  return done;
 }
 
 /** Close the docked panel but keep the camera where it is (the panel's Close button). */

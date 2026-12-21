@@ -566,12 +566,14 @@ function zoomBy(factor: number) {
   controller?.zoomBy(factor);
 }
 function fit() {
+  measure();
   controller?.fit();
 }
 function toggleGroup(group: number) {
   controller?.toggleGroup(group);
 }
 function zoomToGroup(group: number) {
+  measure();
   controller?.zoomToGroup(group);
 }
 function onKeyDown(event: KeyboardEvent) {
