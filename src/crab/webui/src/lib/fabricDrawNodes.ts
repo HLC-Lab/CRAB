@@ -18,7 +18,7 @@ function chipPath(p: Pass, node: number, size: number, radius: number): void {
 }
 
 /** Pull one glyph into the current path: strokes for lines and rings, `fills` for solid shapes. */
-function glyphPath(
+export function glyphPath(
   ctx: Ctx,
   code: number,
   cx: number,

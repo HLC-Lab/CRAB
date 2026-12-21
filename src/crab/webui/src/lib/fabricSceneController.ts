@@ -1,0 +1,537 @@
+// The behaviour of the scene map, without Vue and without a DOM: pointer and key input become view
+// changes (camera moves are clamped so a tile stays on screen) and selection changes on the shared
+// node bitset. The same calls the old map's controller answers (wheel zoom about the cursor, drag pan,
+// click, shift or alt click, drag box, pinch, keys), so the component is a thin shell. A click on a
+// spine or core switch pins it: its up-cone stays lit until the selection changes or Esc.
+
+import type { FabricIndex } from "@/lib/fabricIndex";
+import type { KeyInput, PointerInput, SelectionChange } from "@/lib/fabricMapInput";
+import { applyNodes, applyRanges, modeOf, rangesOfHit } from "@/lib/fabricMapHit";
+import {
+  DEFAULT_MARGIN,
+  TOOLS_INSET,
+  easeInOut,
+  fitRect,
+  fitView,
+  lerpView,
+  toWorld,
+  zoomAt,
+  type View,
+} from "@/lib/fabricMapView";
+import { clampCamera, CAMERA_MAX_K } from "@/lib/fabricSceneCamera";
+import { groupRect } from "@/lib/fabricSceneGeo";
+import {
+  hitScene,
+  nodesInRect,
+  sameSceneTarget,
+  type SceneRig,
+  type SceneTarget,
+} from "@/lib/fabricSceneHit";
+import { TILE_W, TILE_H } from "@/lib/fabricSceneLayout";
+import { TIER_LEAF } from "@/lib/fabricSceneModel";
+import { NodeSelection, type IndexRange } from "@/lib/selection";
+
+export type { KeyInput, PointerInput, SelectionChange } from "@/lib/fabricMapInput";
+
+const ANIMATION_MS = 200;
+const ZOOM_STEP = 1.5;
+const PAN_STEP = 60;
+const CLICK_SLOP = 4;
+/** A tile is never fitted wider than this many css px. */
+export const FIT_TILE_PX = 150;
+/** Zooming in on a node past this tile width (css px) opens its interior. */
+export const NODE_ENTER_TILE_PX = 160;
+
+export interface SceneListener {
+  /** Draw again: the hover, the pin or a drag box changed. */
+  invalidate(): void;
+  /** The camera moved (a wheel step, a drag, a pinch, a flight, a key): use the bitmap path. */
+  gesture(): void;
+  select(change: SelectionChange): void;
+  hover(target: SceneTarget | null): void;
+  openNode(node: number): void;
+}
+
+interface Drag {
+  sx: number;
+  sy: number;
+  view: View;
+  box: boolean;
+  moved: boolean;
+}
+
+interface Animation {
+  from: View;
+  to: View;
+  start: number;
+}
+
+export class SceneController {
+  view: View = { x: 0, y: 0, k: 1 };
+  hover: SceneTarget | null = null;
+  box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  width = 0;
+  height = 0;
+  private pin: SceneTarget | null = null;
+  private pinVersion = -1;
+  private minK = 1e-4;
+  private fitted = true;
+  private drag: Drag | null = null;
+  private pinch: { distance: number } | null = null;
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  private animation: Animation | null = null;
+  private last: { x: number; y: number } | null = null;
+
+  constructor(
+    public rig: SceneRig,
+    public index: FabricIndex,
+    public selection: NodeSelection | null,
+    private readonly listener: SceneListener,
+    private readonly reducedMotion: () => boolean,
+  ) {}
+
+  /** The pinned target, or null once the selection moved on. */
+  get pinned(): SceneTarget | null {
+    if (
+      this.pin !== null &&
+      this.selection !== null &&
+      this.selection.version !== this.pinVersion
+    ) {
+      this.pin = null;
+    }
+    return this.pin;
+  }
+
+  get tileWidth(): number {
+    return TILE_W * this.view.k;
+  }
+
+  setSize(width: number, height: number): void {
+    if (width <= 0 || height <= 0) return;
+    const first = this.width === 0;
+    const dx = (width - this.width) / 2;
+    const dy = (height - this.height) / 2;
+    this.width = width;
+    this.height = height;
+    this.minK = this.fitTarget().k * 0.5;
+    if (first || this.fitted) {
+      this.view = this.fitTarget();
+      this.fitted = true;
+    } else {
+      this.view = this.clamp({ ...this.view, x: this.view.x + dx, y: this.view.y + dy });
+    }
+    this.listener.invalidate();
+  }
+
+  private clamp(view: View): View {
+    const { layout, geo } = this.rig;
+    return clampCamera(
+      view,
+      { x: layout.nodes.x, y: layout.nodes.y, w: TILE_W, h: TILE_H, grid: geo.grids.tiles },
+      this.width,
+      this.height,
+      { minK: this.minK, maxK: CAMERA_MAX_K },
+    );
+  }
+
+  /** The whole map in view; a small cluster is not blown up past `FIT_TILE_PX` per tile. */
+  fitTarget(): View {
+    const b = this.rig.layout.bounds;
+    const w = Math.max(1, b.x1 - b.x0);
+    const h = Math.max(1, b.y1 - b.y0);
+    const v = fitView(
+      { w, h },
+      this.width,
+      this.height,
+      DEFAULT_MARGIN,
+      FIT_TILE_PX / TILE_W,
+      Math.max(TOOLS_INSET, DEFAULT_MARGIN),
+    );
+    return { k: v.k, x: v.x - b.x0 * v.k, y: v.y - b.y0 * v.k };
+  }
+
+  // Moving the view
+
+  private goTo(target: View, animate: boolean): void {
+    this.fitted = false;
+    const to = this.clamp(target);
+    if (!animate || this.reducedMotion()) {
+      this.animation = null;
+      this.view = to;
+      this.moved();
+      return;
+    }
+    this.animation = { from: { ...this.view }, to, start: -1 };
+    this.listener.gesture();
+    this.listener.invalidate();
+  }
+
+  /** The camera moved: the bitmap path draws it, and the hover follows. */
+  private moved(): void {
+    this.refreshHover();
+    this.listener.gesture();
+    this.listener.invalidate();
+  }
+
+  step(now: number): boolean {
+    const a = this.animation;
+    if (a === null) return false;
+    if (a.start < 0) a.start = now;
+    const t = (now - a.start) / ANIMATION_MS;
+    if (t >= 1) {
+      this.view = a.to;
+      this.animation = null;
+      this.moved();
+      return false;
+    }
+    this.view = lerpView(a.from, a.to, easeInOut(Math.max(0, t)), this.width, this.height);
+    this.listener.gesture();
+    return true;
+  }
+
+  fit(animate = true): void {
+    this.goTo(this.fitTarget(), animate);
+    this.fitted = true;
+  }
+
+  zoomBy(factor: number, px = this.width / 2, py = this.height / 2, animate = true): void {
+    const base = this.animation ? this.animation.to : this.view;
+    this.goTo(zoomAt(base, px, py, factor, { min: this.minK, max: CAMERA_MAX_K }), animate);
+  }
+
+  zoomToGroup(group: number, animate = true): void {
+    const r = groupRect(this.rig.scene, this.rig.layout, this.rig.geo, group);
+    if (r === null) return;
+    const max = 60 / TILE_W;
+    this.goTo(
+      fitRect(
+        { x: r.x0, y: r.y0, w: Math.max(1, r.x1 - r.x0), h: Math.max(1, r.y1 - r.y0) },
+        this.width,
+        this.height,
+        40,
+        max,
+      ),
+      animate,
+    );
+  }
+
+  private leafOfHost(host: number): number {
+    const n = this.rig.geo.nodeOfHost[host];
+    return n >= 0 ? this.rig.scene.nodes.leaf[n] : -1;
+  }
+
+  /** The leaf's block fills most of the view, or its tiles are big: the view is about this leaf. */
+  private leafInFocus(leaf: number): boolean {
+    if (this.tileWidth >= 56) return true;
+    const b = this.rig.geo.leafBlock[leaf];
+    return (b.y1 - b.y0) * this.view.k >= 0.55 * this.height;
+  }
+
+  // Looking
+
+  private pick(px: number, py: number): SceneTarget | null {
+    return hitScene(this.rig, this.view, px, py);
+  }
+
+  private setHover(target: SceneTarget | null): void {
+    if (sameSceneTarget(this.hover, target)) return;
+    this.hover = target;
+    this.listener.hover(target);
+    this.listener.invalidate();
+  }
+
+  private refreshHover(): void {
+    if (this.last && !this.drag) this.setHover(this.pick(this.last.x, this.last.y));
+  }
+
+  // Pointer input
+
+  pointerDown(p: PointerInput): void {
+    if (p.button !== 0) return;
+    this.pointers.set(p.id, { x: p.x, y: p.y });
+    this.animation = null;
+    if (this.pointers.size === 2) {
+      this.drag = null;
+      this.box = null;
+      this.pinch = { distance: this.pinchDistance() };
+      return;
+    }
+    this.drag = { sx: p.x, sy: p.y, view: { ...this.view }, box: p.shift, moved: false };
+  }
+
+  private pinchDistance(): number {
+    const [a, b] = [...this.pointers.values()];
+    return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  }
+
+  pointerMove(p: PointerInput): void {
+    this.last = { x: p.x, y: p.y };
+    if (this.pointers.has(p.id)) this.pointers.set(p.id, { x: p.x, y: p.y });
+    if (this.pinch && this.pointers.size === 2) {
+      const [a, b] = [...this.pointers.values()];
+      const distance = this.pinchDistance();
+      this.view = this.clamp(
+        zoomAt(this.view, (a.x + b.x) / 2, (a.y + b.y) / 2, distance / this.pinch.distance, {
+          min: this.minK,
+          max: CAMERA_MAX_K,
+        }),
+      );
+      this.pinch.distance = distance;
+      this.fitted = false;
+      this.listener.gesture();
+      this.listener.invalidate();
+      return;
+    }
+    const drag = this.drag;
+    if (drag === null) {
+      this.setHover(this.pick(p.x, p.y));
+      return;
+    }
+    if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) < CLICK_SLOP) return;
+    drag.moved = true;
+    if (drag.box) {
+      this.box = { x0: drag.sx, y0: drag.sy, x1: p.x, y1: p.y };
+      this.listener.invalidate();
+    } else {
+      this.fitted = false;
+      this.view = this.clamp({
+        ...drag.view,
+        x: drag.view.x + p.x - drag.sx,
+        y: drag.view.y + p.y - drag.sy,
+      });
+      this.listener.gesture();
+      this.listener.invalidate();
+    }
+  }
+
+  pointerUp(p: PointerInput): void {
+    this.pointers.delete(p.id);
+    if (this.pinch) {
+      if (this.pointers.size < 2) this.pinch = null;
+      this.drag = null;
+      return;
+    }
+    const drag = this.drag;
+    this.drag = null;
+    if (drag === null) return;
+    if (!drag.moved) this.click(p);
+    else if (drag.box && this.box) this.boxSelect(this.box, p);
+    this.box = null;
+    this.listener.invalidate();
+  }
+
+  pointerCancel(p: PointerInput): void {
+    this.pointers.delete(p.id);
+    this.pinch = null;
+    this.drag = null;
+    this.box = null;
+    this.listener.invalidate();
+  }
+
+  pointerLeave(): void {
+    this.last = null;
+    this.setHover(null);
+  }
+
+  wheel(p: PointerInput, deltaY: number, deltaMode: number): void {
+    const pixels = deltaMode === 1 ? deltaY * 16 : deltaY;
+    this.animation = null;
+    this.view = this.clamp(
+      zoomAt(this.view, p.x, p.y, Math.exp(-pixels * 0.0016), {
+        min: this.minK,
+        max: CAMERA_MAX_K,
+      }),
+    );
+    this.fitted = false;
+    this.last = { x: p.x, y: p.y };
+    this.moved();
+    // Keep zooming in on a node and the map goes one level deeper: into the node.
+    if (deltaY < 0 && this.tileWidth >= NODE_ENTER_TILE_PX && this.hover?.kind === "node") {
+      this.listener.openNode(this.hover.node);
+    }
+  }
+
+  doubleClick(p: PointerInput): void {
+    const target = this.pick(p.x, p.y);
+    if (target === null || target.kind === "pair") return;
+    if (target.kind === "node") {
+      // From a wide view a double click steps in to the node's leaf, as it does on a group; once the
+      // leaf is what the view is about, it opens the node.
+      const leaf = this.leafOfHost(target.node);
+      if (leaf >= 0 && !this.leafInFocus(leaf)) this.zoomToGroup(this.rig.scene.leaves[leaf].group);
+      else this.listener.openNode(target.node);
+    } else if (target.kind === "switch") return;
+    else this.zoomToGroup(target.group);
+  }
+
+  // Selecting
+
+  private emit(action: SelectionChange["action"], label: string): void {
+    if (this.selection === null) return;
+    this.listener.select({ action, selected: this.selection.count(), label });
+    this.listener.invalidate();
+  }
+
+  private clearSelection(): void {
+    const selection = this.selection;
+    if (selection === null || selection.count() === 0) return;
+    const before = selection.version;
+    applyRanges(selection, [], "replace", "clear");
+    if (selection.version !== before) this.emit("replace", "clear");
+  }
+
+  /** The node ranges a target stands for: one node, a group, or what a switch serves. */
+  rangesOf(target: SceneTarget): IndexRange[] {
+    if (target.kind === "node" || target.kind === "leaf" || target.kind === "group") {
+      return rangesOfHit(this.index, target);
+    }
+    const { scene } = this.rig;
+    const groups = new Set<number>();
+    const addSwitch = (s: number) => {
+      if (scene.switches.tier[s] === TIER_LEAF) {
+        const leaf = scene.leaves.find((l) => l.switchId === s);
+        if (leaf) groups.add(leaf.group);
+      } else if (scene.switches.island[s] >= 0) {
+        groups.add(scene.islands[scene.switches.island[s]].group);
+      }
+    };
+    if (target.kind === "pair") return [];
+    const s = target.sw;
+    if (scene.switches.island[s] >= 0) addSwitch(s);
+    else {
+      for (let j = scene.adj.dnStart[s]; j < scene.adj.dnStart[s + 1]; j++) {
+        addSwitch(scene.cables.a[scene.adj.dnList[j]]);
+      }
+      // A spine's island is whole under the core switch it reaches.
+    }
+    const out: IndexRange[] = [];
+    for (const g of groups) out.push(...this.index.groups[g].ranges);
+    return out;
+  }
+
+  private click(p: PointerInput): void {
+    const selection = this.selection;
+    if (selection === null) return;
+    const target = this.pick(p.x, p.y);
+    const mode = modeOf(p.shift, p.alt);
+    const before = selection.version;
+    if (target === null) {
+      this.pin = null;
+      if (mode !== "replace") return;
+      applyRanges(selection, [], "replace", "clear");
+      if (selection.version !== before) this.emit("replace", "clear");
+      return;
+    }
+    if (target.kind === "pair") {
+      this.pin = target;
+      this.pinVersion = selection.version;
+      this.listener.invalidate();
+      return;
+    }
+    const label =
+      target.kind === "node"
+        ? this.index.hosts[target.node]
+        : target.kind === "switch"
+          ? this.rig.scene.labelOf(target.sw)
+          : this.index.groups[target.group].id;
+    applyRanges(selection, this.rangesOf(target), mode, label);
+    if (selection.version !== before) this.emit(mode, label);
+    // A switch stays lit by its own path, not by the leaves it serves.
+    this.pin = target.kind === "switch" ? target : null;
+    this.pinVersion = selection.version;
+  }
+
+  private boxSelect(
+    box: { x0: number; y0: number; x1: number; y1: number },
+    p: PointerInput,
+  ): void {
+    const selection = this.selection;
+    if (selection === null) return;
+    const a = toWorld(this.view, box.x0, box.y0);
+    const b = toWorld(this.view, box.x1, box.y1);
+    const nodes = nodesInRect(this.rig, a.x, a.y, b.x, b.y);
+    const mode = p.alt ? "subtract" : "add";
+    const before = selection.version;
+    applyNodes(selection, nodes, mode, "box");
+    if (selection.version !== before) this.emit(mode, "box");
+  }
+
+  toggleGroup(group: number): void {
+    const selection = this.selection;
+    if (selection === null) return;
+    const g = this.index.groups[group];
+    const mode = selection.groupState(g.ranges) === "all" ? "subtract" : "add";
+    const before = selection.version;
+    applyRanges(selection, g.ranges, mode, g.id);
+    if (selection.version !== before) this.emit(mode, g.id);
+  }
+
+  // Keys
+
+  key(k: KeyInput): boolean {
+    const lower = k.key.toLowerCase();
+    if (k.ctrl && (lower === "z" || lower === "y")) {
+      const redo = lower === "y" || k.shift;
+      const selection = this.selection;
+      if (selection === null) return true;
+      const label = (redo ? selection.redoLabel() : selection.undoLabel()) ?? "";
+      if (redo ? selection.redo() : selection.undo()) this.emit(redo ? "redo" : "undo", label);
+      return true;
+    }
+    if (k.ctrl || k.alt) return false;
+    switch (k.key) {
+      case "+":
+      case "=":
+        this.zoomBy(ZOOM_STEP);
+        return true;
+      case "-":
+      case "_":
+        this.zoomBy(1 / ZOOM_STEP);
+        return true;
+      case "0":
+        this.fit();
+        return true;
+      case "Escape":
+        this.drag = null;
+        this.box = null;
+        this.pin = null;
+        this.setHover(null);
+        this.clearSelection();
+        this.listener.invalidate();
+        return true;
+      case "Enter":
+        return this.openFocused();
+      case "ArrowLeft":
+        return this.panBy(PAN_STEP, 0);
+      case "ArrowRight":
+        return this.panBy(-PAN_STEP, 0);
+      case "ArrowUp":
+        return this.panBy(0, PAN_STEP);
+      case "ArrowDown":
+        return this.panBy(0, -PAN_STEP);
+      default:
+        return false;
+    }
+  }
+
+  private panBy(dx: number, dy: number): boolean {
+    this.animation = null;
+    this.view = this.clamp({ ...this.view, x: this.view.x + dx, y: this.view.y + dy });
+    this.fitted = false;
+    this.moved();
+    return true;
+  }
+
+  private openFocused(): boolean {
+    const hovered = this.hover;
+    if (hovered !== null && hovered.kind === "node") {
+      this.listener.openNode(hovered.node);
+      return true;
+    }
+    if (this.selection !== null && this.selection.count() === 1) {
+      this.listener.openNode(this.selection.indices()[0]);
+      return true;
+    }
+    return false;
+  }
+}

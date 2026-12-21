@@ -1,0 +1,753 @@
+// The Canvas 2D renderer of the scene map: one world, every zoom. The level of detail follows the
+// width of one tile on screen and crossfades (`fabricSceneLod.ts`); batches are one path per style;
+// the grids cull what is off screen (a cable that crosses the view with both ends off it is drawn);
+// nothing is drawn smaller than about a css pixel. Colours come from the page's tokens
+// (`FabColors`). `drawScene` is the picture that does not follow the pointer (and so can be kept as
+// a bitmap); `drawTop` is the hover outline, the link label and the drag box.
+//
+// Seam for the later steps: `input.overlays` is a list of callbacks drawn after the map in css px
+// with the camera, the scene and the layout (jobs, traffic and the forecast hang there).
+
+import type { FabColors } from "@/lib/fabricDrawColors";
+import { glyphPath } from "@/lib/fabricDrawNodes";
+import { BUCKET_COUNT, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
+import type { View } from "@/lib/fabricMapView";
+import type { SceneGeo } from "@/lib/fabricSceneGeo";
+import { queryCablesCrossing } from "@/lib/fabricSceneGrid";
+import type { SceneLit } from "@/lib/fabricSceneFocus";
+import { drawLabels } from "@/lib/fabricSceneLabels";
+import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
+import {
+  lodWeights,
+  pairStroke,
+  ribbonStroke,
+  levelOf,
+  type Level,
+  type LodWeights,
+} from "@/lib/fabricSceneLod";
+import { CABLE_LEAF_SPINE, type Scene } from "@/lib/fabricSceneModel";
+import type { NodeSelection } from "@/lib/selection";
+
+/** The lit path is dimmed to this alpha behind the lit parts. */
+export const DIM_ALPHA = 0.2;
+
+export interface OverlayFrame {
+  scene: Scene;
+  layout: SceneLayout;
+  view: View;
+  width: number;
+  height: number;
+  dpr: number;
+  colors: FabColors;
+}
+
+/** A later step's drawing, called in css px after the map. */
+export type SceneOverlay = (ctx: CanvasRenderingContext2D, frame: OverlayFrame) => void;
+
+export interface SceneDrawInput {
+  scene: Scene;
+  layout: SceneLayout;
+  geo: SceneGeo;
+  colors: FabColors;
+  /** The states as drawn (nodes the facets hide already turned into "no state"). */
+  states: AppliedStates | null;
+  selection: NodeSelection | null;
+  /** The lit path and its colour; the rest of the map is dimmed. */
+  lit: SceneLit | null;
+  litColor: string;
+  overlays?: SceneOverlay[];
+}
+
+export interface DrawStats {
+  level: Level;
+  tileWidth: number;
+  tiles: number;
+  cables: number;
+  switches: number;
+}
+
+/** What the selection looks like on each leaf and island: 0 none, 1 some, 2 all. */
+const selMemo = new WeakMap<
+  SceneGeo,
+  { selection: NodeSelection; version: number; leaf: Uint8Array; island: Uint8Array }
+>();
+
+export function selectionStates(
+  scene: Scene,
+  geo: SceneGeo,
+  selection: NodeSelection | null,
+): { leaf: Uint8Array; island: Uint8Array } | null {
+  if (selection === null || selection.count() === 0) return null;
+  const memo = selMemo.get(geo);
+  if (memo && memo.selection === selection && memo.version === selection.version) return memo;
+  const code = (s: string) => (s === "all" ? 2 : s === "partial" ? 1 : 0);
+  const leaf = new Uint8Array(scene.leaves.length);
+  const island = new Uint8Array(scene.islands.length);
+  const groups = scene.index.groups;
+  for (const l of scene.leaves) leaf[l.index] = code(selection.groupState(groups[l.group].ranges));
+  for (const i of scene.islands)
+    island[i.index] = code(selection.groupState(groups[i.group].ranges));
+  const made = { selection, version: selection.version, leaf, island };
+  selMemo.set(geo, made);
+  return made;
+}
+
+/** The state bucket most of a leaf's nodes are in. */
+export function dominantBucket(scene: Scene, states: AppliedStates | null, leaf: number): number {
+  if (states === null) return UNKNOWN_BUCKET;
+  const base = scene.leaves[leaf].group * BUCKET_COUNT;
+  let best: number = UNKNOWN_BUCKET;
+  let bestN = -1;
+  for (let b = 0; b < BUCKET_COUNT; b++) {
+    const n = states.counts[base + b];
+    if (n > bestN) {
+      bestN = n;
+      best = b;
+    }
+  }
+  return best;
+}
+
+const cableIds: number[] = [];
+const tileIds: number[] = [];
+const switchIds: number[] = [];
+let sorted = new Int32Array(0);
+const bucketStart = new Int32Array(BUCKET_COUNT + 1);
+
+interface Frame {
+  ctx: CanvasRenderingContext2D;
+  input: SceneDrawInput;
+  view: View;
+  width: number;
+  height: number;
+  dpr: number;
+  k: number;
+  hair: number;
+  tw: number;
+  wt: LodWeights;
+  dim: number;
+  /** The padded view in world units. */
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  stats: DrawStats;
+}
+
+const meets = (f: Frame, x0: number, y0: number, x1: number, y1: number) =>
+  x1 >= f.x0 && x0 <= f.x1 && y1 >= f.y0 && y0 <= f.y1;
+
+function worldTransform(f: Frame): void {
+  const { ctx, view, dpr } = f;
+  ctx.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
+}
+
+function screenTransform(f: Frame): void {
+  f.ctx.setTransform(f.dpr, 0, 0, f.dpr, 0, 0);
+}
+
+function curve(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
+  const ym = (y1 + y2) / 2;
+  ctx.moveTo(x1, y1);
+  ctx.bezierCurveTo(x1, ym, x2, ym, x2, y2);
+}
+
+/** Draw the map for `view` into a context whose unit is the css px (the device pixel ratio is `dpr`). */
+export function drawScene(
+  ctx: CanvasRenderingContext2D,
+  input: SceneDrawInput,
+  view: View,
+  width: number,
+  height: number,
+  dpr: number,
+  stats?: DrawStats,
+): DrawStats {
+  const k = view.k;
+  const tw = TILE_W * k;
+  const pad = 8 / k;
+  const f: Frame = {
+    ctx,
+    input,
+    view,
+    width,
+    height,
+    dpr,
+    k,
+    hair: 1 / k,
+    tw,
+    wt: lodWeights(tw),
+    dim: input.lit !== null ? DIM_ALPHA : 1,
+    x0: -view.x / k - pad,
+    y0: -view.y / k - pad,
+    x1: (width - view.x) / k + pad,
+    y1: (height - view.y) / k + pad,
+    stats: stats ?? { level: levelOf(tw), tileWidth: tw, tiles: 0, cables: 0, switches: 0 },
+  };
+  f.stats.level = levelOf(tw);
+  f.stats.tileWidth = tw;
+  f.stats.tiles = f.stats.cables = f.stats.switches = 0;
+
+  screenTransform(f);
+  ctx.fillStyle = input.colors.bg;
+  ctx.fillRect(0, 0, width, height);
+  worldTransform(f);
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "round";
+
+  // Ribbons go first: an island frame is opaque, so a ribbon to a lower row passes behind the
+  // frames above it instead of cutting through their blocks.
+  collectCables(f);
+  drawRibbons(f);
+  drawPairs(f, "behind");
+  drawCables(f, "behind");
+  drawFrames(f);
+  drawBlocks(f);
+  drawPairs(f, "lower");
+  drawCables(f, "lower");
+  drawPairs(f, "own");
+  drawCables(f, "own");
+  drawNodeWires(f);
+  drawSwitches(f);
+  const nTiles = collectTiles(f);
+  drawTiles(f, nTiles);
+  drawSelection(f, nTiles);
+  drawGlyphs(f, nTiles);
+  if (input.lit !== null) drawLit(f, nTiles);
+
+  screenTransform(f);
+  ctx.globalAlpha = 1;
+  drawLabels(ctx, input, view, width, height, f.wt, tileIds, nTiles);
+  if (input.overlays) {
+    const frame: OverlayFrame = {
+      scene: input.scene,
+      layout: input.layout,
+      view,
+      width,
+      height,
+      dpr,
+      colors: input.colors,
+    };
+    for (const overlay of input.overlays) overlay(ctx, frame);
+  }
+  ctx.globalAlpha = 1;
+  return f.stats;
+}
+
+function drawFrames(f: Frame): void {
+  const { ctx, input, hair } = f;
+  const { layout, colors } = input;
+  ctx.globalAlpha = f.dim === 1 ? 1 : 0.6;
+  ctx.lineWidth = hair;
+  ctx.fillStyle = colors.frame;
+  ctx.strokeStyle = colors.frameBorder;
+  const rect = (x: number, y: number, w: number, h: number) => {
+    if (!meets(f, x, y, x + w, y + h) || w * f.k < 1.5) return false;
+    ctx.rect(x, y, w, h);
+    return true;
+  };
+  ctx.beginPath();
+  for (const fr of layout.frames) rect(fr.x, fr.y, fr.w, fr.h);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  for (const b of layout.coreBoxes) rect(b.x, b.y, b.w, b.h);
+  ctx.fill();
+  ctx.stroke();
+}
+
+/** The block of a leaf's tiles: strong far out, a faint backing while the tiles are small. */
+function drawBlocks(f: Frame): void {
+  const { ctx, input } = f;
+  const { scene, geo, colors, states } = input;
+  const alpha = f.wt.block * f.dim;
+  if (alpha < 0.01) return;
+  const byBucket: number[][] = Array.from({ length: BUCKET_COUNT }, () => []);
+  for (const leaf of scene.leaves) {
+    const b = geo.leafBlock[leaf.index];
+    if (!meets(f, b.x0, b.y0, b.x1, b.y1)) continue;
+    byBucket[dominantBucket(scene, states, leaf.index)].push(leaf.index);
+  }
+  ctx.globalAlpha = alpha;
+  // A block a few px wide is snapped to whole device pixels, so its edges stay crisp (and keep
+  // the pure state colour) instead of shimmering as a blend with the frame behind it.
+  const { k, dpr, view } = f;
+  const px = 1 / (k * dpr);
+  const snapX = (x: number) => (Math.round((x * k + view.x) * dpr) / dpr - view.x) / k;
+  const snapY = (y: number) => (Math.round((y * k + view.y) * dpr) / dpr - view.y) / k;
+  for (let b = 0; b < BUCKET_COUNT; b++) {
+    const list = byBucket[b];
+    if (list.length === 0) continue;
+    ctx.fillStyle = colors.states[b];
+    ctx.beginPath();
+    for (const l of list) {
+      const r = geo.leafBlock[l];
+      const x0 = snapX(r.x0);
+      const y0 = snapY(r.y0);
+      ctx.rect(x0, y0, Math.max(snapX(r.x1) - x0, px), Math.max(snapY(r.y1) - y0, px));
+    }
+    ctx.fill();
+  }
+}
+
+/** Level A: one ribbon per island and core group, as wide as its link count. */
+function drawRibbons(f: Frame): void {
+  const { ctx, input, hair } = f;
+  if (f.wt.A < 0.01 || input.layout.ribbons.length === 0) return;
+  ctx.globalAlpha = f.wt.A * f.dim * 0.85;
+  ctx.strokeStyle = input.colors.global;
+  const byWidth = new Map<number, number[]>();
+  input.layout.ribbons.forEach((r, q) => {
+    if (
+      !meets(
+        f,
+        Math.min(r.x1, r.x2),
+        Math.min(r.y1, r.y2),
+        Math.max(r.x1, r.x2),
+        Math.max(r.y1, r.y2),
+      )
+    )
+      return;
+    const w = ribbonStroke(r.count);
+    const list = byWidth.get(w);
+    if (list) list.push(q);
+    else byWidth.set(w, [q]);
+  });
+  for (const [w, list] of byWidth) {
+    ctx.lineWidth = w * hair;
+    ctx.beginPath();
+    for (const q of list) {
+      const r = input.layout.ribbons[q];
+      curve(ctx, r.x1, r.y1, r.x2, r.y2);
+    }
+    ctx.stroke();
+  }
+}
+
+/**
+ * Which cables a pass draws. An island's own cables (leaf to spine) go over its frame. The cables
+ * that leave it for the core go twice: first behind every frame, so one that passes another island
+ * is hidden there instead of cutting through its blocks, then clipped to its own island's frame, so
+ * the part between a spine and the frame's edge is still seen.
+ */
+type LinkPass = "lower" | "behind" | "own";
+
+const pairIds: number[] = [];
+
+/** Draw `ids` once, or once per island with the clip set to that island's frame. */
+function strokeIn(
+  f: Frame,
+  pass: LinkPass,
+  ids: number[],
+  islandOf: Int32Array,
+  draw: (list: number[]) => void,
+): void {
+  if (pass !== "own") {
+    draw(ids);
+    return;
+  }
+  const byIsland = new Map<number, number[]>();
+  for (const i of ids) {
+    const isl = islandOf[i];
+    if (isl < 0) continue;
+    const list = byIsland.get(isl);
+    if (list) list.push(i);
+    else byIsland.set(isl, [i]);
+  }
+  for (const [isl, list] of byIsland) {
+    const r = f.input.geo.islandRect[isl];
+    f.ctx.save();
+    f.ctx.beginPath();
+    f.ctx.rect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+    f.ctx.clip();
+    draw(list);
+    f.ctx.restore();
+  }
+}
+
+/** Level B: one curve per pair of switches, its stroke by the number of cables. */
+function drawPairs(f: Frame, pass: LinkPass): void {
+  const { ctx, input, hair } = f;
+  if (f.wt.B < 0.01) return;
+  const { scene, geo, colors } = input;
+  const p = geo.pair;
+  const lower = pass === "lower";
+  pairIds.length = 0;
+  for (let i = 0; i < scene.pairs.n; i++) {
+    if ((scene.pairs.kind[i] === CABLE_LEAF_SPINE) !== lower) continue;
+    const xa = Math.min(p.x1[i], p.x2[i]);
+    const xb = Math.max(p.x1[i], p.x2[i]);
+    if (!meets(f, xa, p.y2[i], xb, p.y1[i])) continue;
+    if ((xb - xa) * f.k < 0.5 && (p.y1[i] - p.y2[i]) * f.k < 1) continue;
+    pairIds.push(i);
+  }
+  ctx.strokeStyle = lower ? colors.uplink : colors.global;
+  ctx.globalAlpha = f.wt.B * f.dim * (lower ? 0.55 : 0.4);
+  strokeIn(f, pass, pairIds, scene.pairs.island, (list) => {
+    const byCount = new Map<number, number[]>();
+    for (const i of list) {
+      const group = byCount.get(scene.pairs.count[i]);
+      if (group) group.push(i);
+      else byCount.set(scene.pairs.count[i], [i]);
+    }
+    for (const [count, group] of byCount) {
+      ctx.lineWidth = pairStroke(count) * hair;
+      ctx.beginPath();
+      for (const i of group) curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i]);
+      ctx.stroke();
+    }
+  });
+}
+
+/** The cables that cross the view, once per frame, for the passes that draw them and the lit pass. */
+function collectCables(f: Frame): void {
+  cableIds.length = 0;
+  if (f.wt.C < 0.01) return;
+  const { layout, geo } = f.input;
+  queryCablesCrossing(geo.grids.cables, layout, f.x0, f.y0, f.x1, f.y1, cableIds);
+  f.stats.cables = cableIds.length;
+}
+
+/** Level C and up: every cable on its port slots. */
+function drawCables(f: Frame, pass: LinkPass): void {
+  const { ctx, input, hair } = f;
+  if (f.wt.C < 0.01) return;
+  const { scene, layout, colors } = input;
+  const c = layout.cables;
+  const lower = pass === "lower";
+  const wanted: number[] = [];
+  for (const i of cableIds)
+    if ((scene.cables.kind[i] === CABLE_LEAF_SPINE) === lower) wanted.push(i);
+  ctx.lineWidth = (f.tw > 110 ? 1.5 : 1) * hair;
+  ctx.strokeStyle = lower ? colors.uplink : colors.global;
+  ctx.globalAlpha = f.wt.C * f.dim * 0.7;
+  strokeIn(f, pass, wanted, scene.cables.island, (list) => {
+    ctx.beginPath();
+    for (const i of list) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i]);
+    ctx.stroke();
+  });
+}
+
+/** Node cables: the S-curve off the leaf bar, the lane down a column and the stub into a tile. */
+function drawNodeWires(f: Frame): void {
+  const { ctx, input, hair } = f;
+  const { scene, layout, geo, colors } = input;
+  if (f.wt.lane < 0.01) return;
+  const lanes = geo.lanes;
+  ctx.globalAlpha = f.wt.lane * f.dim;
+  ctx.strokeStyle = colors.cable;
+  ctx.lineWidth = 1.2 * hair;
+  ctx.beginPath();
+  for (let q = 0; q < lanes.n; q++) {
+    if (lanes.x[q] < f.x0 || lanes.x[q] > f.x1 || lanes.y2[q] < f.y0 || lanes.y1[q] > f.y1)
+      continue;
+    ctx.moveTo(lanes.x[q], lanes.y1[q] + 4);
+    ctx.lineTo(lanes.x[q], lanes.y2[q]);
+  }
+  ctx.stroke();
+  if (f.wt.stub < 0.01) return;
+  const w = layout.nodeWires;
+  ctx.globalAlpha = f.wt.stub * f.dim;
+  ctx.lineWidth = 1.1 * hair;
+  ctx.beginPath();
+  // S-curves of every leaf whose bar is in view (its tiles may be far below the view).
+  switchIds.length = 0;
+  input.geo.grids.switches.query(f.x0, f.y0, f.x1, f.y1, switchIds);
+  for (const s of switchIds) {
+    if (scene.switches.tier[s] !== 0) continue;
+    const leaf = scene.leaves.find((l) => l.switchId === s);
+    if (!leaf) continue;
+    for (let k = geo.leafCable[leaf.index]; k < geo.leafCable[leaf.index + 1]; k++) {
+      ctx.moveTo(w.sx[k], w.sy[k]);
+      ctx.bezierCurveTo(w.sx[k], w.sy[k] + 7, w.gx[k], w.sy[k] + 1, w.gx[k], w.sy[k] + 8);
+    }
+  }
+  // The stub into each visible tile.
+  tileIds.length = 0;
+  geo.grids.tiles.query(f.x0, f.y0, f.x1, f.y1, tileIds);
+  for (const n of tileIds) {
+    const k = geo.nodeCableOf[n];
+    if (k < 0) continue;
+    ctx.moveTo(w.gx[k], w.ty[k]);
+    ctx.lineTo(w.tx[k], w.ty[k]);
+  }
+  ctx.stroke();
+}
+
+/** Switch glyphs by tier; a bar is at least 2 css px high, so it shows at machine zoom. */
+function drawSwitches(f: Frame): void {
+  const { ctx, input } = f;
+  const { scene, layout, geo, colors } = input;
+  switchIds.length = 0;
+  geo.grids.switches.query(f.x0, f.y0, f.x1, f.y1, switchIds);
+  f.stats.switches = switchIds.length;
+  const { sw } = layout;
+  const minH = 2 / f.k;
+  const minW = 1.5 / f.k;
+  ctx.globalAlpha = f.dim;
+  const fills = [colors.barLeaf, colors.barCell, colors.barTop];
+  for (let tier = 0; tier < 3; tier++) {
+    ctx.fillStyle = fills[tier];
+    ctx.beginPath();
+    for (const s of switchIds) {
+      if (scene.switches.tier[s] !== tier) continue;
+      const h = Math.max(sw.h[s], minH);
+      ctx.rect(sw.x[s], sw.y[s] + (sw.h[s] - h) / 2, Math.max(sw.w[s], minW), h);
+    }
+    ctx.fill();
+  }
+  // Ports, where a bar is wide enough to show its slots.
+  if (f.wt.C > 0.01) {
+    ctx.globalAlpha = f.wt.C * f.dim;
+    ctx.fillStyle = colors.port;
+    ctx.beginPath();
+    for (const s of switchIds) {
+      if (sw.w[s] * f.k < 36) continue;
+      const up = scene.switches.up[s];
+      const dn = scene.switches.dn[s];
+      const pw = Math.min(0.45, (sw.w[s] / Math.max(up, dn, 1)) * 0.5);
+      for (let j = 0; j < up; j++)
+        ctx.rect(sw.x[s] + (sw.w[s] * (j + 0.5)) / up - pw / 2, sw.y[s] - 0.9, pw, 0.9);
+      for (let j = 0; j < dn; j++)
+        ctx.rect(sw.x[s] + (sw.w[s] * (j + 0.5)) / dn - pw / 2, sw.y[s] + sw.h[s], pw, 0.9);
+    }
+    ctx.fill();
+  }
+}
+
+function collectTiles(f: Frame): number {
+  tileIds.length = 0;
+  if (f.wt.tile < 0.01) return 0;
+  f.input.geo.grids.tiles.query(f.x0, f.y0, f.x1, f.y1, tileIds);
+  f.stats.tiles = tileIds.length;
+  return tileIds.length;
+}
+
+function codeOf(input: SceneDrawInput, n: number): number {
+  const states = input.states;
+  return states === null ? UNKNOWN_BUCKET : states.codes[input.scene.nodes.host[n]];
+}
+
+/** The visible tiles ordered by state (a counting sort), so each state is one path. */
+function sortByState(input: SceneDrawInput, count: number): Int32Array {
+  if (sorted.length < count) sorted = new Int32Array(count * 2);
+  bucketStart.fill(0);
+  for (let i = 0; i < count; i++) bucketStart[codeOf(input, tileIds[i]) + 1] += 1;
+  for (let b = 0; b < BUCKET_COUNT; b++) bucketStart[b + 1] += bucketStart[b];
+  const next = bucketStart.slice(0, BUCKET_COUNT);
+  for (let i = 0; i < count; i++) sorted[next[codeOf(input, tileIds[i])]++] = tileIds[i];
+  return sorted;
+}
+
+function drawTiles(f: Frame, count: number): void {
+  if (count === 0) return;
+  const { ctx, input, hair } = f;
+  const { layout, colors } = input;
+  const order = sortByState(input, count);
+  const starts = bucketStart.slice();
+  const minSide = hair;
+  ctx.globalAlpha = f.wt.tile * f.dim;
+  for (let b = 0; b < BUCKET_COUNT; b++) {
+    if (starts[b] === starts[b + 1]) continue;
+    ctx.fillStyle = colors.states[b];
+    ctx.beginPath();
+    for (let at = starts[b]; at < starts[b + 1]; at++) {
+      const n = order[at];
+      ctx.rect(
+        layout.nodes.x[n],
+        layout.nodes.y[n],
+        Math.max(TILE_W, minSide),
+        Math.max(TILE_H, minSide),
+      );
+    }
+    ctx.fill();
+  }
+  if (f.wt.tileEdge > 0.01) {
+    ctx.globalAlpha = f.wt.tileEdge * f.dim;
+    ctx.strokeStyle = colors.bg;
+    ctx.lineWidth = hair;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++)
+      ctx.rect(layout.nodes.x[order[i]], layout.nodes.y[order[i]], TILE_W, TILE_H);
+    ctx.stroke();
+  }
+}
+
+/** Selected tiles get a ring; far out, a selected leaf or island is outlined instead. */
+function drawSelection(f: Frame, count: number): void {
+  const { ctx, input, hair } = f;
+  const st = selectionStates(input.scene, input.geo, input.selection);
+  if (st === null) return;
+  const { scene, geo, layout, colors, selection } = input;
+  ctx.strokeStyle = colors.select;
+  ctx.globalAlpha = 1;
+  if (f.wt.tile > 0.3 && selection !== null) {
+    ctx.lineWidth = Math.max(1.5, f.tw * 0.06) * hair;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const n = tileIds[i];
+      if (!selection.has(scene.nodes.host[n])) continue;
+      ctx.rect(
+        layout.nodes.x[n] - hair,
+        layout.nodes.y[n] - hair,
+        TILE_W + 2 * hair,
+        TILE_H + 2 * hair,
+      );
+    }
+    ctx.stroke();
+  }
+  // Leaf blocks and island frames, solid when whole, dashed when partly selected.
+  for (const whole of [true, false]) {
+    ctx.setLineDash(whole ? [] : [4 * hair, 3 * hair]);
+    ctx.lineWidth = 1.5 * hair;
+    ctx.beginPath();
+    if (f.wt.tile < 0.7) {
+      for (const leaf of scene.leaves) {
+        if ((st.leaf[leaf.index] === 2) !== whole || st.leaf[leaf.index] === 0) continue;
+        const b = geo.leafBlock[leaf.index];
+        if (!meets(f, b.x0, b.y0, b.x1, b.y1)) continue;
+        ctx.rect(
+          b.x0 - 1.5 * hair,
+          b.y0 - 1.5 * hair,
+          b.x1 - b.x0 + 3 * hair,
+          b.y1 - b.y0 + 3 * hair,
+        );
+      }
+    }
+    for (const fr of layout.frames) {
+      if ((st.island[fr.island] === 2) !== whole || st.island[fr.island] === 0) continue;
+      if (meets(f, fr.x, fr.y, fr.x + fr.w, fr.y + fr.h)) ctx.rect(fr.x, fr.y, fr.w, fr.h);
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+/** The state glyph inside a tile that is wide enough to show it (level D). */
+function drawGlyphs(f: Frame, count: number): void {
+  if (f.wt.D < 0.02 || count === 0 || count > 4000) return;
+  const { ctx, input } = f;
+  const { layout, colors } = input;
+  const r = Math.min(8, Math.max(1.6, f.tw * 0.13)) / f.k;
+  ctx.globalAlpha = f.wt.D * f.dim;
+  ctx.lineWidth = Math.max(1, f.tw * 0.05) * f.hair;
+  ctx.lineCap = "round";
+  for (let b = 0; b < BUCKET_COUNT; b++) {
+    for (const solid of [false, true]) {
+      ctx.beginPath();
+      let any = false;
+      for (let i = 0; i < count; i++) {
+        const n = tileIds[i];
+        if (codeOf(input, n) !== b) continue;
+        glyphPath(ctx, b, layout.nodes.x[n] + TILE_W / 2, layout.nodes.y[n] + TILE_H / 2, r, solid);
+        any = true;
+      }
+      if (!any) continue;
+      const ink = b === UNKNOWN_BUCKET ? colors.text3 : colors.ink;
+      if (solid) {
+        ctx.fillStyle = ink;
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = ink;
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.lineCap = "butt";
+}
+
+/** The lit path, bright over the dimmed picture. */
+function drawLit(f: Frame, count: number): void {
+  const lit = f.input.lit as SceneLit;
+  const { ctx, input, hair } = f;
+  const { scene, layout, geo, colors } = input;
+  const color = input.litColor;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.8 * hair;
+  if (f.wt.A > 0.01) {
+    ctx.globalAlpha = f.wt.A;
+    ctx.beginPath();
+    layout.ribbons.forEach((r) => {
+      const at = geo.ribbonAt[r.island * Math.max(1, scene.coreGroups) + r.group];
+      if (at >= 0 && lit.ribbon[at]) curve(ctx, r.x1, r.y1, r.x2, r.y2);
+    });
+    ctx.lineWidth = 2.6 * hair;
+    ctx.stroke();
+    ctx.lineWidth = 1.8 * hair;
+  }
+  if (f.wt.B > 0.01) {
+    ctx.globalAlpha = f.wt.B;
+    ctx.beginPath();
+    const p = geo.pair;
+    for (let i = 0; i < scene.pairs.n; i++) {
+      if (!lit.pair[i]) continue;
+      if (!meets(f, Math.min(p.x1[i], p.x2[i]), p.y2[i], Math.max(p.x1[i], p.x2[i]), p.y1[i]))
+        continue;
+      curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i]);
+    }
+    ctx.stroke();
+  }
+  if (f.wt.C > 0.01) {
+    ctx.globalAlpha = f.wt.C;
+    ctx.beginPath();
+    const c = layout.cables;
+    for (const i of cableIds) if (lit.cable[i]) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i]);
+    ctx.stroke();
+  }
+  if (f.wt.lane > 0.01) {
+    ctx.globalAlpha = f.wt.lane;
+    ctx.beginPath();
+    for (let q = 0; q < geo.lanes.n; q++) {
+      if (!lit.lane[q]) continue;
+      if (geo.lanes.x[q] < f.x0 || geo.lanes.x[q] > f.x1) continue;
+      ctx.moveTo(geo.lanes.x[q], geo.lanes.y1[q] + 4);
+      ctx.lineTo(geo.lanes.x[q], geo.lanes.y2[q]);
+    }
+    ctx.stroke();
+  }
+  // Switches on the path.
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  const minH = 2 / f.k;
+  const minW = 1.5 / f.k;
+  switchIds.length = 0;
+  geo.grids.switches.query(f.x0, f.y0, f.x1, f.y1, switchIds);
+  for (const s of switchIds) {
+    if (!lit.sw[s]) continue;
+    const h = Math.max(layout.sw.h[s], minH);
+    ctx.rect(
+      layout.sw.x[s],
+      layout.sw.y[s] + (layout.sw.h[s] - h) / 2,
+      Math.max(layout.sw.w[s], minW),
+      h,
+    );
+  }
+  ctx.fill();
+  // Tiles (or, far out, the blocks of the lit leaves).
+  if (f.wt.tile > 0.3 && count > 0) {
+    ctx.globalAlpha = f.wt.tile;
+    ctx.lineWidth = 1.5 * hair;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const n = tileIds[i];
+      if (lit.node[n]) ctx.rect(layout.nodes.x[n], layout.nodes.y[n], TILE_W, TILE_H);
+    }
+    ctx.stroke();
+  } else {
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    for (const leaf of scene.leaves) {
+      if (!lit.leaf[leaf.index]) continue;
+      const b = geo.leafBlock[leaf.index];
+      if (!meets(f, b.x0, b.y0, b.x1, b.y1)) continue;
+      ctx.rect(b.x0, b.y0, Math.max(b.x1 - b.x0, hair), Math.max(b.y1 - b.y0, hair));
+    }
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1.5 * hair;
+  ctx.beginPath();
+  for (const fr of layout.frames) if (lit.island[fr.island]) ctx.rect(fr.x, fr.y, fr.w, fr.h);
+  ctx.stroke();
+  void colors;
+}

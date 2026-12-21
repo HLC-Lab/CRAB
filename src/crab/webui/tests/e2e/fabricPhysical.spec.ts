@@ -113,6 +113,7 @@ test("zooming from the machine into an island, a leaf and a node, then Esc back 
   await zoomToGroup(page, /^leaf 4\.1 /);
   await expect(title(page)).toHaveText(/GPU island 4\s*\/\s*leaf 4\.1(\s*←)?\s*$/);
   // Inside the leaf: hover a node and press Enter, which opens the hovered node and moves nothing.
+  // The leaf is centred and its neighbours stay in view, so the probe stays on the middle of the map.
   const leafTitle = ((await title(page).textContent()) ?? "").replace(/\s+/g, "");
   const box = (await page.locator("canvas.fm-canvas").boundingBox())!;
   await page.locator("canvas.fm-canvas").focus();
@@ -120,7 +121,7 @@ test("zooming from the machine into an island, a leaf and a node, then Esc back 
   for (let row = 0; row < 7 && !inside; row++) {
     for (let col = 0; col < 7 && !inside; col++) {
       await page.mouse.move(
-        box.x + box.width * (0.25 + col * 0.08),
+        box.x + box.width * (0.47 + col * 0.01),
         box.y + box.height * (0.3 + row * 0.07),
       );
       await page.waitForTimeout(60);

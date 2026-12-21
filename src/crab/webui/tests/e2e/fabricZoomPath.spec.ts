@@ -58,18 +58,15 @@ async function zoomToCell(page: Page, label: string): Promise<void> {
   await page.waitForTimeout(500);
 }
 
-/** Double click around a fraction of the canvas until the title names a leaf. */
+/**
+ * Double click along the middle of the canvas until the title names a leaf. The leaves of a cell
+ * stand side by side with gaps between their columns, so the probe sweeps across the width.
+ */
 async function zoomToLeaf(page: Page): Promise<void> {
   const box = (await page.locator("canvas.fm-canvas").boundingBox())!;
-  for (const [fx, fy] of [
-    [0.5, 0.5],
-    [0.45, 0.5],
-    [0.55, 0.5],
-    [0.5, 0.4],
-    [0.5, 0.6],
-    [0.4, 0.45],
-  ]) {
-    await page.mouse.dblclick(box.x + box.width * fx, box.y + box.height * fy);
+  const fxs = [0.5, 0.475, 0.525, 0.45, 0.55, 0.425, 0.575, 0.4, 0.6, 0.375, 0.625, 0.35, 0.65];
+  for (const fx of fxs) {
+    await page.mouse.dblclick(box.x + box.width * fx, box.y + box.height * 0.5);
     await page.waitForTimeout(500);
     if (/leaf \d+\.\d+/.test((await title(page).textContent()) ?? "")) return;
   }

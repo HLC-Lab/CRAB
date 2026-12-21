@@ -46,7 +46,7 @@ export function stateName(code: number): string {
   return code === UNKNOWN_BUCKET ? "unknown" : STATE_ORDER[code];
 }
 
-function leavesUnder(index: FabricIndex, group: number): number {
+export function leavesUnder(index: FabricIndex, group: number): number {
   const g = index.groups[group];
   if (g.level === 0) return 1;
   let total = 0;
@@ -54,7 +54,11 @@ function leavesUnder(index: FabricIndex, group: number): number {
   return total;
 }
 
-function hostsOf(index: FabricIndex, ranges: ReadonlyArray<IndexRange>, count: number): string {
+export function hostsOf(
+  index: FabricIndex,
+  ranges: ReadonlyArray<IndexRange>,
+  count: number,
+): string {
   if (count === 0 || count > HOSTLIST_LIMIT) return "";
   const names: string[] = [];
   for (const [start, end] of ranges)
@@ -62,7 +66,11 @@ function hostsOf(index: FabricIndex, ranges: ReadonlyArray<IndexRange>, count: n
   return compressHostlist(names);
 }
 
-function countRows(index: FabricIndex, states: AppliedStates | null, group: number): CardRow[] {
+export function countRows(
+  index: FabricIndex,
+  states: AppliedStates | null,
+  group: number,
+): CardRow[] {
   if (states === null) return [{ label: "state", value: "not loaded" }];
   const rows: CardRow[] = [];
   for (let b = 0; b < BUCKET_COUNT; b++) {
@@ -91,7 +99,7 @@ const KIND_LABEL: Record<LayoutCable["kind"], string> = {
   torus: "torus link",
 };
 
-function describeNode(
+export function describeNode(
   index: FabricIndex,
   states: AppliedStates | null,
   selection: NodeSelection | null,
@@ -129,7 +137,7 @@ function describeNode(
   };
 }
 
-function selectedRow(
+export function selectedRow(
   selection: NodeSelection | null,
   ranges: ReadonlyArray<IndexRange>,
   count: number,

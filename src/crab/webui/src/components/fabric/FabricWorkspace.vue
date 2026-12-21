@@ -39,6 +39,7 @@ import FabricFacets from "@/components/fabric/FabricFacets.vue";
 import FabricGroupList from "@/components/fabric/FabricGroupList.vue";
 import FabricHostlistBox from "@/components/fabric/FabricHostlistBox.vue";
 import FabricMap from "@/components/fabric/FabricMap.vue";
+import FabricSceneMap from "@/components/fabric/FabricSceneMap.vue";
 import FabricResultBar from "@/components/fabric/FabricResultBar.vue";
 import FabricTopBar from "@/components/fabric/FabricTopBar.vue";
 import ForecastBox from "@/components/fabric/ForecastBox.vue";
@@ -66,6 +67,7 @@ import {
 import type { CableLoad, Overlay } from "@/lib/fabricDraw";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
+import { buildSceneBundle, useSceneMap } from "@/lib/fabricSceneUse";
 import { levelCrumbs } from "@/lib/fabricNodeLevel";
 import {
   FLY_MS,
@@ -144,7 +146,7 @@ const panelOpen = ref(isWide());
 const facets = ref<Facets>(NO_FACETS());
 const copyNote = ref("");
 const hostlistBox = ref<InstanceType<typeof FabricHostlistBox> | null>(null);
-const map = ref<InstanceType<typeof FabricMap> | null>(null);
+const map = ref<InstanceType<typeof FabricMap> | InstanceType<typeof FabricSceneMap> | null>(null);
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 const hasFabric = computed(() => store.status === "ready" && store.index !== null);
@@ -165,6 +167,14 @@ watch(
 const layout = computed<FabricLayout | null>(() =>
   input.value ? markRaw(layoutFabric(input.value)) : null,
 );
+
+// The scene map draws the trees it can lay out; the old map keeps every other kind. Jobs and Traffic
+// stay on the old map until the scene map draws their overlays (plan 162 step Q6).
+const sceneBundle = computed(() => {
+  const built = input.value ? buildSceneBundle(input.value) : null;
+  return built === null ? null : markRaw(built);
+});
+const sceneMap = computed(() => useSceneMap(sceneBundle.value, mode.value));
 
 const hint = computed(() => store.answer?.fabric?.layout_hint ?? null);
 const counts = computed(() => (store.index ? fabricCounts(store.index, hint.value) : null));
@@ -827,7 +837,25 @@ watch(name, (next) => {
 
       <div class="fv-main">
         <div ref="mapArea" class="fv-map">
+          <FabricSceneMap
+            v-if="sceneMap"
+            ref="map"
+            :input="input"
+            :states="states"
+            :selection="store.selection"
+            :version="store.version"
+            :match="mask"
+            :partial="store.statePartial"
+            :bundle="sceneBundle"
+            :mode="mode"
+            :source="source"
+            @select="changed"
+            @hover="onMapHover"
+            @open-node="openNode"
+            @zoom-path="zoomed = $event"
+          />
           <FabricMap
+            v-else
             ref="map"
             :input="input"
             :states="states"
