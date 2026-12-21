@@ -1,0 +1,98 @@
+{
+  "schema": 2,
+  "scheduler": "slurm",
+  "fabric": {
+    "fabric_version": 1,
+    "source": "flat",
+    "layout_hint": "flat",
+    "levels": [
+      {
+        "index": 0,
+        "name": "all"
+      }
+    ],
+    "groups": [
+      {
+        "id": "all",
+        "level": 0,
+        "parent": null,
+        "hosts": "node[001-031]",
+        "count": 31
+      }
+    ],
+    "profiles": [
+      {
+        "id": "p0",
+        "hosts": "node[001-003,008-009,015-023,027]",
+        "cpus": 64,
+        "memory_mb": 257566,
+        "gpus": 0,
+        "gpu_type": null,
+        "features": [],
+        "partitions": ["batch"],
+        "source": "sinfo"
+      },
+      {
+        "id": "p1",
+        "hosts": "node[004-006,011-014]",
+        "cpus": 64,
+        "memory_mb": 257566,
+        "gpus": 2,
+        "gpu_type": "quadro_rtx_6000",
+        "features": [],
+        "partitions": ["batch"],
+        "source": "sinfo"
+      },
+      {
+        "id": "p2",
+        "hosts": "node007",
+        "cpus": 64,
+        "memory_mb": 1027676,
+        "gpus": 0,
+        "gpu_type": null,
+        "features": [],
+        "partitions": ["batch"],
+        "source": "sinfo"
+      },
+      {
+        "id": "p3",
+        "hosts": "node010",
+        "cpus": 64,
+        "memory_mb": 257566,
+        "gpus": 1,
+        "gpu_type": "quadro_rtx_6000",
+        "features": [],
+        "partitions": ["batch"],
+        "source": "sinfo"
+      },
+      {
+        "id": "p4",
+        "hosts": "node[024-026]",
+        "cpus": 64,
+        "memory_mb": 1027678,
+        "gpus": 0,
+        "gpu_type": null,
+        "features": [],
+        "partitions": ["batch"],
+        "source": "sinfo"
+      },
+      {
+        "id": "p5",
+        "hosts": "node[028-031]",
+        "cpus": 32,
+        "memory_mb": 257566,
+        "gpus": 0,
+        "gpu_type": null,
+        "features": [],
+        "partitions": ["batch"],
+        "source": "sinfo"
+      }
+    ],
+    "hosts": "node[001-031]",
+    "unplaced": "",
+    "notes": ["The scheduler printed no switch tree."],
+    "links": [],
+    "coords": null,
+    "hash": "0000000000000000"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "schema": 2,
+  "fabric_version": 1,
+  "states": {
+    "mixed": "node[001,004-007,009-014,018-022,024-026,028-031]",
+    "reserved": "node027",
+    "drained": "node[002-003,008,015-016,023]",
+    "down": "node017"
+  },
+  "taken_at": "2026-01-01T00:00:00Z"
+}

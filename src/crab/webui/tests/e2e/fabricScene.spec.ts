@@ -430,3 +430,17 @@ test("opening a node flies the camera, docks the panel, and Esc flies back; hove
   const backTile = await tileWidth(page);
   expect(Math.abs(backTile - leafTile)).toBeLessThan(leafTile * 0.35 + 4);
 });
+
+test("a flat department cluster draws its 31 nodes, readable at fit", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "dept31.json");
+  await page.route(/\/api\/remotes\/[^/]+\/fabric\/state$/, (route) =>
+    route.fulfill({ json: fixture("dept31.state.json") }),
+  );
+  await page.reload();
+  await expect(stage(page)).toBeVisible();
+  expect(await tileWidth(page)).toBeGreaterThan(20);
+  await page.waitForTimeout(700);
+  if (process.env.CRAB_SHOTS)
+    await page.screenshot({ path: `${process.env.CRAB_SHOTS}/di-fit.png` });
+});
