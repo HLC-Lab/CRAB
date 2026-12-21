@@ -26,6 +26,10 @@ CommandRunner = Callable[[list[str]], str]
 # Runs a command that may take long and returns stdout; it raises subprocess.TimeoutExpired when
 # the command does not finish in the given seconds, and CalledProcessError on a non-zero exit.
 TimedRunner = Callable[[list[str], float], str]
+# Runs a command that must keep its stderr and exit code (`sbatch --test-only` prints its answer
+# on stderr, and a refusal is an exit code). Returns (exit code, stdout, stderr); it raises
+# FileNotFoundError when the binary is absent and subprocess.TimeoutExpired on a timeout.
+CapturedRunner = Callable[[list[str], float], tuple[int, str, str]]
 
 # The `sinfo -o` columns of the node facts: hostlist, features, GRES, CPUs, memory, partition, state.
 _NODE_FACTS_FORMAT = "%N|%f|%G|%c|%m|%P|%T"
@@ -47,6 +51,11 @@ def _default_runner(cmd: list[str]) -> str:
 
 def _default_timed_runner(cmd: list[str], timeout: float) -> str:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=True).stdout
+
+
+def _default_captured_runner(cmd: list[str], timeout: float) -> tuple[int, str, str]:
+    done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    return done.returncode, done.stdout, done.stderr
 
 
 def _split_nodelist(s: str) -> list[str]:
@@ -93,6 +102,8 @@ class SlurmScheduler:
             read can tell a permission denial from any other failure.
         timed_runner: runs the one command with a time limit (`srun` for a node probe) and
             returns stdout; defaults to a real subprocess call.
+        captured_runner: runs a command and returns (exit code, stdout, stderr) without raising
+            on a non-zero exit (`sbatch --test-only`); defaults to a real subprocess call.
     """
 
     def __init__(
@@ -101,11 +112,13 @@ class SlurmScheduler:
         crab_root: str,
         runner: CommandRunner | None = None,
         timed_runner: TimedRunner | None = None,
+        captured_runner: CapturedRunner | None = None,
     ) -> None:
         self.log = logger
         self.crab_root = crab_root
         self._run = runner or _default_runner
         self._run_timed = timed_runner or _default_timed_runner
+        self._run_captured = captured_runner or _default_captured_runner
 
     def generate_header(
         self,
@@ -435,6 +448,62 @@ class SlurmScheduler:
         except (OSError, subprocess.SubprocessError):
             return None
         return text if text.strip() else None
+
+    # ------------------------------------------------------------------ #
+    # what a plain user can read where the site hides jobs and nodes
+    # ------------------------------------------------------------------ #
+    def sdiag_text(self) -> str:
+        """The output of `sdiag`: whole-machine job counters and scheduler cycle times.
+
+        Raises:
+            OSError: `sdiag` is missing.
+            subprocess.CalledProcessError: it exited non-zero (the error holds its stderr).
+        """
+        return self._run(["sdiag"])
+
+    def partition_text(self) -> str:
+        """The output of `scontrol show partition`: every partition's size, state and time limit.
+
+        Raises:
+            OSError: `scontrol` is missing.
+            subprocess.CalledProcessError: it exited non-zero (the error holds its stderr).
+        """
+        return self._run(["scontrol", "show", "partition"])
+
+    def test_only(self, argv: list[str], timeout: float = 30.0) -> tuple[int, str, str]:
+        """Run an `sbatch --test-only` command and return (exit code, stdout, stderr).
+
+        Nothing is submitted: Slurm validates the request and prints its start estimate on stderr.
+        Any command without `--test-only` is refused, so this seam can never submit a job.
+
+        Raises:
+            ValueError: `argv` is not an `sbatch --test-only` command.
+            OSError: `sbatch` is missing.
+            subprocess.TimeoutExpired: it did not finish in `timeout` seconds.
+        """
+        if not argv or argv[0] != "sbatch" or "--test-only" not in argv:
+            raise ValueError("only `sbatch --test-only` can run here: it must submit nothing")
+        return self._run_captured(argv, timeout)
+
+    def job_usage_text(self, job_id: str) -> str:
+        """The live usage of one of the user's own running jobs, one line per step.
+
+        The command is ``sstat -j JOB -a -n -P --format=JobID,AveCPU,MaxRSS``.
+
+        Raises:
+            OSError: `sstat` is missing.
+            subprocess.CalledProcessError: it exited non-zero (the site may refuse it).
+        """
+        return self._run(["sstat", "-j", job_id, "-a", "-n", "-P", "--format=JobID,AveCPU,MaxRSS"])
+
+    def job_energy_text(self, job_id: str) -> str:
+        """The consumed energy of a job in joules: ``sacct -j JOB -n -X -P -o JobID,ConsumedEnergyRaw``.
+
+        Raises:
+            OSError: `sacct` is missing.
+            subprocess.CalledProcessError: it exited non-zero (accounting may be off or refused).
+        """
+        return self._run(["sacct", "-j", job_id, "-n", "-X", "-P", "-o", "JobID,ConsumedEnergyRaw"])
 
     def node_free_times(self) -> dict[str, float]:
         """The latest end time of the running jobs on each node, as POSIX timestamps.

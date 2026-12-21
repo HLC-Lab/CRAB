@@ -295,6 +295,27 @@ a site that data has the switch tree and nothing more:
 - If the switch tree cannot be read either, there is no fabric to show, and the note names both
   causes.
 
+#### What you can still see
+
+Such a site often hides other people's jobs too (`PrivateData=jobs`, `usage`, `users`). A normal
+user can still read four things, and the dashboard's API serves each of them:
+
+- **The machine's load.** [`crab fabric --pulse`](../reference/cli.md#crab-fabric-pulse) reads
+  `sdiag` and `scontrol show partition`: how many jobs run and wait on the whole machine, how long
+  the scheduler's cycles take, and the node, CPU and GPU count and time limit of each partition.
+  It names no job and no user. A part the site refuses is empty, with its reason.
+- **A forecast.** [`crab fabric --forecast`](../reference/cli.md#crab-fabric-forecast) asks
+  `sbatch --test-only` when and on which nodes a job of a given shape (nodes, GPUs, time, QoS,
+  account) would start. Nothing is submitted. A refusal, such as a QoS limit, comes back as a
+  reason.
+- **Your own jobs' usage.** [`crab jobs --usage`](../reference/cli.md#live-usage-of-your-own-jobs)
+  adds the live CPU and memory of each step (`sstat`) and the energy used so far (`sacct`) to your
+  own running jobs.
+- **A probe inside your job**: the node probe from the list before this one.
+
+Everything else about the other users' jobs and the nodes' state stays unknown, and the answers
+say so instead of showing it as empty.
+
 ## See also
 
 - [Choose nodes for a layout group](choosing-nodes.md): the same map as a picker for the Layout pane.

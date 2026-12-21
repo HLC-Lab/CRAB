@@ -46,7 +46,18 @@ from crab.core.allocation.fabric import (
     with_layout_hint,
     with_physical,
 )
+from crab.core.allocation.forecast import (
+    FORECAST_VERSION,
+    ForecastShape,
+    forecast_argv,
+    parse_test_only,
+    refused_answer,
+    shape_from_directives,
+    shape_to_json,
+    with_overrides,
+)
 from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
+from crab.core.allocation.job_usage import parse_energy, parse_sstat
 from crab.core.allocation.node_detail import (
     NODE_FACTS_HIDDEN,
     PROBE_TIMEOUT_S,
@@ -57,8 +68,14 @@ from crab.core.allocation.node_detail import (
     slurm_node_detail,
     valid_host,
 )
-from crab.core.allocation.node_facts import NodeFactsHidden, parse_sinfo_facts
-from crab.core.allocation.queue import parse_squeue, private_data_hides_jobs, queue_to_json
+from crab.core.allocation.node_facts import NodeFactsHidden, is_denied, parse_sinfo_facts
+from crab.core.allocation.pulse import PULSE_VERSION, parse_partitions, parse_sdiag
+from crab.core.allocation.queue import (
+    Queue,
+    parse_squeue,
+    private_data_hides_jobs,
+    queue_to_json,
+)
 from crab.core.allocation.topology import (
     TopologyFacts,
     facts_from_switch_map,
@@ -73,7 +90,12 @@ from crab.core.allocation.traffic import (
 from crab.core.execution.scheduler.base import CancelResult, Scheduler
 from crab.core.execution.scheduler.local import LocalScheduler
 from crab.core.execution.scheduler.local_state import route
-from crab.core.execution.scheduler.slurm import CommandRunner, SlurmScheduler, TimedRunner
+from crab.core.execution.scheduler.slurm import (
+    CapturedRunner,
+    CommandRunner,
+    SlurmScheduler,
+    TimedRunner,
+)
 from crab.core.execution.settings import ExecutionSettings
 from crab.core.execution.topology import to_json as topology_to_json
 from crab.log import CrabLogger
@@ -416,10 +438,18 @@ def gather_benchmarks(
 # scheduler (Slurm commands run behind the Scheduler interface)
 # --------------------------------------------------------------------------- #
 def _slurm_scheduler(
-    runner: CommandRunner | None, timed_runner: TimedRunner | None = None
+    runner: CommandRunner | None,
+    timed_runner: TimedRunner | None = None,
+    captured_runner: CapturedRunner | None = None,
 ) -> SlurmScheduler:
     # A logger with no handlers writes nothing: stdout stays clean JSON.
-    return SlurmScheduler(CrabLogger(), str(_CRAB_ROOT), runner=runner, timed_runner=timed_runner)
+    return SlurmScheduler(
+        CrabLogger(),
+        str(_CRAB_ROOT),
+        runner=runner,
+        timed_runner=timed_runner,
+        captured_runner=captured_runner,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -928,6 +958,7 @@ def gather_jobs(
     mine: bool = False,
     user: str | None = None,
     now: Callable[[], datetime] | None = None,
+    usage: bool = False,
 ) -> dict[str, Any]:
     """The cluster's running and pending jobs from one ``squeue`` call.
 
@@ -937,6 +968,10 @@ def gather_jobs(
     and with `mine` it narrows the ``squeue`` call to that user (visibility ``"mine"``).
     Otherwise one ``scontrol show config`` call tells whether the site hides other users' jobs
     (``PrivateData`` lists `jobs`: visibility ``"own"``; unreadable: ``"unknown"``; else ``"all"``).
+
+    With `usage`, each of the user's own running jobs (at most 16) also gets ``usage`` (``steps``:
+    ``step``, ``ave_cpu_s``, ``max_rss_bytes`` from ``sstat``) and ``energy_j`` (from ``sacct``).
+    A read the site refuses or that prints nothing leaves its key out of that job.
 
     A missing or failing ``squeue`` gives ``available: false`` with a note, and a local preset
     (no Slurm) ``available: false`` too, without running any command. A preset that is unknown
@@ -958,9 +993,210 @@ def gather_jobs(
         return _fabric_unavailable("squeue is unavailable or failed.")
     visibility = _queue_visibility(scheduler, mine)
     queue = parse_squeue(text, current_user)
+    payload = queue_to_json(queue, current_user, visibility, _taken_at(now))
+    if usage:
+        _add_usage(scheduler, queue, payload["running"])
+    return {"schema": CONTRACT_SCHEMA, **payload}
+
+
+_USAGE_JOB_LIMIT = 16
+
+
+def _add_usage(scheduler: SlurmScheduler, queue: Queue, running: list[dict[str, Any]]) -> None:
+    """Put `usage` and `energy_j` on the user's own running jobs of the payload, where readable.
+
+    `sstat` and `sacct` run once per job. A site that refuses either, a missing command or an
+    empty answer leaves that key out; the rest of the answer is unchanged.
+    """
+    by_id = {job["id"]: job for job in running}
+    asked = 0
+    for job in queue.running:
+        if not job.mine or "+" in job.id or "[" in job.id or asked >= _USAGE_JOB_LIMIT:
+            continue
+        asked += 1
+        entry = by_id[job.id]
+        try:
+            steps = parse_sstat(scheduler.job_usage_text(job.id))
+        except (OSError, subprocess.SubprocessError):
+            steps = []
+        if steps:
+            entry["usage"] = {"steps": steps}
+        try:
+            joules = parse_energy(scheduler.job_energy_text(job.id), job.id)
+        except (OSError, subprocess.SubprocessError):
+            joules = None
+        if joules is not None:
+            entry["energy_j"] = joules
+
+
+# --------------------------------------------------------------------------- #
+# pulse (sdiag + scontrol show partition) and forecast (sbatch --test-only)
+# --------------------------------------------------------------------------- #
+_FORECAST_TIMEOUT_S = 30.0
+
+
+def _first_line(text: str | None) -> str:
+    for line in (text or "").splitlines():
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def _read_reason(command: str, error: Exception) -> str:
+    """One line that says why a read gave nothing: denied by the site, failed, slow or missing."""
+    if isinstance(error, subprocess.CalledProcessError):
+        if is_denied(error):
+            return f"{command} was denied by the site (access/permission denied)"
+        first = _first_line(error.stderr if isinstance(error.stderr, str) else None)
+        return (
+            f"{command} failed: {first}"
+            if first
+            else f"{command} exited with code {error.returncode}"
+        )
+    if isinstance(error, subprocess.TimeoutExpired):
+        return f"{command} did not answer in time"
+    return f"{command} is not available"
+
+
+def gather_pulse(
+    runner: CommandRunner | None = None,
+    preset: str | None = None,
+    crab_root: Path | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> dict[str, Any]:
+    """The machine's pulse: whole-machine job counters and each partition's totals.
+
+    The answer is ``{"schema", "pulse_version", "taken_at", "pulse", "partitions", "reasons"}``:
+    `pulse` is read from ``sdiag`` and `partitions` from ``scontrol show partition`` (see
+    `crab.core.allocation.pulse`). The two parts are independent: one the site refuses, that is
+    missing or that prints nothing is ``null``, with a one-line reason under its name in
+    `reasons`. A local preset has no scheduler: ``available: false`` with a note, no command run.
+    A preset that is unknown or does not parse gives ``{"schema", "error"}``.
+    """
+    if preset is not None:
+        try:
+            settings = _preset_settings(preset, Path(crab_root) if crab_root else _CRAB_ROOT)
+        except (KeyError, ValueError, OSError) as exc:
+            return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
+        if settings.scheduler == "local":
+            return _fabric_unavailable("local cluster: no scheduler pulse")
+    scheduler = _slurm_scheduler(runner)
+    reasons: dict[str, str] = {}
+    pulse: dict[str, Any] | None = None
+    try:
+        pulse = parse_sdiag(scheduler.sdiag_text())
+        if pulse is None:
+            reasons["pulse"] = "sdiag printed nothing readable"
+    except (OSError, subprocess.SubprocessError) as exc:
+        reasons["pulse"] = _read_reason("sdiag", exc)
+    partitions: list[dict[str, Any]] | None = None
+    try:
+        partitions = parse_partitions(scheduler.partition_text()) or None
+        if partitions is None:
+            reasons["partitions"] = "scontrol show partition printed no partition"
+    except (OSError, subprocess.SubprocessError) as exc:
+        reasons["partitions"] = _read_reason("scontrol show partition", exc)
     return {
         "schema": CONTRACT_SCHEMA,
-        **queue_to_json(queue, current_user, visibility, _taken_at(now)),
+        "pulse_version": PULSE_VERSION,
+        "taken_at": _taken_at(now),
+        "pulse": pulse,
+        "partitions": partitions,
+        "reasons": reasons,
+    }
+
+
+def _forecast_shape(
+    config: str | None, settings: ExecutionSettings | None, preset: str | None
+) -> ForecastShape:
+    """The shape a run config (with the preset's sbatch directives) or the preset alone gives.
+
+    Raises:
+        ValueError: the config cannot be read, is not a JSON object, or has no `global_options`.
+    """
+    if config is None:
+        if preset is None:
+            return ForecastShape()
+        from crab.cli.orchestrator import load_environment_config
+
+        sbatch = load_environment_config(preset)["sbatch"]
+        return shape_from_directives(str(item) for item in sbatch)
+    from crab.cli import validate
+
+    loaded = validate._load_config(config)
+    if isinstance(loaded, str):
+        raise ValueError(loaded)
+    options = loaded.get("global_options") if isinstance(loaded, dict) else None
+    if not isinstance(options, dict):
+        raise ValueError(f"{config}: the config has no global_options")
+    if preset is not None:
+        validate._preset_settings(loaded, preset)  # puts the preset's sbatch in `system_sbatch`
+    lines = _slurm_scheduler(None).generate_header(options, "")
+    return shape_from_directives(lines)
+
+
+def gather_forecast(
+    runner: CommandRunner | None = None,
+    preset: str | None = None,
+    crab_root: Path | None = None,
+    now: Callable[[], datetime] | None = None,
+    captured_runner: CapturedRunner | None = None,
+    config: str | None = None,
+    nodes: int | None = None,
+    gpus_per_node: int | None = None,
+    time: str | None = None,
+    qos: str | None = None,
+    account: str | None = None,
+    partition: str | None = None,
+    exclusive: bool | None = None,
+) -> dict[str, Any]:
+    """Where and when a job shape would start, from ``sbatch --test-only``. Submits nothing.
+
+    The shape is the run `config`'s (its ``global_options`` with the preset's sbatch directives,
+    as ``crab run`` builds the header), or the preset's sbatch directives alone; the flags
+    (`nodes`, `gpus_per_node`, `time`, `qos`, `account`, `partition`, `exclusive`) are put over
+    it. The answer is ``{"schema", "forecast_version", "taken_at", "shape", "start", "nodes",
+    "hostlist", "partition", "processors", "refused"}``: `start` is ISO 8601 with the cluster's
+    offset, `nodes` the host names Slurm would pick, and `refused` is one line when Slurm
+    refuses the request or cannot be asked (the other keys are then empty). A refusal is a normal
+    answer. An unreadable config, a bad value or an unknown preset gives ``{"schema", "error"}``
+    and runs nothing; a local preset gives ``available: false``.
+    """
+    settings: ExecutionSettings | None = None
+    if preset is not None:
+        try:
+            settings = _preset_settings(preset, Path(crab_root) if crab_root else _CRAB_ROOT)
+        except (KeyError, ValueError, OSError) as exc:
+            return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
+        if settings.scheduler == "local":
+            return _fabric_unavailable("local cluster: no forecast")
+    try:
+        shape = with_overrides(
+            _forecast_shape(config, settings, preset),
+            nodes=nodes,
+            gpus_per_node=gpus_per_node,
+            time=time,
+            qos=qos,
+            account=account,
+            partition=partition,
+            exclusive=exclusive,
+        )
+        argv = forecast_argv(shape)
+    except (KeyError, ValueError, OSError) as exc:
+        return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
+    scheduler = _slurm_scheduler(runner, captured_runner=captured_runner)
+    try:
+        answer = parse_test_only(*scheduler.test_only(argv, _FORECAST_TIMEOUT_S))
+    except subprocess.TimeoutExpired:
+        answer = refused_answer("sbatch --test-only did not answer in time")
+    except OSError:
+        answer = refused_answer("sbatch is not available")
+    return {
+        "schema": CONTRACT_SCHEMA,
+        "forecast_version": FORECAST_VERSION,
+        "taken_at": _taken_at(now),
+        "shape": shape_to_json(shape),
+        **answer,
     }
 
 

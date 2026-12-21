@@ -8,9 +8,32 @@ Responses are serialized by alias, so the key on the wire stays ``schema``.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+)
 
 from crab.core.allocation.queue import QUEUE_VERSION
+
+
+class JobUsageStep(BaseModel):
+    """The live usage of one step of an own running job, from `sstat`.
+
+    `step` is `batch`, `extern` or the step number; `ave_cpu_s` is the average CPU time in
+    seconds and `max_rss_bytes` the peak resident memory. Either is null when `sstat` printed none.
+    """
+
+    step: str
+    ave_cpu_s: float | None = None
+    max_rss_bytes: int | None = None
+
+
+class JobUsage(BaseModel):
+    steps: list[JobUsageStep] = Field(default_factory=list)
 
 
 class QueueJob(BaseModel):
@@ -19,7 +42,9 @@ class QueueJob(BaseModel):
     `state` is "RUNNING" or "PENDING" (the bucket); `slurm_state` is Slurm's own state, such as
     "COMPLETING". `nodes` is empty for a pending job; `expected_nodes` holds the hosts Slurm plans for it, or
     is empty. `start` is ISO 8601 with the cluster's UTC offset, or null. `mine` marks the current
-    user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`).
+    user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`). `usage` and
+    `energy_j` (joules) are present only on the user's own running jobs, when `usage` was asked
+    for and the site let `sstat` and `sacct` answer.
     """
 
     id: str
@@ -39,6 +64,17 @@ class QueueJob(BaseModel):
     gres: str | None = None
     mine: bool
     crab: bool
+    usage: JobUsage | None = None
+    energy_j: int | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_usage(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        """`usage` and `energy_j` are left out when the cluster sent none (not asked, or denied)."""
+        data = handler(self)
+        for key in ("usage", "energy_j"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
 
 
 class QueueCounts(BaseModel):

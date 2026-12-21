@@ -251,17 +251,21 @@ crab nodes -p local --json
 ## `crab fabric`
 
 Shows the cluster's switch tree, its node hardware, and (with `--state`) the state of every node,
-or (with `--node`) one node in detail. The dashboard draws it as the [cluster map](../using/fabric.md).
+or (with `--node`) one node in detail. With `--pulse` it shows the machine's load and each partition's
+size, and with `--forecast` where and when a job shape would start. The dashboard draws it as the
+[cluster map](../using/fabric.md).
 
 ```bash
-crab fabric [-p PRESET] [--state | --node HOST] [--json]
+crab fabric [-p PRESET] [--state | --node HOST | --pulse | --forecast [SHAPE]] [--json]
 ```
 
 | Flag | Meaning | Default |
 |------|---------|---------|
 | `-p`, `--preset` | Read this preset's fabric. A Slurm preset still asks Slurm, and adds its [`fabric_levels`](presets.md#fabric_levels) names and its [`switches`](presets.md#switches) map. A local preset never runs a Slurm command: its hosts are the fabric. A preset with an unset `<YOUR_...>` mark is refused, as in `crab run`. | none: ask Slurm, with no level names and no map |
-| `--state` | Print only the node states, from one `sinfo` call, instead of the fabric. Cannot be combined with `--node`. | off: print the fabric |
-| `--node HOST` | Show one node instead of the fabric (see [`crab fabric --node`](#crab-fabric-node)). `HOST` is one plain node name, not a host list. Cannot be combined with `--state`. | off: print the fabric |
+| `--state` | Print only the node states, from one `sinfo` call, instead of the fabric. Cannot be combined with `--node`, `--pulse` or `--forecast`. | off: print the fabric |
+| `--node HOST` | Show one node instead of the fabric (see [`crab fabric --node`](#crab-fabric-node)). `HOST` is one plain node name, not a host list. Cannot be combined with `--state`, `--pulse` or `--forecast`. | off: print the fabric |
+| `--pulse` | Show the machine's pulse instead of the fabric (see [`crab fabric --pulse`](#crab-fabric-pulse)). Cannot be combined with `--state`, `--node` or `--forecast`. | off: print the fabric |
+| `--forecast` | Show where and when a job shape would start (see [`crab fabric --forecast`](#crab-fabric-forecast)). Takes the shape flags `--config`, `--nodes`, `--gpus-per-node`, `--time`, `--qos`, `--account`, `--partition` and `--exclusive`, which are refused without it. Cannot be combined with `--state`, `--node` or `--pulse`. | off: print the fabric |
 | `--json` | Print compact JSON on one line instead of text. | off |
 
 The [fabric](../glossary.md#fabric) is the tree of switches over the nodes, level 0 being the leaf
@@ -391,6 +395,84 @@ never measured: the preset declares it, and the payload marks it with `source: "
 crab fabric -p PRESET --json
 crab fabric -p PRESET --state
 crab fabric -p PRESET --node node0001 --json
+crab fabric -p PRESET --pulse --json
+crab fabric -p PRESET --forecast --nodes 2 --gpus-per-node 4 --time 60 --json
+```
+
+### `crab fabric --pulse`
+
+Shows the load of the whole machine and the size of each partition. Both reads work for a normal
+user on a site that sets `PrivateData` to hide other users' jobs and the node state, because they
+are counters, not job or node records.
+
+- The counters come from `sdiag`: the jobs running, pending, submitted, started, completed,
+  canceled and failed on the whole machine, the start of the counting (`since`), and the
+  scheduler's cycle times (`schedule` for the main scheduler, `backfill` for the backfill
+  scheduler, with the time of its last cycle).
+- The partitions come from `scontrol show partition`: for each one its `state`, node count, CPU
+  count, GPU count (`gres/gpu` of its `TRES`), time limit (`MaxTime`, as printed) and node list.
+- The two parts are independent. One that the site refuses, that is missing or that prints
+  nothing is `null` in the answer, with a one-line reason under its name in `reasons`; the other
+  part is still answered. A local preset has no scheduler: the answer is `available: false`.
+- A preset that does not exist or does not parse is an error: exit 1, and `--json` gives
+  `{"schema": 2, "error": "..."}`.
+
+The JSON has the keys `schema`, `pulse_version` (`1`), `taken_at` (UTC, such as
+`2026-01-01T00:00:00Z`), `pulse`, `partitions` and `reasons`. `pulse` has `running`, `pending`,
+`submitted`, `started`, `completed`, `canceled`, `failed` (numbers), `since` (ISO 8601 with the
+cluster's UTC offset), `schedule` and `backfill`. Each of those two has `last_cycle_us`,
+`mean_cycle_us` and `last_queue_length`, and `backfill` also `last_cycle_at`. Any value the text
+lacked is `null`. Each partition has `name`, `state`, `nodes`, `cpus`, `gpus` (`0` for a
+partition with no GPU), `max_time` and `hosts`.
+
+```bash
+crab fabric --pulse
+crab fabric -p PRESET --pulse --json
+```
+
+### `crab fabric --forecast`
+
+Shows where and when a job shape would start, from `sbatch --test-only`. It submits nothing: Slurm
+checks the request and prints its estimate, and CRAB always passes `--test-only` (a call without it
+is refused inside CRAB).
+
+The shape is what the job would ask for. It comes from a run config and from flags, and a flag
+wins over the config:
+
+| Flag | Meaning | Default |
+|------|---------|---------|
+| `--config FILE` | Take the shape from this run config: its `global_options` as `crab run` builds the `#SBATCH` header (the preset's `sbatch` directives included when `-p` is given). Only the keys that decide where and when a job lands are kept: nodes, time limit, account, QoS, partition, GRES, `--exclusive`, constraint, reservation, CPUs per task, GPUs per node and memory. | none |
+| `--nodes N` | Node count. | the config's, else Slurm's default |
+| `--gpus-per-node K` | GPUs per node: asks for `--gres=gpu:K`. | the config's |
+| `--time LIMIT` | Time limit, as Slurm's `-t`: minutes, `HH:MM:SS` or `D-HH:MM:SS`. | the config's, else the partition's default |
+| `--qos QOS` | Quality of service. | the config's or the preset's |
+| `--account ACCOUNT` | Account to charge. | the config's or the preset's |
+| `--partition PARTITION` | Partition. | the config's or the preset's, else Slurm's default |
+| `--exclusive` | Ask for whole nodes. | the config's |
+
+With `-p PRESET` and no `--config`, the preset's own `sbatch` directives give the account, QoS and
+the rest, and the flags are put over them. A local preset has no Slurm: the answer is
+`available: false`. A value that is not valid (a node count under 1, a name with a space or a
+leading `-`, a time that is not a Slurm time), an unreadable config and an unknown preset are
+errors: exit 1, `--json` gives `{"schema": 2, "error": "..."}`, and nothing runs.
+
+The JSON has the keys `schema`, `forecast_version` (`1`), `taken_at`, `shape` (the request as it
+was sent, only the fields that were set), `start`, `nodes`, `hostlist`, `partition`, `processors`
+and `refused`.
+
+| Key | Meaning |
+|-----|---------|
+| `start` | When Slurm estimates the job starts, ISO 8601 with the cluster's UTC offset such as `2026-01-01T10:00:00+01:00`. `null` after a refusal. |
+| `nodes` | The host names Slurm would pick, as a list, so a map can place them. Empty after a refusal. |
+| `hostlist` | The same hosts as one compressed host list, such as `node[0001-0002]`. |
+| `partition`, `processors` | The partition Slurm would use and the number of processors it would allocate. |
+| `refused` | `null` when Slurm gave an estimate. Otherwise one line saying why: the `error:` lines of Slurm joined with `; ` (such as `QOSMaxSubmitJobPerUserLimit`), or that `sbatch` is missing, did not answer in 30 s, or printed no estimate. A refusal is a normal answer, not an error. |
+
+The estimate can change: it assumes the queue as it is now.
+
+```bash
+crab fabric -p PRESET --forecast --nodes 2 --gpus-per-node 4 --time 60 --json
+crab fabric -p PRESET --forecast --config my-run.json
 ```
 
 ### `crab fabric --node`
@@ -461,13 +543,14 @@ declares a topology, a line for the probe and the notes.
 Shows the cluster's running and pending jobs, from one `squeue` call.
 
 ```bash
-crab jobs [-p PRESET] [--mine] [--json]
+crab jobs [-p PRESET] [--mine] [--usage] [--json]
 ```
 
 | Flag | Meaning | Default |
 |------|---------|---------|
 | `-p`, `--preset` | Use this preset. A Slurm preset still asks Slurm. A local preset has no queue: the answer is `available: false`, and no command runs. A preset with an unset `<YOUR_...>` mark is refused, as in `crab run`. | none: ask Slurm |
 | `--mine` | Ask `squeue` for your own jobs only (`-u <your login name>`). The login name comes from the password database, then from `getpass`; if neither knows it, the answer is `available: false` with the note `cannot determine the login name`. | off: ask for every job the site shows you |
+| `--usage` | Add the live usage of your own running jobs to the JSON (see [Live usage](#live-usage-of-your-own-jobs)). At most 16 jobs are read, one `sstat` and one `sacct` call each. | off |
 | `--json` | Print compact JSON on one line instead of a table. | off |
 
 CRAB runs `squeue -h -t R,PD -o '%i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b'`: the id, user, name,
@@ -530,9 +613,26 @@ Each job has:
 
 A reader ignores keys it does not know: `queue_version` stays `1` when a key is added.
 
+### Live usage of your own jobs
+
+With `--usage`, each of your own running jobs (not a pending job, another user's job, an array
+that is not started or a heterogeneous component) can also have these keys. They are read with
+`sstat` and `sacct`, which a normal user can run for their own jobs even on a site that hides
+everything else.
+
+| Field | Meaning |
+|-------|---------|
+| `usage` | `{"steps": [...]}`, one entry per step from `sstat -j JOB -a -n -P --format=JobID,AveCPU,MaxRSS`. Each step has `step` (`batch`, `extern` or the step number), `ave_cpu_s` (average CPU time in seconds) and `max_rss_bytes` (peak memory in bytes). Either number is `null` when `sstat` printed none. |
+| `energy_j` | The energy the job has consumed, in joules, from `sacct -j JOB -n -X -P -o JobID,ConsumedEnergyRaw`. |
+
+A key is left out of a job when its read is refused, `sstat` or `sacct` is missing, the answer is
+empty, or (for `energy_j`) the site does not meter energy and prints `0`. The rest of the answer
+does not change.
+
 ```bash
 crab jobs
 crab jobs -p PRESET --mine --json
+crab jobs -p PRESET --mine --usage --json
 ```
 
 ## `crab traffic`

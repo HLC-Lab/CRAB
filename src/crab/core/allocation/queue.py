@@ -94,10 +94,10 @@ def _text(raw: str) -> str | None:
     return None if raw in _BLANK else raw
 
 
-def _start(raw: str) -> str | None:
-    """The start time as ISO 8601 text with a UTC offset, or None when it is blank or not a time.
+def iso_with_offset(raw: str) -> str | None:
+    """A Slurm time as ISO 8601 text with a UTC offset, or None when it is blank or not a time.
 
-    squeue prints the cluster's local time without an offset; this runs on the cluster, so the
+    Slurm prints the cluster's local time without an offset; this runs on the cluster, so the
     local zone is the cluster's. A time that already has an offset keeps it.
     """
     if raw in _BLANK:
@@ -109,6 +109,9 @@ def _start(raw: str) -> str | None:
     if moment.tzinfo is None:
         moment = moment.astimezone()  # a naive time is local: attach this zone's offset
     return moment.isoformat(timespec="seconds")
+
+
+_start = iso_with_offset
 
 
 def _bucket(slurm_state: str) -> str | None:

@@ -205,16 +205,28 @@ def _fabric_human(d):
 def handle_fabric(args):
     import json
 
-    from crab.cli import contract
+    from crab.cli import contract, fabric_extras
 
+    stray = fabric_extras.stray_forecast_flag(args)
+    if stray is not None:
+        print(f"crab fabric: error: {stray} needs --forecast", file=sys.stderr)
+        sys.exit(2)
     if args.node is not None:
         data = contract.gather_node_detail(args.node, preset=args.preset)
+        human = _fabric_human
+    elif args.pulse:
+        data = contract.gather_pulse(preset=args.preset)
+        human = fabric_extras.pulse_human
+    elif args.forecast:
+        data = contract.gather_forecast(**fabric_extras.forecast_kwargs(args))
+        human = fabric_extras.forecast_human
     else:
         data = contract.gather_fabric(preset=args.preset, state=args.state)
+        human = _fabric_human
     if args.json:
         print(json.dumps(data, separators=(",", ":")))
     else:
-        _fabric_human(data)
+        human(data)
     if "error" in data:
         print(f"crab: {data['error']}", file=sys.stderr)
         sys.exit(1)
@@ -258,7 +270,7 @@ def handle_jobs(args):
 
     from crab.cli import contract
 
-    data = contract.gather_jobs(preset=args.preset, mine=args.mine)
+    data = contract.gather_jobs(preset=args.preset, mine=args.mine, usage=args.usage)
     if args.json:
         print(json.dumps(data, separators=(",", ":")))
     else:
@@ -622,6 +634,9 @@ def cli_router():
             "through your own running job on it, else cached). Submits no job."
         ),
     )
+    from crab.cli import fabric_extras
+
+    fabric_extras.add_pulse_and_forecast(parser_fabric, fabric_mode)
     _add_json_flag(parser_fabric).set_defaults(func=handle_fabric)
 
     parser_jobs = subparsers.add_parser(
@@ -635,6 +650,14 @@ def cli_router():
         "--mine",
         action="store_true",
         help="Show only your own jobs.",
+    )
+    parser_jobs.add_argument(
+        "--usage",
+        action="store_true",
+        help=(
+            "With --json: add the live usage of your own running jobs, from sstat (CPU and memory "
+            "per step) and sacct (energy). A read the site refuses is left out."
+        ),
     )
     _add_json_flag(parser_jobs).set_defaults(func=handle_jobs)
 
