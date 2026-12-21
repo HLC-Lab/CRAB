@@ -248,11 +248,64 @@ export interface paths {
      * Remote Queue
      * @description `crab jobs --json` on the connected cluster: running and pending jobs. Never cached.
      *
-     *     `mine` asks for the user's own jobs only. Callers that arrive while a request for the same
-     *     remote, preset and `mine` is running share its answer, so the cluster sees one `squeue` at a
-     *     time however often the UI polls. An `available: false` answer is returned as it is.
+     *     `mine` asks for the user's own jobs only. `usage` adds the live CPU and memory (`sstat`) and
+     *     the energy (`sacct`) of the user's own running jobs, where the site lets them be read. Callers
+     *     that arrive while a request for the same remote, preset, `mine` and `usage` is running share
+     *     its answer, so the cluster sees one `squeue` at a time however often the UI polls. An
+     *     `available: false` answer is returned as it is.
      */
     get: operations["remote_queue_api_remotes__name__queue_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remotes/{name}/pulse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Remote Pulse
+     * @description `crab fabric --pulse --json`: whole-machine job counters and each partition's totals.
+     *
+     *     What a plain user can read on a site that hides other users' jobs and the node state. The
+     *     answer is kept in memory for 60 s (nothing is written to disk); `refresh` asks the cluster
+     *     again. A part the site refuses is null in the answer, with its reason. Callers that arrive
+     *     while a request for the same remote and preset is running share its answer. An
+     *     `available: false` answer is returned as it is and not kept.
+     */
+    get: operations["remote_pulse_api_remotes__name__pulse_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remotes/{name}/forecast": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Remote Forecast
+     * @description `crab fabric --forecast --json`: the start estimate and nodes Slurm would give a shape.
+     *
+     *     The cluster runs `sbatch --test-only`, which submits nothing. The shape is the query: `nodes`,
+     *     `gpus_per_node`, `time`, `qos`, `account`, `partition`, `exclusive`; the profile's preset adds
+     *     its own sbatch directives. A value Slurm or the command line must not see is refused before the
+     *     cluster is asked. A refusal by Slurm is a normal answer (`refused`). Never cached.
+     */
+    get: operations["remote_forecast_api_remotes__name__forecast_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1262,6 +1315,42 @@ export interface components {
       /** Detail */
       detail?: string | null;
     };
+    /**
+     * ForecastAnswer
+     * @description Where and when a job shape would start, or why Slurm refused it (`refused`).
+     *
+     *     `shape` echoes the request (only the fields that were set). `start` is ISO 8601 with the
+     *     cluster's offset; `nodes` are the host names Slurm would pick, `hostlist` the same compressed.
+     *     After a refusal `start`, `hostlist`, `partition` and `processors` are null and `nodes` empty.
+     */
+    ForecastAnswer: {
+      /** Schema */
+      schema: number;
+      /** Forecast Version */
+      forecast_version?: number | null;
+      /** Taken At */
+      taken_at?: string | null;
+      /** Shape */
+      shape?: {
+        [key: string]: unknown;
+      };
+      /** Start */
+      start?: string | null;
+      /** Nodes */
+      nodes?: string[];
+      /** Hostlist */
+      hostlist?: string | null;
+      /** Partition */
+      partition?: string | null;
+      /** Processors */
+      processors?: number | null;
+      /** Refused */
+      refused?: string | null;
+      /** Available */
+      available?: boolean | null;
+      /** Note */
+      note?: string | null;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -1391,6 +1480,26 @@ export interface components {
       rerun_of?: string | null;
       /** Rerun Experiments */
       rerun_experiments?: string[] | null;
+    };
+    /** JobUsage */
+    JobUsage: {
+      /** Steps */
+      steps?: components["schemas"]["JobUsageStep"][];
+    };
+    /**
+     * JobUsageStep
+     * @description The live usage of one step of an own running job, from `sstat`.
+     *
+     *     `step` is `batch`, `extern` or the step number; `ave_cpu_s` is the average CPU time in
+     *     seconds and `max_rss_bytes` the peak resident memory. Either is null when `sstat` printed none.
+     */
+    JobUsageStep: {
+      /** Step */
+      step: string;
+      /** Ave Cpu S */
+      ave_cpu_s?: number | null;
+      /** Max Rss Bytes */
+      max_rss_bytes?: number | null;
     };
     /**
      * LayoutPick
@@ -1681,6 +1790,93 @@ export interface components {
       stages: components["schemas"]["StageOut"][];
     };
     /**
+     * Pulse
+     * @description Whole-machine job counters from `sdiag`; `since` is when the counters started (ISO 8601).
+     */
+    Pulse: {
+      /** Running */
+      running?: number | null;
+      /** Pending */
+      pending?: number | null;
+      /** Submitted */
+      submitted?: number | null;
+      /** Started */
+      started?: number | null;
+      /** Completed */
+      completed?: number | null;
+      /** Canceled */
+      canceled?: number | null;
+      /** Failed */
+      failed?: number | null;
+      /** Since */
+      since?: string | null;
+      schedule?: components["schemas"]["PulseCycle"] | null;
+      backfill?: components["schemas"]["PulseCycle"] | null;
+    };
+    /**
+     * PulseAnswer
+     * @description The machine's pulse: two independent parts, each null with a reason under `reasons`.
+     *
+     *     `reasons` maps `pulse` or `partitions` to a one-line reason when that part is null. An
+     *     `available: false` answer (a local preset has no scheduler) carries a `note`.
+     */
+    PulseAnswer: {
+      /** Schema */
+      schema: number;
+      /** Pulse Version */
+      pulse_version?: number | null;
+      /** Taken At */
+      taken_at?: string | null;
+      pulse?: components["schemas"]["Pulse"] | null;
+      /** Partitions */
+      partitions?: components["schemas"]["PulsePartition"][] | null;
+      /** Reasons */
+      reasons?: {
+        [key: string]: string;
+      };
+      /** Available */
+      available?: boolean | null;
+      /** Note */
+      note?: string | null;
+    };
+    /**
+     * PulseCycle
+     * @description One scheduler cycle summary: the last and mean cycle time in microseconds, the queue length.
+     *
+     *     `last_cycle_at` (ISO 8601 with the cluster's offset) is set for the backfill section only.
+     *     Any value is null when `sdiag` did not print it.
+     */
+    PulseCycle: {
+      /** Last Cycle Us */
+      last_cycle_us?: number | null;
+      /** Mean Cycle Us */
+      mean_cycle_us?: number | null;
+      /** Last Queue Length */
+      last_queue_length?: number | null;
+      /** Last Cycle At */
+      last_cycle_at?: string | null;
+    };
+    /**
+     * PulsePartition
+     * @description One partition's totals from `scontrol show partition`; `hosts` is its node list.
+     */
+    PulsePartition: {
+      /** Name */
+      name: string;
+      /** State */
+      state?: string | null;
+      /** Nodes */
+      nodes?: number | null;
+      /** Cpus */
+      cpus?: number | null;
+      /** Gpus */
+      gpus?: number | null;
+      /** Max Time */
+      max_time?: string | null;
+      /** Hosts */
+      hosts?: string | null;
+    };
+    /**
      * QueueAnswer
      * @description The cluster's queue, or `available: false` with a note.
      *
@@ -1729,7 +1925,9 @@ export interface components {
      *     `state` is "RUNNING" or "PENDING" (the bucket); `slurm_state` is Slurm's own state, such as
      *     "COMPLETING". `nodes` is empty for a pending job; `expected_nodes` holds the hosts Slurm plans for it, or
      *     is empty. `start` is ISO 8601 with the cluster's UTC offset, or null. `mine` marks the current
-     *     user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`).
+     *     user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`). `usage` and
+     *     `energy_j` (joules) are present only on the user's own running jobs, when `usage` was asked
+     *     for and the site let `sstat` and `sacct` answer.
      */
     QueueJob: {
       /** Id */
@@ -1766,6 +1964,9 @@ export interface components {
       mine: boolean;
       /** Crab */
       crab: boolean;
+      usage?: components["schemas"]["JobUsage"] | null;
+      /** Energy J */
+      energy_j?: number | null;
     };
     /** ReceiptImport */
     ReceiptImport: {
@@ -2617,6 +2818,7 @@ export interface operations {
     parameters: {
       query?: {
         mine?: boolean;
+        usage?: boolean;
       };
       header?: never;
       path: {
@@ -2633,6 +2835,78 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["QueueAnswer"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_pulse_api_remotes__name__pulse_get: {
+    parameters: {
+      query?: {
+        refresh?: boolean;
+      };
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PulseAnswer"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_forecast_api_remotes__name__forecast_get: {
+    parameters: {
+      query?: {
+        nodes?: number | null;
+        gpus_per_node?: number | null;
+        time?: string | null;
+        qos?: string | null;
+        account?: string | null;
+        partition?: string | null;
+        exclusive?: boolean;
+      };
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ForecastAnswer"];
         };
       };
       /** @description Validation Error */
