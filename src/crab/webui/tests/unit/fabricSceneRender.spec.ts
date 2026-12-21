@@ -336,24 +336,27 @@ describe("which map draws a fabric", () => {
     return layoutInputOf(fabric, buildFabricIndex(fabric));
   };
 
-  it("takes trees and flat clusters in State mode", () => {
+  it("takes trees and flat clusters in every mode: State, Jobs and Traffic", () => {
     for (const name of ["physical7k", "cells23", "lab4"]) {
       const bundle = buildSceneBundle(input(name));
       expect(bundle).not.toBeNull();
-      expect(useSceneMap(bundle, "state")).toBe(true);
+      for (const mode of ["state", "jobs", "traffic"] as const) {
+        expect(useSceneMap(bundle, mode)).toBe(true);
+      }
     }
   });
 
-  it("leaves a dragonfly and a torus to the old map", () => {
-    expect(buildSceneBundle(input("dfly"))).toBeNull();
-    expect(buildSceneBundle(input("torus"))).toBeNull();
-  });
-
-  it("falls back to the old map in Jobs and Traffic mode", () => {
-    const bundle = buildSceneBundle(input("physical7k"));
-    expect(useSceneMap(bundle, "jobs")).toBe(false);
-    expect(useSceneMap(bundle, "traffic")).toBe(false);
+  it("leaves a dragonfly and a torus to the old map in every mode", () => {
+    for (const name of ["dfly", "torus"]) {
+      const bundle = buildSceneBundle(input(name));
+      expect(bundle).toBeNull();
+      for (const mode of ["state", "jobs", "traffic"] as const) {
+        expect(useSceneMap(bundle, mode)).toBe(false);
+      }
+    }
     expect(useSceneMap(null, "state")).toBe(false);
+    expect(useSceneMap(null, "jobs")).toBe(false);
+    expect(useSceneMap(null, "traffic")).toBe(false);
   });
 
   it("names the zoom path: nothing at the fit, the island and leaf when zoomed in", () => {

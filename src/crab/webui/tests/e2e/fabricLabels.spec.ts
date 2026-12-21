@@ -68,19 +68,30 @@ interface Drawn {
   align: string;
 }
 
-/** Record the text of the last frame: a full-canvas fillRect starts a frame. */
+/** Record the text of the last frame: a full-canvas fillRect on the text's own canvas starts a frame. */
 async function watchText(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const proto = CanvasRenderingContext2D.prototype;
-    const w = window as unknown as { __frame: unknown[] };
+    const w = window as unknown as { __frame: unknown[]; __frameCanvas: HTMLCanvasElement | null };
     w.__frame = [];
+    w.__frameCanvas = null;
     const fillRect = proto.fillRect;
     proto.fillRect = function (x: number, y: number, width: number, height: number) {
-      if (x === 0 && y === 0 && width >= this.canvas.clientWidth - 1) w.__frame = [];
+      // The scene map draws its labels into an offscreen canvas and copies them onto the stage;
+      // the stage's own background fillRect must not wipe the frame just drawn.
+      if (
+        x === 0 &&
+        y === 0 &&
+        width >= this.canvas.clientWidth - 1 &&
+        (w.__frameCanvas === null || w.__frameCanvas === this.canvas)
+      ) {
+        w.__frame = [];
+      }
       return fillRect.call(this, x, y, width, height);
     };
     const fillText = proto.fillText;
     proto.fillText = function (text: string, x: number, y: number) {
+      w.__frameCanvas = this.canvas;
       w.__frame.push({
         text,
         x,

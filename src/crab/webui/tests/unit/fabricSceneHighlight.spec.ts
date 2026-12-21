@@ -111,6 +111,32 @@ describe("drawing only the highlight", () => {
     expect(part.calls.fillRect ?? 0).toBe(0);
   });
 
+  it("punches the lit node tile out of the dimming veil so the hovered node stays bright", () => {
+    const part = countingCtx();
+    drawHighlight(part.ctx, { ...base(), lit }, view, 1440, 900, 1);
+    expect(part.fills.some((args) => args[0] === "evenodd")).toBe(true);
+    const n = 100;
+    const hole = [
+      layout.nodes.x[n] * k + view.x,
+      layout.nodes.y[n] * k + view.y,
+      TILE_W * k,
+      TILE_H * k,
+    ];
+    expect(part.rects.some((r) => r.every((v, i) => Math.abs(v - hole[i]) < 1e-6))).toBe(true);
+  });
+
+  it("also punches highlighted job tiles out of the veil, and draws nothing without either", () => {
+    const jobLit = new Uint8Array(scene.nodes.n);
+    jobLit[100] = 1;
+    const c = countingCtx();
+    drawHighlight(c.ctx, { ...base(), jobLit }, view, 1440, 900, 1);
+    expect(c.fills.some((args) => args[0] === "evenodd")).toBe(true);
+    const empty = countingCtx();
+    drawHighlight(empty.ctx, base(), view, 1440, 900, 1);
+    expect(empty.calls.fillRect ?? 0).toBe(0);
+    expect(empty.calls.fill ?? 0).toBe(0);
+  });
+
   it("the whole picture drawn with no lit path is the picture the highlight goes over", () => {
     const a = countingCtx();
     const b = countingCtx();

@@ -72,7 +72,7 @@ const PHONE = { width: 390, height: 844 };
 
 test("on a phone the node sheet's Close button is above the app's top bar", async ({ page }) => {
   await page.setViewportSize(PHONE);
-  await serve(page, "cells23");
+  await serve(page, "dfly");
   await page.goto("/remotes/lab/fabric?node=node0001");
   const sheet = page.getByTestId("fabric-node");
   await expect(sheet.getByRole("heading", { name: "node0001" })).toBeVisible();
@@ -101,7 +101,7 @@ test("the node diagram is drawn at its own size in the drawer, for every node ki
     "node-hidden.json",
   ]) {
     await page.unrouteAll();
-    await serve(page, "cells23", node);
+    await serve(page, "dfly", node);
     await page.goto("/remotes/lab/fabric?node=node0001");
     const drawer = page.getByTestId("fabric-node");
     await expect(drawer.getByRole("heading", { name: "node0001" })).toBeVisible();
@@ -123,7 +123,7 @@ test("the node diagram is drawn at its own size in the drawer, for every node ki
 
 test("on a phone the node diagram scrolls instead of shrinking past reading", async ({ page }) => {
   await page.setViewportSize(PHONE);
-  await serve(page, "cells23");
+  await serve(page, "dfly");
   await page.goto("/remotes/lab/fabric?node=node0001");
   const sheet = page.getByTestId("fabric-node");
   await expect(sheet.locator("svg.nv-svg")).toBeVisible();

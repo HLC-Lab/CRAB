@@ -16,6 +16,7 @@ import {
   matrixView,
   nicRateLine,
   nicStatusLine,
+  normalizeNoteHosts,
   parseCpuList,
   relatedParts,
   type NodeLayout,
@@ -418,5 +419,29 @@ describe("the NVLink mesh of a direct-linked node", () => {
     for (const l of layout.links.filter((x) => x.kind === "nvlink")) {
       expect(arcOf(l.path)!.apex).toBeLessThan(layout.height);
     }
+  });
+});
+
+describe("notes of a cached kind answer on another host", () => {
+  const DOC = fixture("node-documented.json");
+
+  it("rewrites the host named in the backend note to the inspected host", () => {
+    const model = buildNodeModel(DOC, {
+      host: "node6488",
+      hosts: ["node6481", "node6488"],
+    });
+    expect(model.notes.join(" ")).toContain("no running job on node6488 to probe it");
+    expect(model.notes.join(" ")).not.toContain("node6481");
+  });
+
+  it("says 'this node' when no inspected host is known", () => {
+    const notes = normalizeNoteHosts(DOC.notes, null, ["node6481"]);
+    expect(notes.join(" ")).toContain("no running job on this node to probe it");
+    expect(notes.join(" ")).not.toContain("node6481");
+  });
+
+  it("leaves notes alone when they name no other host", () => {
+    const notes = normalizeNoteHosts(["From the preset, not measured."], "node6488", ["node6481"]);
+    expect(notes).toEqual(["From the preset, not measured."]);
   });
 });

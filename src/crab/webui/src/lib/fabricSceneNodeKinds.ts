@@ -42,8 +42,8 @@ function documentedAnswer(name: string, topology: unknown): NodeDetailAnswer {
   } as unknown as NodeDetailAnswer;
 }
 
-function modelOf(answer: NodeDetailAnswer): NodeModel {
-  return buildNodeModel(answer, { leaf: null });
+function modelOf(answer: NodeDetailAnswer, options: { hosts?: Iterable<string> } = {}): NodeModel {
+  return buildNodeModel(answer, { leaf: null, host: null, hosts: options.hosts });
 }
 
 export class NodeInteriors {
@@ -153,7 +153,9 @@ export class NodeInteriors {
       if (state.interior === null) {
         const { sharedBy } = this.kindOfNodeOfKey(key);
         try {
-          state.interior = buildInterior(modelOf(answer), { sharedBy });
+          state.interior = buildInterior(modelOf(answer, { hosts: this.opts.scene.index.hosts }), {
+            sharedBy,
+          });
         } catch {
           state.interior = null;
         }
@@ -164,7 +166,7 @@ export class NodeInteriors {
     }
     const { sharedBy } = this.kindOfNodeOfKey(key);
     try {
-      const model = modelOf(answer);
+      const model = modelOf(answer, { hosts: this.opts.scene.index.hosts });
       state.interior = buildInterior(model, { sharedBy });
       state.status = "probed";
       this.opts.onChange();

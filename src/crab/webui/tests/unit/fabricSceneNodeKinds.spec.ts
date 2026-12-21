@@ -149,7 +149,7 @@ describe("a cluster with no documented interior", () => {
     expect(kinds.statusOf(0)).toBe("unknown");
   });
 
-  it("the answer is shared by every node of the profile", async () => {
+  it("the answer is shared by every node of the profile, and its notes never name the probed host", async () => {
     const l = loader();
     const onChange = vi.fn();
     const kinds = new NodeInteriors({ scene: b.scene, loader: l.load, onChange });
@@ -159,6 +159,9 @@ describe("a cluster with no documented interior", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(kinds.interiorOf(0)).not.toBeNull();
     expect(kinds.interiorOf(3)).toBe(kinds.interiorOf(0));
+    const notes = kinds.interiorOf(0)!.model.notes;
+    expect(notes.some((n) => n.includes("cpu0001"))).toBe(false);
+    expect(notes.join(" ")).toContain("this node");
   });
 
   it("a site that hides the details is told, not drawn", async () => {

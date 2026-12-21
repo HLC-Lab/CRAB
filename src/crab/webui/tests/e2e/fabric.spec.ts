@@ -359,7 +359,7 @@ test("a host that is not on the map opens nothing", async ({ page }) => {
 
 test("on a narrow window the node view is a full-screen sheet", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
-  await serve(page, "cells23");
+  await serve(page, "dfly");
   await page.goto("/remotes/lab/fabric?node=node0001");
   const sheet = page.getByTestId("fabric-node");
   await expect(sheet.getByRole("heading", { name: "node0001" })).toBeVisible();
@@ -440,7 +440,9 @@ test("the node of your job on a site that hides node details is drawn from its p
   const drawer = page.getByTestId("fabric-node");
   await expect(drawer.getByRole("heading", { name: "node0001" })).toBeVisible();
   await expect(drawer).toContainText("these facts come from the probe in your job");
-  await expect(drawer.locator('[data-part^="gpu"]')).toHaveCount(4);
+  const specs = drawer.getByTestId("node-specs");
+  await expect(specs).toBeVisible();
+  await expect(specs.locator("p", { hasText: /^GPU\d+:/ })).toHaveCount(4);
   await shot(page, "M13b-hidden-node-probe");
 });
 

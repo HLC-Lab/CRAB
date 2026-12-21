@@ -76,29 +76,31 @@ test("the key explains the spine and bundle marks in this mode", async ({ page }
   await expect(page.locator("[data-testid^=fabric-key-]").first()).toContainText(/spine/i);
 });
 
-test("a node deep link opens the node level with the full path, and Esc leaves it", async ({
+test("a node deep link opens the node panel with the full path, and Esc leaves it", async ({
   page,
 }) => {
   await open(page, "?node=node6481");
-  await expect(page.locator(".nv-svg")).toBeVisible();
+  const panel = page.getByTestId("fabric-node");
+  await expect(panel.getByRole("heading", { name: "node6481" })).toBeVisible();
   await expect(page.getByTestId("node-documented")).toHaveText(/documented, not measured/);
-  await expect(page.locator('.nv-svg [data-part="leafbar"]')).toBeVisible();
+  await expect(panel.getByTestId("node-specs")).toBeVisible();
+  await expect(page.locator(".nv-svg")).toHaveCount(0);
   await expect(title(page)).toHaveText(
     /^Fabric\s*\/\s*lab\s*\/\s*GPU island 4\s*\/\s*leaf 4\.1\s*\/\s*node6481(\s*←)?\s*$/,
   );
-  // The node fills the map area: there is no second panel for the same node.
-  await expect(page.locator(".nv")).toHaveCount(1);
+  // The node panel docks beside the map: there is no second panel for the same node.
+  await expect(panel).toHaveCount(1);
   await page.keyboard.press("Escape");
-  await expect(page.locator(".nv-svg")).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
   await expect(page).not.toHaveURL(/node=/);
   await expect(title(page)).toHaveText(/^Fabric\s*\/\s*lab(\s*\/.*)?$/);
 });
 
 test("a crumb of the path leaves the node and zooms out to its group", async ({ page }) => {
   await open(page, "?node=node6481");
-  await expect(page.locator(".nv-svg")).toBeVisible();
+  await expect(page.getByTestId("fabric-node")).toBeVisible();
   await title(page).getByRole("button", { name: "GPU island 4" }).click();
-  await expect(page.locator(".nv-svg")).toHaveCount(0);
+  await expect(page.getByTestId("fabric-node")).toHaveCount(0);
   await expect(title(page)).toHaveText(/^Fabric\s*\/\s*lab\s*\/\s*GPU island 4(\s*←)?\s*$/);
 });
 
@@ -127,24 +129,28 @@ test("zooming from the machine into an island, a leaf and a node, then Esc back 
       await page.waitForTimeout(60);
       await page.keyboard.press("Enter");
       await page.waitForTimeout(250);
-      inside = (await page.locator(".nv-svg").count()) > 0;
+      inside = (await page.getByTestId("fabric-node").count()) > 0;
     }
   }
   expect(inside).toBe(true);
   await expect(title(page)).toHaveText(/GPU island 4\s*\/\s*leaf 4\.\d+\s*\/\s*node\d+/);
   await expect(page.getByTestId("node-documented")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator(".nv-svg")).toHaveCount(0);
+  await expect(page.getByTestId("fabric-node")).toHaveCount(0);
   await expect(title(page)).toHaveText(/leaf 4\.\d+(\s*←)?\s*$/);
   expect(((await title(page).textContent()) ?? "").replace(/\s+/g, "")).toBe(leafTitle);
 });
 
-test("a screen reader gets the interior as a list, and the node level has no second panel", async ({
+test("the node panel lists the interior details, and there is no second node view", async ({
   page,
 }) => {
   await open(page, "?node=node6481");
-  await expect(page.locator(".nv-svg")).toBeVisible();
-  const items = page.locator("ul.nv-sr li");
-  expect(await items.count()).toBeGreaterThan(8);
-  await expect(page.locator("ul.nv-sr")).toContainText("NIC2 mlx5_2:1: 25 Gb/s Eth");
+  await expect(page.getByTestId("fabric-node")).toHaveCount(1);
+  await expect(page.locator(".nv-svg")).toHaveCount(0);
+  const specs = page.getByTestId("fabric-node").getByTestId("node-specs");
+  await expect(specs).toBeVisible();
+  const lines = await specs.locator("p").allTextContents();
+  expect(lines.length).toBeGreaterThan(8);
+  expect(lines.join(" ")).toMatch(/NIC\d/);
+  expect(lines.join(" ")).toMatch(/GPU\d/);
 });

@@ -223,7 +223,7 @@ test("the node view of your own job shows its usage and the memory bar", async (
   await expect(page.getByTestId("node-mem")).toBeVisible();
 });
 
-test("opening a node flies the map there first, then the interior comes in over the tile", async ({
+test("opening a node keeps the map, flies to its tile and docks the node panel", async ({
   page,
 }) => {
   await open(page);
@@ -243,23 +243,6 @@ test("opening a node flies the map there first, then the interior comes in over 
   const box = (await page.locator("canvas.fm-canvas").boundingBox())!;
   await page.locator("canvas.fm-canvas").focus();
   let opened = false;
-  // When the sheet's phase changed to opening and to open, in the page's own clock.
-  await page.evaluate(() => {
-    const times: Record<string, number> = {};
-    (window as unknown as { __times: Record<string, number> }).__times = times;
-    const note = () => {
-      const phase = document.querySelector<HTMLElement>("[data-testid=fabric-node]")?.dataset.phase;
-      if ((phase === "opening" || phase === "open") && times[phase] === undefined) {
-        times[phase] = performance.now();
-      }
-    };
-    new MutationObserver(note).observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["data-phase"],
-    });
-  });
   for (let row = 0; row < 7 && !opened; row++) {
     for (let col = 0; col < 7 && !opened; col++) {
       await page.mouse.move(
@@ -273,13 +256,14 @@ test("opening a node flies the map there first, then the interior comes in over 
     }
   }
   expect(opened).toBe(true);
-  await expect(page.getByTestId("fabric-node")).toHaveAttribute("data-phase", "open");
-  // The camera flew for about 380 ms before the interior came in, and that took 300 ms more. The
-  // scene map has no flight yet (step Q5): there the interior comes in over the tile at once, and
-  // the 300 ms of its arrival is what is left to assert.
-  const times = await page.evaluate(
-    () => (window as unknown as { __times: Record<string, number> }).__times,
-  );
-  const flies = (await page.getByTestId("scene-map").count()) === 0;
-  expect(times.open - times.opening).toBeGreaterThan(flies ? 500 : 250);
+  const dock = page.getByTestId("fabric-node");
+  await expect(dock).toBeVisible();
+  await expect(dock.getByRole("heading")).toBeVisible();
+  // The scene map stays in place: the camera flies to the tile and the interior is drawn there.
+  const stage = page.getByTestId("scene-map");
+  await expect(stage).toHaveAttribute("data-level", "E");
+  expect(Number(await stage.getAttribute("data-tile-width"))).toBeGreaterThan(300);
+  const mapBox = (await page.locator(".fv-map").boundingBox())!;
+  const dockBox = (await dock.boundingBox())!;
+  expect(dockBox.x).toBeGreaterThanOrEqual(mapBox.x + mapBox.width - 1);
 });

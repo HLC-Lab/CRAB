@@ -99,7 +99,7 @@ test("shots: the node drawer for every node kind", async ({ page }) => {
   for (const node of ["node-live", "node-nvswitch", "node-cpu"]) {
     await page.unrouteAll();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await serve(page, "cells23", `${node}.json`);
+    await serve(page, "dfly", `${node}.json`);
     await page.goto("/remotes/lab/fabric?node=node0001");
     const drawer = page.getByTestId("fabric-node");
     await expect(drawer.getByRole("heading", { name: "node0001" })).toBeVisible();
@@ -109,7 +109,7 @@ test("shots: the node drawer for every node kind", async ({ page }) => {
       await shot(page, node, "node", "light");
       await page.unrouteAll();
       await page.setViewportSize({ width: 390, height: 844 });
-      await serve(page, "cells23", `${node}.json`);
+      await serve(page, "dfly", `${node}.json`);
       await page.goto("/remotes/lab/fabric?node=node0001");
       await expect(page.getByTestId("fabric-node").locator("svg.nv-svg")).toBeVisible();
       await shot(page, node, "node");
@@ -121,7 +121,7 @@ test("the node diagram cuts no line of a NIC or GPU box at the 1440 drawer", asy
   for (const node of ["node-live", "node-nvswitch", "node-cpu"]) {
     await page.unrouteAll();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await serve(page, "cells23", `${node}.json`);
+    await serve(page, "dfly", `${node}.json`);
     await page.goto("/remotes/lab/fabric?node=node0001");
     const drawer = page.getByTestId("fabric-node");
     await expect(drawer.locator("svg.nv-svg")).toBeVisible();

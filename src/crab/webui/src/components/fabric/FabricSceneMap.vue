@@ -43,6 +43,7 @@ import { sameSceneTarget, type SceneTarget } from "@/lib/fabricSceneHit";
 import { drawTop } from "@/lib/fabricSceneLabels";
 import { interiorCard, interiorHit } from "@/lib/fabricSceneNode";
 import { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
+import { buildSceneTraffic, sceneNodeMask, type SceneTraffic } from "@/lib/fabricSceneOverlays";
 import {
   drawHighlight,
   drawScene,
@@ -62,13 +63,17 @@ const props = defineProps<{
   selection: NodeSelection | null;
   /** Bumps whenever the states or the selection change; the arrays and the bitset are not reactive. */
   version?: number;
-  /** Accepted for parity with the old map; the scene map draws no job overlay yet. */
+  /** Job colours and outlines per node (Jobs mode, with the forecast marks). */
   overlay?: Overlay | null;
+  /** Nodes to light up (a job's): its nodes stay bright and the rest is dimmed. */
   lit?: ArrayLike<number> | null;
   /** Extra rows for the hover card of a node, leaf or group. */
   cardExtra?: ((target: HoverTarget) => CardRow[]) | null;
+  /** Extra rows for the hover card of a cable or bundle (Traffic mode). */
+  pairExtra?: ((pair: number, cable?: number) => CardRow[]) | null;
+  /** Load and dashed flag per old-layout cable; mapped to the scene's own wiring here. */
   cableLoad?: CableLoad | null;
-  /** The old layout of `input`; not used here. */
+  /** The old layout of `input`, for mapping traffic load to the scene. */
   layout?: FabricLayout | null;
   /** The scene, layout and geometry of `input`, when the page already built them. */
   bundle?: SceneBundle | null;
@@ -108,6 +113,20 @@ const bundle = computed<SceneBundle | null>(() => {
   return built === null ? null : markRaw(built);
 });
 const stamp = computed(() => tick.value + (props.version ?? 0));
+/** Traffic load mapped onto the scene's cables, pairs, ribbons and node wires. */
+const traffic = computed<SceneTraffic | null>(() => {
+  const b = bundle.value;
+  const old = props.layout;
+  const load = props.cableLoad;
+  if (props.mode !== "traffic" || b === null || !old || !load) return null;
+  return markRaw(buildSceneTraffic(b.scene, old, load));
+});
+/** The highlighted job's nodes as a scene-node mask (1 = lit). */
+const jobLit = computed<Uint8Array | null>(() => {
+  const b = bundle.value;
+  if (b === null || props.mode !== "jobs") return null;
+  return sceneNodeMask(b.scene, b.geo, props.lit ?? null);
+});
 const drawn = computed<AppliedStates | null>(() =>
   props.states !== null && props.match
     ? dimStates(props.input.index, props.states, props.match)
@@ -175,6 +194,8 @@ function previewing(ctl: SceneController): boolean {
 
 /** The lit path to draw and the colour to draw it in: hover previews, a pin or the selection holds. */
 function focusNow(ctl: SceneController): { lit: SceneLit | null; color: string } {
+  // Traffic load is the loudest colour on the map: a hover or selection lights no path there.
+  if (traffic.value !== null) return { lit: null, color: colors.select };
   const b = bundle.value as SceneBundle;
   const index = props.input.index;
   const hover = ctl.hover;
@@ -202,6 +223,9 @@ function drawInput(ctl: SceneController, withLit = true): SceneDrawInput {
     litColor: focus.color,
     interiors,
     hoverPart: hoverPart.value,
+    overlay: props.overlay ?? null,
+    jobLit: withLit ? jobLit.value : null,
+    traffic: traffic.value,
     overlays: [],
   };
 }
@@ -223,7 +247,8 @@ function renderCrisp(ctx: CanvasRenderingContext2D, ctl: SceneController, view: 
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(baseCanvas, 0, 0, baseCanvas.width, baseCanvas.height, 0, 0, width, height);
   const fullIn = drawInput(ctl, true);
-  if (fullIn.lit !== null) drawHighlight(ctx, fullIn, view, width, height, dpr);
+  if (fullIn.lit !== null || fullIn.jobLit !== null)
+    drawHighlight(ctx, fullIn, view, width, height, dpr);
   drawTop(ctx, {
     input: baseIn,
     view,
@@ -248,7 +273,8 @@ function renderHighlight(ctx: CanvasRenderingContext2D, ctl: SceneController, vi
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(baseCanvas, 0, 0, baseCanvas.width, baseCanvas.height, 0, 0, width, height);
   const fullIn = drawInput(ctl, true);
-  if (fullIn.lit !== null) drawHighlight(ctx, fullIn, view, width, height, dpr);
+  if (fullIn.lit !== null || fullIn.jobLit !== null)
+    drawHighlight(ctx, fullIn, view, width, height, dpr);
   drawTop(ctx, {
     input: baseIn,
     view,
@@ -348,7 +374,8 @@ function paint(): void {
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height, p.dx, p.dy, p.dw, p.dh);
   const fullIn = drawInput(ctl, true);
-  if (fullIn.lit !== null) drawHighlight(ctx, fullIn, view, width, height, dpr);
+  if (fullIn.lit !== null || fullIn.jobLit !== null)
+    drawHighlight(ctx, fullIn, view, width, height, dpr);
   report(ctl, fullIn.lit);
 }
 
@@ -579,7 +606,10 @@ const card = computed(() => {
     props.cardExtra && (target.kind === "node" || target.kind === "leaf" || target.kind === "group")
       ? props.cardExtra(target)
       : [];
-  return extra.length > 0 ? { ...base, rows: [...extra, ...base.rows] } : base;
+  const pair =
+    props.pairExtra && target.kind === "pair" ? props.pairExtra(target.pair, target.cable) : [];
+  const all = [...extra, ...pair];
+  return all.length > 0 ? { ...base, rows: [...all, ...base.rows] } : base;
 });
 
 const cardPos = computed(() => {
@@ -658,6 +688,21 @@ watch(
     request();
   },
 );
+watch(
+  () => [props.overlay, props.cableLoad, props.layout, props.mode],
+  () => {
+    dropBitmap();
+    scheduler.invalidate();
+    request();
+  },
+);
+watch(
+  () => props.lit,
+  () => {
+    scheduler.highlight();
+    request();
+  },
+);
 
 /** Where a node's tile is on the stage now, for the sheet that opens over it. */
 function nodeBoxOf(node: number): ZoomBox | null {
@@ -716,6 +761,7 @@ defineExpose({
       ref="root"
       class="fm-stage"
       data-testid="scene-map"
+      :data-mode="mode ?? 'state'"
       :data-level="level"
       :data-tile-width="tileWidth"
       :data-lit="litSwitches"

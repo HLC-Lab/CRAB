@@ -147,6 +147,10 @@ export interface Overlay {
   colors: Uint16Array;
   /** Nonzero draws a ring in the "mine" colour round the node. */
   outline?: Uint8Array;
+  /** Per node: 1 on the nodes of a job CRAB submitted (`crab_` name), marked on the map. */
+  crab?: Uint8Array;
+  /** Per group index (leaves only): 1 on the leaves that hold a node of a CRAB job. */
+  leafCrab?: Uint8Array;
   /** CSS colour per id; without it the theme's job palette (`FabColors.jobs`) is used. */
   palette?: string[];
   /**

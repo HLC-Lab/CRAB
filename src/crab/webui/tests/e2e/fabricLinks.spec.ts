@@ -84,31 +84,6 @@ async function openANode(page: Page): Promise<void> {
   throw new Error("no node opened");
 }
 
-/** Record the phase of the node sheet as it changes: opening, open, closing, gone. */
-async function watchPhases(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    (window as unknown as { __phases: string[] }).__phases = seen;
-    const note = () => {
-      const el = document.querySelector<HTMLElement>("[data-testid=fabric-node]");
-      const phase = el?.dataset.phase ?? "?";
-      // "closed" is the one frame between the move ending and the sheet leaving the page.
-      const now = el === null || phase === "closed" ? "gone" : phase;
-      if (seen[seen.length - 1] !== now) seen.push(now);
-    };
-    new MutationObserver(note).observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["data-phase"],
-    });
-    note();
-  });
-}
-
-const phases = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __phases: string[] }).__phases);
-
 test("the key names the link to each core group", async ({ page }) => {
   await open(page);
   await expect(page.getByTestId("network-tag")).toBeVisible();
@@ -131,60 +106,60 @@ test("a selected island lights its links up to the core, and Esc puts them out",
   await expect(key(page)).not.toContainText("lit: the selection up to the core");
 });
 
-test("opening a node is one eased move out of its tile, and Esc plays it back", async ({
+test("opening a node docks its panel and zooms to its tile; Esc brings the camera back", async ({
   page,
 }) => {
-  await open(page);
-  await openANode(page);
-  await expect(page.getByTestId("fabric-node")).toHaveAttribute("data-phase", "open");
-  await watchPhases(page);
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("fabric-node")).toHaveCount(0);
-  await expect(page).not.toHaveURL(/node=/);
-  // The sheet went from open through closing to gone: it did not just vanish.
-  expect(await phases(page)).toEqual(["open", "closing", "gone"]);
-});
-
-test("the sheet opens through an opening phase before it is open", async ({ page }) => {
   await open(page);
   await zoomToGroup(page, /^GPU island 4 /);
   await page.keyboard.press("ArrowRight");
   await zoomToGroup(page, /^leaf 4\.1 /);
-  await watchPhases(page);
-  const box = (await page.locator("canvas.fm-canvas").boundingBox())!;
-  await page.locator("canvas.fm-canvas").focus();
-  let opened = false;
-  for (let row = 0; row < 7 && !opened; row++) {
-    for (let col = 0; col < 7 && !opened; col++) {
-      await page.mouse.move(
-        box.x + box.width * (0.25 + col * 0.08),
-        box.y + box.height * (0.3 + row * 0.07),
-      );
-      await page.waitForTimeout(60);
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(150);
-      opened = (await page.getByTestId("fabric-node").count()) > 0;
-    }
-  }
-  expect(opened).toBe(true);
-  await expect(page.getByTestId("fabric-node")).toHaveAttribute("data-phase", "open");
-  expect((await phases(page)).slice(0, 3)).toEqual(["gone", "opening", "open"]);
+  const stage = page.getByTestId("scene-map");
+  const before = Number(await stage.getAttribute("data-tile-width"));
+  await openANode(page);
+  const dock = page.getByTestId("fabric-node");
+  await expect(dock).toBeVisible();
+  await expect(dock.getByRole("heading")).toBeVisible();
+  await expect(stage).toHaveAttribute("data-level", "E");
+  expect(Number(await stage.getAttribute("data-tile-width"))).toBeGreaterThan(300);
+  await page.keyboard.press("Escape");
+  await expect(dock).toHaveCount(0);
+  await expect(page).not.toHaveURL(/node=/);
+  await page.waitForTimeout(700);
+  const after = Number(await stage.getAttribute("data-tile-width"));
+  expect(Math.abs(after - before)).toBeLessThan(before * 0.35 + 4);
 });
 
-test("with reduced motion the sheet is cut in and out, with no move between", async ({ page }) => {
+test("the open node stays on the canvas, with its panel docked beside the map", async ({
+  page,
+}) => {
+  await open(page);
+  await openANode(page);
+  const dock = page.getByTestId("fabric-node");
+  await expect(dock).toBeVisible();
+  await expect(page.getByTestId("scene-map")).toHaveAttribute("data-level", "E");
+  const mapBox = (await page.locator(".fv-map").boundingBox())!;
+  const dockBox = (await dock.boundingBox())!;
+  expect(dockBox.x).toBeGreaterThanOrEqual(mapBox.x + mapBox.width - 1);
+  await expect(page.locator(".nv-svg")).toHaveCount(0);
+});
+
+test("with reduced motion the camera cuts to a node and back", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   await openANode(page);
-  await expect(page.getByTestId("fabric-node")).toHaveAttribute("data-phase", "open");
-  await watchPhases(page);
+  const dock = page.getByTestId("fabric-node");
+  await expect(dock).toBeVisible();
+  await expect(page.getByTestId("scene-map")).toHaveAttribute("data-level", "E");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("fabric-node")).toHaveCount(0);
-  expect(await phases(page)).toEqual(["open", "gone"]);
+  await expect(dock).toHaveCount(0);
+  await expect(page.getByTestId("scene-map")).not.toHaveAttribute("data-level", "E");
 });
 
-test("a deep link to a node has the sheet in place, with no move", async ({ page }) => {
+test("a deep link to a node opens its panel beside the map", async ({ page }) => {
   await open(page, "?node=node6481");
-  await expect(page.locator(".nv-svg")).toBeVisible();
-  await expect(page.getByTestId("fabric-node")).toHaveAttribute("data-phase", "closed");
+  await expect(
+    page.getByTestId("fabric-node").getByRole("heading", { name: "node6481" }),
+  ).toBeVisible();
+  await expect(page.locator(".nv-svg")).toHaveCount(0);
   await expect(title(page)).toContainText("node6481");
 });

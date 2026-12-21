@@ -25,7 +25,11 @@ const REMOTE = {
   connected: true,
 };
 
-async function open(page: Page, name = "physical7k.json"): Promise<void> {
+async function open(
+  page: Page,
+  name = "physical7k.json",
+  opts: { query?: string; queue?: Record<string, unknown> } = {},
+): Promise<void> {
   await page.route(/\/api\/health$/, (route) =>
     route.fulfill({ json: { status: "ok", crab_version: "1.8.0", api_schema: 2 } }),
   );
@@ -42,14 +46,27 @@ async function open(page: Page, name = "physical7k.json"): Promise<void> {
   );
   await page.route(/\/api\/remotes\/[^/]+\/queue(\?.*)?$/, (route) =>
     route.fulfill({
-      json: { schema: 2, available: false, note: "No queue in this test.", jobs: [] },
+      json: opts.queue ?? {
+        schema: 2,
+        available: false,
+        note: "No queue in this test.",
+        jobs: [],
+      },
     }),
+  );
+  await page.route(/\/api\/remotes\/[^/]+\/traffic(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: { schema: 2, available: false, note: "No measurement.", hosts: {}, links: [] },
+    }),
+  );
+  await page.route(/\/api\/remotes\/[^/]+\/pulse(\?.*)?$/, (route) =>
+    route.fulfill({ json: { schema: 2, pulse: null, partitions: null, reasons: {} } }),
   );
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/node\/[^/]+$/, (route) => {
     const host = decodeURIComponent(route.request().url().split("/fabric/node/")[1]);
     return route.fulfill({ json: { ...fixture("node-documented.json"), host } });
   });
-  await page.goto("/remotes/lab/fabric");
+  await page.goto(`/remotes/lab/fabric${opts.query ?? ""}`);
 }
 
 const stage = (page: Page) => page.getByTestId("scene-map");
@@ -72,28 +89,93 @@ async function zoomToLeaf(page: Page): Promise<{ cx: number; cy: number }> {
   return { cx: box.x + box.width / 2, cy: box.y + box.height / 2 };
 }
 
-test("a tree fabric uses the scene map; Jobs mode and a dragonfly keep the old one", async ({
+test("a tree fabric uses the scene map in every mode; a dragonfly keeps the old one", async ({
   page,
 }) => {
   await open(page);
   await expect(stage(page)).toBeVisible();
   await expect(stage(page)).toHaveAttribute("data-level", "A");
   await expect(page.locator("canvas.fm-canvas")).toHaveCount(1);
-  // The jobs overlay is step Q6: until then the old map draws it.
+  // Jobs and Traffic keep the same scene map (their overlays are drawn on its canvas).
   await page.getByRole("group", { name: "Map mode" }).getByRole("button", { name: "Jobs" }).click();
-  await expect(stage(page)).toHaveCount(0);
+  await expect(stage(page)).toBeVisible();
+  await expect(stage(page)).toHaveAttribute("data-mode", "jobs");
   await expect(page.locator("canvas.fm-canvas")).toHaveCount(1);
+  await page
+    .getByRole("group", { name: "Map mode" })
+    .getByRole("button", { name: "Traffic" })
+    .click();
+  await expect(stage(page)).toBeVisible();
+  await expect(stage(page)).toHaveAttribute("data-mode", "traffic");
   await page
     .getByRole("group", { name: "Map mode" })
     .getByRole("button", { name: "State" })
     .click();
   await expect(stage(page)).toBeVisible();
+  await expect(stage(page)).toHaveAttribute("data-mode", "state");
+
+  await open(page, "dfly.json");
+  await expect(page.locator("canvas.fm-canvas")).toBeVisible();
+  await expect(stage(page)).toHaveCount(0);
 });
 
 test("a dragonfly keeps the old map", async ({ page }) => {
   await open(page, "dfly.json");
   await expect(page.locator("canvas.fm-canvas")).toBeVisible();
   await expect(stage(page)).toHaveCount(0);
+});
+
+test("Traffic mode draws load on the scene map and names it in a hovered bundle's card", async ({
+  page,
+}) => {
+  const queue = {
+    schema: 2,
+    queue_version: 1,
+    generated_at: "2026-12-21T08:00:00Z",
+    user: "alice",
+    visibility: "all",
+    running: [
+      {
+        id: "5001",
+        user: "alice",
+        name: "crab_comm",
+        state: "RUNNING",
+        slurm_state: "RUNNING",
+        nodes: "node[6481-6484,7001-7004,7201-7204]",
+        node_count: 12,
+        elapsed: "0:42:05",
+        limit: "1:00:00",
+        left: "0:17:55",
+        reason: "None",
+        start: "2026-12-21T09:00:00+01:00",
+        expected_nodes: "",
+        partition: "acc",
+        mine: false,
+        crab: true,
+      },
+    ],
+    pending: [],
+    counts: { running: 1, pending: 0 },
+  };
+  await open(page, "physical7k.json", { query: "?mode=traffic", queue });
+  await expect(stage(page)).toHaveAttribute("data-mode", "traffic");
+  await expect(page.getByTestId("traffic-source-tag")).toContainText("estimated");
+  await zoomToGroup(page, /^GPU island 4 /);
+  const box = (await stage(page).boundingBox())!;
+  const card = page.getByTestId("fabric-card");
+  let found = false;
+  for (let row = 0; row < 12 && !found; row++) {
+    for (let col = 0; col < 24 && !found; col++) {
+      await page.mouse.move(
+        box.x + box.width * (0.06 + col * 0.035),
+        box.y + box.height * (0.14 + row * 0.03),
+      );
+      await page.waitForTimeout(25);
+      const text = (await card.count()) > 0 ? ((await card.textContent()) ?? "") : "";
+      found = /traffic/.test(text) && /% · estimated/.test(text);
+    }
+  }
+  expect(found).toBe(true);
 });
 
 test("a wheel zoom from the machine to a leaf walks the levels A to D and shows tiles", async ({

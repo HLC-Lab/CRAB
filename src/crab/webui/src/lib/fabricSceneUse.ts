@@ -1,8 +1,8 @@
 // Which map draws a fabric, and the zoom path of the new one. The scene map takes the trees (and a
-// flat cluster, which is a tree of one level) whose tiers it can lay out; a dragonfly, a torus and
-// any unknown kind keep the old map, and so does a tree deeper than core, islands and leaves. Until
-// the overlays of Jobs and Traffic are drawn on the scene map (plan 162 step Q6), those two modes
-// use the old map too. Pure: no Vue, no canvas.
+// flat cluster, which is a tree of one level) whose tiers it can lay out, in every mode (its jobs,
+// traffic and forecast overlays are drawn in the same canvas); a dragonfly, a torus and any unknown
+// kind keep the old map, and so does a tree deeper than core, islands and leaves. Pure: no Vue, no
+// canvas.
 
 import type { Fabric } from "@/api/types";
 import type { FabricMode } from "@/lib/fabricFacets";
@@ -36,9 +36,10 @@ export function buildSceneBundle(input: LayoutInput): SceneBundle | null {
   return { scene, layout, geo: buildGeo(scene, layout, input.index) };
 }
 
-/** Whether the scene map draws this fabric in this mode (Jobs and Traffic wait for step Q6). */
+/** Whether the scene map draws this fabric in this mode (all modes use it when it can lay it out). */
 export function useSceneMap(bundle: SceneBundle | null, mode: FabricMode): boolean {
-  return bundle !== null && mode === "state";
+  void mode;
+  return bundle !== null;
 }
 
 /** The groups the view is zoomed into, outermost first: an island, then the leaf under the centre. */

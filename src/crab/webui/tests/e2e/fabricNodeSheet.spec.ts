@@ -33,14 +33,14 @@ async function open(page: Page, node: string, width: number, height: number): Pr
   await page.route(/\/api\/remotes$/, (route) => route.fulfill({ json: [REMOTE] }));
   await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) =>
     route.fulfill({
-      json: { ...fixture("cells23.json"), cached_at: "2026-01-01T00:00:00Z", from_cache: false },
+      json: { ...fixture("dfly.json"), cached_at: "2026-01-01T00:00:00Z", from_cache: false },
     }),
   );
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/state$/, (route) =>
-    route.fulfill({ json: fixture("cells23.state.json") }),
+    route.fulfill({ json: fixture("dfly.state.json") }),
   );
   await page.route(/\/api\/remotes\/[^/]+\/queue(\?.*)?$/, (route) =>
-    route.fulfill({ json: fixture("cells23.queue.json") }),
+    route.fulfill({ json: fixture("dfly.queue.json") }),
   );
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/node\/[^/]+$/, (route) => {
     const host = decodeURIComponent(route.request().url().split("/fabric/node/")[1]);

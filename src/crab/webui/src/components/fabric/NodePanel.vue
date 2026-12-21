@@ -70,7 +70,11 @@ const unavailableNotes = computed(() => {
 });
 const model = computed(() =>
   entry.value.answer !== null && !unavailable.value
-    ? buildNodeModel(entry.value.answer, { leaf: leaf.value })
+    ? buildNodeModel(entry.value.answer, {
+        leaf: leaf.value,
+        host: props.host,
+        hosts: props.index?.hosts,
+      })
     : null,
 );
 const matrix = computed(() => (model.value !== null ? matrixView(model.value) : null));

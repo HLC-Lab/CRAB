@@ -8,7 +8,7 @@
 // Seam for the later steps: `input.overlays` is a list of callbacks drawn after the map in css px
 // with the camera, the scene and the layout (jobs, traffic and the forecast hang there).
 
-import type { FabColors } from "@/lib/fabricDrawColors";
+import type { FabColors, Overlay } from "@/lib/fabricDrawColors";
 import { glyphPath } from "@/lib/fabricDrawNodes";
 import { BUCKET_COUNT, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { View } from "@/lib/fabricMapView";
@@ -18,6 +18,7 @@ import type { SceneLit } from "@/lib/fabricSceneFocus";
 import { drawLabels } from "@/lib/fabricSceneLabels";
 import { drawInteriorText, drawInteriors } from "@/lib/fabricSceneNodeDraw";
 import type { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
+import { drawSceneJobMarks, jobColor, type SceneTraffic } from "@/lib/fabricSceneOverlays";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
 import {
   lodWeights,
@@ -61,6 +62,12 @@ export interface SceneDrawInput {
   interiors?: NodeInteriors | null;
   /** The part of a node's interior under the pointer (`gpu0`...), outlined. */
   hoverPart?: { node: number; id: string } | null;
+  /** Jobs and forecast overlay, indexed by host (the page's own overlay). */
+  overlay?: Overlay | null;
+  /** 1 on the scene nodes of the highlighted job (rail or map hover). */
+  jobLit?: Uint8Array | null;
+  /** Traffic load on the scene's cables, pairs, ribbons and node wires. */
+  traffic?: SceneTraffic | null;
   overlays?: SceneOverlay[];
 }
 
@@ -132,6 +139,8 @@ interface Frame {
   tw: number;
   wt: LodWeights;
   dim: number;
+  /** Node tiles, blocks and interiors step back while traffic load is the loudest thing. */
+  nodeDim: number;
   /** The padded view in world units. */
   x0: number;
   y0: number;
@@ -183,6 +192,7 @@ export function drawScene(
     tw,
     wt: lodWeights(tw),
     dim: input.lit !== null ? DIM_ALPHA : 1,
+    nodeDim: input.traffic != null ? 0.45 : 1,
     x0: -view.x / k - pad,
     y0: -view.y / k - pad,
     x1: (width - view.x) / k + pad,
@@ -226,7 +236,7 @@ export function drawScene(
       width,
       height,
       wt: f.wt,
-      dim: f.dim,
+      dim: f.dim * f.nodeDim,
       interiors: input.interiors,
       hoverPart: input.hoverPart ?? null,
       tileIds,
@@ -248,7 +258,7 @@ export function drawScene(
       view,
       width,
       height,
-      dim: f.dim,
+      dim: f.dim * f.nodeDim,
       interiors: input.interiors,
       hoverPart: input.hoverPart ?? null,
       tileIds,
@@ -257,6 +267,10 @@ export function drawScene(
       dpr,
     });
   }
+  const tileVisible = f.wt.tile > 0.3 && nTiles > 0;
+  const jobLit = input.jobLit ?? null;
+  if (jobLit !== null) veilExcluding(f, nTiles, tileVisible);
+  if (input.overlay) marksOf(f, nTiles, tileVisible);
   if (input.overlays) {
     const frame: OverlayFrame = {
       scene: input.scene,
@@ -273,10 +287,87 @@ export function drawScene(
   return f.stats;
 }
 
+/** The tile or leaf-block rectangles that stay bright through the dimming veil. */
+function veilHoles(f: Frame, nTiles: number, tileVisible: boolean): number[][] {
+  const { input, view, k } = f;
+  const { scene, layout, geo } = input;
+  const lit = input.lit;
+  const jl = input.jobLit ?? null;
+  const holes: number[][] = [];
+  if (tileVisible) {
+    for (let i = 0; i < nTiles && holes.length < 2048; i++) {
+      const n = tileIds[i];
+      if ((lit !== null && lit.node[n] === 1) || (jl !== null && jl[n] === 1)) {
+        holes.push([
+          layout.nodes.x[n] * k + view.x,
+          layout.nodes.y[n] * k + view.y,
+          TILE_W * k,
+          TILE_H * k,
+        ]);
+      }
+    }
+    return holes;
+  }
+  for (const leaf of scene.leaves) {
+    let hit = lit !== null && lit.leaf[leaf.index] === 1;
+    if (!hit && jl !== null) {
+      for (let n = leaf.nodeStart; n < leaf.nodeEnd; n++) {
+        if (jl[n] === 1) {
+          hit = true;
+          break;
+        }
+      }
+    }
+    if (!hit) continue;
+    const b = geo.leafBlock[leaf.index];
+    holes.push([b.x0 * k + view.x, b.y0 * k + view.y, (b.x1 - b.x0) * k, (b.y1 - b.y0) * k]);
+  }
+  return holes;
+}
+
+/** Dimming veil over the whole stage except the tile/leaf rectangles that stay bright. */
+function veilExcluding(f: Frame, nTiles: number, tileVisible: boolean): void {
+  const { ctx, input, width, height } = f;
+  screenTransform(f);
+  ctx.globalAlpha = 1 - DIM_ALPHA;
+  ctx.fillStyle = input.colors.bg;
+  const holes = veilHoles(f, nTiles, tileVisible);
+  if (holes.length === 0) {
+    ctx.fillRect(0, 0, width, height);
+  } else {
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    for (const h of holes) ctx.rect(h[0], h[1], h[2], h[3]);
+    ctx.fill("evenodd");
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Jobs, forecast and job-hover marks, in css px over the picture. */
+function marksOf(f: Frame, nTiles: number, tileVisible: boolean): void {
+  const overlay = f.input.overlay;
+  if (!overlay) return;
+  screenTransform(f);
+  drawSceneJobMarks(f.ctx, {
+    ctx: f.ctx,
+    scene: f.input.scene,
+    layout: f.input.layout,
+    geo: f.input.geo,
+    view: f.view,
+    colors: f.input.colors,
+    overlay,
+    jobLit: f.input.jobLit ?? null,
+    tileIds,
+    tileCount: nTiles,
+    tileVisible,
+  });
+}
+
 /**
- * Only the lit path changed (a hover): draw the veil over the picture that is kept and the lit path
- * on top of it, in css px. No text and no map: `drawScene` draws the whole picture again when the
- * camera settles. Does nothing without a lit path.
+ * Only the lit path or the highlighted job changed (a hover): draw the veil over the picture that
+ * is kept and the lit path on top of it, in css px. No text and no map: `drawScene` draws the whole
+ * picture again when the camera settles. The hovered or opened node tiles are punched out of the
+ * veil so they stay at full brightness. Does nothing without a lit path or a highlighted job.
  */
 export function drawHighlight(
   ctx: CanvasRenderingContext2D,
@@ -286,7 +377,7 @@ export function drawHighlight(
   height: number,
   dpr: number,
 ): void {
-  if (input.lit === null) return;
+  if (input.lit === null && (input.jobLit ?? null) === null) return;
   const k = view.k;
   const tw = TILE_W * k;
   const pad = 8 / k;
@@ -302,24 +393,24 @@ export function drawHighlight(
     tw,
     wt: lodWeights(tw),
     dim: DIM_ALPHA,
+    nodeDim: input.traffic != null ? 0.45 : 1,
     x0: -view.x / k - pad,
     y0: -view.y / k - pad,
     x1: (width - view.x) / k + pad,
     y1: (height - view.y) / k + pad,
     stats: { level: levelOf(tw), tileWidth: tw, tiles: 0, cables: 0, switches: 0 },
   };
-  screenTransform(f);
-  ctx.globalAlpha = 1 - DIM_ALPHA;
-  ctx.fillStyle = input.colors.bg;
-  ctx.fillRect(0, 0, width, height);
+  collectCables(f);
+  const nTiles = collectTiles(f);
+  const tileVisible = f.wt.tile > 0.3 && nTiles > 0;
+  veilExcluding(f, nTiles, tileVisible);
   worldTransform(f);
   ctx.lineCap = "butt";
   ctx.lineJoin = "round";
-  collectCables(f);
-  const nTiles = collectTiles(f);
-  drawLit(f, nTiles);
+  if (input.lit !== null) drawLit(f, nTiles);
   screenTransform(f);
   ctx.globalAlpha = 1;
+  if (input.overlay) marksOf(f, nTiles, tileVisible);
 }
 
 function drawFrames(f: Frame): void {
@@ -347,16 +438,23 @@ function drawFrames(f: Frame): void {
 /** The block of a leaf's tiles: strong far out, a faint backing while the tiles are small. */
 function drawBlocks(f: Frame): void {
   const { ctx, input } = f;
-  const { scene, geo, colors, states } = input;
-  const alpha = f.wt.block * f.dim;
+  const { scene, geo, colors, states, overlay } = input;
+  const alpha = f.wt.block * f.dim * f.nodeDim;
   if (alpha < 0.01) return;
+  const light = input.jobLit ?? null;
+  const leafLit = light !== null ? new Uint8Array(scene.leaves.length) : null;
+  if (light !== null) {
+    for (let n = 0; n < scene.nodes.n; n++) {
+      if (light[n] === 1) leafLit![scene.nodes.leaf[n]] = 1;
+    }
+  }
   const byBucket: number[][] = Array.from({ length: BUCKET_COUNT }, () => []);
   for (const leaf of scene.leaves) {
     const b = geo.leafBlock[leaf.index];
     if (!meets(f, b.x0, b.y0, b.x1, b.y1)) continue;
     byBucket[dominantBucket(scene, states, leaf.index)].push(leaf.index);
   }
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = alpha * (overlay ? 0.5 : 1);
   // A block a few px wide is snapped to whole device pixels, so its edges stay crisp (and keep
   // the pure state colour) instead of shimmering as a blend with the frame behind it.
   const { k, dpr, view } = f;
@@ -376,12 +474,77 @@ function drawBlocks(f: Frame): void {
     }
     ctx.fill();
   }
+  if (overlay) {
+    // Jobs far out: each leaf block is painted by the job that holds most of it, fuller the bigger
+    // its share; the hovered job pushes the others back.
+    for (const leaf of scene.leaves) {
+      const g = leaf.group;
+      const id = overlay.leafColor?.[g] ?? 0;
+      if (id === 0) continue;
+      const r = geo.leafBlock[leaf.index];
+      if (!meets(f, r.x0, r.y0, r.x1, r.y1)) continue;
+      const x0 = snapX(r.x0);
+      const y0 = snapY(r.y0);
+      const share = overlay.leafShare?.[g] ?? 1;
+      const lit = light === null || leafLit![leaf.index] === 1;
+      ctx.globalAlpha = alpha * (0.3 + 0.7 * share) * (lit ? 1 : 0.2);
+      ctx.fillStyle = jobColor(colors, overlay, id);
+      ctx.fillRect(x0, y0, Math.max(snapX(r.x1) - x0, px), Math.max(snapY(r.y1) - y0, px));
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 
 /** Level A: one ribbon per island and core group, as wide as its link count. */
 function drawRibbons(f: Frame): void {
   const { ctx, input, hair } = f;
   if (f.wt.A < 0.01 || input.layout.ribbons.length === 0) return;
+  const traffic = input.traffic;
+  if (traffic != null) {
+    const visible: number[] = [];
+    input.layout.ribbons.forEach((r, q) => {
+      if (
+        meets(
+          f,
+          Math.min(r.x1, r.x2),
+          Math.min(r.y1, r.y2),
+          Math.max(r.x1, r.x2),
+          Math.max(r.y1, r.y2),
+        )
+      )
+        visible.push(q);
+    });
+    const BINS = 5;
+    for (let pass = 0; pass <= BINS; pass++) {
+      const dashedPass = pass === BINS;
+      ctx.beginPath();
+      let any = false;
+      for (const q of visible) {
+        const dashed = traffic.ribbonDashed[q] !== 0;
+        if (dashed !== dashedPass) continue;
+        const v = dashed ? 0 : traffic.ribbonValue[q];
+        if (!dashed && Math.min(BINS - 1, Math.floor(v * BINS)) !== pass) continue;
+        const r = input.layout.ribbons[q];
+        curve(ctx, r.x1, r.y1, r.x2, r.y2);
+        any = true;
+      }
+      if (!any) continue;
+      ctx.strokeStyle = input.colors.global;
+      if (dashedPass) {
+        ctx.setLineDash([4 * hair, 3 * hair]);
+        ctx.lineWidth = 0.7 * hair;
+        ctx.globalAlpha = f.wt.A * f.dim * 0.4;
+      } else {
+        const v = (pass + 0.5) / BINS;
+        ctx.lineWidth = (0.9 + ribbonStroke(1) * 2 * v) * hair;
+        ctx.globalAlpha = f.wt.A * f.dim * (0.25 + 0.75 * v);
+      }
+      ctx.stroke();
+      if (dashedPass) ctx.setLineDash([]);
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
   ctx.globalAlpha = f.wt.A * f.dim * 0.85;
   ctx.strokeStyle = input.colors.global;
   const byWidth = new Map<number, number[]>();
@@ -469,6 +632,42 @@ function drawPairs(f: Frame, pass: LinkPass): void {
     if ((xb - xa) * f.k < 0.5 && (p.y1[i] - p.y2[i]) * f.k < 1) continue;
     pairIds.push(i);
   }
+  const traffic = input.traffic;
+  if (traffic != null) {
+    strokeIn(f, pass, pairIds, scene.pairs.island, (list) => {
+      const BINS = 5;
+      for (let bin = 0; bin <= BINS; bin++) {
+        const dashedPass = bin === BINS;
+        const group: number[] = [];
+        for (const i of list) {
+          const dashed = traffic.pairDashed[i] !== 0;
+          if (dashed !== dashedPass) continue;
+          if (!dashed && Math.min(BINS - 1, Math.floor(traffic.pairValue[i] * BINS)) !== bin)
+            continue;
+          group.push(i);
+        }
+        if (group.length === 0) continue;
+        ctx.beginPath();
+        for (const i of group) curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i]);
+        ctx.strokeStyle = lower ? colors.uplink : colors.global;
+        if (dashedPass) {
+          ctx.setLineDash([4 * hair, 3 * hair]);
+          ctx.lineWidth = 0.8 * hair;
+          ctx.globalAlpha = f.wt.B * f.dim * 0.4;
+        } else {
+          const v = (bin + 0.5) / BINS;
+          let count = 0;
+          for (const i of group) count = Math.max(count, scene.pairs.count[i]);
+          ctx.lineWidth = pairStroke(count) * (0.55 + 1.1 * v) * hair;
+          ctx.globalAlpha = f.wt.B * f.dim * (0.25 + 0.75 * v);
+        }
+        ctx.stroke();
+        if (dashedPass) ctx.setLineDash([]);
+      }
+    });
+    ctx.globalAlpha = 1;
+    return;
+  }
   ctx.strokeStyle = lower ? colors.uplink : colors.global;
   ctx.globalAlpha = f.wt.B * f.dim * (lower ? 0.55 : 0.4);
   strokeIn(f, pass, pairIds, scene.pairs.island, (list) => {
@@ -506,14 +705,47 @@ function drawCables(f: Frame, pass: LinkPass): void {
   const wanted: number[] = [];
   for (const i of cableIds)
     if ((scene.cables.kind[i] === CABLE_LEAF_SPINE) === lower) wanted.push(i);
-  ctx.lineWidth = (f.tw > 110 ? 1.5 : 1) * hair;
-  ctx.strokeStyle = lower ? colors.uplink : colors.global;
-  ctx.globalAlpha = f.wt.C * f.dim * 0.7;
+  const traffic = input.traffic;
   strokeIn(f, pass, wanted, scene.cables.island, (list) => {
+    if (traffic != null) {
+      const base = (f.tw > 110 ? 1.5 : 1) * hair;
+      const BINS = 5;
+      for (let bin = 0; bin <= BINS; bin++) {
+        const dashedPass = bin === BINS;
+        ctx.beginPath();
+        let any = false;
+        for (const i of list) {
+          const dashed = traffic.cableDashed[i] !== 0;
+          if (dashed !== dashedPass) continue;
+          if (!dashed && Math.min(BINS - 1, Math.floor(traffic.cableValue[i] * BINS)) !== bin)
+            continue;
+          curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i]);
+          any = true;
+        }
+        if (!any) continue;
+        ctx.strokeStyle = lower ? colors.uplink : colors.global;
+        if (dashedPass) {
+          ctx.setLineDash([4 * hair, 3 * hair]);
+          ctx.lineWidth = 0.8 * base;
+          ctx.globalAlpha = f.wt.C * f.dim * 0.45;
+        } else {
+          const v = (bin + 0.5) / BINS;
+          ctx.lineWidth = base * (0.6 + 1.8 * v);
+          ctx.globalAlpha = f.wt.C * f.dim * (0.25 + 0.75 * v);
+        }
+        ctx.stroke();
+        if (dashedPass) ctx.setLineDash([]);
+      }
+      return;
+    }
     ctx.beginPath();
     for (const i of list) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i]);
+    ctx.lineWidth = (f.tw > 110 ? 1.5 : 1) * hair;
+    ctx.strokeStyle = lower ? colors.uplink : colors.global;
+    ctx.globalAlpha = f.wt.C * f.dim * 0.7;
     ctx.stroke();
   });
+  ctx.globalAlpha = 1;
 }
 
 /** Node cables: the S-curve off the leaf bar, the lane down a column and the stub into a tile. */
@@ -560,6 +792,41 @@ function drawNodeWires(f: Frame): void {
     ctx.lineTo(w.tx[k], w.ty[k]);
   }
   ctx.stroke();
+  const traffic = input.traffic;
+  if (traffic?.nodeValue != null && traffic.nodeKnown != null) {
+    // Measured node cables: thicker and brighter as the NIC fills, dashed where nothing was read.
+    const BINS = 4;
+    for (let bin = 0; bin <= BINS; bin++) {
+      const dashedPass = bin === BINS;
+      ctx.beginPath();
+      let any = false;
+      for (const n of tileIds) {
+        const k = geo.nodeCableOf[n];
+        if (k < 0) continue;
+        const known = traffic.nodeKnown[n] !== 0;
+        if (dashedPass === known) continue;
+        if (!dashedPass && Math.min(BINS - 1, Math.floor(traffic.nodeValue[n] * BINS)) !== bin)
+          continue;
+        ctx.moveTo(w.gx[k], w.ty[k]);
+        ctx.lineTo(w.tx[k], w.ty[k]);
+        any = true;
+      }
+      if (!any) continue;
+      ctx.strokeStyle = colors.cable;
+      if (dashedPass) {
+        ctx.setLineDash([2.5 * hair, 2.5 * hair]);
+        ctx.lineWidth = 1 * hair;
+        ctx.globalAlpha = f.wt.stub * f.dim * 0.5;
+      } else {
+        const v = (bin + 0.5) / BINS;
+        ctx.lineWidth = (0.8 + 2.2 * v) * hair;
+        ctx.globalAlpha = f.wt.stub * f.dim * (0.35 + 0.65 * v);
+      }
+      ctx.stroke();
+      if (dashedPass) ctx.setLineDash([]);
+    }
+    ctx.globalAlpha = 1;
+  }
 }
 
 /** Switch glyphs by tier; a bar is at least 2 css px high, so it shows at machine zoom. */
@@ -630,33 +897,102 @@ function sortByState(input: SceneDrawInput, count: number): Int32Array {
 function drawTiles(f: Frame, count: number): void {
   if (count === 0) return;
   const { ctx, input, hair } = f;
-  const { layout, colors } = input;
-  const order = sortByState(input, count);
-  const starts = bucketStart.slice();
+  const { layout, colors, overlay } = input;
+  const light = input.jobLit ?? null;
   const minSide = hair;
-  ctx.globalAlpha = f.wt.tile * f.dim;
-  for (let b = 0; b < BUCKET_COUNT; b++) {
-    if (starts[b] === starts[b + 1]) continue;
-    ctx.fillStyle = colors.states[b];
-    ctx.beginPath();
-    for (let at = starts[b]; at < starts[b + 1]; at++) {
-      const n = order[at];
+  const base = f.wt.tile * f.dim * f.nodeDim;
+  if (overlay != null) {
+    // Jobs: nodes of a job take the job colour, the rest step back; a highlighted job dims the rest.
+    const plain: number[] = [];
+    const jobs = new Map<number, number[]>();
+    const jobsDim: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const n = tileIds[i];
+      const host = input.scene.nodes.host[n];
+      const id = overlay.colors[host] ?? 0;
+      if (id === 0) {
+        plain.push(n);
+        continue;
+      }
+      if (light !== null && light[n] !== 1) {
+        jobsDim.push(n);
+        continue;
+      }
+      const list = jobs.get(id);
+      if (list) list.push(n);
+      else jobs.set(id, [n]);
+    }
+    const rect = (n: number) =>
       ctx.rect(
         layout.nodes.x[n],
         layout.nodes.y[n],
         Math.max(TILE_W, minSide),
         Math.max(TILE_H, minSide),
       );
+    if (plain.length > 0) {
+      ctx.globalAlpha = base * (light !== null ? 0.15 : 0.45);
+      const buckets: number[][] = Array.from({ length: BUCKET_COUNT }, () => []);
+      for (const n of plain) buckets[codeOf(input, n)].push(n);
+      for (let b = 0; b < BUCKET_COUNT; b++) {
+        const list = buckets[b];
+        if (list.length === 0) continue;
+        ctx.fillStyle = colors.states[b];
+        ctx.beginPath();
+        for (const n of list) rect(n);
+        ctx.fill();
+      }
     }
-    ctx.fill();
+    for (const [id, list] of jobs) {
+      ctx.globalAlpha = base;
+      ctx.fillStyle = jobColor(colors, overlay, id);
+      ctx.beginPath();
+      for (const n of list) rect(n);
+      ctx.fill();
+    }
+    if (jobsDim.length > 0) {
+      ctx.globalAlpha = base * 0.2;
+      // Batch the dimmed job nodes by colour id.
+      const byId = new Map<number, number[]>();
+      for (const n of jobsDim) {
+        const id = overlay.colors[input.scene.nodes.host[n]] ?? 0;
+        const list = byId.get(id);
+        if (list) list.push(n);
+        else byId.set(id, [n]);
+      }
+      for (const [id, list] of byId) {
+        ctx.fillStyle = jobColor(colors, overlay, id);
+        ctx.beginPath();
+        for (const n of list) rect(n);
+        ctx.fill();
+      }
+    }
+  } else {
+    const order = sortByState(input, count);
+    const starts = bucketStart.slice();
+    ctx.globalAlpha = base;
+    for (let b = 0; b < BUCKET_COUNT; b++) {
+      if (starts[b] === starts[b + 1]) continue;
+      ctx.fillStyle = colors.states[b];
+      ctx.beginPath();
+      for (let at = starts[b]; at < starts[b + 1]; at++) {
+        const n = order[at];
+        ctx.rect(
+          layout.nodes.x[n],
+          layout.nodes.y[n],
+          Math.max(TILE_W, minSide),
+          Math.max(TILE_H, minSide),
+        );
+      }
+      ctx.fill();
+    }
   }
   if (f.wt.tileEdge > 0.01) {
-    ctx.globalAlpha = f.wt.tileEdge * f.dim;
+    ctx.globalAlpha = f.wt.tileEdge * f.dim * f.nodeDim * (overlay ? 0.6 : 1);
     ctx.strokeStyle = colors.bg;
     ctx.lineWidth = hair;
     ctx.beginPath();
     for (let i = 0; i < count; i++)
-      ctx.rect(layout.nodes.x[order[i]], layout.nodes.y[order[i]], TILE_W, TILE_H);
+      ctx.rect(layout.nodes.x[tileIds[i]], layout.nodes.y[tileIds[i]], TILE_W, TILE_H);
     ctx.stroke();
   }
 }
@@ -717,7 +1053,7 @@ function drawGlyphs(f: Frame, count: number): void {
   const { ctx, input } = f;
   const { layout, colors } = input;
   const r = Math.min(8, Math.max(1.6, f.tw * 0.13)) / f.k;
-  ctx.globalAlpha = f.wt.stateGlyph * f.dim;
+  ctx.globalAlpha = f.wt.stateGlyph * f.dim * f.nodeDim;
   ctx.lineWidth = Math.max(1, f.tw * 0.05) * f.hair;
   ctx.lineCap = "round";
   for (let b = 0; b < BUCKET_COUNT; b++) {

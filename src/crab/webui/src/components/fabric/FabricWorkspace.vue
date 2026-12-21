@@ -69,6 +69,7 @@ import type { CableLoad, Overlay } from "@/lib/fabricDraw";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
 import { buildSceneBundle, useSceneMap } from "@/lib/fabricSceneUse";
+import { sceneOldCableIndex } from "@/lib/fabricSceneOverlays";
 import { levelCrumbs } from "@/lib/fabricNodeLevel";
 import {
   FLY_MS,
@@ -290,8 +291,9 @@ const crumbs = computed<ZoomCrumb[]>(() =>
 function zoomTo(group: number | null) {
   if (nodeHost.value !== null) {
     if (sceneMap.value) {
-      // The scene map's crumb flies back to where the camera was before the node opened.
-      closeNode();
+      closeNode(false);
+      if (group === null) mapFit();
+      else groupZoom(group);
       return;
     }
     closeNode(false);
@@ -353,9 +355,21 @@ const overlay = computed<Overlay | null>(() => {
   const marks = forecastDrawn.value;
   const ahead = marks === null ? {} : { forecast: marks.nodes, leafForecast: marks.leaves };
   if (model !== null && dom !== null) {
+    const crab = new Uint8Array(index.hosts.length);
+    const leafCrab = new Uint8Array(index.groups.length);
+    for (const run of model.running) {
+      if (!run.job.crab) continue;
+      for (const n of run.nodes) {
+        crab[n] = 1;
+        const leaf = index.leafOf[n];
+        if (leaf >= 0) leafCrab[leaf] = 1;
+      }
+    }
     return markRaw({
       colors: model.colors,
       outline: model.outline,
+      crab,
+      leafCrab,
       expected: model.expected,
       leafColor: dom.color,
       leafShare: dom.share,
@@ -433,25 +447,47 @@ function jobText(job: RunningJob): string {
 /** The hover card's job rows. */
 function cardExtra(target: HoverTarget): CardRow[] {
   if (trafficOn.value) return trafficRows(target);
+  if (!jobsOn.value) return [];
   const model = queue.model;
-  if (!jobsOn.value || model === null) return [];
+  const marks = overlay.value;
   if (target.kind === "node") {
-    const job = jobAtNode(model, target.node);
-    if (job !== null) {
-      return [
-        { label: "job", value: jobText(job) },
-        { label: "job size", value: countOf(job.job.node_count, "node") },
-      ];
+    const rows: CardRow[] = [];
+    if (model !== null) {
+      const job = jobAtNode(model, target.node);
+      if (job !== null) {
+        rows.push({ label: "job", value: jobText(job) });
+        rows.push({ label: "job size", value: countOf(job.job.node_count, "node") });
+      } else {
+        rows.push({
+          label: "job",
+          value: model.expected[target.node] === 1 ? "planned for a pending job" : "none",
+        });
+      }
     }
-    return [
-      {
-        label: "job",
-        value: model.expected[target.node] === 1 ? "planned for a pending job" : "none",
-      },
-    ];
+    if (marks?.forecast?.[target.node] === 1) {
+      rows.push({ label: "forecast", value: "a job of this shape would land here" });
+    }
+    return rows;
   }
-  const main = jobOfTarget(target);
-  return main !== null ? [{ label: "main job", value: jobText(main) }] : [];
+  if (target.kind === "leaf" && marks?.leafForecast?.[target.group] === 1) {
+    return [{ label: "forecast", value: "a job of this shape might land here" }];
+  }
+  if (target.kind === "leaf" || target.kind === "group") {
+    const main = model !== null ? jobOfTarget(target) : null;
+    return main !== null ? [{ label: "main job", value: jobText(main) }] : [];
+  }
+  return [];
+}
+
+/** The hover card's traffic row for a scene cable or pair. */
+function scenePairExtra(pair: number, cable?: number): CardRow[] {
+  if (!trafficOn.value || !sceneBundle.value || layout.value === null) return [];
+  const at = sceneOldCableIndex(sceneBundle.value.scene, layout.value, {
+    kind: "pair",
+    pair,
+    cable,
+  });
+  return at < 0 ? [] : trafficRows({ kind: "cable", cable: at });
 }
 
 // Traffic on the map
@@ -640,9 +676,11 @@ function openNode(at: number) {
     // node's tile once the map has taken the smaller stage size the dock leaves it.
     setNode(host);
     void nextTick(() => {
-      requestAnimationFrame(() => {
+      const fly = () => {
         if (sceneMap.value && nodeHost.value === host) sceneMapRef.value?.flyToNode(at);
-      });
+      };
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(fly);
+      else fly();
     });
     return;
   }
@@ -902,6 +940,12 @@ watch(name, (next) => {
             :bundle="sceneBundle"
             :mode="mode"
             :source="source"
+            :overlay="jobsOn ? overlay : null"
+            :lit="jobsOn ? lit : null"
+            :cable-load="cableLoad"
+            :layout="layout"
+            :card-extra="jobsOn || trafficOn ? cardExtra : null"
+            :pair-extra="trafficOn ? scenePairExtra : null"
             @select="changed"
             @hover="onMapHover"
             @open-node="openNode"

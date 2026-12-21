@@ -334,9 +334,37 @@ function numaOrNull(v: unknown): number | null {
   return n !== null && n >= 0 ? n : null;
 }
 
+/**
+ * The backend's notes can name the node whose detail was fetched (the first node of a kind, or the
+ * host a cached answer was probed on). When the model describes a different node, rewrite those
+ * names so the panel never talks about another host: `host` when given, else "this node".
+ */
+export function normalizeNoteHosts(
+  notes: readonly string[],
+  host: string | null,
+  knownHosts?: Iterable<string>,
+  sourceHost?: string | null,
+): string[] {
+  const names = new Set<string>();
+  if (sourceHost) names.add(sourceHost);
+  for (const h of knownHosts ?? []) if (h) names.add(h);
+  if (host) names.delete(host);
+  if (names.size === 0) return [...notes];
+  const list = [...names].sort((a, b) => b.length - a.length);
+  const replacement = host ?? "this node";
+  return notes.map((note) => {
+    let out = note;
+    for (const name of list) {
+      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      out = out.replace(new RegExp(`(?<![\\w.-])${esc}(?![\\w.-])`, "g"), replacement);
+    }
+    return out;
+  });
+}
+
 export function buildNodeModel(
   detail: NodeDetailAnswer,
-  opts?: { leaf?: string | null },
+  opts?: { leaf?: string | null; host?: string | null; hosts?: Iterable<string> },
 ): NodeModel {
   const probe = isObj(detail.probe) ? (detail.probe as Obj) : null;
   const topo = isObj(detail.topology) ? (detail.topology as Obj) : null;
@@ -565,7 +593,7 @@ export function buildNodeModel(
     probedAt: detail.probed_at ?? null,
     leaf: opts?.leaf ?? null,
     missing,
-    notes: detail.notes ?? [],
+    notes: normalizeNoteHosts(detail.notes ?? [], opts?.host ?? null, opts?.hosts, detail.host),
   };
 }
 
