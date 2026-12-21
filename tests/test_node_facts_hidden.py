@@ -36,7 +36,7 @@ TOPO_CAPTURE = FIXTURES / "probe" / "nvidia_topo_four_gpu_nv6_six_nic_ansi.txt"
 TRAFFIC_CAPTURE = FIXTURES / "traffic" / "six_nic_idle.json"
 
 SHAPE = SHAPES["hidden7k"]
-SINFO_CMD = ["sinfo", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"]
+SINFO_CMD = ["sinfo", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T"]
 NODE_CMD = ["sinfo", "-N", "-n", "node0001", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"]
 HIDDEN_FABRIC_NOTE = (
     "This cluster hides node details from users (Slurm PrivateData=nodes): the map has the "

@@ -346,6 +346,8 @@ class SlurmScheduler:
     def node_facts_text(self) -> str | None:
         """Node hardware and state from one grouped `sinfo` call, or None when unreadable.
 
+        `-e` keeps nodes that differ apart; without it one line would carry `257566+`.
+
         The columns are `%N|%f|%G|%c|%m|%P|%T` (hostlist, features, GRES, CPUs, memory,
         partition, state). A missing `sinfo`, a non-zero exit or empty output gives None.
 
@@ -354,7 +356,7 @@ class SlurmScheduler:
                 node details from users, which is not the same as a broken `sinfo`.
         """
         try:
-            text = self._run_node_read(["sinfo", "-h", "-o", _NODE_FACTS_FORMAT])
+            text = self._run_node_read(["sinfo", "-h", "-e", "-o", _NODE_FACTS_FORMAT])
         except NodeFactsHidden:
             raise
         except (OSError, subprocess.SubprocessError):

@@ -26,7 +26,7 @@ from fabric_synth import SHAPES, sinfo_text, topology_text
 SHAPE = SHAPES["huge50k"]
 FIXED_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 TOPOLOGY_CMD = ("scontrol", "show", "topology")
-SINFO_CMD = ("sinfo", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T")
+SINFO_CMD = ("sinfo", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T")
 
 NODES = 50_000
 LEAVES = 5_000

@@ -238,7 +238,7 @@ def topology_text(shape: Shape) -> str:
 
 
 def sinfo_text(shape: Shape, seed: int = 0) -> str:
-    """What `sinfo -h -o '%N|%f|%G|%c|%m|%P|%T'` prints for the shape, with states from `seed`.
+    """What `sinfo -h -e -o '%N|%f|%G|%c|%m|%P|%T'` prints for the shape, with states from `seed`.
 
     One line per maximal run of consecutive hosts sharing features, GRES, partition and state.
     """

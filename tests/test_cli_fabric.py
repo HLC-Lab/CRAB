@@ -39,7 +39,7 @@ from fabric_synth import (
 
 LOADER = "crab.cli.orchestrator.load_environment_config"
 TOPOLOGY_CMD = ["scontrol", "show", "topology"]
-SINFO_CMD = ["sinfo", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"]
+SINFO_CMD = ["sinfo", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T"]
 FIXTURES = Path(__file__).resolve().parent.parent / "src/crab/webui/tests/fixtures/fabric"
 FIXED_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 

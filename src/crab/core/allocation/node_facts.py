@@ -1,6 +1,6 @@
 """Node hardware profiles and states from one grouped `sinfo` call.
 
-`sinfo -h -o '%N|%f|%G|%c|%m|%P|%T'` prints one line per group of nodes that share the
+`sinfo -h -e -o '%N|%f|%G|%c|%m|%P|%T'` prints one line per group of nodes that share the
 same features, GRES, CPUs, memory, partition and state, with the hosts as a hostlist. This
 module parses that text with no IO: it merges the lines by host into hardware profiles and
 buckets the hosts by state.
