@@ -1,0 +1,364 @@
+// The `tiers` layout of the scene: the core band on top (one box per switch group), the spines of
+// each island under it, the leaf switches at the bottom with their node tiles under them. World
+// units: tile 16 x 10, pitch 22 x 13. One world for every zoom level. Pure: no canvas.
+//
+// The strategy sits behind a seam: `LAYOUTS` maps a topology kind to a function `(scene) -> layout`.
+// Only the tree (and a flat cluster, which is a tree of one level) is built here; for any other kind
+// `layoutFor` answers null and the caller keeps the existing map.
+
+import type { Scene } from "@/lib/fabricSceneModel";
+
+export const TILE_W = 16;
+export const TILE_H = 10;
+export const PITCH_X = 22;
+export const PITCH_Y = 13;
+/** The cable lane left of a tile column. */
+export const GUTTER = 3;
+export const SWITCH_H = 4.5;
+/** A spine is drawn as a bar at least this wide, so it reads as a glyph at any island width. */
+export const SPINE_MIN_W = 6;
+
+const LEAF_GAP = 10;
+const ISLAND_PAD = 14;
+const ISLAND_GAP = 64;
+const CORE_BOX_GAP = 40;
+const CORE_BOX_PAD = 8;
+/** Room a spine glyph gets at least on its island: the glyph (min 6) plus a gap. */
+const SPINE_PITCH_MIN = SPINE_MIN_W + 2;
+const FRAME_TOP_PAD = 16;
+const FRAME_BOTTOM_PAD = 18;
+const LEAF_TO_TILES = 10;
+
+export interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface SceneFrame {
+  island: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+}
+
+export interface SceneCoreBox {
+  group: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+}
+
+export interface SceneRibbon {
+  island: number;
+  group: number;
+  count: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface SceneLayout {
+  kind: "tiers";
+  bounds: Rect;
+  /** Switch glyphs: top-left corner, size. */
+  sw: { x: Float32Array; y: Float32Array; w: Float32Array; h: Float32Array };
+  /** Node tiles: top-left corner (size `TILE_W` x `TILE_H`). */
+  nodes: { x: Float32Array; y: Float32Array };
+  /** Switch cables: the lower end's port slot (`x1, y1`) and the upper end's (`x2, y2`). */
+  cables: { x1: Float32Array; y1: Float32Array; x2: Float32Array; y2: Float32Array };
+  /**
+   * Node cables: the port slot on the leaf switch (`sx, sy`), the lane x down the node's column
+   * (`gx`) and the anchor on the tile's left edge (`tx, ty`).
+   */
+  nodeWires: {
+    sx: Float32Array;
+    sy: Float32Array;
+    gx: Float32Array;
+    tx: Float32Array;
+    ty: Float32Array;
+  };
+  /** Island frames: only when there is a core band or more than one island. */
+  frames: SceneFrame[];
+  coreBoxes: SceneCoreBox[];
+  ribbons: SceneRibbon[];
+  metrics: { width: number; gapTop: number; rowStep: number };
+}
+
+export type LayoutFn = (scene: Scene) => SceneLayout;
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+interface IslandPlan {
+  index: number;
+  width: number;
+  leafWidths: number[];
+  /** Vertical room between the spine row and the leaf row. */
+  gapMid: number;
+  rowsMax: number;
+}
+
+export function layoutTiers(scene: Scene): SceneLayout {
+  const { islands, leaves, switches, hasCore, coreGroups, coreWidth } = scene;
+  const nS = switches.n;
+  const sx = new Float32Array(nS);
+  const sy = new Float32Array(nS);
+  const sw = new Float32Array(nS);
+  const sh = new Float32Array(nS).fill(SWITCH_H);
+
+  // ---- island widths: leaves in a row, and room for every spine glyph
+  const plans: IslandPlan[] = islands.map((island) => {
+    const leafWidths = island.leaves.map((li) => {
+      const leaf = leaves[li];
+      const count = leaf.nodeEnd - leaf.nodeStart;
+      const nodes = leaf.cols * PITCH_X;
+      return Math.max(nodes, 0.6 * Math.max(leaf.up, count) * (count > 40 ? 0.5 : 1));
+    });
+    let width = leafWidths.reduce((s, w) => s + w + LEAF_GAP, -LEAF_GAP) + 2 * ISLAND_PAD;
+    if (island.spines.length > 0)
+      width = Math.max(width, island.spines.length * SPINE_PITCH_MIN + 2 * ISLAND_PAD);
+    let rowsMax = 1;
+    for (const li of island.leaves) rowsMax = Math.max(rowsMax, leaves[li].rows);
+    return {
+      index: island.index,
+      width: Math.max(width, 2 * ISLAND_PAD),
+      leafWidths,
+      gapMid: 0,
+      rowsMax,
+    };
+  });
+
+  // Several islands of one level sit side by side, wrapped into rows after 14.
+  const ni = plans.length;
+  const perRow = ni <= 14 ? Math.max(ni, 1) : Math.ceil(Math.sqrt(ni * 2.4));
+  const rowCount = Math.max(1, Math.ceil(ni / perRow));
+  const rowWidth: number[] = [];
+  for (let r = 0; r < rowCount; r++) {
+    rowWidth.push(
+      plans
+        .slice(r * perRow, (r + 1) * perRow)
+        .reduce((s, p) => s + p.width + ISLAND_GAP, -ISLAND_GAP),
+    );
+  }
+  let width = Math.max(...rowWidth, 40);
+  if (hasCore) {
+    // Every core switch gets room for a glyph of at least the minimum width.
+    const boxMin = 2 * CORE_BOX_PAD + coreWidth * SPINE_PITCH_MIN;
+    width = Math.max(width, coreGroups * boxMin + CORE_BOX_GAP * (coreGroups - 1));
+  }
+
+  // ---- vertical: core, spines (the gap scales with the island's width), leaves, tiles
+  const hasMid = scene.hasMid;
+  const gapTop = hasCore ? clamp(0.13 * width, 80, 900) : 0;
+  let widestGap = 0;
+  for (const p of plans) {
+    if (islands[p.index].spines.length === 0) continue;
+    p.gapMid = clamp(0.09 * p.width, 40, 560);
+    widestGap = Math.max(widestGap, p.gapMid);
+  }
+  const yCore = 0;
+  const yMid0 = hasCore ? yCore + SWITCH_H + gapTop : 0;
+  const yLeaf0 = hasMid ? yMid0 + SWITCH_H + widestGap : yMid0;
+  const yNodes0 = scene.hasLeafSwitch ? yLeaf0 + SWITCH_H + LEAF_TO_TILES : yLeaf0;
+  const rowsMaxAll = Math.max(1, ...plans.map((p) => p.rowsMax));
+  const rowH = yNodes0 - yMid0 + rowsMaxAll * PITCH_Y + 6 + 40;
+  const rowStep = rowH + (hasCore ? clamp(0.04 * width, 60, 240) : 0);
+
+  // ---- the core band
+  const coreBoxes: SceneCoreBox[] = [];
+  const coreBoxAt: Array<{ x: number; y: number; w: number; h: number }> = [];
+  if (hasCore) {
+    const boxW = (width - CORE_BOX_GAP * (coreGroups - 1)) / coreGroups;
+    const pitch = (boxW - 2 * CORE_BOX_PAD) / coreWidth;
+    for (let g = 0; g < coreGroups; g++) {
+      const bx = g * (boxW + CORE_BOX_GAP);
+      const box = { x: bx, y: yCore - 12, w: boxW, h: SWITCH_H + 24 };
+      coreBoxAt.push(box);
+      if (coreGroups > 1 || coreWidth > 1) {
+        coreBoxes.push({
+          group: g,
+          ...box,
+          label: coreGroups > 1 ? `core group ${g + 1}` : "core",
+        });
+      }
+      for (let c = 0; c < coreWidth; c++) {
+        const id = scene.coreIds[g * coreWidth + c];
+        const gw = clamp(pitch * 0.78, SPINE_MIN_W, 150);
+        sx[id] = bx + CORE_BOX_PAD + c * pitch + (pitch - gw) / 2;
+        sy[id] = yCore;
+        sw[id] = gw;
+      }
+    }
+  }
+
+  // ---- islands: spines, leaves, tiles
+  const nodeX = new Float32Array(scene.nodes.n);
+  const nodeY = new Float32Array(scene.nodes.n);
+  const islandRect: Array<{ x: number; y: number; w: number; h: number }> = new Array(ni);
+  const leafBx = new Float32Array(leaves.length);
+  const wires = {
+    sx: new Float32Array(scene.nodeCables.n),
+    sy: new Float32Array(scene.nodeCables.n),
+    gx: new Float32Array(scene.nodeCables.n),
+    tx: new Float32Array(scene.nodeCables.n),
+    ty: new Float32Array(scene.nodeCables.n),
+  };
+  const nodeCableOf = new Int32Array(scene.nodes.n).fill(-1);
+  for (let k = 0; k < scene.nodeCables.n; k++) nodeCableOf[scene.nodeCables.node[k]] = k;
+
+  for (let r = 0; r < rowCount; r++) {
+    const row = plans.slice(r * perRow, (r + 1) * perRow);
+    let x = (width - rowWidth[r]) / 2;
+    const y0 = r * rowStep;
+    for (const p of row) {
+      const island = islands[p.index];
+      const ns = island.spines.length;
+      // Spines in display order, left to right: by core switch, then spine index.
+      if (ns > 0) {
+        const ids = island.spines.slice().sort((a, b) => a - b);
+        const pitch = (p.width - 2 * ISLAND_PAD) / ns;
+        const base = clamp(pitch * 0.82, SPINE_MIN_W, 150);
+        // A spine with many ports is drawn wider, up to its share of the island.
+        const ports = 0.5 * (switches.dn[ids[0]] + switches.up[ids[0]]);
+        const gw = Math.max(base, Math.min(pitch * 0.95, ports));
+        const ySpine = y0 + yLeaf0 - SWITCH_H - p.gapMid;
+        ids.forEach((id, pos) => {
+          sx[id] = x + ISLAND_PAD + pos * pitch + (pitch - gw) / 2;
+          sy[id] = ySpine;
+          sw[id] = gw;
+        });
+      }
+      // Leaves.
+      let lx = x + ISLAND_PAD;
+      island.leaves.forEach((li, k) => {
+        const leaf = leaves[li];
+        const lw = p.leafWidths[k];
+        if (leaf.switchId >= 0) {
+          sx[leaf.switchId] = lx;
+          sy[leaf.switchId] = y0 + yLeaf0;
+          sw[leaf.switchId] = lw;
+        }
+        const bx = lx + (lw - leaf.cols * PITCH_X) / 2;
+        leafBx[li] = bx;
+        const by = y0 + yNodes0;
+        for (let n = leaf.nodeStart; n < leaf.nodeEnd; n++) {
+          const col = scene.nodes.col[n];
+          nodeX[n] = bx + col * PITCH_X + GUTTER + 3;
+          nodeY[n] = by + scene.nodes.row[n] * PITCH_Y;
+        }
+        lx += lw + LEAF_GAP;
+      });
+      // The frame holds the spines and the node grid and no more: its height follows its content.
+      const top = ns > 0 ? y0 + yLeaf0 - SWITCH_H - p.gapMid - FRAME_TOP_PAD : y0 + yLeaf0 - 20;
+      const bottom = y0 + yNodes0 + p.rowsMax * PITCH_Y + FRAME_BOTTOM_PAD;
+      islandRect[p.index] = { x, y: top, w: p.width, h: bottom - top };
+      x += p.width + ISLAND_GAP;
+    }
+  }
+
+  // ---- cables: slots spread over the glyph, in port order
+  const slotX = (s: number, slot: number, ports: number) =>
+    sx[s] + (sw[s] * (slot + 0.5)) / Math.max(1, ports);
+  const cn = scene.cables.n;
+  const cables = {
+    x1: new Float32Array(cn),
+    y1: new Float32Array(cn),
+    x2: new Float32Array(cn),
+    y2: new Float32Array(cn),
+  };
+  for (let c = 0; c < cn; c++) {
+    const a = scene.cables.a[c];
+    const b = scene.cables.b[c];
+    cables.x1[c] = slotX(a, scene.cables.slotA[c], switches.up[a]);
+    cables.y1[c] = sy[a];
+    cables.x2[c] = slotX(b, scene.cables.slotB[c], switches.dn[b]);
+    cables.y2[c] = sy[b] + sh[b];
+  }
+
+  // ---- node wires: slot on the leaf switch, lane down the column, anchor on the tile's left edge
+  for (let k = 0; k < scene.nodeCables.n; k++) {
+    const s = scene.nodeCables.sw[k];
+    const n = scene.nodeCables.node[k];
+    wires.sx[k] = slotX(s, scene.nodeCables.slot[k], switches.dn[s]);
+    wires.sy[k] = sy[s] + sh[s];
+    wires.gx[k] = leafBx[scene.nodes.leaf[n]] + scene.nodes.col[n] * PITCH_X + GUTTER / 2 + 1;
+    wires.tx[k] = nodeX[n];
+    wires.ty[k] = nodeY[n] + TILE_H / 2;
+  }
+
+  // ---- frames: only with a core band or several islands
+  const frames: SceneFrame[] = [];
+  if (hasCore || ni > 1) {
+    for (const island of islands) {
+      const rect = islandRect[island.index];
+      frames.push({ island: island.index, ...rect, label: island.id });
+    }
+  }
+
+  // ---- ribbons: one per (island, core group), at the machine zoom
+  const ribbons: SceneRibbon[] = [];
+  for (let i = 0; i < scene.ribbons.n; i++) {
+    const isl = scene.ribbons.island[i];
+    const g = scene.ribbons.group[i];
+    const rect = islandRect[isl];
+    const box = coreBoxAt[g] ?? coreBoxAt[0];
+    ribbons.push({
+      island: isl,
+      group: g,
+      count: scene.ribbons.count[i],
+      x1: rect.x + rect.w * (0.2 + (0.6 * (g + 0.5)) / coreGroups),
+      y1: rect.y,
+      x2: box.x + (box.w * (isl + 0.5)) / ni,
+      y2: box.y + box.h,
+    });
+  }
+
+  // ---- bounds of everything drawn
+  let x0 = Infinity;
+  let y0b = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const grow = (x: number, y: number, w: number, h: number) => {
+    x0 = Math.min(x0, x);
+    y0b = Math.min(y0b, y);
+    x1 = Math.max(x1, x + w);
+    y1 = Math.max(y1, y + h);
+  };
+  for (let s = 0; s < nS; s++) grow(sx[s], sy[s], sw[s], sh[s]);
+  for (let n = 0; n < scene.nodes.n; n++) grow(nodeX[n], nodeY[n], TILE_W, TILE_H);
+  for (const f of frames) grow(f.x, f.y, f.w, f.h);
+  for (const b of coreBoxes) grow(b.x, b.y, b.w, b.h);
+  if (!Number.isFinite(x0)) {
+    x0 = 0;
+    y0b = 0;
+    x1 = 100;
+    y1 = 100;
+  }
+
+  return {
+    kind: "tiers",
+    bounds: { x0, y0: y0b, x1, y1 },
+    sw: { x: sx, y: sy, w: sw, h: sh },
+    nodes: { x: nodeX, y: nodeY },
+    cables,
+    nodeWires: wires,
+    frames,
+    coreBoxes,
+    ribbons,
+    metrics: { width, gapTop, rowStep },
+  };
+}
+
+/** Layout strategies by topology kind (`Fabric.layout_hint`). */
+export const LAYOUTS: Record<string, LayoutFn> = { tree: layoutTiers, flat: layoutTiers };
+
+/** The layout for a topology kind, or null when the existing map keeps drawing it. */
+export function layoutFor(kind: string): LayoutFn | null {
+  return Object.hasOwn(LAYOUTS, kind) ? LAYOUTS[kind] : null;
+}
