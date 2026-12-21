@@ -12,6 +12,7 @@ import { DEFAULT_COLORS, drawFabric, type DrawFrame } from "@/lib/fabricDraw";
 import { buildFabricIndex } from "@/lib/fabricIndex";
 import { layoutFabric } from "@/lib/fabricLayout";
 import { layoutInputOf } from "@/lib/fabricMapCard";
+import { cacheOf } from "@/lib/fabricMapHit";
 import { fitRect, fitView } from "@/lib/fabricMapView";
 
 const CHAR_PX = 7;
@@ -79,7 +80,7 @@ const fabric = JSON.parse(readFileSync(fileURLToPath(url), "utf8")).fabric as Fa
 const index = buildFabricIndex(fabric);
 const layout = layoutFabric(layoutInputOf(fabric, index));
 
-function draw(view: DrawFrame["view"], w = 1440, h = 900): Rec {
+function draw(view: DrawFrame["view"], w = 1440, h = 900, hover: DrawFrame["hover"] = null): Rec {
   const { ctx, rec } = fakeCtx();
   drawFabric(ctx, {
     layout,
@@ -91,7 +92,7 @@ function draw(view: DrawFrame["view"], w = 1440, h = 900): Rec {
     colors: DEFAULT_COLORS,
     states: null,
     selection: null,
-    hover: null,
+    hover,
   });
   return rec;
 }
@@ -141,33 +142,39 @@ describe.each([
 });
 
 describe("the island uplink labels at machine zoom", () => {
-  const rec = draw(machine);
   const k = machine.k;
+  const cache = cacheOf(layout, index);
   const tilePx = layout.tiles.map((t) => {
     const g = layout.groups[t];
     return { id: g.id, x: g.x * k + machine.x, y: g.y * k + machine.y, w: g.w * k, h: g.h * k };
   });
-  const labels = rec.texts.filter((t) => /^\d+ × \d+ Gb\/s · /.test(t.text));
+  const UPLINK = /^\d+ × \d+ Gb\/s · /;
+  const islands = layout.tiles.filter((t) => index.groups[t].level === 1);
 
-  it("are drawn, one per island that has room for one", () => {
-    expect(labels.length).toBeGreaterThanOrEqual(1);
-    expect(labels.some((t) => t.text === "360 × 400 Gb/s · 3:2")).toBe(true);
+  it("are not drawn at rest: a link has a label only when it is hovered or lit", () => {
+    expect(draw(machine).texts.filter((t) => UPLINK.test(t.text))).toHaveLength(0);
   });
 
-  it("touch no island but their own, and sit on that island's bundle", () => {
-    for (const t of labels) {
+  it("say the hovered island's uplink, once, on a plate and clear of every island", () => {
+    expect(islands.length).toBeGreaterThanOrEqual(10);
+    for (const island of islands) {
+      const hover = { kind: "cable", cable: cache.uplinkOf[island] } as const;
+      const rec = draw(machine, 1440, 900, hover);
+      const labels = rec.texts.filter((t) => UPLINK.test(t.text));
+      expect(labels, index.groups[island].id).toHaveLength(1);
+      const t = labels[0];
       const w = t.text.length * CHAR_PX;
+      expect(plateOf(rec, t), t.text).toBeDefined();
       const box = { x: t.x - w / 2, y: t.y - 7, w, h: 14 };
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.w).toBeLessThanOrEqual(1440);
       const hits = tilePx.filter(
         (g) => box.x < g.x + g.w && g.x < box.x + box.w && box.y < g.y + g.h && g.y < box.y + box.h,
       );
-      // The island whose top edge the label is at: its x-range holds the label's centre.
-      const own = tilePx.filter((g) => t.x >= g.x && t.x <= g.x + g.w && Math.abs(t.y - g.y) < 24);
-      expect(own.length, t.text).toBe(1);
       expect(
-        hits.every((g) => g.id === own[0].id),
+        hits.map((g) => g.id),
         `${t.text} at ${t.x}`,
-      ).toBe(true);
+      ).toEqual([]);
     }
   });
 });

@@ -12,6 +12,7 @@ import {
   type Lod,
 } from "@/lib/fabricLayout";
 import type { KeyInput, MapListener, PointerInput, SelectionChange } from "@/lib/fabricMapInput";
+import { hitCoreLink } from "@/lib/fabricCoreWiring";
 import { NodeSelection } from "@/lib/selection";
 import {
   fitMargin,
@@ -186,7 +187,9 @@ export class FabricMapController {
       lod,
       this.view.k,
     );
-    return cable >= 0 ? { kind: "cable", cable } : null;
+    if (cable >= 0) return { kind: "cable", cable };
+    const link = hitCoreLink(this.layout, this.index, w.x, w.y, CABLE_SLOP_PX / this.view.k);
+    return link >= 0 ? { kind: "bundle", link } : null;
   }
 
   private setHover(target: HoverTarget | null): void {
@@ -302,7 +305,7 @@ export class FabricMapController {
 
   doubleClick(p: PointerInput): void {
     const target = this.pick(p.x, p.y);
-    if (target === null || target.kind === "cable") return;
+    if (target === null || target.kind === "cable" || target.kind === "bundle") return;
     if (target.kind === "node") this.listener.openNode(target.node);
     else this.zoomToGroup(target.group);
   }
@@ -315,11 +318,20 @@ export class FabricMapController {
     this.listener.invalidate();
   }
 
+  /** Esc: take every node out of the selection (one undo step), which also puts the links out. */
+  private clearSelection(): void {
+    const selection = this.selection;
+    if (selection === null || selection.count() === 0) return;
+    const before = selection.version;
+    applyRanges(selection, [], "replace", "clear");
+    if (selection.version !== before) this.emit("replace", "clear");
+  }
+
   private click(p: PointerInput): void {
     const selection = this.selection;
     if (selection === null) return;
     const target = this.pick(p.x, p.y);
-    if (target !== null && target.kind === "cable") return;
+    if (target !== null && (target.kind === "cable" || target.kind === "bundle")) return;
     const mode = modeOf(p.shift, p.alt);
     const before = selection.version;
     if (target === null) {
@@ -389,6 +401,7 @@ export class FabricMapController {
         this.drag = null;
         this.box = null;
         this.setHover(null);
+        this.clearSelection();
         this.listener.invalidate();
         return true;
       case "Enter":

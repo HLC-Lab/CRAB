@@ -11,7 +11,7 @@ import type { Fabric } from "@/api/types";
 import { DEFAULT_COLORS, cableKinds, drawFabric, type DrawFrame } from "@/lib/fabricDraw";
 import { buildFabricIndex } from "@/lib/fabricIndex";
 import { layoutFabric, lodAt } from "@/lib/fabricLayout";
-import { hitCable } from "@/lib/fabricMapHit";
+import { cacheOf, hitCable } from "@/lib/fabricMapHit";
 import { layoutInputOf } from "@/lib/fabricMapCard";
 import { fanAnchor, switchRow } from "@/lib/fabricPhysical";
 import { fitRect, fitView } from "@/lib/fabricMapView";
@@ -150,12 +150,21 @@ describe("the machine view of a documented fabric", () => {
     expect(titles.some((t) => /^GPU island \d+$/.test(t))).toBe(true);
   });
 
-  it("labels an island's uplink to the core where it fits", () => {
+  it("labels an island's uplink to the core only while the pointer is on it", () => {
     const wide = fitView(s.layout.world, 1440, 900, 24, 40, 48);
-    const titles = draw(s, wide).texts.map((t) => t.text);
-    expect(titles).toContain("360 × 400 Gb/s · 3:2");
-    // Every island with room for its label has it, on its own bundle (see fabricDrawPlates.spec.ts).
-    expect(titles).toContain("160 × 400 Gb/s · 2:1");
+    // At rest no link carries a label (the hover and the plate checks are in fabricDrawPlates.spec.ts).
+    const rest = draw(s, wide).texts.map((t) => t.text);
+    expect(rest).not.toContain("360 × 400 Gb/s · 3:2");
+    expect(rest).not.toContain("160 × 400 Gb/s · 2:1");
+    for (const [id, words] of [
+      ["spine01", "360 × 400 Gb/s · 3:2"],
+      ["spine04", "160 × 400 Gb/s · 2:1"],
+    ] as const) {
+      const cable = cacheOf(s.layout, s.index).uplinkOf[s.index.groupIndexOf.get(id) as number];
+      const { ctx, rec } = fakeCtx();
+      drawFabric(ctx, { ...frame(s, wide, 1440, 900), hover: { kind: "cable", cable } });
+      expect(rec.texts.map((t) => t.text)).toContain(words);
+    }
   });
 
   it("keeps every label inside the canvas", () => {

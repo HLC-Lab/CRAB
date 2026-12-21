@@ -200,7 +200,8 @@ describe("leaf level on cells23", () => {
     selection.add([0, 1, 2]);
     const { ctx, strokes } = fakeCtx();
     drawFabric(ctx, frameOf(s, view, { selection }));
-    const rings = strokes.filter((st) => st.style === COLORS.select);
+    // Rings are shapes; the lit links of a selection are select-coloured lines with none.
+    const rings = strokes.filter((st) => st.style === COLORS.select && st.shapes > 0);
     // The leaf and its cell are partly selected: two dashed outlines first, then the node rings.
     expect(rings.map((st) => [st.shapes, st.dash])).toEqual([
       [2, [4, 3]],
@@ -229,7 +230,7 @@ describe("selection at machine level", () => {
     selection.add([second.ranges[0][0]]);
     const { ctx, strokes } = fakeCtx();
     drawFabric(ctx, frameOf(s, view, { selection, ...SMALL }));
-    const rings = strokes.filter((st) => st.style === COLORS.select);
+    const rings = strokes.filter((st) => st.style === COLORS.select && st.shapes > 0);
     // Each is one rounded rect (four sides, no open polyline); only the partial one is dashed.
     expect(rings.map((st) => [st.shapes, st.moves, st.dash])).toEqual([
       [1, 0, []],
@@ -244,7 +245,7 @@ describe("selection at machine level", () => {
     for (const [a, b] of s.index.groups[s.layout.tiles[0]].ranges) selection.addRange(a, b);
     const { ctx, strokes } = fakeCtx();
     drawFabric(ctx, frameOf(s, cellView, { selection }));
-    const rings = strokes.filter((st) => st.style === COLORS.select);
+    const rings = strokes.filter((st) => st.style === COLORS.select && st.shapes > 0);
     expect(rings.map((st) => [st.shapes, st.dash])).toEqual([[1, []]]);
   });
 

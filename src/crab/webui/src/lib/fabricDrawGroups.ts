@@ -5,6 +5,7 @@
 import { NODE_SIZE, type Rect } from "@/lib/fabricLayout";
 import {
   BAR_PX_MIN,
+  DIM_ALPHA,
   crisp,
   frameRadius,
   nodeLineCount,
@@ -151,16 +152,18 @@ export function drawPorts(p: Pass): void {
   ctx.fill();
 }
 
-export function drawNodeCables(p: Pass): void {
-  if (!p.layers.nodeCables || p.k < 5) return;
+/**
+ * Add the cables of the nodes on screen that `include` accepts to the current path: a line from the
+ * leaf bar's port to the node, one per documented link where there is room. True if any was added.
+ */
+export function traceNodeCables(p: Pass, include: (node: number) => boolean): boolean {
   const { ctx } = p;
   const { layout } = p.f;
-  ctx.beginPath();
   let any = false;
   for (let i = 0; i < p.nodeCount; i++) {
     const node = p.sc.nodes[i];
     const x = layout.portX[node];
-    if (Number.isNaN(x)) continue;
+    if (Number.isNaN(x) || !include(node)) continue;
     const bar = layout.groups[p.f.index.leafOf[node]].bar;
     const y0 = bar ? sy(p, bar.y) + barPx(p, bar, 7) : sy(p, layout.portY[node]);
     const px = crisp(p, sx(p, x));
@@ -174,10 +177,22 @@ export function drawNodeCables(p: Pass): void {
     }
     any = true;
   }
+  return any;
+}
+
+export function drawNodeCables(p: Pass): void {
+  if (!p.layers.nodeCables || p.k < 5) return;
+  const { ctx } = p;
+  // A selection lights the cables of its nodes (the overlay draws those) and dims the others.
+  const selection = p.focus === null ? null : p.f.selection;
+  ctx.beginPath();
+  const any = traceNodeCables(p, (node) => selection === null || !selection.has(node));
   if (!any) return;
   ctx.lineWidth = 1;
   ctx.strokeStyle = p.f.colors.cable;
+  if (selection !== null) ctx.globalAlpha = DIM_ALPHA;
   ctx.stroke();
+  ctx.globalAlpha = 1;
 }
 
 export function drawPanels(p: Pass): void {

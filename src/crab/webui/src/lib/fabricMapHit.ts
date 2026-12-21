@@ -10,7 +10,7 @@ import {
   type Lod,
   type Rect,
 } from "@/lib/fabricLayout";
-import { fanAnchor, fanRowOf } from "@/lib/fabricPhysical";
+import { fanAnchor, fanRowOf, switchRow } from "@/lib/fabricPhysical";
 import { NodeSelection, type IndexRange, type SelectMode } from "@/lib/selection";
 
 export const CABLE_SLOP_PX = 4;
@@ -37,6 +37,83 @@ export interface LayoutCache {
   bundles: LatticeBundle[];
   /** Nodes with no port on a leaf bar: bare nodes, and every node of a lattice. */
   loose: Int32Array;
+  /**
+   * The uplink cables of the leaves, whether or not the leaf is on screen: a leaf's bundle is a link
+   * that may cross the view with both of its ends off it, so a frame walks this list, not the leaves in view.
+   */
+  leafUplinks: Int32Array;
+  /** The cables by place, for hit tests: which cables' boxes touch a point. */
+  grid: CableGrid;
+}
+
+/** A uniform grid over the world: each cell lists the cables whose box touches it. */
+export interface CableGrid {
+  size: number;
+  cols: number;
+  rows: number;
+  cells: Int32Array[];
+  /** Scratch for one query: the last query that visited each cable, so a cable is visited once. */
+  seen: Int32Array;
+  query: number;
+}
+
+const GRID_CELLS = 48;
+
+/** The box of a cable's drawn line in world units: its ends, control point and via points. */
+function cableBox(cable: LayoutCable): [number, number, number, number] {
+  let minX = Math.min(cable.x1, cable.x2);
+  let maxX = Math.max(cable.x1, cable.x2);
+  let minY = Math.min(cable.y1, cable.y2);
+  let maxY = Math.max(cable.y1, cable.y2);
+  if (cable.ctrl) {
+    minX = Math.min(minX, cable.ctrl[0]);
+    maxX = Math.max(maxX, cable.ctrl[0]);
+    minY = Math.min(minY, cable.ctrl[1]);
+    maxY = Math.max(maxY, cable.ctrl[1]);
+  }
+  if (cable.via) {
+    for (let v = 0; v < cable.via.length; v += 2) {
+      minX = Math.min(minX, cable.via[v]);
+      maxX = Math.max(maxX, cable.via[v]);
+      minY = Math.min(minY, cable.via[v + 1]);
+      maxY = Math.max(maxY, cable.via[v + 1]);
+    }
+  }
+  return [minX, minY, maxX, maxY];
+}
+
+function buildGrid(layout: FabricLayout, index: FabricIndex, cableFrom: Int32Array): CableGrid {
+  const size = Math.max(layout.world.w, layout.world.h, 1) / GRID_CELLS;
+  const cols = Math.max(1, Math.ceil(layout.world.w / size));
+  const rows = Math.max(1, Math.ceil(layout.world.h / size));
+  const lists: number[][] = Array.from({ length: cols * rows }, () => []);
+  layout.cables.forEach((cable, i) => {
+    let [minX, minY, maxX, maxY] = cableBox(cable);
+    // A leaf's bundle drawn as a fan reaches the row of the group above it.
+    if (cable.kind === "uplink" && index.physical != null && cableFrom[i] >= 0) {
+      const parent = index.groups[cableFrom[i]].parent;
+      const row = parent < 0 ? null : switchRow(layout, index, parent);
+      if (row !== null) {
+        minX = Math.min(minX, row.x);
+        maxX = Math.max(maxX, row.x + row.w);
+        minY = Math.min(minY, row.y);
+        maxY = Math.max(maxY, row.y + row.h);
+      }
+    }
+    const c0 = Math.max(0, Math.floor(minX / size));
+    const c1 = Math.min(cols - 1, Math.floor(maxX / size));
+    const r0 = Math.max(0, Math.floor(minY / size));
+    const r1 = Math.min(rows - 1, Math.floor(maxY / size));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) lists[r * cols + c].push(i);
+  });
+  return {
+    size,
+    cols,
+    rows,
+    cells: lists.map((l) => Int32Array.from(l)),
+    seen: new Int32Array(layout.cables.length),
+    query: 0,
+  };
 }
 
 const caches = new WeakMap<FabricLayout, LayoutCache>();
@@ -109,7 +186,22 @@ export function cacheOf(layout: FabricLayout, index: FabricIndex): LayoutCache {
   for (let node = 0; node < layout.nodeCount; node++) {
     if (Number.isNaN(layout.portX[node])) loose[at++] = node;
   }
-  const made = { cableFrom, cableTo, tileFlag, uplinkOf, bundled, bundles, loose };
+  const leafUplinks: number[] = [];
+  layout.cables.forEach((cable, i) => {
+    const from = cableFrom[i];
+    if (cable.kind === "uplink" && from >= 0 && index.groups[from].level === 0) leafUplinks.push(i);
+  });
+  const made = {
+    cableFrom,
+    cableTo,
+    tileFlag,
+    uplinkOf,
+    bundled,
+    bundles,
+    loose,
+    leafUplinks: Int32Array.from(leafUplinks),
+    grid: buildGrid(layout, index, cableFrom),
+  };
   caches.set(layout, made);
   return made;
 }
@@ -117,13 +209,15 @@ export function cacheOf(layout: FabricLayout, index: FabricIndex): LayoutCache {
 // ---------------------------------------------------------------------------------------------
 // Hit targets and selection
 
-export type HoverTarget = Hit | { kind: "cable"; cable: number };
+/** A cable of the layout, or one island-to-core link of the documented wiring (`coreWiring`). */
+export type HoverTarget = Hit | { kind: "cable"; cable: number } | { kind: "bundle"; link: number };
 
 export function sameTarget(a: HoverTarget | null, b: HoverTarget | null): boolean {
   if (a === null || b === null) return a === b;
   if (a.kind !== b.kind) return false;
   if (a.kind === "node" && b.kind === "node") return a.node === b.node;
   if (a.kind === "cable" && b.kind === "cable") return a.cable === b.cable;
+  if (a.kind === "bundle" && b.kind === "bundle") return a.link === b.link;
   return (a as { group: number }).group === (b as { group: number }).group;
 }
 
@@ -195,51 +289,50 @@ export function hitCable(
   const tol2 = tol * tol;
   let found = -1;
   let foundDistance = Infinity;
-  for (let i = 0; i < layout.cables.length; i++) {
-    const cable = layout.cables[i];
-    if (cable.kind === "uplink") {
-      if (!layers.uplinks && !(lod === "machine" && cache.tileFlag[cache.cableFrom[i]] === 1))
-        continue;
-    } else if (cable.kind === "local") {
-      if (!layers.leaves) continue;
-    } else if (!layers.links || cache.bundled[i] === 1 || cable.wrap) {
-      continue;
-    }
-    if (k > 0 && cable.kind === "uplink" && index.physical != null && lod !== "machine") {
-      const row = fanRowOf(layout, index, cache.cableFrom[i], k);
-      if (row !== null) {
-        const anchor = fanAnchor(row, cable.x1);
-        const d2 = segmentDistance2(x, y, cable.x1, cable.y1, anchor.x, anchor.y);
-        if (d2 <= tol2 && d2 < foundDistance) {
+  const grid = cache.grid;
+  grid.query += 1;
+  const c0 = Math.max(0, Math.floor((x - tol) / grid.size));
+  const c1 = Math.min(grid.cols - 1, Math.floor((x + tol) / grid.size));
+  const r0 = Math.max(0, Math.floor((y - tol) / grid.size));
+  const r1 = Math.min(grid.rows - 1, Math.floor((y + tol) / grid.size));
+  const better = (i: number, d2: number) =>
+    d2 <= tol2 && (d2 < foundDistance || (d2 === foundDistance && i < found));
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const cell = grid.cells[r * grid.cols + c];
+      for (let n = 0; n < cell.length; n++) {
+        const i = cell[n];
+        if (grid.seen[i] === grid.query) continue;
+        grid.seen[i] = grid.query;
+        const cable = layout.cables[i];
+        if (cable.kind === "uplink") {
+          if (!layers.uplinks && !(lod === "machine" && cache.tileFlag[cache.cableFrom[i]] === 1))
+            continue;
+        } else if (cable.kind === "local") {
+          if (!layers.leaves) continue;
+        } else if (!layers.links || cache.bundled[i] === 1 || cable.wrap) {
+          continue;
+        }
+        if (k > 0 && cable.kind === "uplink" && index.physical != null && lod !== "machine") {
+          const row = fanRowOf(layout, index, cache.cableFrom[i], k);
+          if (row !== null) {
+            const anchor = fanAnchor(row, cable.x1);
+            const d2 = segmentDistance2(x, y, cable.x1, cable.y1, anchor.x, anchor.y);
+            if (better(i, d2)) {
+              found = i;
+              foundDistance = d2;
+            }
+            continue;
+          }
+        }
+        const [minX, minY, maxX, maxY] = cableBox(cable);
+        if (x < minX - tol || x > maxX + tol || y < minY - tol || y > maxY + tol) continue;
+        const d2 = cableDistance2(cable, x, y);
+        if (better(i, d2)) {
           found = i;
           foundDistance = d2;
         }
-        continue;
       }
-    }
-    let minX = Math.min(cable.x1, cable.x2);
-    let maxX = Math.max(cable.x1, cable.x2);
-    let minY = Math.min(cable.y1, cable.y2);
-    let maxY = Math.max(cable.y1, cable.y2);
-    if (cable.ctrl) {
-      minX = Math.min(minX, cable.ctrl[0]);
-      maxX = Math.max(maxX, cable.ctrl[0]);
-      minY = Math.min(minY, cable.ctrl[1]);
-      maxY = Math.max(maxY, cable.ctrl[1]);
-    }
-    if (cable.via) {
-      for (let v = 0; v < cable.via.length; v += 2) {
-        minX = Math.min(minX, cable.via[v]);
-        maxX = Math.max(maxX, cable.via[v]);
-        minY = Math.min(minY, cable.via[v + 1]);
-        maxY = Math.max(maxY, cable.via[v + 1]);
-      }
-    }
-    if (x < minX - tol || x > maxX + tol || y < minY - tol || y > maxY + tol) continue;
-    const d2 = cableDistance2(cable, x, y);
-    if (d2 <= tol2 && d2 < foundDistance) {
-      found = i;
-      foundDistance = d2;
     }
   }
   return found;

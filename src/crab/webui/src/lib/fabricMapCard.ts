@@ -14,7 +14,8 @@ import {
 } from "@/lib/fabricIndex";
 import { type FabricLayout, type LayoutCable, type LayoutInput } from "@/lib/fabricLayout";
 import { groupTitle, layoutHint, levelNoun } from "@/lib/fabricNames";
-import { bundleCard, kindRows, nodeLinkRows } from "@/lib/fabricPhysical";
+import { coreSpreadNote, coreWiring } from "@/lib/fabricCoreWiring";
+import { bundleCard, kindRows, nodeLinkRows, upLinksText } from "@/lib/fabricPhysical";
 import { compressHostlist } from "@/lib/hostlist";
 import { NodeSelection, type IndexRange } from "@/lib/selection";
 import { cacheOf, type HoverTarget } from "@/lib/fabricMapHit";
@@ -209,6 +210,21 @@ export function describeTarget(
         : bundleCard(index, from, (g) => groupTitle(index, g, layoutHint(layout)));
     if (bundle !== null) return { kind: "cable", ...bundle, rows, hosts: "" };
     return { kind: "cable", title: KIND_LABEL[cable.kind], subtitle: "", rows, hosts: "" };
+  }
+  if (target.kind === "bundle") {
+    const link = coreWiring(layout, index)[target.link];
+    const island = groupTitle(index, link.island, layoutHint(layout));
+    return {
+      kind: "bundle",
+      title: `${island} → ${link.blockName}`,
+      subtitle: upLinksText({ count: link.count, gbps: link.gbps }),
+      rows: [
+        { label: "from", value: island },
+        { label: "to", value: link.blockName },
+        { label: "spread", value: coreSpreadNote(link) },
+      ],
+      hosts: "",
+    };
   }
   return describeGroup(index, layout, states, selection, target.group, target.kind === "leaf");
 }

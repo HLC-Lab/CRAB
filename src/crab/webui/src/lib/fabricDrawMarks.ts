@@ -1,6 +1,7 @@
 // What sits on top of the picture: selection rings, the "mine" outlines, the hover highlight and
 // the drag box.
 
+import { coreWiring } from "@/lib/fabricCoreWiring";
 import { NODE_SIZE, type Rect } from "@/lib/fabricLayout";
 import {
   crisp,
@@ -154,6 +155,16 @@ export function drawHover(p: Pass): void {
     }
     traceCable(p, c, stubOf(p, c));
     ctx.lineWidth = baseWidth(p, c.kind) + 1.5;
+    ctx.stroke();
+    return;
+  }
+  if (target.kind === "bundle") {
+    const l = coreWiring(layout, p.f.index)[target.link];
+    if (l === undefined) return;
+    ctx.beginPath();
+    ctx.moveTo(sx(p, l.x1), sy(p, l.y1));
+    ctx.lineTo(sx(p, l.x2), sy(p, l.y2));
+    ctx.lineWidth = 2.5;
     ctx.stroke();
     return;
   }

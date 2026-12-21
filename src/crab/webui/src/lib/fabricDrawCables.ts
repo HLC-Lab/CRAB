@@ -2,13 +2,22 @@
 // each kind batched into one path per style and coloured by load when a load is given.
 
 import type { LayoutCable, Stub } from "@/lib/fabricLayout";
-import { crisp, fanOfCable, halo, sx, sy, textWidth, type Pass } from "@/lib/fabricDrawCore";
+import {
+  DIM_ALPHA,
+  crisp,
+  fanOfCable,
+  halo,
+  sx,
+  sy,
+  textWidth,
+  type Pass,
+} from "@/lib/fabricDrawCore";
 import { addArrow, loadBin, loadWidth, stubSeen, stubsOf } from "@/lib/fabricDrawTraffic";
 
 // ---------------------------------------------------------------------------------------------
 // Cables
 
-function cableSeen(p: Pass, c: LayoutCable): boolean {
+export function cableSeen(p: Pass, c: LayoutCable): boolean {
   let minX = Math.min(c.x1, c.x2);
   let maxX = Math.max(c.x1, c.x2);
   let minY = Math.min(c.y1, c.y2);
@@ -65,13 +74,18 @@ export function traceCable(p: Pass, c: LayoutCable, stub: Stub | null = null): v
   ctx.lineTo(crisp(p, sx(p, c.x2)), crisp(p, sy(p, c.y2)));
 }
 
+/** Whether this level shows an uplink at all (as a line or as a fan). */
+export function uplinkShown(p: Pass, i: number): boolean {
+  if (p.layers.uplinks) return true;
+  return p.lod === "machine" && p.cache.tileFlag[p.cache.cableFrom[i]] === 1;
+}
+
 /** Whether this level draws the cable on its own. */
 function cableDrawn(p: Pass, c: LayoutCable, i: number): boolean {
   if (c.kind === "uplink") {
     // A leaf's bundle drawn as a fan is drawn by `drawFans`, not as a bus line.
     if (fanOfCable(p, i) !== null) return false;
-    if (p.layers.uplinks) return true;
-    return p.lod === "machine" && p.cache.tileFlag[p.cache.cableFrom[i]] === 1;
+    return uplinkShown(p, i);
   }
   if (c.kind === "local") return p.layers.leaves;
   return p.layers.links && p.cache.bundled[i] === 0;
@@ -102,7 +116,7 @@ function hotTiles(p: Pass): Set<number> | null {
   const { layout, index } = p.f;
   const hot = new Set<number>();
   const target = p.f.hover;
-  if (target !== null && target.kind !== "cable") {
+  if (target !== null && target.kind !== "cable" && target.kind !== "bundle") {
     let g = target.kind === "node" ? index.leafOf[target.node] : target.group;
     while (g >= 0 && p.cache.tileFlag[g] !== 1) g = layout.groups[g].parent;
     if (g >= 0) hot.add(g);
@@ -150,18 +164,23 @@ export function drawCables(p: Pass, kind: LayoutCable["kind"]): void {
     return;
   }
   if (load === null) {
+    // A selection lights some uplinks (the overlay draws those) and dims the rest.
+    const focus = kind === "uplink" ? p.focus : null;
     ctx.beginPath();
     let any = false;
     for (let i = 0; i < cables.length; i++) {
       const c = cables[i];
       if (c.kind !== kind || !cableDrawn(p, c, i) || !cableSeen(p, c)) continue;
+      if (focus !== null && focus.cables[i] === 1) continue;
       traceCable(p, c);
       any = true;
     }
     if (!any) return;
     ctx.lineWidth = baseWidth(p, kind);
     ctx.strokeStyle = baseColor(p, kind);
+    if (focus !== null) ctx.globalAlpha = DIM_ALPHA;
     ctx.stroke();
+    ctx.globalAlpha = 1;
     return;
   }
   const bins = p.f.colors.ramp.length;

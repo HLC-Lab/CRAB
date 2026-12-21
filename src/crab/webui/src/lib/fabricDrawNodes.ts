@@ -1,6 +1,7 @@
 // Nodes: one chip per node batched per state, the state glyph inside it, and the node name.
 
 import { BUCKET_COUNT, UNKNOWN_BUCKET } from "@/lib/fabricIndex";
+import type { Overlay } from "@/lib/fabricDrawColors";
 import { NODE_SIZE } from "@/lib/fabricLayout";
 import { jobColor } from "@/lib/fabricDrawJobs";
 import { nodesShown, roundedPath, sx, sy, type Ctx, type Pass } from "@/lib/fabricDrawCore";
@@ -101,6 +102,31 @@ function nodeCode(p: Pass, node: number): number {
   return states ? states.codes[node] : UNKNOWN_BUCKET;
 }
 
+/** Where each state's nodes start in the list `sortByState` returns (and the end, in the last slot). */
+const bucketStart = new Int32Array(BUCKET_COUNT + 1);
+let sortedBuffer = new Int32Array(0);
+
+/**
+ * The nodes on screen that no job colours, ordered by state (a counting sort, so linear), in a
+ * buffer reused from frame to frame; `bucketStart` says where each state's run begins.
+ */
+function sortByState(p: Pass, overlay: Overlay | null): Int32Array {
+  if (sortedBuffer.length < p.nodeCount) sortedBuffer = new Int32Array(p.nodeCount * 2);
+  bucketStart.fill(0);
+  const keep = (node: number) => overlay === null || overlay.colors[node] === 0;
+  for (let i = 0; i < p.nodeCount; i++) {
+    const node = p.sc.nodes[i];
+    if (keep(node)) bucketStart[nodeCode(p, node) + 1] += 1;
+  }
+  for (let b = 0; b < BUCKET_COUNT; b++) bucketStart[b + 1] += bucketStart[b];
+  const next = bucketStart.slice(0, BUCKET_COUNT);
+  for (let i = 0; i < p.nodeCount; i++) {
+    const node = p.sc.nodes[i];
+    if (keep(node)) sortedBuffer[next[nodeCode(p, node)]++] = node;
+  }
+  return sortedBuffer;
+}
+
 export function drawNodes(p: Pass): void {
   if (!nodesShown(p) || p.nodeCount === 0) return;
   const { ctx } = p;
@@ -120,17 +146,15 @@ export function drawNodes(p: Pass): void {
       : overlay !== null
         ? 0.5
         : 1;
+  // One pass sorts the nodes on screen by state; each state is then one path, not one scan of every
+  // node per state.
+  const sorted = sortByState(p, overlay);
   for (let b = 0; b < BUCKET_COUNT; b++) {
+    if (bucketStart[b] === bucketStart[b + 1]) continue;
     ctx.beginPath();
-    let any = false;
-    for (let i = 0; i < p.nodeCount; i++) {
-      const node = p.sc.nodes[i];
-      if (nodeCode(p, node) !== b) continue;
-      if (overlay !== null && overlay.colors[node] !== 0) continue;
-      chipPath(p, node, size, radius);
-      any = true;
+    for (let at = bucketStart[b]; at < bucketStart[b + 1]; at++) {
+      chipPath(p, sorted[at], size, radius);
     }
-    if (!any) continue;
     ctx.fillStyle = colors.states[b];
     ctx.fill();
   }

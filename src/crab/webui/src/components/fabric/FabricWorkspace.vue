@@ -24,6 +24,7 @@ import { groupsFoldOpen, setGroupsFold } from "@/lib/groupsFold";
 import { countOf } from "@/lib/plural";
 import {
   computed,
+  type CSSProperties,
   inject,
   markRaw,
   nextTick,
@@ -65,6 +66,8 @@ import type { CableLoad, Overlay } from "@/lib/fabricDraw";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
 import { levelCrumbs } from "@/lib/fabricNodeLevel";
+import { ZOOM_CLOSED, ZOOM_MS, nextZoom, zoomStyle, type NodeZoom } from "@/lib/fabricNodeZoom";
+import { prefersReducedMotion } from "@/lib/fabricMapCanvas";
 import { kindOfGroup, leafFactOptions } from "@/lib/fabricPhysical";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { HoverTarget } from "@/lib/fabricMapHit";
@@ -456,6 +459,51 @@ const nodeSharedBy = computed(() =>
     : (kindOfGroup(store.index, nodeLeaf.value)?.node_links?.shared_by ?? null),
 );
 
+// The move between the map and the interior (lib/fabricNodeZoom.ts): the node's tile grows into
+// the sheet and the sheet shrinks back into it. A reduced-motion setting, a window narrow enough
+// for the sheet to cover the whole page, and a deep link cut instead.
+const zoom = ref<NodeZoom>(ZOOM_CLOSED);
+const mapArea = ref<HTMLElement | null>(null);
+let zoomTimer: ReturnType<typeof setTimeout> | null = null;
+
+function canAnimate(): boolean {
+  return (
+    typeof matchMedia === "function" &&
+    typeof requestAnimationFrame === "function" &&
+    !prefersReducedMotion() &&
+    matchMedia("(min-width: 900px)").matches
+  );
+}
+
+function areaSize(): { w: number; h: number } {
+  const el = mapArea.value;
+  return { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 };
+}
+
+function clearZoomTimer() {
+  if (zoomTimer !== null) clearTimeout(zoomTimer);
+  zoomTimer = null;
+}
+
+const sheetStyle = computed<CSSProperties>(() => ({ ...zoomStyle(zoom.value) }));
+
+function startOpening(at: number) {
+  clearZoomTimer();
+  const area = areaSize();
+  const animate = canAnimate() && area.w > 0;
+  const from = animate && store.index !== null ? (map.value?.nodeBox(at) ?? null) : null;
+  zoom.value = nextZoom(ZOOM_CLOSED, { type: "open", from, area, animate });
+  if (zoom.value.phase !== "opening") return;
+  // One frame at the tile, then the move; the sheet is settled when it has had its time.
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => (zoom.value = nextZoom(zoom.value, { type: "run" })));
+  });
+  zoomTimer = setTimeout(() => {
+    zoom.value = nextZoom(zoom.value, { type: "settled" });
+    zoomTimer = null;
+  }, ZOOM_MS + 50);
+}
+
 let returnFocus: HTMLElement | null = null;
 
 function withNode(query: Record<string, unknown>, host: string | null): LocationQueryRaw {
@@ -472,6 +520,7 @@ function openNode(at: number) {
   if (nodeHost.value === null && typeof document !== "undefined") {
     returnFocus = document.activeElement as HTMLElement | null;
   }
+  if (nodeHost.value === null) startOpening(at);
   setNode(host);
 }
 
@@ -484,6 +533,23 @@ function setNode(host: string | null) {
 }
 
 function closeNode() {
+  const host = nodeHost.value;
+  if (host === null || zoom.value.phase === "closing") return;
+  const at = store.index?.indexOf.get(host);
+  const from = at === undefined || !canAnimate() ? null : (map.value?.nodeBox(at) ?? null);
+  clearZoomTimer();
+  zoom.value = nextZoom(zoom.value, { type: "close", from, animate: from !== null });
+  if (zoom.value.phase === "closing") {
+    // The sheet shrinks into the tile first; the node leaves the URL when it is gone.
+    zoomTimer = setTimeout(finishClose, ZOOM_MS + 20);
+    return;
+  }
+  finishClose();
+}
+
+function finishClose() {
+  zoomTimer = null;
+  zoom.value = nextZoom(zoom.value, { type: "closed" });
   setNode(null);
   void nextTick(() => {
     returnFocus?.focus?.({ preventScroll: true });
@@ -563,6 +629,7 @@ onBeforeUnmount(() => {
   queue.stop();
   traffic.stop();
   if (copyTimer !== null) clearTimeout(copyTimer);
+  clearZoomTimer();
 });
 
 watch(name, (next) => {
@@ -641,7 +708,7 @@ watch(name, (next) => {
       </div>
 
       <div class="fv-main">
-        <div class="fv-map">
+        <div ref="mapArea" class="fv-map">
           <FabricMap
             ref="map"
             :input="input"
@@ -668,6 +735,8 @@ watch(name, (next) => {
           <aside
             v-if="nodeHost"
             class="fv-node level"
+            :data-phase="zoom.phase"
+            :style="sheetStyle"
             role="dialog"
             aria-label="Node details"
             data-testid="fabric-node"

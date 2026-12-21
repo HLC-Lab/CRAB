@@ -33,6 +33,8 @@ const STATE_NAMES: string[] = [...STATE_ORDER, "unknown"];
 const KIND_LABEL: Record<string, string> = {
   node: "node cable",
   uplink: "switch uplink",
+  core: "link to each core group",
+  lit: "lit: the selection up to the core",
   bundle: "uplink bundle",
   spine: "spine switch",
   local: "local link",
@@ -167,6 +169,13 @@ const shown = computed(() => {
 }
 .fk-cable s.k-uplink {
   border-top: 3px solid var(--fab-uplink);
+}
+.fk-cable s.k-core {
+  border-top: 1px solid var(--fab-uplink);
+  opacity: 0.55;
+}
+.fk-cable s.k-lit {
+  border-top: 2px solid var(--fab-select);
 }
 .fk-cable s.k-spine {
   width: 14px;

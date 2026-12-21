@@ -4,6 +4,7 @@
 import { NODE_SIZE, type FabricLayout, type Layers, type Lod, type Rect } from "@/lib/fabricLayout";
 import type { LayoutCache } from "@/lib/fabricMapHit";
 import type { DrawFrame } from "@/lib/fabricDrawColors";
+import type { Focus } from "@/lib/fabricFocus";
 import {
   fanAnchor,
   fanRowOf,
@@ -58,6 +59,13 @@ export interface Pass {
   labels: number[];
   /** Selected node count; zero skips every selection test. */
   selected: number;
+  /**
+   * The links the selection lights (null: nothing selected, or cable load is on the map). While it
+   * is set the links it does not light are drawn dimmed, and the lit ones are drawn by the overlay.
+   */
+  focus: Focus | null;
+  /** The lighter preview of the hovered thing's links; null without a hover or with cable load. */
+  preview: Focus | null;
 }
 
 export const BAR_PX_MIN = 2;
@@ -80,6 +88,22 @@ export function crisp(p: Pass, v: number): number {
 export function seen(p: Pass, r: Rect): boolean {
   return r.x <= p.x1 && r.x + r.w >= p.x0 && r.y <= p.y1 && r.y + r.h >= p.y0;
 }
+
+/**
+ * Whether the box of a line (world units) touches the view. A link is judged by its own box, never
+ * by its ends: one that crosses the view with both ends outside it is on screen.
+ */
+export function segmentSeen(p: Pass, x1: number, y1: number, x2: number, y2: number): boolean {
+  return (
+    Math.max(x1, x2) >= p.x0 &&
+    Math.min(x1, x2) <= p.x1 &&
+    Math.max(y1, y2) >= p.y0 &&
+    Math.min(y1, y2) <= p.y1
+  );
+}
+
+/** Alpha of the links a selection does not light. */
+export const DIM_ALPHA = 0.2;
 
 export function roundedPath(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): void {
   if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, r);

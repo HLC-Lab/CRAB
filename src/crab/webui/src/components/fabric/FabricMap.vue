@@ -13,7 +13,8 @@ import { countOf } from "@/lib/plural";
 import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import FabricHoverCard from "@/components/fabric/FabricHoverCard.vue";
 import FabricKey from "@/components/fabric/FabricKey.vue";
-import { cableKinds, drawFabric, type CableLoad, type Overlay } from "@/lib/fabricDraw";
+import { cableKinds, type CableLoad, type DrawFrame, type Overlay } from "@/lib/fabricDraw";
+import { FrameLayers, staticKey } from "@/lib/fabricLayers";
 import { stubDistance2, stubIn } from "@/lib/fabricDrawTraffic";
 import { dimStates, stateCounts, type FabricMode } from "@/lib/fabricFacets";
 import type { AppliedStates } from "@/lib/fabricIndex";
@@ -28,6 +29,7 @@ import { describeTarget, mapSummary, type CardRow } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import { layoutHint } from "@/lib/fabricNames";
 import { networkTag } from "@/lib/fabricPhysical";
+import { nodeBox, type ZoomBox } from "@/lib/fabricNodeZoom";
 import { zoomPath, type ZoomCrumb } from "@/lib/fabricZoomPath";
 import { buildHighlight } from "@/lib/jobOverlay";
 import type { NodeSelection } from "@/lib/selection";
@@ -99,13 +101,14 @@ const drawnOverlay = computed<Overlay | null>(() => {
 });
 
 let controller: FabricMapController | null = null;
+const layers = new FrameLayers();
 
 const painter = new MapCanvas({
   canvas: () => canvas.value,
   root: () => root.value,
   controller: () => controller,
   paint({ ctx, controller: ctl, width, height, dpr, colors }) {
-    drawFabric(ctx, {
+    const frame: DrawFrame = {
       layout: layout.value,
       index: props.input.index,
       view: ctl.view,
@@ -119,7 +122,9 @@ const painter = new MapCanvas({
       overlay: drawnOverlay.value,
       cableLoad: props.cableLoad ?? null,
       box: ctl.box,
-    });
+    };
+    // The picture that does not follow the pointer is kept between frames; see fabricLayers.ts.
+    layers.paint(ctx, frame, staticKey(frame, stamp.value));
     reportPath(ctl);
     const step = Math.round(ctl.view.k * 2) / 2;
     if (step !== scaleStep.value) scaleStep.value = step;
@@ -302,9 +307,18 @@ const cardPos = computed(() => {
 const totals = computed(() => {
   return props.states === null ? null : stateCounts(props.states, props.match ?? null);
 });
-const keyKinds = computed(() =>
-  cableKinds(layout.value, props.input.index, lod.value, scaleStep.value || undefined),
-);
+const keyKinds = computed(() => {
+  void stamp.value;
+  const kinds = cableKinds(
+    layout.value,
+    props.input.index,
+    lod.value,
+    scaleStep.value || undefined,
+  );
+  // With nodes selected on a documented network the lit links say what they are.
+  const lit = props.input.index.physical != null && (props.selection?.count() ?? 0) > 0;
+  return lit && props.cableLoad == null ? [...kinds, "lit"] : kinds;
+});
 const tag = computed(() => networkTag(props.input.index));
 
 onMounted(() => {
@@ -333,10 +347,17 @@ watch(
   () => painter.request(),
 );
 
+/** Where a node's tile (with its leaf bar) is on the stage now, for the move into its interior. */
+function nodeBoxOf(node: number): ZoomBox | null {
+  if (controller === null) return null;
+  return nodeBox(layout.value, props.input.index, controller.view, size.value, node);
+}
+
 defineExpose({
   fit,
   toggleGroup,
   zoomToGroup,
+  nodeBox: nodeBoxOf,
 });
 </script>
 
