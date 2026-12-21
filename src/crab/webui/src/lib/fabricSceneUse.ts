@@ -75,8 +75,18 @@ export function sceneZoomPath(
   };
   const island = scene.islands.find((i) => holds(geo.islandRect[i.index]));
   if (island === undefined) return path;
-  if (fills(geo.islandRect[island.index]) && !island.short) push(island.group);
+  const ir = geo.islandRect[island.index];
+  if (fills(ir) && !island.short) push(island.group);
+  const islandFit = fitView(
+    { w: Math.max(1, ir.x1 - ir.x0), h: Math.max(1, ir.y1 - ir.y0) },
+    width,
+    height,
+    DEFAULT_MARGIN,
+    FIT_TILE_PX / TILE_W,
+    Math.max(TOOLS_INSET, DEFAULT_MARGIN),
+  ).k;
+  const pastIsland = island.short || island.leaves.length <= 1 || view.k > 1.12 * islandFit;
   const leaf = island.leaves.map((l) => scene.leaves[l]).find((l) => holds(geo.leafBox[l.index]));
-  if (leaf !== undefined && fills(geo.leafBox[leaf.index])) push(leaf.group);
+  if (leaf !== undefined && pastIsland && fills(geo.leafBox[leaf.index])) push(leaf.group);
   return path;
 }
