@@ -21,7 +21,14 @@ import {
   stepFades,
   type LabelItem,
 } from "@/lib/gl/labelSet";
-import { markRects, paint, RECT_BYTES, selectionRects } from "@/lib/gl/paint";
+import {
+  CURVE_BYTES,
+  markRects,
+  paint,
+  RECT_BYTES,
+  selectionRects,
+  type PaintInput,
+} from "@/lib/gl/paint";
 import { SpriteCache } from "@/lib/gl/sprites";
 import { Stale } from "@/lib/gl/uploads";
 import { NodeSelection } from "@/lib/selection";
@@ -131,6 +138,29 @@ describe("paint", () => {
     expect(rects.tiles.layer.n).toBe(1);
     expect(rects.leaves.layer.n).toBe(1);
     expect(rects.leaves.bytes[9]).toBe(255);
+  });
+
+  it("gives every idle band the same thin stroke in the traffic view", () => {
+    const zeros = (n: number) => ({ value: new Float32Array(n), dashed: new Uint8Array(n) });
+    const [ribbon, pair, cable] = [layout.ribbons.length, scene.pairs.n, scene.cables.n].map(zeros);
+    const traffic = {
+      ribbonValue: ribbon.value,
+      ribbonDashed: ribbon.dashed,
+      pairValue: pair.value,
+      pairDashed: pair.dashed,
+      cableValue: cable.value,
+      cableDashed: cable.dashed,
+      nodeValue: null,
+      nodeKnown: null,
+    } as unknown as PaintInput["traffic"];
+    const bytes = paint(geometry, { ...base, traffic }).curves.ribbons;
+    const { data, n } = geometry.curves.ribbons;
+    expect(n).toBeGreaterThan(1);
+    for (let i = 0; i < n; i++) {
+      const own = data[i * CURVE_FLOATS + 8];
+      const stroke = (bytes[i * CURVE_BYTES + 4] / 32) * own;
+      expect(Math.abs(stroke - 0.9)).toBeLessThanOrEqual(own / 64 + 1e-6);
+    }
   });
 });
 

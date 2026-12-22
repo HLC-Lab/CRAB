@@ -14,6 +14,7 @@ import type { NodeSelection } from "@/lib/selection";
 import { fadeColor, mixColor, parseColor, type Rgba } from "@/lib/gl/color";
 import {
   RECT_FLOATS,
+  CURVE_FLOATS,
   type CurveName,
   type Geometry,
   type Layer,
@@ -131,7 +132,7 @@ export function paint(geometry: Geometry, input: PaintInput): Painted {
 
   const ribbons = curveBytes(c.ribbons, (out, i, id) => {
     if (traffic === null) return setCurve(out, i, fadeColor(global, 0.85));
-    const own = c.ribbons.data[i * 13 + 8];
+    const own = c.ribbons.data[i * CURVE_FLOATS + 8];
     setCurve(
       out,
       i,
@@ -148,7 +149,7 @@ export function paint(geometry: Geometry, input: PaintInput): Painted {
   const pairs = (layer: Layer, base: Rgba, alpha: number) =>
     curveBytes(layer, (out, i, id) => {
       if (traffic === null) return setCurve(out, i, fadeColor(base, alpha));
-      const own = layer.data[i * 13 + 8];
+      const own = layer.data[i * CURVE_FLOATS + 8];
       setCurve(
         out,
         i,
