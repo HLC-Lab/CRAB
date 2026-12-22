@@ -25,6 +25,11 @@ export interface Sprite {
   dy: number;
 }
 
+/** The px size of a CSS font shorthand, which may start with a weight ("500 13px ..."). */
+function fontPx(font: string): number {
+  return Number(/([\d.]+)px/.exec(font)![1]);
+}
+
 export class Atlas {
   readonly texture: WebGLTexture;
   private readonly sprites = new Map<string, Sprite>();
@@ -90,7 +95,7 @@ export class Atlas {
     ctx.textAlign = "left";
     for (const [key, item] of fresh) {
       ctx.font = item.font;
-      const size = parseFloat(item.font);
+      const size = fontPx(item.font);
       const text = Math.min(ctx.measureText(item.text).width, item.maxWidth ?? Infinity);
       const w = Math.min(SIZE, Math.ceil((text + 2 * PAD) * d));
       const h = Math.ceil((size * 1.5 + 2 * PAD) * d);
@@ -109,7 +114,6 @@ export class Atlas {
       const tx = PAD;
       const ty = p.h / d / 2;
       if (item.pill !== undefined) {
-        const size = parseFloat(item.font);
         const wide = Math.ceil(ctx.measureText(item.text).width) + 8;
         ctx.fillStyle = item.pill.fill;
         ctx.globalAlpha = 0.92;

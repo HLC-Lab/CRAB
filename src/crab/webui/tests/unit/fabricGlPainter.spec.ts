@@ -169,4 +169,24 @@ describe("new labels", () => {
     expect(written).toBe(300);
     expect(frames).toBe(Math.ceil(300 / row));
   });
+
+  it("sizes a label by its px size, not by its weight", () => {
+    vi.stubGlobal("document", {
+      createElement: () => ({ width: 0, height: 0, getContext: () => fakeCtx() }),
+    });
+    const atlas = new Atlas(fakeGl().gl);
+    const title = {
+      text: "cell 1",
+      font: "500 13px monospace",
+      color: "#808080",
+      halo: null,
+      align: "left",
+      wx: 0,
+      wy: 0,
+      alpha: 1,
+    } as LabelItem;
+    expect(atlas.add([title])).toBe(false);
+    // One line and a half of 13 px, and 3 px of padding above and below.
+    expect(atlas.get(title)!.h).toBe(26);
+  });
 });
