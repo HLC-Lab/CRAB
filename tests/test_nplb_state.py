@@ -51,9 +51,23 @@ for line in sys.stdin:
             print("Warning: this may break things. Continue? [Y/N]:", end="", flush=True); continue
         live = list(new); file.write_text("\\n".join(live))
     elif line.startswith("display"):
-        print("\\n".join(text if "/" not in text else "interface " + text.split("/", 1)[0] + "/1\\n " + text.split("/", 1)[1] + "\\n#" for text in live))
+        for group in [text for text in live if text.startswith("rail-group ") and "|" not in text]:
+            print("\\n".join([group, *(" " + t.split("|")[1] for t in live if t.startswith(group + "|")), "#"]))
+        print("\\n".join(text if "/" not in text else "interface " + text.split("/", 1)[0] + "/1\\n " + text.split("/", 1)[1] + "\\n#" for text in live if not text.startswith("rail-group ")))
     elif line in ("packet event monitor", "packet-loss self-heal"): view.append(line)
     elif line.startswith("interface "): view.append(line)
+    elif line.startswith("undo rail-group "):
+        print("Warning: the group is deleted. Continue? [Y/N]:", end="", flush=True)
+        assert sys.stdin.readline().strip() == "y"
+        print("y"); new = [text for text in new if text.split("|")[0] != line[5:]]
+    elif line.startswith("rail-group "):
+        view.append(line); new += [line] if line not in new else []
+    elif view[-1:] and view[-1].startswith("rail-group "):
+        if line.startswith("undo "): new.remove(view[-1] + "|" + line[5:])
+        elif any(text.endswith("|" + line) for text in new): print("Error: The interface is in another group.")
+        else: new.append(view[-1] + "|" + line)
+    elif line == "load-balance adaptive-orchestrator enable" and sum("rail-group " in t and "|" not in t for t in new) > 1:
+        print("Error: The number of rail group is more than one.")
     elif view[-1:] and view[-1].startswith("interface ") and "nplb-er" in line:
         text = view[-1].split()[1].split("/")[0] + "/nplb-er mode2 enable"
         if line.startswith("undo "): new.remove(text)
@@ -201,6 +215,27 @@ def test_nplb_per_port_goes_off_and_comes_back_on_the_same_ports(world: Path) ->
     done = run(world, "sr-on_ar-off_nplb-on")
     assert done.returncode == 0, done.stdout + done.stderr
     assert config(world, 78) == sorted([*ports, NPLB_ON[2]])
+
+
+def test_ar_on_merges_the_rail_groups_and_ar_off_brings_them_back(world: Path) -> None:
+    ports = [f"400GE{n}/nplb-er mode2 enable" for n in range(1, 9)]
+    member = "rail-group {}|group-member interface 400GE1/0/{}"
+    groups = ["rail-group a", member.format("a", 1), member.format("a", 2)]
+    groups += ["rail-group b", member.format("b", 3)]
+    for end in (77, 78, 75, 176, 204, 205):
+        (world / f"80.3.149.{end}").write_text("\n".join([*ports, *groups]))
+    done = run(world, "--only", "Leaf1", "sr-on_ar-on_nplb-on")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "   1 rail-group b" in done.stdout and "   8  nplb-er mode2 enable" in done.stdout
+    done = run(world, "sr-on_ar-on_nplb-off")
+    assert done.returncode == 0, done.stdout + done.stderr
+    merged = ["rail-group a", *(member.format("a", n) for n in (1, 2, 3))]
+    for end in (77, 205):
+        assert config(world, end) == sorted(["load-balance adaptive-orchestrator enable", *merged])
+    done = run(world, "sr-on_ar-off_nplb-on")
+    assert done.returncode == 0, done.stdout + done.stderr
+    for end in (77, 205):
+        assert config(world, end) == sorted([*ports, *groups])
 
 
 def test_the_password_is_not_in_the_output_or_the_logs(world: Path) -> None:

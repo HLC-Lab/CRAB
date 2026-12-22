@@ -12,7 +12,9 @@ commands of the lab sheet. Leaf1 goes first; the other switches follow only when
 It refuses to change anything while a Slurm job runs. A switch that asks a question gets no answer: the
 session is closed, which drops what was not committed. NPLB is either general (`mode2 enable`, as in the
 lab sheet) or set on every port to a node (`nplb-er mode2 enable`): the ports seen with it are kept in
-<checkout>/local/nplb-work/nplb_ports.json, so that it can be turned on again on the same ones. Every session is saved in
+<checkout>/local/nplb-work/nplb_ports.json, so that it can be turned on again on the same ones. The switch
+takes AR with one rail-group only: AR on moves the members of all rail-groups into the first one, AR off
+puts back the groups found the first time (kept in the same file). Every session is saved in
 <checkout>/local/nplb-work/switch_log. Exit 0 when the state is the one asked for (or the same
 everywhere), 1 otherwise, 2 for bad usage.
 Env: NODES and SBATCH_PARTITION (set by lab_setup.sh), SWITCH_USER (default huawei), SWITCH_SSH
@@ -29,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -46,6 +49,7 @@ SWITCHES = {
     "Leaf5": "80.3.149.204",
     "Leaf6": "80.3.149.205",
 }
+ABOUT = re.compile(r"rail|group-member|adaptive|nplb-er|load-balance", re.IGNORECASE)
 LOGIN = re.compile(r"<([^<>\n]+)>\s*$")
 QUESTION = re.compile(r"\[Y[^\]\n]*N[^\]\n]*\]\s*:?\s*$", re.IGNORECASE)
 MATCH_ID = "id 1001 match nplb-er mode2 qos-local-id 13"
@@ -96,6 +100,31 @@ SET = {
 }
 RAIL = "load-balance ecmp rail-group enable"
 PER_PORT = "nplb-er mode2 enable"
+AR = "load-balance adaptive-orchestrator enable"
+GROUP = "rail-group "
+Groups = dict[str, list[str]]
+
+
+def merge_groups(groups: Groups) -> list[str]:
+    """The lines that leave one rail-group, the first, with the members of all."""
+    first, *others = groups
+    if not others:
+        return []
+    lines = ["system-view", *(f"undo {name}" for name in others), "commit", first]
+    return [*lines, *(line for name in others for line in groups[name]), "commit", "return"]
+
+
+def split_groups(groups: Groups, now: Groups) -> list[str]:
+    """The lines that bring back `groups`."""
+    lines = ["system-view"]
+    for name, members in now.items():
+        extra = [f"undo {line}" for line in members if line not in groups.get(name, [])]
+        lines += [name, *extra, "quit"] if extra else []
+    lines.append("commit")
+    for name, members in groups.items():
+        missing = [line for line in members if line not in now.get(name, [])]
+        lines += [name, *missing, "quit"] if missing or name not in now else []
+    return [*lines, "commit", "return"]
 
 
 def commands_for(key: str, value: str, ports: list[str], has_id: bool) -> list[str]:
@@ -158,9 +187,16 @@ def session(name: str, commands: list[str], password: str, askpass: str) -> list
 
         def wait(start: int, what: str, prompt: re.Pattern[str]) -> str:
             """The output from `start` on, once it ends with a prompt."""
+            confirm = what.startswith(f"undo {GROUP}")  # the only question that gets a yes
             end = time.monotonic() + limit
             while time.monotonic() < end:
                 new = text()[start:]
+                if confirm and QUESTION.search(new):
+                    confirm = False
+                    process.stdin.write(b"y\n")  # type: ignore[union-attr]
+                    process.stdin.flush()  # type: ignore[union-attr]
+                    time.sleep(2)
+                    continue
                 if QUESTION.search(new):
                     raise SwitchError(f"{what}: the switch asks: {new.strip().splitlines()[-1]}")
                 if prompt.search(new):
@@ -200,9 +236,17 @@ def session(name: str, commands: list[str], password: str, askpass: str) -> list
 def parse(config: str, known: dict[str, Any]) -> dict[str, Any]:
     """NPLB, AR and rail-group of one switch; `known` holds its ports with NPLB and is added to."""
     lines, ports, port = set(), [], ""
+    groups: Groups = {}
+    group = ""
     for raw in config.splitlines():
         line = raw.strip()
         lines.add(line)
+        if not raw.startswith(" "):
+            group = line if raw.startswith(GROUP) else ""
+            if group:
+                groups[group] = []
+        elif group:
+            groups[group].append(line)
         if raw.startswith("interface "):
             port = line.split(maxsplit=1)[1]
         elif not raw.startswith(" "):
@@ -212,14 +256,19 @@ def parse(config: str, known: dict[str, Any]) -> dict[str, Any]:
     if ports:
         known["ports"] = list(dict.fromkeys([*known.get("ports", []), *ports]))
         known["id"] = known.get("id", False) or MATCH_ID in lines
+    if len(groups) > 1 and AR not in lines:
+        known.setdefault("groups", groups)
+    merged = "groups" in known and groups != known["groups"]
     parts = ["mode2 enable" in lines, MATCH_ID in lines]
     if known.get("ports"):
         parts = [name in ports for name in known["ports"]]
     return {
         "nplb": "on" if all(parts) else "partial" if any(parts) else "off",
-        "ar": "on" if "load-balance adaptive-orchestrator enable" in lines else "off",
+        "ar": "on" if AR in lines else "partial" if merged else "off",
         "rail-group": "on" if RAIL in lines else "off",
         "ports": f"{len(ports)} ports" if known.get("ports") else "general",
+        "groups": groups,
+        "about": Counter(x for x in config.splitlines() if ABOUT.search(x)),
     }
 
 
@@ -264,7 +313,7 @@ class Lab:
         commands = ["display current-configuration"]
         with ThreadPoolExecutor(max(1, len(names))) as pool:
             answers = list(pool.map(lambda name: self.switch(name, commands), names))
-        unknown = dict.fromkeys(("nplb", "ar", "rail-group", "ports"), "?")
+        unknown: dict[str, Any] = dict.fromkeys(("nplb", "ar", "rail-group", "ports"), "?")
         states = {
             name: parse(answer[0], self.known.setdefault(name, {})) if answer else unknown
             for name, answer in zip(names, answers, strict=True)
@@ -272,12 +321,20 @@ class Lab:
         PORTS.write_text(json.dumps(self.known, indent=1))
         return states
 
-    def set_switch(self, name: str, now: dict[str, str], want: dict[str, str]) -> str:
+    def set_switch(self, name: str, now: dict[str, Any], want: dict[str, str]) -> str:
         """Type the blocks that are needed; the whole session as text."""
-        blocks = [key for key in ("nplb", "ar") if now[key] != want[key]]
         known = self.known.get(name, {})
         ports, has_id = known.get("ports", []), known.get("id", False)
-        commands = [c for key in blocks for c in commands_for(key, want[key], ports, has_id)]
+        commands = []
+        if now["ar"] == "on" and want["ar"] == "off":
+            commands += SET["ar", "off"]
+        if now["ar"] != want["ar"] == "off" and known.get("groups"):
+            commands += split_groups(known["groups"], now["groups"])
+        if now["nplb"] != want["nplb"]:
+            commands += commands_for("nplb", want["nplb"], ports, has_id)
+        if now["ar"] != want["ar"] == "on":
+            commands += merge_groups(now["groups"]) if now["groups"] else []
+            commands += SET["ar", "on"]
         answers = self.switch(name, commands)
         for command, answer in zip(commands, answers, strict=False):
             for line in answer.splitlines():
@@ -352,6 +409,7 @@ def run(lab: Lab, want: dict[str, str] | None, only: bool) -> int:
                 states = [switches[name] for name in group]
                 texts = list(pool.map(lab.set_switch, group, states, [want] * len(group)))
             if only:
+                print(*(f"{n:>4} {line}" for line, n in states[0]["about"].items()), sep="\n")
                 print("\n".join(texts))
             failed = dict(lab.errors)
             switches |= lab.read_switches(group)

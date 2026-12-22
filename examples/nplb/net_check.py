@@ -2,6 +2,7 @@
 """Why the final tests fail or crawl: MPI start inside a Slurm job, NIC settings, traffic per node pair.
 
     examples/nplb/net_check.py [HOST...]      (default: the nodes in $NODES, set by lab_setup.sh)
+    examples/nplb/net_check.py --quick        only the traffic of the final tests' two pairs, on one line
 
 Run it on the first of the nodes with an empty queue. It takes all the nodes in one Slurm job (salloc)
 for one to two minutes, changes nothing, and prints one screen:
@@ -216,15 +217,19 @@ def settings_check(hosts: list[str]) -> bool:
     return len(seen) == 1
 
 
-def traffic_check(hosts: list[str]) -> list[str]:
-    """Step 3. The runs that failed or were slow, as `a2a node1-node2`."""
+def traffic_check(hosts: list[str], quick: bool = False) -> list[str]:
+    """Step 3. The runs that failed or were slow, as `a2a node1-node2`; `quick`: the runs that failed."""
     mpirun, flags, env = preset()
     pairs = list(itertools.combinations(hosts, 2))
     tests = [("a2a", pair) for pair in pairs]
     if len(hosts) == 4:  # the interleaved layout of the final tests
         tests += [("perm", (hosts[0], hosts[2])), ("perm", (hosts[1], hosts[3]))]
+    if quick:
+        tests = [("a2a", (hosts[0], hosts[2])), *tests[-2:]]
+    results, total = [], Counter[str]()
     programs = {"a2a": ("alltoall_comm_only", 3, 1), "perm": ("pairwise_b", 200, 20)}
-    show("3. 64 MiB between two nodes, and what their NICs counted")
+    if not quick:
+        show("3. 64 MiB between two nodes, and what their NICs counted")
     bad = []
     before = counters(hosts)
     for kind, pair in tests:
@@ -243,6 +248,7 @@ def traffic_check(hosts: list[str]) -> list[str]:
             for column, names in COLUMNS.items()
         }
         before = after
+        total.update(moved)
         seconds = slowest_rank(text) if code == 0 else None
         name = f"{kind} {'-'.join(pair)}"
         if seconds is None:
@@ -252,12 +258,19 @@ def traffic_check(hosts: list[str]) -> list[str]:
             good, result = speed >= SLOW_PERM_GBPS, f"{speed:.0f} Gb/s"
         else:
             good, result = seconds * 1e3 <= SLOW_A2A_MS, f"{seconds * 1e3:.1f} ms"
+        results.append(f"{kind} {result}")
+        if quick:
+            bad += [name] if seconds is None else []
+            continue
         counted = " ".join(f"{column} {short(value)}" for column, value in moved.items())
         show(f"{name:<21}{result:<10}{'' if good else 'SLOW' if seconds else '':<5}{counted}")
         if seconds is None:
             show(f"    {reason(code, text)}")
         if not good:
             bad.append(name)
+    if quick:
+        counted = (f"{name} {short(value)}" for name, value in total.items())
+        print(", ".join(results) + "  " + " ".join(counted))
     return bad
 
 
@@ -280,10 +293,13 @@ def main(argv: list[str]) -> int:
     if argv[:1] in (["-h"], ["--help"]):
         print((__doc__ or "").strip())
         return 0
+    if argv[:2] == ["--inside", "--quick"]:
+        return 1 if traffic_check(argv[2:], quick=True) else 0
     if argv[:1] == ["--inside"]:
         return inside(argv[1:])
-    hosts = argv or os.environ.get("NODES", "").split()
-    if len(hosts) < 2:
+    quick = argv[:1] if argv[:1] == ["--quick"] else []
+    hosts = argv[len(quick) :] or os.environ.get("NODES", "").split()
+    if len(hosts) < 2 or (quick and len(hosts) != 4):
         print("net_check: no hosts; run '. examples/nplb/lab_setup.sh' first", file=sys.stderr)
         return 2
     job = ["salloc", "-Q", "--immediate=30", "--exclusive", "--time=10", "--ntasks-per-node=8"]
@@ -291,7 +307,9 @@ def main(argv: list[str]) -> int:
     if os.environ.get("SBATCH_PARTITION"):
         job.append(f"--partition={os.environ['SBATCH_PARTITION']}")
     try:
-        return subprocess.run([*job, sys.executable, __file__, "--inside", *hosts]).returncode
+        return subprocess.run(
+            [*job, sys.executable, __file__, "--inside", *quick, *hosts]
+        ).returncode
     except OSError as error:
         print(f"net_check: {error}", file=sys.stderr)
         return 1

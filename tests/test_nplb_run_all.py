@@ -21,6 +21,7 @@ def world(tmp_path: Path) -> Path:
     shutil.copy(NPLB / "run_all.sh", scripts)
     for path, text in (
         (scripts / "state.py", 'echo "set $1" >> "$W/log"; [[ $1 != "${BAD:-}" ]]'),
+        (scripts / "net_check.py", 'echo other; echo "perm 190 Gb/s"; echo "net $1" >> "$W/log"'),
         (scripts / "results.py", 'echo "VERDICT: FAIL"; echo results >> "$W/log"; exit 1'),
         (
             tmp_path / ".venv" / "bin" / "crab",
@@ -41,22 +42,34 @@ def run(world: Path, *states: str, **more: str) -> subprocess.CompletedProcess[s
     return subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
 
 
-def test_by_default_it_does_the_three_other_states_with_ar_off(world: Path) -> None:
+def test_by_default_it_does_the_seven_other_states_and_goes_back(world: Path) -> None:
     done = run(world)
     assert done.returncode == 0 and "ALL DONE" in done.stdout, done.stdout + done.stderr
     log = (world / "log").read_text().splitlines()
+    assert log.pop() == "set sr-on_ar-off_nplb-on"
     states = [line.split()[1] for line in log[::3]]
     assert log[:3] == [f"set {states[0]}", f"run {states[0]}.json", "results"]
-    every = {path.stem for path in (NPLB / "final").glob("sr-*_ar-off_*.json")}
-    assert len(states) == 3 and set(states) == every - {"sr-on_ar-off_nplb-on"}
+    every = {path.stem for path in (NPLB / "final").glob("sr-*.json")}
+    assert len(states) == 7 and set(states) == every - {"sr-on_ar-off_nplb-on"}
 
 
-def test_it_stops_when_a_state_cannot_be_set_and_says_how_to_go_on(world: Path) -> None:
+def test_a_state_that_cannot_be_set_is_skipped_and_named_at_the_end(world: Path) -> None:
     states = ("sr-off_ar-off_nplb-on", "sr-off_ar-off_nplb-off", "sr-on_ar-off_nplb-off")
     done = run(world, *states, BAD=states[1])
     assert done.returncode == 1
-    assert f"To go on: examples/nplb/run_all.sh {states[1]} {states[2]}" in done.stdout
-    assert f"run {states[1]}.json" not in (world / "log").read_text()
+    assert f"DONE, but not these: {states[1]}" in done.stdout
+    log = (world / "log").read_text()
+    assert f"run {states[1]}.json" not in log and f"run {states[2]}.json" in log
+
+
+def test_try_measures_every_state_without_a_run_and_ends_with_a_table(world: Path) -> None:
+    done = run(world, "--try", BAD="sr-on_ar-on_nplb-on")
+    assert done.returncode == 1
+    log = (world / "log").read_text()
+    assert "run " not in log and log.count("net --quick") == 7
+    table = done.stdout.split("\n\n")[1].splitlines()[:8]
+    assert table[0] == "sr-on_ar-off_nplb-on   perm 190 Gb/s"
+    assert table[7] == "sr-on_ar-on_nplb-on    CANNOT BE SET"
 
 
 def test_an_unknown_state_is_refused_before_anything_starts(world: Path) -> None:

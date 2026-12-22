@@ -118,3 +118,11 @@ def test_without_hosts_it_says_what_to_run(world: Path) -> None:
     done = run(world)
     assert done.returncode == 2
     assert "lab_setup.sh" in done.stderr
+
+
+def test_quick_is_one_line_with_the_two_pairs_of_the_final_tests(world: Path) -> None:
+    done = run(world, "--quick", *HOSTS)
+    assert done.returncode == 0, done.stdout + done.stderr
+    (line,) = done.stdout.splitlines()
+    assert line.startswith("a2a 15.7 ms, perm 358 Gb/s, perm 358 Gb/s  tmo 200 seq 0 ooo 0")
+    assert len((world / "mpirun.log").read_text().splitlines()) == 3
