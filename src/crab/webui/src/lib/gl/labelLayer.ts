@@ -103,7 +103,7 @@ export class LabelLayer {
       this.fading = moving;
       const list = [...this.shown.values()];
       for (const item of f.links) list.push({ item, alpha: 1, leaving: false });
-      atlas.add(list.map((s) => s.item));
+      if (atlas.add(list.map((s) => s.item))) this.dirty = true;
       const data = new Float32Array(list.length * FLOATS);
       let n = 0;
       for (const { item, alpha } of list) {
@@ -124,7 +124,7 @@ export class LabelLayer {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
       gl.bindVertexArray(null);
     }
-    return moving;
+    return moving || this.dirty;
   }
 
   free(): void {

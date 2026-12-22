@@ -83,6 +83,7 @@ export class GlPainter {
   private readonly names = new WeakMap<object, number>();
   private nameCount = 0;
   private lastNow = 0;
+  private warm = false;
   private dprSeen = 1;
   private themeSeen: FabColors | null = null;
   private spacing = { cables: 0, pairs: 0 };
@@ -148,6 +149,7 @@ export class GlPainter {
 
   /** After `webglcontextrestored`: every GPU object is made again. */
   restore(): void {
+    this.warm = false;
     // The old handles died with the context: forget them instead of deleting them.
     this.batches = null;
     this.channels.reset();
@@ -383,6 +385,26 @@ export class GlPainter {
     if (strip !== null) pass.glyphs(this.batches!.glyphs, alpha, size, strip.texture);
   }
 
+  /**
+   * Draw nothing once with the programs the first view does not use, so the driver compiles them
+   * now and not in the middle of the first zoom.
+   */
+  private prewarm(f: Frame): void {
+    const { gl } = this;
+    this.warm = true;
+    const blank = this.sprites.get("warm", 8, 8, 1, false, () => undefined);
+    if (blank === null) return;
+    this.aim(this.programs.sprite, f);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, blank.texture);
+    gl.uniform4f(this.programs.sprite.at("uRect"), 0, 0, 1, 1);
+    gl.uniform1f(this.programs.sprite.at("uAlpha"), 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
   /** Draw one frame. True while something still fades. */
   draw(f: Frame): boolean {
     const batches = this.batches;
@@ -391,6 +413,7 @@ export class GlPainter {
     this.lastNow = f.now;
     this.update(f, batches);
     this.sprites.begin();
+    if (!this.warm) this.prewarm(f);
     const pin = this.channels.pinMix(f.now);
     drawMap(
       {

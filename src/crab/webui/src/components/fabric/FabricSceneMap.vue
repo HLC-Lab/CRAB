@@ -203,6 +203,8 @@ let painter: GlPainter | null = null;
 /** False while the WebGL context is lost or missing: the input canvas is drawn in 2D. */
 let useGl = false;
 let lostTimer: ReturnType<typeof setTimeout> | undefined;
+let glTimer: ReturnType<typeof setTimeout> | undefined;
+let unmounted = false;
 /** Whether the input canvas holds something (a drag box) that the next frame has to clear. */
 let overlayDrawn = false;
 const scheduler = new FrameScheduler(() => request(), BROWSER_TIMERS);
@@ -496,17 +498,27 @@ function measure(): void {
   request();
 }
 
-/** The WebGL painter, when the browser has WebGL2; a lost context falls back to 2D after a wait. */
+/**
+ * The WebGL painter, when the browser has WebGL2. It starts after the first picture, drawn in 2D:
+ * compiling its shaders holds the page for a moment, which opening the map must not wait for.
+ */
 function startGl(): void {
   const el = glCanvas.value;
-  if (el === null) return;
+  const b = bundle.value;
+  if (unmounted || el === null || painter !== null) return;
   try {
     painter = new GlPainter(el);
-    useGl = true;
   } catch {
-    painter = null;
-    useGl = false;
+    return;
   }
+  if (b !== null) painter.setBundle(b);
+  painter.resize(width, height, dpr);
+  useGl = true;
+  // The input canvas still holds the 2D picture.
+  overlayDrawn = true;
+  fallback.reset();
+  scheduler.invalidate();
+  request();
 }
 
 function onContextLost(event: Event): void {
@@ -719,11 +731,13 @@ const keyKinds = computed(() => {
 const tag = computed(() => networkTag(props.input.index));
 
 onMounted(() => {
-  startGl();
   glCanvas.value?.addEventListener("webglcontextlost", onContextLost);
   glCanvas.value?.addEventListener("webglcontextrestored", onContextRestored);
   build();
   measure();
+  // Two frames on: the first picture is on screen.
+  if (typeof requestAnimationFrame === "function")
+    requestAnimationFrame(() => requestAnimationFrame(() => (glTimer = setTimeout(startGl, 0))));
   window.addEventListener("scroll", locate, { capture: true, passive: true });
   if (typeof ResizeObserver !== "undefined" && root.value !== null) {
     resizeObserver = new ResizeObserver(() => measure());
@@ -748,6 +762,8 @@ onBeforeUnmount(() => {
   frameId = 0;
   scheduler.stop();
   clearTimeout(lostTimer);
+  clearTimeout(glTimer);
+  unmounted = true;
   window.removeEventListener("scroll", locate, { capture: true });
   glCanvas.value?.removeEventListener("webglcontextlost", onContextLost);
   glCanvas.value?.removeEventListener("webglcontextrestored", onContextRestored);

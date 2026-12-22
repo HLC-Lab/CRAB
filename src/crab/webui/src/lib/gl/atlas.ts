@@ -6,6 +6,8 @@ import { spriteKey, type LabelItem } from "@/lib/gl/labelSet";
 
 const SIZE = 2048;
 const PAD = 3;
+/** New strings rasterised in one frame at most: a zoom step's names follow over a few frames. */
+const PER_FRAME = 120;
 
 export interface Sprite {
   /** Texture coordinates. */
@@ -59,12 +61,16 @@ export class Atlas {
     return this.sprites.get(spriteKey(item));
   }
 
-  /** Rasterise the strings the atlas does not hold yet. A full atlas starts over. */
-  add(items: LabelItem[], retried = false): void {
+  /**
+   * Rasterise the strings the atlas does not hold yet. A full atlas starts over. True when some
+   * are left for the next frame.
+   */
+  add(items: LabelItem[], retried = false): boolean {
     const fresh = new Map<string, LabelItem>();
     for (const item of items)
       if (!this.sprites.has(spriteKey(item))) fresh.set(spriteKey(item), item);
-    if (fresh.size === 0) return;
+    if (fresh.size === 0) return false;
+    const left = fresh.size > PER_FRAME;
     const d = this.dpr;
     const ctx = this.staging.getContext("2d")!;
     const placed: { key: string; item: LabelItem; x: number; y: number; w: number; h: number }[] =
@@ -72,7 +78,7 @@ export class Atlas {
     let x = 0;
     let y = 0;
     let row = 0;
-    for (const [key, item] of fresh) {
+    for (const [key, item] of [...fresh].slice(0, PER_FRAME)) {
       ctx.font = item.font;
       const size = parseFloat(item.font);
       const text = Math.min(ctx.measureText(item.text).width, item.maxWidth ?? Infinity);
@@ -89,10 +95,9 @@ export class Atlas {
     }
     const height = y + row;
     if (this.nextY + height > SIZE) {
-      if (retried) return;
+      if (retried) return false;
       this.reset(d);
-      this.add(items, true);
-      return;
+      return this.add(items, true);
     }
     this.staging.width = SIZE;
     this.staging.height = height;
@@ -142,6 +147,7 @@ export class Atlas {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, this.nextY, gl.RGBA, gl.UNSIGNED_BYTE, this.staging);
     this.nextY += height;
+    return left;
   }
 
   free(): void {

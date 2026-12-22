@@ -237,7 +237,8 @@ export function drawLabels(
   // Node names over big tiles, until the card or the interior carries the name.
   const nameWeight = scene.small ? 0 : wt.name * (1 - Math.max(wt.card, wt.E1));
   if (nameWeight > 0.02 && tileCount > 0 && tileCount < 1200) {
-    const size = Math.min(12, Math.max(9, k * 0.55));
+    // Whole sizes, so a zoom re-uses the strings already rasterised.
+    const size = Math.round(Math.min(12, Math.max(9, k * 0.55)));
     font(ctx, input, size);
     ctx.globalAlpha = nameWeight;
     ctx.textAlign = "center";
