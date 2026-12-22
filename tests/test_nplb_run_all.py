@@ -42,7 +42,7 @@ def run(world: Path, *states: str, **more: str) -> subprocess.CompletedProcess[s
     return subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
 
 
-def test_by_default_it_does_the_seven_other_states_and_goes_back(world: Path) -> None:
+def test_by_default_it_does_the_five_other_states_and_goes_back(world: Path) -> None:
     done = run(world)
     assert done.returncode == 0 and "ALL DONE" in done.stdout, done.stdout + done.stderr
     log = (world / "log").read_text().splitlines()
@@ -50,7 +50,8 @@ def test_by_default_it_does_the_seven_other_states_and_goes_back(world: Path) ->
     states = [line.split()[1] for line in log[::3]]
     assert log[:3] == [f"set {states[0]}", f"run {states[0]}.json", "results"]
     every = {path.stem for path in (NPLB / "final").glob("sr-*.json")}
-    assert len(states) == 7 and set(states) == every - {"sr-on_ar-off_nplb-on"}
+    never = {"sr-on_ar-off_nplb-on", "sr-on_ar-on_nplb-on", "sr-off_ar-on_nplb-on"}
+    assert len(states) == 5 and set(states) == every - never
 
 
 def test_a_state_that_cannot_be_set_is_skipped_and_named_at_the_end(world: Path) -> None:
@@ -63,13 +64,13 @@ def test_a_state_that_cannot_be_set_is_skipped_and_named_at_the_end(world: Path)
 
 
 def test_try_measures_every_state_without_a_run_and_ends_with_a_table(world: Path) -> None:
-    done = run(world, "--try", BAD="sr-on_ar-on_nplb-on")
+    done = run(world, "--try", BAD="sr-off_ar-on_nplb-off")
     assert done.returncode == 1
     log = (world / "log").read_text()
-    assert "run " not in log and log.count("net --quick") == 7
-    table = done.stdout.split("\n\n")[1].splitlines()[:8]
+    assert "run " not in log and log.count("net --quick") == 5
+    table = done.stdout.split("\n\n")[1].splitlines()[:6]
     assert table[0] == "sr-on_ar-off_nplb-on   perm 190 Gb/s"
-    assert table[7] == "sr-on_ar-on_nplb-on    CANNOT BE SET"
+    assert table[5] == "sr-off_ar-on_nplb-off  CANNOT BE SET"
 
 
 def test_an_unknown_state_is_refused_before_anything_starts(world: Path) -> None:

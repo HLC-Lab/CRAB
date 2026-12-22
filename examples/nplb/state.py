@@ -14,7 +14,9 @@ session is closed, which drops what was not committed. NPLB is either general (`
 lab sheet) or set on every port to a node (`nplb-er mode2 enable`): the ports seen with it are kept in
 <checkout>/local/nplb-work/nplb_ports.json, so that it can be turned on again on the same ones. The switch
 takes AR with one rail-group only: AR on moves the members of all rail-groups into the first one, AR off
-puts back the groups found the first time (kept in the same file). Every session is saved in
+puts back the groups found the first time (kept in the same file). AR and the line `nplb-er mode mode2`
+exclude each other on the switch, so AR on removes that line, AR off puts it back, and AR on with NPLB on
+is refused here. Every session is saved in
 <checkout>/local/nplb-work/switch_log. Exit 0 when the state is the one asked for (or the same
 everywhere), 1 otherwise, 2 for bad usage.
 Env: NODES and SBATCH_PARTITION (set by lab_setup.sh), SWITCH_USER (default huawei), SWITCH_SSH
@@ -49,7 +51,7 @@ SWITCHES = {
     "Leaf5": "80.3.149.204",
     "Leaf6": "80.3.149.205",
 }
-ABOUT = re.compile(r"rail|group-member|adaptive|nplb-er|load-balance", re.IGNORECASE)
+ABOUT = re.compile(r"rail|adaptive|nplb-er|load-balance", re.IGNORECASE)
 LOGIN = re.compile(r"<([^<>\n]+)>\s*$")
 QUESTION = re.compile(r"\[Y[^\]\n]*N[^\]\n]*\]\s*:?\s*$", re.IGNORECASE)
 MATCH_ID = "id 1001 match nplb-er mode2 qos-local-id 13"
@@ -102,6 +104,8 @@ RAIL = "load-balance ecmp rail-group enable"
 PER_PORT = "nplb-er mode2 enable"
 AR = "load-balance adaptive-orchestrator enable"
 GROUP = "rail-group "
+MODE = "nplb-er mode mode2"
+UNDO_MODE = "undo nplb-er mode"
 Groups = dict[str, list[str]]
 
 
@@ -187,7 +191,7 @@ def session(name: str, commands: list[str], password: str, askpass: str) -> list
 
         def wait(start: int, what: str, prompt: re.Pattern[str]) -> str:
             """The output from `start` on, once it ends with a prompt."""
-            confirm = what.startswith(f"undo {GROUP}")  # the only question that gets a yes
+            confirm = what.startswith((f"undo {GROUP}", UNDO_MODE))  # only these get a yes
             end = time.monotonic() + limit
             while time.monotonic() < end:
                 new = text()[start:]
@@ -236,17 +240,17 @@ def session(name: str, commands: list[str], password: str, askpass: str) -> list
 def parse(config: str, known: dict[str, Any]) -> dict[str, Any]:
     """NPLB, AR and rail-group of one switch; `known` holds its ports with NPLB and is added to."""
     lines, ports, port = set(), [], ""
-    groups: Groups = {}
-    group = ""
+    blocks: Groups = {}
+    block = ""
     for raw in config.splitlines():
         line = raw.strip()
         lines.add(line)
         if not raw.startswith(" "):
-            group = line if raw.startswith(GROUP) else ""
-            if group:
-                groups[group] = []
-        elif group:
-            groups[group].append(line)
+            block = line if raw.startswith((GROUP, MODE)) else ""
+            if block:
+                blocks[block] = []
+        elif block:
+            blocks[block].append(line)
         if raw.startswith("interface "):
             port = line.split(maxsplit=1)[1]
         elif not raw.startswith(" "):
@@ -256,18 +260,25 @@ def parse(config: str, known: dict[str, Any]) -> dict[str, Any]:
     if ports:
         known["ports"] = list(dict.fromkeys([*known.get("ports", []), *ports]))
         known["id"] = known.get("id", False) or MATCH_ID in lines
+    mode = blocks.pop(MODE, None)
+    groups = blocks
+    if known.get("ports") and mode is not None:
+        known.setdefault("mode", mode)
     if len(groups) > 1 and AR not in lines:
         known.setdefault("groups", groups)
-    merged = "groups" in known and groups != known["groups"]
+    changed = ("groups" in known and groups != known["groups"]) or (
+        "mode" in known and mode is None
+    )
     parts = ["mode2 enable" in lines, MATCH_ID in lines]
     if known.get("ports"):
         parts = [name in ports for name in known["ports"]]
     return {
         "nplb": "on" if all(parts) else "partial" if any(parts) else "off",
-        "ar": "on" if AR in lines else "partial" if merged else "off",
+        "ar": "on" if AR in lines else "partial" if changed else "off",
         "rail-group": "on" if RAIL in lines else "off",
         "ports": f"{len(ports)} ports" if known.get("ports") else "general",
         "groups": groups,
+        "mode": mode,
         "about": Counter(x for x in config.splitlines() if ABOUT.search(x)),
     }
 
@@ -330,15 +341,19 @@ class Lab:
             commands += SET["ar", "off"]
         if now["ar"] != want["ar"] == "off" and known.get("groups"):
             commands += split_groups(known["groups"], now["groups"])
+        if now["ar"] != want["ar"] == "off" and "mode" in known and now["mode"] is None:
+            commands += ["system-view", MODE, *known["mode"], "commit", "return"]
         if now["nplb"] != want["nplb"]:
             commands += commands_for("nplb", want["nplb"], ports, has_id)
         if now["ar"] != want["ar"] == "on":
+            if now["mode"] is not None:  # the short form is for a switch that refuses the long one
+                commands += ["system-view", f"undo {MODE}", UNDO_MODE, "commit", "return"]
             commands += merge_groups(now["groups"]) if now["groups"] else []
             commands += SET["ar", "on"]
         answers = self.switch(name, commands)
         for command, answer in zip(commands, answers, strict=False):
             for line in answer.splitlines():
-                if line.strip().startswith("Error"):
+                if line.strip().startswith("Error") and command != UNDO_MODE:
                     print(f"{name} {command}: {line.strip()}")
         return "".join(answers)
 
@@ -455,6 +470,9 @@ def main(argv: list[str]) -> int:
         print("state: no nodes; run '. examples/nplb/lab_setup.sh' first", file=sys.stderr)
         return 2
     want = dict(zip(("sr", "ar", "nplb"), match.groups(), strict=True)) if match else None
+    if want is not None and want["ar"] == want["nplb"] == "on":
+        print("state: the switches refuse AR and NPLB together, nothing was changed")
+        return 1
     if want is not None and (jobs := running_jobs()):
         print(f"state: a job is running, nothing was changed: {jobs.splitlines()[0].strip()}")
         return 1

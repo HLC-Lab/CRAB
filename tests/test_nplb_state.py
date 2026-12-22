@@ -66,6 +66,13 @@ for line in sys.stdin:
         if line.startswith("undo "): new.remove(view[-1] + "|" + line[5:])
         elif any(text.endswith("|" + line) for text in new): print("Error: The interface is in another group.")
         else: new.append(view[-1] + "|" + line)
+    elif line == "undo nplb-er mode mode2" and os.environ.get("SHORT_UNDO"):
+        print("Error: Unrecognized command found.")
+    elif line == "undo nplb-er mode":
+        if "nplb-er mode mode2" in new: new.remove("nplb-er mode mode2")
+        else: print("Error: The configuration does not exist.")
+    elif line == "load-balance adaptive-orchestrator enable" and "nplb-er mode mode2" in new:
+        print("Error: The commands are mutually exclusive.")
     elif line == "load-balance adaptive-orchestrator enable" and sum("rail-group " in t and "|" not in t for t in new) > 1:
         print("Error: The number of rail group is more than one.")
     elif view[-1:] and view[-1].startswith("interface ") and "nplb-er" in line:
@@ -141,15 +148,16 @@ def test_it_shows_the_state_and_the_run_that_fits(world: Path) -> None:
 
 
 def test_it_sets_everything_and_back(world: Path) -> None:
-    done = run(world, "sr-off_ar-on_nplb-on")
+    done = run(world, "sr-off_ar-off_nplb-on")
     assert done.returncode == 0, done.stdout + done.stderr
     for end in (77, 78, 75, 176, 204, 205):
-        assert config(world, end) == sorted([*NPLB_ON, ADAPTIVE])
-    assert (world / "nic").read_text().split() == ["0", "1"]
-    assert "final/sr-off_ar-on_nplb-on.json" in done.stdout.splitlines()[-1]
-    done = run(world, "sr-on_ar-off_nplb-off")
+        assert config(world, end) == sorted(NPLB_ON)
+    assert (world / "nic").read_text().split() == ["0", "0"]
+    assert "final/sr-off_ar-off_nplb-on.json" in done.stdout.splitlines()[-1]
+    done = run(world, "sr-on_ar-on_nplb-off")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert config(world, 205) == [RAIL]
+    assert config(world, 205) == sorted([RAIL, ADAPTIVE])
+    assert (world / "nic").read_text().split() == ["1", "1"]
 
 
 def test_only_what_differs_is_changed(world: Path) -> None:
@@ -217,25 +225,39 @@ def test_nplb_per_port_goes_off_and_comes_back_on_the_same_ports(world: Path) ->
     assert config(world, 78) == sorted([*ports, NPLB_ON[2]])
 
 
-def test_ar_on_merges_the_rail_groups_and_ar_off_brings_them_back(world: Path) -> None:
+@pytest.mark.parametrize("short_undo", [False, True])
+def test_ar_on_removes_what_it_excludes_and_ar_off_brings_it_back(
+    world: Path, short_undo: bool
+) -> None:
     ports = [f"400GE{n}/nplb-er mode2 enable" for n in range(1, 9)]
     member = "rail-group {}|group-member interface 400GE1/0/{}"
     groups = ["rail-group a", member.format("a", 1), member.format("a", 2)]
     groups += ["rail-group b", member.format("b", 3)]
+    found = [*ports, *groups, "nplb-er mode mode2"]
     for end in (77, 78, 75, 176, 204, 205):
-        (world / f"80.3.149.{end}").write_text("\n".join([*ports, *groups]))
-    done = run(world, "--only", "Leaf1", "sr-on_ar-on_nplb-on")
+        (world / f"80.3.149.{end}").write_text("\n".join(found))
+    more = {"SHORT_UNDO": "1"} if short_undo else {}
+    done = run(world, "--only", "Leaf1", "sr-on_ar-on_nplb-off", **more)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "   1 rail-group b" in done.stdout and "   8  nplb-er mode2 enable" in done.stdout
-    done = run(world, "sr-on_ar-on_nplb-off")
+    done = run(world, "sr-on_ar-on_nplb-off", **more)
     assert done.returncode == 0, done.stdout + done.stderr
     merged = ["rail-group a", *(member.format("a", n) for n in (1, 2, 3))]
     for end in (77, 205):
         assert config(world, end) == sorted(["load-balance adaptive-orchestrator enable", *merged])
+    done = run(world, "--only", "Leaf1", "sr-on_ar-off_nplb-off")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert config(world, 77) == sorted([*groups, "nplb-er mode mode2"])
     done = run(world, "sr-on_ar-off_nplb-on")
     assert done.returncode == 0, done.stdout + done.stderr
     for end in (77, 205):
-        assert config(world, end) == sorted([*ports, *groups])
+        assert config(world, end) == sorted(found)
+
+
+def test_ar_and_nplb_together_are_refused_before_any_login(world: Path) -> None:
+    done = run(world, "sr-on_ar-on_nplb-on")
+    assert done.returncode == 1 and "refuse AR and NPLB together" in done.stdout
+    assert not (world / "typed").exists()
 
 
 def test_the_password_is_not_in_the_output_or_the_logs(world: Path) -> None:

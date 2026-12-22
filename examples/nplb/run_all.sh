@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The final runs one after the other: wait for an empty queue, set the state (state.py), submit its
 # config, wait for the job, show its results (results.py).
-#   examples/nplb/run_all.sh [STATE...]        e.g. sr-off_ar-off_nplb-on; default: the seven after the first
-#                                              run (sr-on_ar-off_nplb-on), few changes, AR last
+#   examples/nplb/run_all.sh [STATE...]        e.g. sr-off_ar-off_nplb-on; default: the five after the first
+#                                              run (sr-on_ar-off_nplb-on), few changes, AR last;
+#                                              the switches refuse AR and NPLB together
 #   examples/nplb/run_all.sh --try [STATE...]  no run: set each state and measure for a minute what
-#                                              net_check.py --quick shows, then one table; default: all eight
+#                                              net_check.py --quick shows, then one table; default: all six
 # Run state.py once before, so that the switch password is kept. A state that cannot be set is skipped and
 # named at the end; a run with failed tests does not stop the others. At the end the network goes back to
 # sr-on_ar-off_nplb-on, as the lab gave it. It goes on when the terminal closes; Ctrl-C stops it (a
@@ -23,7 +24,7 @@ try=
 states=("$@")
 if ((${#states[@]} == 0)); then
     states=(sr-on_ar-off_nplb-off sr-off_ar-off_nplb-off sr-off_ar-off_nplb-on sr-on_ar-on_nplb-off
-        sr-off_ar-on_nplb-off sr-off_ar-on_nplb-on sr-on_ar-on_nplb-on)
+        sr-off_ar-on_nplb-off)
     [[ -n $try ]] && states=("$start" "${states[@]}")
 fi
 for state in "${states[@]}"; do
