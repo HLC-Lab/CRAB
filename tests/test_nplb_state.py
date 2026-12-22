@@ -56,6 +56,8 @@ for line in sys.stdin:
         print("\\n".join(text if "/" not in text else "interface " + text.split("/", 1)[0] + "/1\\n " + text.split("/", 1)[1] + "\\n#" for text in live if not text.startswith("rail-group ")))
     elif line in ("packet event monitor", "packet-loss self-heal"): view.append(line)
     elif line.startswith("interface "): view.append(line)
+    elif line.startswith("undo rail-group ") and any(text.startswith(line[5:] + "|") for text in new):
+        print("Error: The group has member ports. Delete them first.")
     elif line.startswith("undo rail-group "):
         print("Warning: the group is deleted. Continue? [Y/N]:", end="", flush=True)
         assert sys.stdin.readline().strip() == "y"
@@ -63,7 +65,7 @@ for line in sys.stdin:
     elif line.startswith("rail-group "):
         view.append(line); new += [line] if line not in new else []
     elif view[-1:] and view[-1].startswith("rail-group "):
-        if line.startswith("undo "): new.remove(view[-1] + "|" + line[5:])
+        if line.startswith("undo "): [new.remove(t) for t in list(new) if t.split(" index")[0] == view[-1] + "|" + line[5:]]
         elif any(text.endswith("|" + line) for text in new): print("Error: The interface is in another group.")
         else: new.append(view[-1] + "|" + line)
     elif line == "undo nplb-er mode mode2" and os.environ.get("SHORT_UNDO"):
@@ -92,6 +94,7 @@ read -r sr ar < "$WORLD/nic"
 for i in 1 2 3; do echo "n1  mlx5_$i  0000:1$i:00.0  SR=$sr AR=$ar"; done
 """
 FAKE_SET = """read -r sr ar < "$WORLD/nic"
+[[ %s == sr && $1 == 1 && $ar == 1 ]] && { echo refused; exit 1; }
 echo "%s=$*" >> "$WORLD/nics"
 echo "%s" > "$WORLD/nic"
 """
@@ -103,8 +106,8 @@ def world(tmp_path: Path) -> Path:
     scripts.mkdir(parents=True)
     shutil.copy(NPLB / "state.py", scripts)
     (scripts / "sr_state.sh").write_text(FAKE_STATE)
-    (scripts / "sr_set.sh").write_text(FAKE_SET % ("sr", "$1 $ar"))
-    (scripts / "ar_set.sh").write_text(FAKE_SET % ("ar", "$sr $1"))
+    (scripts / "sr_set.sh").write_text(FAKE_SET % ("sr", "sr", "$1 $ar"))
+    (scripts / "ar_set.sh").write_text(FAKE_SET % ("ar", "ar", "$sr $1"))
     commands = tmp_path / "bin"
     commands.mkdir()
     (commands / "ssh").write_text(FAKE_SSH)
@@ -157,7 +160,7 @@ def test_it_sets_everything_and_back(world: Path) -> None:
     done = run(world, "sr-on_ar-on_nplb-off")
     assert done.returncode == 0, done.stdout + done.stderr
     assert config(world, 205) == sorted([RAIL, ADAPTIVE])
-    assert (world / "nic").read_text().split() == ["1", "1"]
+    assert (world / "nic").read_text().split() == ["1", "0"]
 
 
 def test_only_what_differs_is_changed(world: Path) -> None:
@@ -230,21 +233,20 @@ def test_ar_on_removes_what_it_excludes_and_ar_off_brings_it_back(
     world: Path, short_undo: bool
 ) -> None:
     ports = [f"400GE{n}/nplb-er mode2 enable" for n in range(1, 9)]
-    member = "rail-group {}|group-member interface 400GE1/0/{}"
-    groups = ["rail-group a", member.format("a", 1), member.format("a", 2)]
-    groups += ["rail-group b", member.format("b", 3)]
+    member = "rail-group {}|group-member interface 400GE1/0/{} index {}"
+    server = ["rail-group ToServer", member.format("ToServer", 1, 0)]
+    groups = ["rail-group a", member.format("a", 3, 0), member.format("a", 4, 1), *server]
     found = [*ports, *groups, "nplb-er mode mode2"]
     for end in (77, 78, 75, 176, 204, 205):
         (world / f"80.3.149.{end}").write_text("\n".join(found))
     more = {"SHORT_UNDO": "1"} if short_undo else {}
     done = run(world, "--only", "Leaf1", "sr-on_ar-on_nplb-off", **more)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "   1 rail-group b" in done.stdout and "   8  nplb-er mode2 enable" in done.stdout
+    assert "   1 rail-group a" in done.stdout and "   8  nplb-er mode2 enable" in done.stdout
     done = run(world, "sr-on_ar-on_nplb-off", **more)
     assert done.returncode == 0, done.stdout + done.stderr
-    merged = ["rail-group a", *(member.format("a", n) for n in (1, 2, 3))]
     for end in (77, 205):
-        assert config(world, end) == sorted(["load-balance adaptive-orchestrator enable", *merged])
+        assert config(world, end) == sorted(["load-balance adaptive-orchestrator enable", *server])
     done = run(world, "--only", "Leaf1", "sr-on_ar-off_nplb-off")
     assert done.returncode == 0, done.stdout + done.stderr
     assert config(world, 77) == sorted([*groups, "nplb-er mode mode2"])
@@ -252,6 +254,13 @@ def test_ar_on_removes_what_it_excludes_and_ar_off_brings_it_back(
     assert done.returncode == 0, done.stdout + done.stderr
     for end in (77, 205):
         assert config(world, end) == sorted(found)
+
+
+def test_the_ar_bit_of_the_nics_goes_off_before_sr_goes_on(world: Path) -> None:
+    (world / "nic").write_text("0 1\n")
+    done = run(world, "sr-on_ar-off_nplb-off")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (world / "nic").read_text().split() == ["1", "0"]
 
 
 def test_ar_and_nplb_together_are_refused_before_any_login(world: Path) -> None:

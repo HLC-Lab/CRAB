@@ -7,13 +7,15 @@
 
 It asks for the switch password the first time and keeps it in <checkout>/local/nplb-work/switch_password
 (git-ignored, readable by its owner only); delete that file to be asked again. Only what differs is
-changed: SR and the NIC's AR bit with sr_set.sh and ar_set.sh, NPLB and the switch's AR with the
+changed. AR is the switches' only: the NIC's AR bit stays off in every state, because the NICs refuse it
+together with SR and those of node110 and node111 (firmware 40.45) refuse it always. SR and that bit are
+set with sr_set.sh and ar_set.sh, NPLB and the switch's AR with the
 commands of the lab sheet. Leaf1 goes first; the other switches follow only when Leaf1 reads back right.
 It refuses to change anything while a Slurm job runs. A switch that asks a question gets no answer: the
 session is closed, which drops what was not committed. NPLB is either general (`mode2 enable`, as in the
 lab sheet) or set on every port to a node (`nplb-er mode2 enable`): the ports seen with it are kept in
 <checkout>/local/nplb-work/nplb_ports.json, so that it can be turned on again on the same ones. The switch
-takes AR with one rail-group only: AR on moves the members of all rail-groups into the first one, AR off
+takes AR with one rail-group only: AR on leaves only the one with the ports to the nodes, AR off
 puts back the groups found the first time (kept in the same file). AR and the line `nplb-er mode mode2`
 exclude each other on the switch, so AR on removes that line, AR off puts it back, and AR on with NPLB on
 is refused here. Every session is saved in
@@ -109,20 +111,28 @@ UNDO_MODE = "undo nplb-er mode"
 Groups = dict[str, list[str]]
 
 
-def merge_groups(groups: Groups) -> list[str]:
-    """The lines that leave one rail-group, the first, with the members of all."""
-    first, *others = groups
-    if not others:
-        return []
-    lines = ["system-view", *(f"undo {name}" for name in others), "commit", first]
-    return [*lines, *(line for name in others for line in groups[name]), "commit", "return"]
+def undo(line: str) -> str:
+    """A member is removed without its index."""
+    return "undo " + re.sub(r" index \d+$", "", line)
+
+
+def one_group(groups: Groups) -> list[str]:
+    """The lines that leave one rail-group: ToServer, the ports to the nodes, else the largest."""
+    keep = max(groups, key=lambda name: (name == f"{GROUP}ToServer", len(groups[name])))
+    lines = []
+    for name in groups:
+        if name != keep:  # the switch deletes only a group without ports
+            members = [undo(line) for line in groups[name] if line.startswith("group-member")]
+            lines += [name, *members, "quit", "commit"] if members else []
+            lines.append(f"undo {name}")
+    return ["system-view", *lines, "commit", "return"] if lines else []
 
 
 def split_groups(groups: Groups, now: Groups) -> list[str]:
     """The lines that bring back `groups`."""
     lines = ["system-view"]
     for name, members in now.items():
-        extra = [f"undo {line}" for line in members if line not in groups.get(name, [])]
+        extra = [undo(line) for line in members if line not in groups.get(name, [])]
         lines += [name, *extra, "quit"] if extra else []
     lines.append("commit")
     for name, members in groups.items():
@@ -348,7 +358,7 @@ class Lab:
         if now["ar"] != want["ar"] == "on":
             if now["mode"] is not None:  # the short form is for a switch that refuses the long one
                 commands += ["system-view", f"undo {MODE}", UNDO_MODE, "commit", "return"]
-            commands += merge_groups(now["groups"]) if now["groups"] else []
+            commands += one_group(now["groups"]) if now["groups"] else []
             commands += SET["ar", "on"]
         answers = self.switch(name, commands)
         for command, answer in zip(commands, answers, strict=False):
@@ -371,11 +381,11 @@ def show(
 
 
 def label(nics: dict[str, str], switches: dict[str, dict[str, Any]]) -> str | None:
-    """The state name when everything agrees; AR counts as one switch for the NICs and the leaves."""
+    """The state name when everything agrees and the NICs have no AR bit; AR is that of the leaves."""
     nplb = {state["nplb"] for state in switches.values()}
-    adaptive = {state["ar"] for state in switches.values()} | {nics["ar"]}
+    adaptive = {state["ar"] for state in switches.values()}
     values = (nics["sr"], *adaptive, *nplb)
-    if len(values) != 3 or not set(values) <= {"on", "off"}:
+    if nics["ar"] != "off" or len(values) != 3 or not set(values) <= {"on", "off"}:
         return None
     return "sr-{}_ar-{}_nplb-{}".format(*values)
 
@@ -402,10 +412,11 @@ def run(lab: Lab, want: dict[str, str] | None, only: bool) -> int:
         return 1
     if want is not None:
         if nics is not None:
-            for key, script in (("sr", "sr_set.sh"), ("ar", "ar_set.sh")):
-                if nics[key] != want[key]:
-                    print(f"NICs: {key.upper()} {nics[key]} -> {want[key]}", flush=True)
-                    code, text = helper(script, "1" if want[key] == "on" else "0", *lab.hosts)
+            # The AR bit first: a NIC refuses SR while it has it.
+            for key, script, value in (("ar", "ar_set.sh", "off"), ("sr", "sr_set.sh", want["sr"])):
+                if nics[key] != value:
+                    print(f"NICs: {key.upper()} {nics[key]} -> {value}", flush=True)
+                    code, text = helper(script, "1" if value == "on" else "0", *lab.hosts)
                     if code:
                         print((text.strip().splitlines() or ["no output"])[-1])
         odd = [
