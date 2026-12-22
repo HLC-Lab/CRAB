@@ -49,7 +49,7 @@ import {
 } from "@/lib/fabricSceneUse";
 import { DEFAULT_ASPECT, TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
 import { internalsWeight, levelOf, type InternalsMode } from "@/lib/fabricSceneLod";
-import { overviewOf, overviewPoint, type Overview } from "@/lib/fabricOverview";
+import { overviewOf, overviewPoint, sameOverview, type Overview } from "@/lib/fabricOverview";
 import { Fallback2d } from "@/lib/gl/fallback2d";
 import { GlPainter } from "@/lib/gl/painter";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
@@ -370,7 +370,8 @@ function paint(now = performance.now()): boolean {
   const ctl = controller;
   const b = bundle.value;
   if (el === null || ctl === null || width === 0 || b === null) return false;
-  overview.value = overviewOf(b.layout, ctl.view, ctl.fitTarget().k, width, height);
+  const corner = overviewOf(b.layout, ctl.view, ctl.fitTarget().k, width, height);
+  if (!sameOverview(overview.value, corner)) overview.value = corner;
   opened.value = internalsWeight(TILE_W * ctl.view.k, ctl.width, ctl.height, internals.value) > 0.5;
   readTheme();
   const lit = litNow(ctl);

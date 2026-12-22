@@ -47,6 +47,19 @@ function boxesOf(layout: SceneLayout): Box[] {
   );
 }
 
+/** Whether two overviews draw the same, so a frame that moves nothing renders nothing. */
+export function sameOverview(a: Overview | null, b: Overview | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.viewBox === b.viewBox &&
+    a.boxes.length === b.boxes.length &&
+    a.window.x === b.window.x &&
+    a.window.y === b.window.y &&
+    a.window.w === b.window.w &&
+    a.window.h === b.window.h
+  );
+}
+
 /** Null when the camera is at (or near) the fit: there is nothing to find one's way in. */
 export function overviewOf(
   layout: SceneLayout,
