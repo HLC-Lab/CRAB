@@ -3,6 +3,7 @@
 // shape of the old map's `HoverTarget` where they overlap (`node`, `leaf`, `group`) so the card and
 // the page's job hover keep working; `switch` and `pair` are new. Pure: no canvas.
 
+import { linkPieces, linkSpan, type Route } from "@/lib/fabricSceneLink";
 import type { Hit } from "@/lib/fabricLayout";
 import type { View } from "@/lib/fabricMapView";
 import { rootGroup, type SceneGeo } from "@/lib/fabricSceneGeo";
@@ -102,7 +103,7 @@ function segment2(px: number, py: number, x1: number, y1: number, x2: number, y2
   return ex * ex + ey * ey;
 }
 
-/** Squared distance from a point to the cubic curve with vertical tangents between two ends. */
+/** Squared distance from a point to a link: the nearest of its pieces. */
 export function curveDistance2(
   px: number,
   py: number,
@@ -110,23 +111,25 @@ export function curveDistance2(
   y1: number,
   x2: number,
   y2: number,
+  route: Route | null = null,
 ): number {
-  const ym = (y1 + y2) / 2;
   let best = Infinity;
-  let lx = x1;
-  let ly = y1;
-  for (let s = 1; s <= 16; s++) {
-    const t = s / 16;
-    const u = 1 - t;
-    const a = u * u * u;
-    const b = 3 * u * u * t;
-    const c = 3 * u * t * t;
-    const d = t * t * t;
-    const x = a * x1 + b * x1 + c * x2 + d * x2;
-    const y = a * y1 + b * ym + c * ym + d * y2;
-    best = Math.min(best, segment2(px, py, lx, ly, x, y));
-    lx = x;
-    ly = y;
+  for (const [ax, ay, bx, by, cx, cy, dx, dy] of linkPieces(x1, y1, x2, y2, route)) {
+    let lx = ax;
+    let ly = ay;
+    for (let s = 1; s <= 16; s++) {
+      const t = s / 16;
+      const u = 1 - t;
+      const a = u * u * u;
+      const b = 3 * u * u * t;
+      const c = 3 * u * t * t;
+      const d = t * t * t;
+      const x = a * ax + b * bx + c * cx + d * dx;
+      const y = a * ay + b * by + c * cy + d * dy;
+      best = Math.min(best, segment2(px, py, lx, ly, x, y));
+      lx = x;
+      ly = y;
+    }
   }
   return best;
 }
@@ -230,10 +233,11 @@ export function hitScene(
 }
 
 /** The curve of a cable, or of the bundle of a pair of switches, in world units. */
-function curveOf(rig: SceneRig, target: PairHit): [number, number, number, number] {
+function curveOf(rig: SceneRig, target: PairHit): [number, number, number, number, Route | null] {
   const c = target.cable !== undefined ? rig.layout.cables : rig.geo.pair;
   const i = target.cable ?? target.pair;
-  return [c.x1[i], c.y1[i], c.x2[i], c.y2[i]];
+  const route = target.cable !== undefined ? rig.layout.cableRoute : rig.geo.pair.route;
+  return [c.x1[i], c.y1[i], c.x2[i], c.y2[i], route[i]];
 }
 
 /** The nearest link, with the held one kept until it is let go or clearly beaten. */
@@ -268,8 +272,9 @@ function hitPair(
   } else {
     const p = geo.pair;
     for (let i = 0; i < scene.pairs.n; i++) {
-      const lo = Math.min(p.x1[i], p.x2[i]) - tol;
-      const hi = Math.max(p.x1[i], p.x2[i]) + tol;
+      const [left, right] = linkSpan(p.x1[i], p.x2[i], p.route[i]);
+      const lo = left - tol;
+      const hi = right + tol;
       if (x < lo || x > hi || y < p.y2[i] - tol || y > p.y1[i] + tol) continue;
       consider({ kind: "pair", pair: i });
     }
@@ -287,20 +292,21 @@ function hitPair(
 function nearestOnCurve(
   px: number,
   py: number,
-  [x1, y1, x2, y2]: [number, number, number, number],
+  [x1, y1, x2, y2, route]: [number, number, number, number, Route | null],
 ): [number, number] {
-  const ym = (y1 + y2) / 2;
   let best: [number, number] = [x1, y1];
   let bestD = Infinity;
-  for (let s = 0; s <= 64; s++) {
-    const t = s / 64;
-    const u = 1 - t;
-    const x = (u * u * u + 3 * u * u * t) * x1 + (3 * u * t * t + t * t * t) * x2;
-    const y = u * u * u * y1 + 3 * u * t * (u + t) * ym + t * t * t * y2;
-    const d = (x - px) * (x - px) + (y - py) * (y - py);
-    if (d < bestD) {
-      bestD = d;
-      best = [x, y];
+  for (const [ax, ay, bx, by, cx, cy, dx, dy] of linkPieces(x1, y1, x2, y2, route)) {
+    for (let s = 0; s <= 64; s++) {
+      const t = s / 64;
+      const u = 1 - t;
+      const x = u * u * u * ax + 3 * u * u * t * bx + 3 * u * t * t * cx + t * t * t * dx;
+      const y = u * u * u * ay + 3 * u * u * t * by + 3 * u * t * t * cy + t * t * t * dy;
+      const d = (x - px) * (x - px) + (y - py) * (y - py);
+      if (d < bestD) {
+        bestD = d;
+        best = [x, y];
+      }
     }
   }
   return best;

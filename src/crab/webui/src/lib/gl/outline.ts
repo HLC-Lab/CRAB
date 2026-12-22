@@ -1,6 +1,7 @@
 // The outline of the hovered and of the pinned thing: a rectangle round a node, leaf, switch or
 // island, a thicker curve along a pair of switches.
 
+import { linkPieces } from "@/lib/fabricSceneLink";
 import type { FabColors } from "@/lib/fabricDrawColors";
 import type { SceneGeo } from "@/lib/fabricSceneGeo";
 import type { SceneTarget } from "@/lib/fabricSceneHit";
@@ -54,10 +55,10 @@ export function outlineRects(
     if (t.kind === "pair") {
       const p = geo.pair;
       const i = t.pair;
-      const ym = (p.y1[i] + p.y2[i]) / 2;
-      curves.push(p.x1[i], p.y1[i], p.x1[i], ym, p.x2[i], ym, p.x2[i], p.y2[i], width + 0.5);
-      curves.push(0, 0, 0, 0);
-      lines.push(color);
+      for (const piece of linkPieces(p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i])) {
+        curves.push(...piece, width + 0.5, 0, 0, 0, 0);
+        lines.push(color);
+      }
       return;
     }
     const found = boxOf(layout, geo, t);

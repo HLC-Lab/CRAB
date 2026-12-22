@@ -3,6 +3,7 @@
 // stub. World units. `ids` ties an instance back to the thing it draws, so the colours and the lit
 // path (both dynamic) can be written without touching the geometry again. Pure.
 
+import { linkPieces, type Route } from "@/lib/fabricSceneLink";
 import type { SceneGeo } from "@/lib/fabricSceneGeo";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
 import { pairStroke, ribbonStroke } from "@/lib/fabricSceneLod";
@@ -74,9 +75,10 @@ function sCurve(
   y2: number,
   w: number,
   clip = NO_CLIP,
+  route: Route | null = null,
 ) {
-  const ym = (y1 + y2) / 2;
-  b.add(id, x1, y1, x1, ym, x2, ym, x2, y2, w, ...clip);
+  // A routed link is three instances of one id: colour and lit state follow the id.
+  for (const piece of linkPieces(x1, y1, x2, y2, route)) b.add(id, ...piece, w, ...clip);
 }
 
 /** A straight run as a cubic with evenly spaced control points. */
@@ -97,7 +99,7 @@ export function buildGeometry(scene: Scene, layout: SceneLayout, geo: SceneGeo):
   const groups = Math.max(1, scene.coreGroups);
   for (const r of layout.ribbons) {
     const at = geo.ribbonAt[r.island * groups + r.group];
-    sCurve(ribbons, at, r.x1, r.y1, r.x2, r.y2, ribbonStroke(r.count));
+    sCurve(ribbons, at, r.x1, r.y1, r.x2, r.y2, ribbonStroke(r.count), NO_CLIP, r.route);
   }
 
   const pairsUpper = new Builder("pair");
@@ -114,6 +116,7 @@ export function buildGeometry(scene: Scene, layout: SceneLayout, geo: SceneGeo):
       p.y2[i],
       pairStroke(scene.pairs.count[i]),
       clipOf(scene.pairs.island[i]),
+      p.route[i],
     );
   }
 
@@ -131,6 +134,7 @@ export function buildGeometry(scene: Scene, layout: SceneLayout, geo: SceneGeo):
       c.y2[i],
       1,
       clipOf(scene.cables.island[i]),
+      layout.cableRoute[i],
     );
   }
 

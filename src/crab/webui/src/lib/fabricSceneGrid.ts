@@ -4,6 +4,7 @@
 // every query scans, so a long cable never fills thousands of cells. The answer is exact: the same
 // items as testing every box (boxes meeting at an edge count). Pure: no canvas.
 
+import { linkPieces, linkSpan } from "@/lib/fabricSceneLink";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
 
 /** An item that spans more cells than this is kept in the big list. */
@@ -146,10 +147,11 @@ export function buildSceneGrids(layout: SceneLayout): SceneGrids {
     s.y.map((v, i) => v + s.h[i]),
   );
   const c = layout.cables;
+  const span = Array.from(c.x1, (v, i) => linkSpan(v, c.x2[i], layout.cableRoute[i]));
   const cables = new RectGrid(
-    c.x1.map((v, i) => Math.min(v, c.x2[i])),
+    Float32Array.from(span, (s) => s[0]),
     c.y1.map((v, i) => Math.min(v, c.y2[i])),
-    c.x1.map((v, i) => Math.max(v, c.x2[i])),
+    Float32Array.from(span, (s) => s[1]),
     c.y1.map((v, i) => Math.max(v, c.y2[i])),
   );
   return { tiles, switches, cables };
@@ -209,7 +211,9 @@ export function queryCablesCrossing(
 ): number[] {
   const c = layout.cables;
   const boxes = grid.query(x0, y0, x1, y1, []);
-  for (const i of boxes)
-    if (segmentHitsRect(c.x1[i], c.y1[i], c.x2[i], c.y2[i], x0, y0, x1, y1)) out.push(i);
+  for (const i of boxes) {
+    const pieces = linkPieces(c.x1[i], c.y1[i], c.x2[i], c.y2[i], layout.cableRoute[i]);
+    if (pieces.some((p) => segmentHitsRect(p[0], p[1], p[6], p[7], x0, y0, x1, y1))) out.push(i);
+  }
   return out;
 }

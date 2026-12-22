@@ -8,6 +8,7 @@
 // Seam for the later steps: `input.overlays` is a list of callbacks drawn after the map in css px
 // with the camera, the scene and the layout (jobs, traffic and the forecast hang there).
 
+import { linkPieces, linkSpan, type Route } from "@/lib/fabricSceneLink";
 import type { FabColors, Overlay } from "@/lib/fabricDrawColors";
 import { glyphPath } from "@/lib/fabricDrawNodes";
 import { drawCards } from "@/lib/fabricSceneCards";
@@ -165,10 +166,17 @@ function screenTransform(f: Frame): void {
   f.ctx.setTransform(f.dpr, 0, 0, f.dpr, 0, 0);
 }
 
-function curve(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
-  const ym = (y1 + y2) / 2;
+function curve(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  route: Route | null = null,
+) {
   ctx.moveTo(x1, y1);
-  ctx.bezierCurveTo(x1, ym, x2, ym, x2, y2);
+  for (const p of linkPieces(x1, y1, x2, y2, route))
+    ctx.bezierCurveTo(p[2], p[3], p[4], p[5], p[6], p[7]);
 }
 
 /** Draw the map for `view` into a context whose unit is the css px (the device pixel ratio is `dpr`). */
@@ -557,7 +565,7 @@ function drawRibbons(f: Frame): void {
         const v = dashed ? 0 : traffic.ribbonValue[q];
         if (!dashed && Math.min(BINS - 1, Math.floor(v * BINS)) !== pass) continue;
         const r = input.layout.ribbons[q];
-        curve(ctx, r.x1, r.y1, r.x2, r.y2);
+        curve(ctx, r.x1, r.y1, r.x2, r.y2, r.route);
         any = true;
       }
       if (!any) continue;
@@ -601,7 +609,7 @@ function drawRibbons(f: Frame): void {
     ctx.beginPath();
     for (const q of list) {
       const r = input.layout.ribbons[q];
-      curve(ctx, r.x1, r.y1, r.x2, r.y2);
+      curve(ctx, r.x1, r.y1, r.x2, r.y2, r.route);
     }
     ctx.stroke();
   }
@@ -658,8 +666,7 @@ function drawPairs(f: Frame, pass: LinkPass): void {
   pairIds.length = 0;
   for (let i = 0; i < scene.pairs.n; i++) {
     if ((scene.pairs.kind[i] === CABLE_LEAF_SPINE) !== lower) continue;
-    const xa = Math.min(p.x1[i], p.x2[i]);
-    const xb = Math.max(p.x1[i], p.x2[i]);
+    const [xa, xb] = linkSpan(p.x1[i], p.x2[i], p.route[i]);
     if (!meets(f, xa, p.y2[i], xb, p.y1[i])) continue;
     if ((xb - xa) * f.k < 0.5 && (p.y1[i] - p.y2[i]) * f.k < 1) continue;
     pairIds.push(i);
@@ -680,7 +687,7 @@ function drawPairs(f: Frame, pass: LinkPass): void {
         }
         if (group.length === 0) continue;
         ctx.beginPath();
-        for (const i of group) curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i]);
+        for (const i of group) curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i]);
         ctx.strokeStyle = lower ? colors.uplink : colors.global;
         if (dashedPass) {
           ctx.setLineDash([4 * hair, 3 * hair]);
@@ -712,7 +719,7 @@ function drawPairs(f: Frame, pass: LinkPass): void {
     for (const [count, group] of byCount) {
       ctx.lineWidth = pairStroke(count) * hair;
       ctx.beginPath();
-      for (const i of group) curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i]);
+      for (const i of group) curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i]);
       ctx.stroke();
     }
   });
@@ -751,7 +758,7 @@ function drawCables(f: Frame, pass: LinkPass): void {
           if (dashed !== dashedPass) continue;
           if (!dashed && Math.min(BINS - 1, Math.floor(traffic.cableValue[i] * BINS)) !== bin)
             continue;
-          curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i]);
+          curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i], layout.cableRoute[i]);
           any = true;
         }
         if (!any) continue;
@@ -771,7 +778,7 @@ function drawCables(f: Frame, pass: LinkPass): void {
       return;
     }
     ctx.beginPath();
-    for (const i of list) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i]);
+    for (const i of list) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i], layout.cableRoute[i]);
     ctx.lineWidth = (f.tw > 110 ? 1.5 : 1) * hair;
     ctx.strokeStyle = lower ? colors.uplink : colors.global;
     ctx.globalAlpha = f.wt.C * f.dim * 0.7;
@@ -1165,7 +1172,7 @@ function drawLit(f: Frame, count: number): void {
     ctx.beginPath();
     layout.ribbons.forEach((r) => {
       const at = geo.ribbonAt[r.island * Math.max(1, scene.coreGroups) + r.group];
-      if (at >= 0 && lit.ribbon[at]) curve(ctx, r.x1, r.y1, r.x2, r.y2);
+      if (at >= 0 && lit.ribbon[at]) curve(ctx, r.x1, r.y1, r.x2, r.y2, r.route);
     });
     ctx.lineWidth = 2.6 * hair;
     ctx.stroke();
@@ -1177,9 +1184,9 @@ function drawLit(f: Frame, count: number): void {
     const p = geo.pair;
     for (let i = 0; i < scene.pairs.n; i++) {
       if (!lit.pair[i]) continue;
-      if (!meets(f, Math.min(p.x1[i], p.x2[i]), p.y2[i], Math.max(p.x1[i], p.x2[i]), p.y1[i]))
-        continue;
-      curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i]);
+      const [xa, xb] = linkSpan(p.x1[i], p.x2[i], p.route[i]);
+      if (!meets(f, xa, p.y2[i], xb, p.y1[i])) continue;
+      curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i]);
     }
     ctx.stroke();
   }
@@ -1187,7 +1194,8 @@ function drawLit(f: Frame, count: number): void {
     ctx.globalAlpha = f.wt.C;
     ctx.beginPath();
     const c = layout.cables;
-    for (const i of cableIds) if (lit.cable[i]) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i]);
+    for (const i of cableIds)
+      if (lit.cable[i]) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i], layout.cableRoute[i]);
     ctx.stroke();
   }
   if (f.wt.lane > 0.01) {

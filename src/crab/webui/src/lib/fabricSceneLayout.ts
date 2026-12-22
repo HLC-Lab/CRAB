@@ -6,6 +6,7 @@
 // Only the tree (and a flat cluster, which is a tree of one level) is built here; for any other kind
 // `layoutFor` answers null and the caller keeps the existing map.
 
+import { gutterX, type Route } from "@/lib/fabricSceneLink";
 import type { Scene } from "@/lib/fabricSceneModel";
 
 /** A tile is never fitted wider than this many css px (the controller and the zoom path share it). */
@@ -92,6 +93,7 @@ export interface SceneRibbon {
   y1: number;
   x2: number;
   y2: number;
+  route: Route | null;
 }
 
 export interface SceneLayout {
@@ -103,6 +105,8 @@ export interface SceneLayout {
   nodes: { x: Float32Array; y: Float32Array };
   /** Switch cables: the lower end's port slot (`x1, y1`) and the upper end's (`x2, y2`). */
   cables: { x1: Float32Array; y1: Float32Array; x2: Float32Array; y2: Float32Array };
+  /** Per cable, the gutter it takes past the rows above its own; null for a plain curve. */
+  cableRoute: (Route | null)[];
   /**
    * Node cables: the port slot on the leaf switch (`sx, sy`), the lane x down the node's column
    * (`gx`) and the anchor on the tile's left edge (`tx, ty`).
@@ -223,7 +227,9 @@ export function layoutTiers(scene: Scene): SceneLayout {
       }
       for (let c = 0; c < coreWidth; c++) {
         const id = scene.coreIds[g * coreWidth + c];
-        const gw = clamp(pitch * 0.78, SPINE_MIN_W, 150);
+        // A lone top switch spans the whole row: every link ends on a port of its own.
+        const lone = coreGroups === 1 && coreWidth === 1;
+        const gw = lone ? pitch : clamp(pitch * 0.78, SPINE_MIN_W, 150);
         sx[id] = bx + CORE_BOX_PAD + c * pitch + (pitch - gw) / 2;
         sy[id] = yCore;
         sw[id] = gw;
@@ -332,6 +338,28 @@ export function layoutTiers(scene: Scene): SceneLayout {
     }
   }
 
+  // ---- routes: the uplinks of a lower row drop through a gutter of the rows above
+  const route: (Route | null)[] = new Array(ni).fill(null);
+  if (hasCore) {
+    const rows = Array.from({ length: rowCount }, (_, r) =>
+      plans.slice(r * perRow, (r + 1) * perRow).map((p) => p.index),
+    );
+    const top = (r: number) => Math.min(...rows[r].map((i) => islandRect[i].y));
+    const blocked: [number, number][] = [];
+    for (let r = 1; r < rowCount; r++) {
+      const above = rows[r - 1].map((i) => islandRect[i]);
+      for (const c of above) blocked.push([c.x - 2, c.x + c.w + 2]);
+      const low = Math.max(...above.map((c) => c.y + c.h));
+      const gap = (low + top(r)) / 2;
+      rows[r].forEach((i, k) => {
+        const rect = islandRect[i];
+        const x = gutterX(blocked, rect.x + rect.w / 2, k, rows[r].length, ISLAND_GAP);
+        route[i] = { x, gap, low, high: top(0) };
+      });
+    }
+  }
+  const isCore = new Set<number>(scene.coreIds);
+
   // ---- cables: slots spread over the glyph, in port order
   const slotX = (s: number, slot: number, ports: number) =>
     sx[s] + (sw[s] * (slot + 0.5)) / Math.max(1, ports);
@@ -342,6 +370,7 @@ export function layoutTiers(scene: Scene): SceneLayout {
     x2: new Float32Array(cn),
     y2: new Float32Array(cn),
   };
+  const cableRoute: (Route | null)[] = new Array(cn).fill(null);
   for (let c = 0; c < cn; c++) {
     const a = scene.cables.a[c];
     const b = scene.cables.b[c];
@@ -349,6 +378,7 @@ export function layoutTiers(scene: Scene): SceneLayout {
     cables.y1[c] = sy[a];
     cables.x2[c] = slotX(b, scene.cables.slotB[c], switches.dn[b]);
     cables.y2[c] = sy[b] + sh[b];
+    if (isCore.has(b)) cableRoute[c] = route[scene.cables.island[c]] ?? null;
   }
 
   // ---- node wires: slot on the leaf switch, lane down the column, anchor on the tile's left edge
@@ -381,19 +411,29 @@ export function layoutTiers(scene: Scene): SceneLayout {
 
   // ---- ribbons: one per (island, core group), at the machine zoom
   const ribbons: SceneRibbon[] = [];
+  // The order the islands arrive in from left to right, so their ports do not cross.
+  const from = (i: number) => route[i]?.x ?? islandRect[i].x + islandRect[i].w / 2;
+  const port = new Int32Array(ni);
+  Array.from({ length: ni }, (_, i) => i)
+    .sort((a, b) => from(a) - from(b))
+    .forEach((i, rank) => (port[i] = rank));
+  const top = scene.coreIds[0];
   for (let i = 0; i < scene.ribbons.n; i++) {
     const isl = scene.ribbons.island[i];
     const g = scene.ribbons.group[i];
     const rect = islandRect[isl];
     const box = coreBoxAt[g] ?? coreBoxAt[0];
+    // Without a box round it (one top switch), a ribbon ends on the switch itself.
+    const end = coreBoxes.length > 0 ? box : { x: sx[top], y: sy[top], w: sw[top], h: sh[top] };
     ribbons.push({
       island: isl,
       group: g,
       count: scene.ribbons.count[i],
       x1: rect.x + rect.w * (0.2 + (0.6 * (g + 0.5)) / coreGroups),
       y1: rect.y,
-      x2: box.x + (box.w * (isl + 0.5)) / ni,
-      y2: box.y + box.h,
+      x2: end.x + (end.w * (port[isl] + 0.5)) / ni,
+      y2: end.y + end.h,
+      route: route[isl],
     });
   }
 
@@ -413,6 +453,7 @@ export function layoutTiers(scene: Scene): SceneLayout {
   for (const f of frames) grow(f.x, f.y, f.w, f.h);
   for (const b of coreBoxes) grow(b.x, b.y, b.w, b.h);
   for (const b of blockBoxes) grow(b.x, b.y, b.w, b.h + BLOCK_LABEL_ROOM);
+  for (const r of route) if (r !== null) grow(r.x, r.gap, 0, 0);
   if (!Number.isFinite(x0)) {
     x0 = 0;
     y0b = 0;
@@ -426,6 +467,7 @@ export function layoutTiers(scene: Scene): SceneLayout {
     sw: { x: sx, y: sy, w: sw, h: sh },
     nodes: { x: nodeX, y: nodeY },
     cables,
+    cableRoute,
     nodeWires: wires,
     frames,
     coreBoxes,

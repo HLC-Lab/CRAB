@@ -36,9 +36,11 @@ const geometry = buildGeometry(scene, layout, geo);
 describe("the instances", () => {
   it("has one tile per node and one curve per cable and pair", () => {
     expect(geometry.rects.tiles.n).toBe(scene.nodes.n);
-    expect(geometry.curves.cablesLower.n + geometry.curves.cablesUpper.n).toBe(scene.cables.n);
-    expect(geometry.curves.pairsLower.n + geometry.curves.pairsUpper.n).toBe(scene.pairs.n);
-    expect(geometry.curves.ribbons.n).toBe(layout.ribbons.length);
+    // A link routed through a gutter is three curves of one id.
+    const { cablesLower, cablesUpper, pairsLower, pairsUpper } = geometry.curves;
+    expect(new Set([...cablesLower.ids, ...cablesUpper.ids]).size).toBe(scene.cables.n);
+    expect(new Set([...pairsLower.ids, ...pairsUpper.ids]).size).toBe(scene.pairs.n);
+    expect(new Set(geometry.curves.ribbons.ids).size).toBe(layout.ribbons.length);
     expect(geometry.rects.switches.n).toBe(scene.switches.n);
   });
 

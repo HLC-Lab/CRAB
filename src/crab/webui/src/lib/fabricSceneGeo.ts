@@ -3,6 +3,7 @@
 // between index groups, leaves and islands that the renderer, the hit test and the lit path share.
 // Pure: no canvas.
 
+import type { Route } from "@/lib/fabricSceneLink";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import { TILE_H, TILE_W, type Rect, type SceneLayout } from "@/lib/fabricSceneLayout";
 import { buildSceneGrids, type SceneGrids } from "@/lib/fabricSceneGrid";
@@ -25,7 +26,13 @@ export interface SceneGeo {
   /** The frame of each island, or the box of its content when no frame is drawn. */
   islandRect: Rect[];
   /** Each switch pair as a straight run: lower switch's top centre to upper switch's bottom centre. */
-  pair: { x1: Float32Array; y1: Float32Array; x2: Float32Array; y2: Float32Array };
+  pair: {
+    x1: Float32Array;
+    y1: Float32Array;
+    x2: Float32Array;
+    y2: Float32Array;
+    route: (Route | null)[];
+  };
   /** Index into the node cables of each node's cable, -1 when its leaf has no switch. */
   nodeCableOf: Int32Array;
   /** The node cables of leaf `l` are `[leafCable[l], leafCable[l + 1])`. */
@@ -106,13 +113,22 @@ export function buildGeo(scene: Scene, layout: SceneLayout, index?: FabricIndex)
     y1: new Float32Array(nP),
     x2: new Float32Array(nP),
     y2: new Float32Array(nP),
+    route: new Array<Route | null>(nP).fill(null),
   };
+  // A pair's upper end is the middle of its cables' ports there, so pairs do not pile on one point.
+  const sum = Array.from({ length: nP }, () => ({ x2: 0, n: 0 }));
+  for (let c = 0; c < scene.cables.n; c++) {
+    const at = sum[scene.cables.pair[c]];
+    at.x2 += layout.cables.x2[c];
+    at.n += 1;
+    pair.route[scene.cables.pair[c]] = layout.cableRoute[c];
+  }
   for (let p = 0; p < nP; p++) {
     const a = scene.pairs.a[p];
     const b = scene.pairs.b[p];
     pair.x1[p] = sw.x[a] + sw.w[a] / 2;
     pair.y1[p] = sw.y[a];
-    pair.x2[p] = sw.x[b] + sw.w[b] / 2;
+    pair.x2[p] = sum[p].n > 0 ? sum[p].x2 / sum[p].n : sw.x[b] + sw.w[b] / 2;
     pair.y2[p] = sw.y[b] + sw.h[b];
   }
 

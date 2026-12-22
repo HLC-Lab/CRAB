@@ -3,6 +3,7 @@
 // wide, and a link label only for the hovered or pinned pair. `drawTop` is the hover outline, the
 // link label and the drag box: it follows the pointer, so it is never part of the cached bitmap.
 
+import { linkMiddle, linkPieces } from "@/lib/fabricSceneLink";
 import { UNKNOWN_BUCKET } from "@/lib/fabricIndex";
 import type { View } from "@/lib/fabricMapView";
 import { groupTitle } from "@/lib/fabricNames";
@@ -291,17 +292,13 @@ function outline(ctx: CanvasRenderingContext2D, top: TopInput, target: SceneTarg
     }
     case "pair": {
       const p = geo.pair;
-      const ym = (p.y1[target.pair] + p.y2[target.pair]) / 2;
+      const i = target.pair;
+      const X = (x: number) => x * k + view.x;
+      const Y = (y: number) => y * k + view.y;
       ctx.beginPath();
-      ctx.moveTo(p.x1[target.pair] * k + view.x, p.y1[target.pair] * k + view.y);
-      ctx.bezierCurveTo(
-        p.x1[target.pair] * k + view.x,
-        ym * k + view.y,
-        p.x2[target.pair] * k + view.x,
-        ym * k + view.y,
-        p.x2[target.pair] * k + view.x,
-        p.y2[target.pair] * k + view.y,
-      );
+      ctx.moveTo(X(p.x1[i]), Y(p.y1[i]));
+      for (const c of linkPieces(p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i]))
+        ctx.bezierCurveTo(X(c[2]), Y(c[3]), X(c[4]), Y(c[5]), X(c[6]), Y(c[7]));
       ctx.stroke();
       break;
     }
@@ -314,8 +311,9 @@ function linkLabel(ctx: CanvasRenderingContext2D, top: TopInput, pair: number): 
   const { input, view } = top;
   const { scene, geo } = input;
   const p = geo.pair;
-  const mx = ((p.x1[pair] + p.x2[pair]) / 2) * view.k + view.x;
-  const my = ((p.y1[pair] + p.y2[pair]) / 2) * view.k + view.y;
+  const [wx, wy] = linkMiddle(p.x1[pair], p.y1[pair], p.x2[pair], p.y2[pair], p.route[pair]);
+  const mx = wx * view.k + view.x;
+  const my = wy * view.k + view.y;
   if (mx < 0 || mx > top.width || my < 0 || my > top.height) return;
   const n = scene.pairs.count[pair];
   ctx.globalAlpha = 1;

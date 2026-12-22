@@ -2,6 +2,7 @@
 // their inputs change and draws one frame from a `Frame`: the camera is a uniform, so a gesture
 // moves no data.
 
+import { linkMiddle } from "@/lib/fabricSceneLink";
 import type { FabColors, Overlay } from "@/lib/fabricDrawColors";
 import { UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { View } from "@/lib/fabricMapView";
@@ -299,14 +300,16 @@ export class GlPainter {
       if (target === null || target.kind !== "pair") continue;
       const i = target.pair;
       const n = scene.pairs.count[i];
+      const p = geo.pair;
+      const [x, y] = linkMiddle(p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i]);
       out.push({
         text: `${n} ${n === 1 ? "link" : "links"}`,
         font: `10.5px ${f.colors.mono}`,
         color: f.colors.text,
         halo: null,
         align: "left",
-        wx: (geo.pair.x1[i] + geo.pair.x2[i]) / 2 + 9 / f.view.k,
-        wy: (geo.pair.y1[i] + geo.pair.y2[i]) / 2,
+        wx: x + 9 / f.view.k,
+        wy: y,
         alpha: 1,
         pill: { fill: f.colors.frame, border: f.colors.frameBorder },
       });
