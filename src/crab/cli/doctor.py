@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import crab
+from crab.release_line import display_version
 
 # The `schema` of the --json answer: contract.CONTRACT_SCHEMA. Not imported from there, because
 # contract resolves CRAB's folder on import, which a relative CRAB_HOME stops. A test keeps the
@@ -184,7 +185,7 @@ def check_install() -> Check:
             if "extra ==" not in line
         }
         if _declared_packages(root) == listed:
-            return Check("install", "ok", f"CRAB {crab.__version__}")
+            return Check("install", "ok", f"CRAB {display_version()}")
         return Check(
             "install",
             "warn",
@@ -198,7 +199,7 @@ def check_install() -> Check:
             f"installed as version {installed}, but the code is version {crab.__version__}",
             _pip_install(),
         )
-    return Check("install", "ok", f"CRAB {crab.__version__}")
+    return Check("install", "ok", f"CRAB {display_version()}")
 
 
 def check_paths() -> Check:
