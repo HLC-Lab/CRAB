@@ -31,7 +31,8 @@ from crab.core.execution.settings import ExecutionSettings, from_preset
 from fabric_synth import QUEUE_FORMAT, QUEUE_ME, SHAPES, preset_for, squeue_text
 
 LOADER = "crab.cli.orchestrator.load_environment_config"
-SQUEUE_CMD = ["squeue", "-h", "-t", "R,PD", "-o", QUEUE_FORMAT]
+# `-a`: without it squeue omits partitions this user cannot use, whose jobs hold nodes too.
+SQUEUE_CMD = ["squeue", "-a", "-h", "-t", "R,PD", "-o", QUEUE_FORMAT]
 SQUEUE_MINE_CMD = [*SQUEUE_CMD, "-u", QUEUE_ME]
 CONFIG_CMD = ["scontrol", "show", "config"]
 OPEN_CONFIG = "SlurmUser = slurm\nPrivateData             = none\n"

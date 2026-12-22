@@ -111,7 +111,7 @@ class _FakeSlurm:
             if isinstance(self.nodes, BaseException):
                 raise self.nodes
             return self.nodes
-        if cmd[:6] == ["squeue", "-h", "-t", "R,CG", "-o", "%N|%e"]:
+        if cmd[:7] == ["squeue", "-a", "-h", "-t", "R,CG", "-o", "%N|%e"]:
             if isinstance(self.ends, BaseException):
                 raise self.ends
             return self.ends
@@ -241,7 +241,7 @@ def test_node_free_times_expands_hostlists_and_takes_the_latest_end() -> None:
     assert times["node004"] == math.inf
     assert times["node005"] == NOW + 60
     assert times["gpu01"] == NOW + 60
-    assert runner.calls == [["squeue", "-h", "-t", "R,CG", "-o", "%N|%e"]]
+    assert runner.calls == [["squeue", "-a", "-h", "-t", "R,CG", "-o", "%N|%e"]]
 
 
 def test_node_free_times_is_empty_when_squeue_fails() -> None:

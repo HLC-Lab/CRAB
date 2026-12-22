@@ -366,13 +366,16 @@ class SlurmScheduler:
     def queue_text(self, user: str | None = None) -> str | None:
         """The running and pending jobs from one `squeue` call, or None when it fails.
 
-        The command is ``squeue -h -t R,PD -o %i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b`` (id,
+        The command is ``squeue -a -h -t R,PD -o %i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b`` (id,
         user, name, state, node count, nodes, elapsed, limit, time left, reason, start time,
         scheduled nodes, partition, GRES per node), plus ``-u <user>`` when `user` is given. An
         empty queue prints nothing: that is ``""``, not a failure. A missing `squeue` or a
         non-zero exit gives None.
+
+        `-a` is needed: without it `squeue` leaves out the jobs of partitions this user cannot use
+        (or hidden ones), although they hold the same nodes.
         """
-        command = ["squeue", "-h", "-t", "R,PD", "-o", SQUEUE_FORMAT]
+        command = ["squeue", "-a", "-h", "-t", "R,PD", "-o", SQUEUE_FORMAT]
         if user is not None:
             command += ["-u", user]
         try:
@@ -517,7 +520,7 @@ class SlurmScheduler:
         failing `squeue` gives an empty map, and the pre-submit pick keeps its old choice.
         """
         try:
-            output = self._run(["squeue", "-h", "-t", "R,CG", "-o", "%N|%e"])
+            output = self._run(["squeue", "-a", "-h", "-t", "R,CG", "-o", "%N|%e"])
         except (OSError, subprocess.SubprocessError):
             return {}
         free: dict[str, float] = {}

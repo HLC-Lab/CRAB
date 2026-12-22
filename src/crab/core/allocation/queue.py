@@ -1,7 +1,7 @@
 """The cluster's job queue: `squeue` text in, running and pending jobs out.
 
 Pure logic with no Slurm call, so tests need no cluster. The text is what
-``squeue -h -t R,PD -o SQUEUE_FORMAT`` prints, one job per line, fields split on ``|``. Slurm cannot
+``squeue -a -h -t R,PD -o SQUEUE_FORMAT`` prints, one job per line, fields split on ``|``. Slurm cannot
 escape a ``|`` in a job name, but the name is the only free-text field of the line: the id and the
 user come first and eleven fixed fields come last, so whatever lies between them is the name.
 A line with fewer than fourteen fields is skipped and counted in `Queue.skipped`.
@@ -173,7 +173,7 @@ def parse_squeue(text: str, user: str) -> Queue:
     """Parse squeue text into running and pending jobs.
 
     Args:
-        text: the output of ``squeue -h -t R,PD -o SQUEUE_FORMAT``.
+        text: the output of ``squeue -a -h -t R,PD -o SQUEUE_FORMAT``.
         user: the current user, for `QueueJob.mine`.
 
     A line with too few fields, a bad node count or a state this view does not know is skipped

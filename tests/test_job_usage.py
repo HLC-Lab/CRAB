@@ -23,7 +23,7 @@ from crab.core.execution.scheduler import slurm
 
 ME = "me01"
 FIXED_NOW = datetime(2026, 12, 21, 12, 0, 0, tzinfo=timezone.utc)
-SQUEUE_CMD = ["squeue", "-h", "-t", "R,PD", "-o", SQUEUE_FORMAT]
+SQUEUE_CMD = ["squeue", "-a", "-h", "-t", "R,PD", "-o", SQUEUE_FORMAT]
 SQUEUE_MINE_CMD = [*SQUEUE_CMD, "-u", ME]
 CONFIG_CMD = ["scontrol", "show", "config"]
 

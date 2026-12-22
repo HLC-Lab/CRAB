@@ -553,11 +553,13 @@ crab jobs [-p PRESET] [--mine] [--usage] [--json]
 | `--usage` | Add the live usage of your own running jobs to the JSON (see [Live usage](#live-usage-of-your-own-jobs)). At most 16 jobs are read, one `sstat` and one `sacct` call each. | off |
 | `--json` | Print compact JSON on one line instead of a table. | off |
 
-CRAB runs `squeue -h -t R,PD -o '%i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b'`: the id, user, name,
+CRAB runs `squeue -a -h -t R,PD -o '%i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b'`: the id, user, name,
 state, node count, nodes, time used, time limit, time left, reason, start time, planned nodes,
 partition and GRES per node of every running and pending job. Without `--mine` it also reads
 `scontrol show config` once, to learn whether the site hides other users' jobs.
 
+- `-a` makes `squeue` list every partition, so jobs in partitions you cannot submit to are not
+  left out: they hold nodes too.
 - A site can set `PrivateData=jobs`: `squeue` then shows you only your own jobs (unless your
   account is exempt, such as operators and admins), and the machine looks emptier than it is. The
   answer says so in `visibility` instead of hiding it.
