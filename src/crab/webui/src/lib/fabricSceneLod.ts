@@ -152,5 +152,5 @@ export function pairStroke(count: number): number {
 
 /** Stroke width of an island-to-core-group ribbon, in css px (level A). */
 export function ribbonStroke(count: number): number {
-  return Math.min(7, Math.max(1, 0.55 * Math.sqrt(count)));
+  return Math.min(5, Math.max(1, 0.4 * Math.sqrt(count)));
 }

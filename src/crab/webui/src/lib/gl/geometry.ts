@@ -146,7 +146,9 @@ export function buildGeometry(scene: Scene, layout: SceneLayout, geo: SceneGeo):
   const trunks = new Builder("block");
   const hwBlocks = new Builder("leaf");
   layout.blocks.forEach((b, i) => {
-    if (b.busX2 > b.busX1) line(buses, i, b.busX1, b.busY, b.busX2, b.busY, 1.2);
+    const x0 = Math.min(b.busX1, b.trunkX);
+    const x1 = Math.max(b.busX2, b.trunkX);
+    if (x1 > x0) line(buses, i, x0, b.busY, x1, b.busY, 1.2);
     line(trunks, i, b.trunkX, b.trunkY1, b.trunkX, b.trunkY2, 2.4);
     hwBlocks.add(b.leaf, b.x, b.y, b.w, b.h, 0);
   });

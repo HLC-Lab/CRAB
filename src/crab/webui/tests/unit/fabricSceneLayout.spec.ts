@@ -261,9 +261,9 @@ describe("a large machine", () => {
 
 /** Positions on physical7k (x, y, glyph width), rounded to 0.01 world units. */
 const SNAP = {
-  core11: [16.44, 0, 59.83],
-  spine1: [18.17, 737.29, 37.99],
-  sw001: [14, 819.37, 22],
-  tile0: [20, 833.87],
-  width: 3692,
+  core11: [17.27, 0, 65.76],
+  spine1: [18.17, 886.49, 37.99],
+  sw001: [14, 968.57, 22],
+  tile0: [20, 983.07],
+  width: 4034,
 };

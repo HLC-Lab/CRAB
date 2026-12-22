@@ -26,6 +26,8 @@ export const PITCH_Y = 13;
 /** The cable lane left of a tile column. */
 export const GUTTER = 3;
 export const SWITCH_H = 4.5;
+/** The one switch of a small cluster is the whole network: it gets a deeper body. */
+export const LONE_SWITCH_H = 9;
 /** A spine is drawn as a bar at least this wide, so it reads as a glyph at any island width. */
 export const SPINE_MIN_W = 6;
 
@@ -35,7 +37,7 @@ export const BLOCK_TOP = 8;
 /** World room under the blocks that their screen-space titles take up. */
 const BLOCK_LABEL_ROOM = 12;
 /** A tile is fitted at most this wide when the map is hardware blocks (cards need room, not blow-up). */
-export const FIT_TILE_PX_GROUPED = 92;
+export const FIT_TILE_PX_GROUPED = 176;
 
 const LEAF_GAP = 10;
 /** A large cluster's leaves stand closer, so its tiles come out bigger. */
@@ -135,7 +137,7 @@ export interface SceneLayout {
   /** Hardware blocks of small clusters, leaf by leaf; empty for a plain map. */
   blocks: SceneBlockBox[];
   ribbons: SceneRibbon[];
-  metrics: { width: number; gapTop: number; fitTilePx: number };
+  metrics: { width: number; gapTop: number; fitTilePx: number; titleRoom: number };
 }
 
 /** `aspect` is the width over height of the stage the map is to fill. */
@@ -194,9 +196,10 @@ function leafDrop(scene: Scene, island: number, gapMid: number): number {
 }
 
 function islandHeight(scene: Scene, p: IslandPlan): number {
+  const lone = scene.grouped && !scene.hasCore && !scene.hasMid;
   return (
     leafDrop(scene, p.index, p.gapMid) +
-    (scene.hasLeafSwitch ? SWITCH_H + LEAF_TO_TILES : 0) +
+    (scene.hasLeafSwitch ? (lone ? LONE_SWITCH_H : SWITCH_H) + LEAF_TO_TILES : 0) +
     (scene.grouped ? BLOCK_TOP : 0) +
     p.rowsMax * PITCH_Y +
     FRAME_BOTTOM_PAD
@@ -212,7 +215,7 @@ function coreMin(scene: Scene): number {
 
 /** World room under each island's frame for its title, on a map about `width` wide. */
 function titleRoom(scene: Scene, width: number): number {
-  return scene.hasCore || scene.islands.length > 1 ? clamp(0.016 * width, 28, 120) : 0;
+  return scene.hasCore || scene.islands.length > 1 ? clamp(0.022 * width, 32, 160) : 0;
 }
 
 interface Placing {
@@ -328,6 +331,13 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
   const nodeCableOf = new Int32Array(scene.nodes.n).fill(-1);
   for (let k = 0; k < scene.nodeCables.n; k++) nodeCableOf[scene.nodeCables.node[k]] = k;
   const blockBoxes: SceneBlockBox[] = [];
+  /** The down port of switch `s` nearest to `x`. */
+  const portX = (s: number, x: number) => {
+    const ports = s >= 0 ? switches.dn[s] : 0;
+    if (ports === 0) return x;
+    const at = Math.round(((x - sx[s]) / sw[s]) * ports - 0.5);
+    return sx[s] + (sw[s] * (clamp(at, 0, ports - 1) + 0.5)) / ports;
+  };
   /** Where the lane of a node's column sits and where it starts (the bus of a block, or the bar). */
   const laneX = (n: number) => {
     const leaf = scene.nodes.leaf[n];
@@ -344,7 +354,9 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
         at.level[p.index] === 0 && hasMid
           ? top + FRAME_TOP_PAD + SWITCH_H + widestGap
           : top + leafDrop(scene, p.index, p.gapMid);
-      const yNodes = yLeaf + (scene.hasLeafSwitch ? SWITCH_H + LEAF_TO_TILES : 0);
+      const lone = scene.grouped && !hasCore && !hasMid;
+      const barH = lone ? LONE_SWITCH_H : SWITCH_H;
+      const yNodes = yLeaf + (scene.hasLeafSwitch ? barH + LEAF_TO_TILES : 0);
       // Hardware blocks start their tiles lower: the trunk comes down to a bus above the first row.
       const yTiles = yNodes + (scene.grouped ? BLOCK_TOP : 0);
       const ns = island.spines.length;
@@ -372,6 +384,7 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
           sx[leaf.switchId] = lx;
           sy[leaf.switchId] = yLeaf;
           sw[leaf.switchId] = lw;
+          sh[leaf.switchId] = barH;
         }
         const content = grid.cols[li] * PITCH_X + Math.max(0, leaf.blocks.length - 1) * BLOCK_GAP;
         const bx = lx + (lw - content) / 2;
@@ -401,8 +414,9 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
             y: frameTop,
             w: block.cols * PITCH_X + 1.5,
             h: by + (block.rows - 1) * PITCH_Y + TILE_H + 2 - frameTop,
-            trunkX: (laneFirst + laneLast) / 2,
-            trunkY1: yLeaf + SWITCH_H,
+            // The trunk leaves the switch from one of its ports.
+            trunkX: portX(leaf.switchId, (laneFirst + laneLast) / 2),
+            trunkY1: yLeaf + barH,
             trunkY2: busY,
             busX1: laneFirst,
             busX2: laneLast,
@@ -432,7 +446,8 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
       });
       const deepest = Math.max(...at.level.filter((_, j) => at.column[j] === at.column[i]));
       const x = gutterX(blocked, rect.x + rect.w / 2, at.level[i] - 1, deepest, ISLAND_GAP);
-      route[i] = { x, gap: rect.y - STACK_GAP / 2, low: rect.y - STACK_GAP + 1, high };
+      // It turns into the island just above its frame, under the title of the one above.
+      route[i] = { x, gap: rect.y - 5, low: rect.y - STACK_GAP + 2, high };
     }
   }
   const isCore = new Set<number>(scene.coreIds);
@@ -554,6 +569,7 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
     metrics: {
       width,
       gapTop,
+      titleRoom: room,
       fitTilePx: scene.grouped ? FIT_TILE_PX_GROUPED : FIT_TILE_PX,
     },
   };

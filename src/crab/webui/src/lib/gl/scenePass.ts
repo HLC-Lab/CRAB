@@ -185,7 +185,7 @@ function drawLinks(input: PassInput, pass: Pass, wt: LodWeights, tw: number): vo
   pass.curves(c.trunks, { alpha: wt.lane });
   pass.curves(c.nodeCurves, { alpha: wt.stub });
   pass.curves(c.stubs, { alpha: wt.stub });
-  pass.rects(r.switches, { min: [1.5, 2] });
+  pass.rects(r.switches, { min: [1.5, 2], radius: 2 });
   pass.rects(r.ports, { fill: wt.C, gate: 36 });
 }
 

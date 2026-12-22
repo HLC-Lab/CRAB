@@ -16,8 +16,17 @@ import { hardwareParts } from "@/lib/fabricSceneGroups";
 import { rateText } from "@/lib/fabricPhysical";
 import { TIER_CORE, TIER_SPINE, type Scene } from "@/lib/fabricSceneModel";
 
-function font(ctx: CanvasRenderingContext2D, input: SceneDrawInput, size: number): void {
-  ctx.font = `${size}px ${input.colors.mono}`;
+/** The map's type scale: group titles, names, and the muted words beside them. */
+const TITLE_PX = 13;
+const NAME_PX = 11;
+
+function font(
+  ctx: CanvasRenderingContext2D,
+  input: SceneDrawInput,
+  size: number,
+  medium = false,
+): void {
+  ctx.font = `${medium ? "500 " : ""}${size}px ${input.colors.mono}`;
 }
 
 function pill(
@@ -42,32 +51,77 @@ function pill(
   ctx.fillText(text, x + 4, y);
 }
 
-/** The island title that fits: the long form inside `inner` px, a shorter one up to `outer` px. */
+interface Run {
+  text: string;
+  size: number;
+  medium: boolean;
+  color: string;
+}
+
+/** Words on one baseline from `x`, each in its own size, with a gap between them. */
+function runs(
+  ctx: CanvasRenderingContext2D,
+  input: SceneDrawInput,
+  parts: Run[],
+  x: number,
+  y: number,
+): number {
+  let at = x;
+  for (const part of parts) {
+    font(ctx, input, part.size, part.medium);
+    ctx.fillStyle = part.color;
+    halo(ctx, input.colors.bg, part.text, at, y);
+    ctx.fillText(part.text, at, y);
+    at += ctx.measureText(part.text).width + 8;
+  }
+  return at - 8;
+}
+
+/**
+ * The title under an island's frame: its name and its node count, on two lines where the room
+ * under the frame holds them, else on one, the name alone, a shorter name, or nothing.
+ */
 function islandTitle(
   ctx: CanvasRenderingContext2D,
   input: SceneDrawInput,
   island: number,
-  inner: number,
-  outer: number,
-): string | null {
-  const { scene } = input;
+  x: number,
+  top: number,
+  room: number,
+  wide: number,
+): void {
+  const { scene, colors } = input;
   const isl = scene.islands[island];
-  const kind = isl.kind >= 0 ? scene.index.physical?.kinds[isl.kind] : undefined;
-  const name = groupTitle(scene.index, isl.group, null);
-  const spines = isl.spines.length;
-  const leaves = isl.leaves.length;
-  const parts = [name];
-  if (kind?.name && !name.toLowerCase().includes(kind.name.toLowerCase())) parts.push(kind.name);
-  const long =
-    spines > 0
-      ? [...parts, countOf(spines, "spine"), countOf(leaves, "leaf", "leaves")].join(" · ")
-      : parts.join(" · ");
-  const fits = (t: string, room: number) => ctx.measureText(t).width <= room;
-  if (fits(long, inner)) return long;
-  const compact = name.replace(/ (island|cell|group)(?= )/i, "");
-  return (
-    [parts.join(" · "), name, compact, String(isl.index + 1)].find((t) => fits(t, outer)) ?? null
+  const nodes = isl.leaves.reduce(
+    (s, l) => s + scene.leaves[l].nodeEnd - scene.leaves[l].nodeStart,
+    0,
   );
+  const name = isl.short
+    ? scene.leaves[isl.leaves[0]].id
+    : groupTitle(scene.index, isl.group, null);
+  const size = room >= 17 ? TITLE_PX : NAME_PX;
+  const meta: Run = {
+    text: countOf(nodes, "node"),
+    size: NAME_PX,
+    medium: false,
+    color: colors.text3,
+  };
+  const measure = (text: string, px: number, medium: boolean) => {
+    font(ctx, input, px, medium);
+    return ctx.measureText(text).width;
+  };
+  const compact = isl.short ? name : name.replace(/ (island|cell|group)(?= )/i, "");
+  const title = [name, compact, ...(isl.short ? [] : [String(isl.index + 1)])].find(
+    (t) => measure(t, size, true) <= wide,
+  );
+  if (title === undefined) return;
+  const head: Run = { text: title, size, medium: true, color: colors.text };
+  const y = top + size / 2 + Math.max(1, Math.min((room - size) / 2, 5));
+  const beside = measure(title, size, true) + 8 + measure(meta.text, NAME_PX, false);
+  if (room >= 32 && measure(meta.text, NAME_PX, false) <= wide) {
+    runs(ctx, input, [head], x, top + 11);
+    runs(ctx, input, [meta], x, top + 26);
+  } else runs(ctx, input, beside <= wide ? [head, meta] : [head], x, y);
 }
 
 /** The parts of a title packed into lines of at most `room` px; a part longer than a line is cut at words. */
@@ -135,52 +189,42 @@ export function drawLabels(
   ctx.textAlign = "left";
   ctx.globalAlpha = 1;
 
-  // Core group titles.
-  font(ctx, input, 11);
-  ctx.fillStyle = colors.text3;
-  /** Where each core title ends and its baseline, so a switch name does not land on it. */
-  const titles: { x0: number; x1: number; y: number }[] = [];
-  for (const b of layout.coreBoxes) {
-    const sx = toX(b.x);
-    const sy = toY(b.y);
-    if (b.w * k < 90 || sx > width || sx + b.w * k < 0 || sy < -20 || sy > height) continue;
-    const text = b.label + (scene.coreWidth > 1 ? ` · ${scene.coreWidth} switches` : "");
-    halo(ctx, colors.bg, text, Math.max(4, sx + 6), sy - 8);
-    ctx.fillText(text, Math.max(4, sx + 6), sy - 8);
-    const x0 = Math.max(4, sx + 6);
-    titles.push({ x0, x1: x0 + ctx.measureText(text).width, y: sy - 8 });
+  // Core group titles, above the switches: nothing else is written up there.
+  for (const box of layout.coreBoxes) {
+    const sx = toX(box.x);
+    const y = toY(box.y) - 9;
+    if (box.w * k < 90 || sx > width || sx + box.w * k < 0 || y < 7 || y > height) continue;
+    const parts: Run[] = [{ text: box.label, size: TITLE_PX, medium: true, color: colors.text }];
+    font(ctx, input, TITLE_PX, true);
+    const head = ctx.measureText(box.label).width;
+    const meta = countOf(scene.coreWidth, "switch", "switches");
+    font(ctx, input, NAME_PX);
+    if (scene.coreWidth > 1 && head + 8 + ctx.measureText(meta).width <= box.w * k)
+      parts.push({ text: meta, size: NAME_PX, medium: false, color: colors.text3 });
+    runs(ctx, input, parts, Math.max(4, sx), y);
   }
 
-  // Island titles, in the visible part of the frame. The long form stays inside its frame; a short
-  // one may run on into the gap up to where the next frame in its row begins.
-  font(ctx, input, 10.5);
+  // Island titles, under their frames.
   const shown = layout.frames
     .map((fr) => ({ fr, sx: toX(fr.x), sy: toY(fr.y), fw: fr.w * k }))
     .filter(
       (v) =>
         v.fw >= 24 && v.sx <= width && v.sx + v.fw >= 0 && v.sy <= height && v.sy + v.fr.h * k >= 0,
-    )
-    .sort((a, b) => a.sy - b.sy || a.sx - b.sx);
-  shown.forEach((v, i) => {
-    const { fr, sx, sy, fw } = v;
-    const x0 = Math.max(3, sx - 2);
-    const next = shown[i + 1];
-    const limit = next !== undefined && Math.abs(next.sy - sy) < 1 ? next.sx - 4 : width - 4;
-    const inner = Math.min(sx + fw + 2, width) - x0;
-    const title = islandTitle(ctx, input, fr.island, inner, Math.max(inner, limit - x0));
-    if (title === null) return;
-    // Just below the frame when there is room, so the title never sits on the leaf blocks.
-    const below = sy + fr.h * k + 11;
-    const by = below <= height - 8 ? below : Math.min(height - 12, sy + fr.h * k - 9);
-    if (by < 10) return;
-    ctx.fillStyle = colors.text;
-    halo(ctx, colors.bg, title, x0, by);
-    ctx.fillText(title, x0, by);
-  });
+    );
+  for (const { fr, sx, sy, fw } of shown) {
+    const x = Math.max(3, sx);
+    const room = layout.metrics.titleRoom * k;
+    const bottom = sy + fr.h * k;
+    // Zoomed past the frame's foot, the title stays in view inside it.
+    const top = Math.min(bottom, height - Math.min(room, 32) - 4);
+    if (top < 0) continue;
+    islandTitle(ctx, input, fr.island, x, top, room, Math.min(sx + fw, width) - x + 6);
+  }
+  ctx.textBaseline = "middle";
 
   // Hardware block titles, under each frame: GPUs, cores, memory and the node count.
   if (layout.blocks.length > 0 && scene.hardware !== null && wt.lane > 0.05) {
-    font(ctx, input, 10.5);
+    font(ctx, input, NAME_PX);
     ctx.globalAlpha = wt.lane;
     for (const box of layout.blocks) {
       const sx = toX(box.x);
@@ -204,41 +248,46 @@ export function drawLabels(
     ctx.globalAlpha = 1;
   }
 
-  // Switch labels from level B, where the bar is wide enough to carry its name.
+  // Switch names, inside a bar that is deep enough, else above it; all of a row or none.
   if (wt.B + wt.C + wt.D > 0.5) {
-    font(ctx, input, 10);
-    ctx.fillStyle = colors.text3;
+    font(ctx, input, NAME_PX);
     const { sw } = layout;
+    const nameOf = (s: number) =>
+      scene.switches.tier[s] === TIER_SPINE
+        ? `spine ${scene.switches.index[s] + 1}`
+        : scene.labelOf(s);
+    const rowOf = (s: number) => `${scene.switches.tier[s]}:${scene.switches.island[s]}`;
+    const tight = new Set<string>();
+    for (let s = 0; s < scene.switches.n; s++)
+      if (ctx.measureText(nameOf(s)).width > sw.w[s] * k + 2) tight.add(rowOf(s));
+    ctx.textAlign = "center";
     for (let s = 0; s < scene.switches.n; s++) {
       const wpx = sw.w[s] * k;
       if (wpx < 36) continue;
-      const sx = toX(sw.x[s]);
+      const cx = toX(sw.x[s]) + wpx / 2;
       const sy = toY(sw.y[s]);
-      if (sx > width || sx + wpx < 0 || sy < -10 || sy > height + 10) continue;
+      if (cx + wpx / 2 < 0 || cx - wpx / 2 > width || sy < -40 || sy > height + 10) continue;
       const tier = scene.switches.tier[s];
+      const inside = sw.h[s] * k >= 15;
       const alone = tier === 0 ? aloneSwitchLabels(scene, s) : null;
       const label =
         alone !== null
-          ? (alone.find((t) => ctx.measureText(t).width <= wpx + 24) ?? "")
-          : tier === TIER_CORE
-            ? scene.labelOf(s)
-            : tier === TIER_SPINE
-              ? `spine ${scene.switches.index[s] + 1}`
-              : scene.labelOf(s);
-      if (label === "" || ctx.measureText(label).width > wpx + 24) continue;
-      const x = Math.max(2, sx + 2);
-      const y = sy - Math.max(7, sw.h[s] * k * 0.3 + 7);
-      const right = x + ctx.measureText(label).width;
-      if (titles.some((t) => Math.abs(t.y - y) < 12 && x < t.x1 + 6 && right > t.x0 - 6)) continue;
-      ctx.fillText(label, x, y);
+          ? (alone.find((t) => ctx.measureText(t).width <= wpx - 8) ?? "")
+          : tight.has(rowOf(s)) || (tier === TIER_CORE && !inside)
+            ? ""
+            : nameOf(s);
+      if (label === "") continue;
+      ctx.fillStyle = inside ? colors.text : colors.text3;
+      ctx.fillText(label, cx, inside ? sy + (sw.h[s] * k) / 2 : sy - 8);
     }
+    ctx.textAlign = "left";
   }
 
   // Node names over big tiles, until the card or the interior carries the name.
   const nameWeight = scene.small ? 0 : wt.name * (1 - Math.max(wt.card, wt.E1));
   if (nameWeight > 0.02 && tileCount > 0 && tileCount < 1200) {
     // Whole sizes, so a zoom re-uses the strings already rasterised.
-    const size = Math.round(Math.min(12, Math.max(9, k * 0.55)));
+    const size = Math.round(Math.min(NAME_PX, Math.max(9, k * 0.55)));
     font(ctx, input, size);
     ctx.globalAlpha = nameWeight;
     ctx.textAlign = "center";

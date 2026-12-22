@@ -9,8 +9,8 @@
 // with the camera, the scene and the layout (jobs, traffic and the forecast hang there).
 
 import { linkPieces, linkSpan, type Route } from "@/lib/fabricSceneLink";
-import { parseColor } from "@/lib/gl/color";
-import type { FabColors, Overlay } from "@/lib/fabricDrawColors";
+import { mixColor, parseColor, type Rgba } from "@/lib/gl/color";
+import { SWITCH_BODY, type FabColors, type Overlay } from "@/lib/fabricDrawColors";
 import { glyphPath } from "@/lib/fabricDrawNodes";
 import { drawCards } from "@/lib/fabricSceneCards";
 import { BUCKET_COUNT, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
@@ -616,6 +616,8 @@ function drawRibbons(f: Frame): void {
   }
 }
 
+const css = ([r, g, b, a]: Rgba) => `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+
 /**
  * A link colour that fades between the islands and the core, so many long links read at their ends
  * and stay quiet where they cross. The colour itself where the context has no gradients.
@@ -627,7 +629,7 @@ function quietMiddle(f: Frame, color: string): string | CanvasGradient {
   const core = scene.coreIds[0];
   const gradient = f.ctx.createLinearGradient(0, layout.sw.y[core] + layout.sw.h[core], 0, low);
   const [r, g, b, a] = parseColor(color);
-  const at = (share: number) => `rgba(${r}, ${g}, ${b}, ${(a / 255) * share})`;
+  const at = (share: number) => css([r, g, b, a * share]);
   gradient.addColorStop(0, at(1));
   gradient.addColorStop(0.5, at(0.2));
   gradient.addColorStop(1, at(1));
@@ -802,7 +804,7 @@ function drawCables(f: Frame, pass: LinkPass): void {
     for (const i of list) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i], layout.cableRoute[i]);
     ctx.lineWidth = (f.tw > 110 ? 1.5 : 1) * hair;
     ctx.strokeStyle = lower ? colors.uplink : quietMiddle(f, colors.global);
-    ctx.globalAlpha = weight * f.dim * 0.7;
+    ctx.globalAlpha = weight * f.dim * (lower ? 0.4 : 0.6);
     ctx.stroke();
   });
   ctx.globalAlpha = 1;
@@ -897,9 +899,11 @@ function trunkPath(ctx: CanvasRenderingContext2D, b: SceneBlockBox): void {
 }
 
 function busPath(ctx: CanvasRenderingContext2D, b: SceneBlockBox): void {
-  if (b.busX2 > b.busX1) {
-    ctx.moveTo(b.busX1, b.busY);
-    ctx.lineTo(b.busX2, b.busY);
+  const x0 = Math.min(b.busX1, b.trunkX);
+  const x1 = Math.max(b.busX2, b.trunkX);
+  if (x1 > x0) {
+    ctx.moveTo(x0, b.busY);
+    ctx.lineTo(x1, b.busY);
   }
 }
 
@@ -934,16 +938,24 @@ function drawSwitches(f: Frame): void {
   const minH = 2 / f.k;
   const minW = 1.5 / f.k;
   ctx.globalAlpha = f.dim;
-  const fills = [colors.barLeaf, colors.barCell, colors.barTop];
+  const edges = [colors.barLeaf, colors.barCell, colors.barTop];
   for (let tier = 0; tier < 3; tier++) {
-    ctx.fillStyle = fills[tier];
+    ctx.fillStyle = css(mixColor(parseColor(colors.frame), parseColor(edges[tier]), SWITCH_BODY));
+    ctx.strokeStyle = edges[tier];
+    ctx.lineWidth = f.hair;
     ctx.beginPath();
     for (const s of switchIds) {
       if (scene.switches.tier[s] !== tier) continue;
       const h = Math.max(sw.h[s], minH);
-      ctx.rect(sw.x[s], sw.y[s] + (sw.h[s] - h) / 2, Math.max(sw.w[s], minW), h);
+      const w = Math.max(sw.w[s], minW);
+      const y = sw.y[s] + (sw.h[s] - h) / 2;
+      // Rounded where the bar is big enough to show it.
+      if (h * f.k >= 6 && typeof ctx.roundRect === "function")
+        ctx.roundRect(sw.x[s], y, w, h, 2 / f.k);
+      else ctx.rect(sw.x[s], y, w, h);
     }
     ctx.fill();
+    ctx.stroke();
   }
   // Ports, where a bar is wide enough to show its slots.
   if (f.wt.C > 0.01) {

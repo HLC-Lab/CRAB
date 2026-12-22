@@ -108,6 +108,8 @@ describe("the rectangle grid", () => {
     let longest = 0;
     let best = 0;
     for (let i = 0; i < scene.cables.n; i++) {
+      // A routed cable leaves the straight line between its ends.
+      if (layout.cableRoute[i] !== null) continue;
       const len = Math.hypot(c.x2[i] - c.x1[i], c.y2[i] - c.y1[i]);
       if (len > longest) {
         longest = len;
@@ -129,6 +131,7 @@ describe("the rectangle grid", () => {
     expect(hits).toContain(best);
     // Every hit really crosses the view (a chord test, not only a box test).
     for (const i of hits) {
+      if (layout.cableRoute[i] !== null) continue;
       expect(segmentHitsRect(c.x1[i], c.y1[i], c.x2[i], c.y2[i], ...view)).toBe(true);
     }
   });

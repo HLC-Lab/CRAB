@@ -2,7 +2,7 @@
 // node states, the job overlay, the traffic load and the theme. Written only when one of those
 // changes. Also the extra rectangles that exist only then: selection rings and job marks. Pure.
 
-import type { FabColors, Overlay } from "@/lib/fabricDrawColors";
+import { SWITCH_BODY, type FabColors, type Overlay } from "@/lib/fabricDrawColors";
 import { UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { SceneGeo } from "@/lib/fabricSceneGeo";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
@@ -162,9 +162,9 @@ export function paint(geometry: Geometry, input: PaintInput): Painted {
         ),
       );
     });
-  const cables = (layer: Layer, base: Rgba) =>
+  const cables = (layer: Layer, base: Rgba, alpha: number) =>
     curveBytes(layer, (out, i, id) => {
-      if (traffic === null) return setCurve(out, i, fadeColor(base, 0.7));
+      if (traffic === null) return setCurve(out, i, fadeColor(base, alpha));
       setCurve(
         out,
         i,
@@ -218,8 +218,8 @@ export function paint(geometry: Geometry, input: PaintInput): Painted {
       ribbons,
       pairsUpper: pairs(c.pairsUpper, global, 0.4),
       pairsLower: pairs(c.pairsLower, uplink, 0.55),
-      cablesUpper: cables(c.cablesUpper, global),
-      cablesLower: cables(c.cablesLower, uplink),
+      cablesUpper: cables(c.cablesUpper, global, 0.6),
+      cablesLower: cables(c.cablesLower, uplink, 0.4),
       lanes: flat(c.lanes, cable),
       buses: flat(c.buses, cable),
       trunks: flat(c.trunks, uplink),
@@ -231,9 +231,10 @@ export function paint(geometry: Geometry, input: PaintInput): Painted {
       coreBoxes: solidRects(r.coreBoxes),
       hwBlocks: solidRects(r.hwBlocks),
       leafBlocks,
-      switches: rectBytes(r.switches, (out, i, s) =>
-        setRect(out, i, tiers[scene.switches.tier[s]]),
-      ),
+      switches: rectBytes(r.switches, (out, i, s) => {
+        const edge = tiers[scene.switches.tier[s]];
+        setRect(out, i, mixColor(frame, edge, SWITCH_BODY), edge, 1);
+      }),
       ports: rectBytes(r.ports, (out, i) => setRect(out, i, port)),
       tiles,
     },

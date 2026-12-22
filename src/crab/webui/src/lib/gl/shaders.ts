@@ -148,7 +148,7 @@ void main() {
   vec2 n = normalize(vec2(-d.y, d.x) + vec2(0.0, 1e-9));
   float width = aWidth * uWidthMul * aStyle.x / 32.0;
   // A straight drop through a gutter is shared by the bands of its island: it stays behind.
-  float drop = abs(p3.x - p0.x) + abs(p1.x - p0.x) < 0.5 ? 1.0 - 0.6 * uQuiet : 1.0;
+  float drop = abs(p3.x - p0.x) + abs(p1.x - p0.x) < 0.5 ? 1.0 - 0.85 * uQuiet : 1.0;
   vec4 color = vec4(aColor.rgb, aColor.a * uAlpha * drop * dimmed());
   bool hidden = false;
   if (uClip == 1) {

@@ -4,6 +4,7 @@
  * layout that gives each block a frame, a trunk and a bus, and the switch of a flat cluster that
  * its preset describes. Pure: no canvas, no Vue.
  */
+import { T_INTERNALS_ON } from "@/lib/fabricSceneLod";
 import { describe, expect, it } from "vitest";
 import type { Fabric } from "@/api/types";
 import { buildFabricIndex } from "@/lib/fabricIndex";
@@ -189,8 +190,10 @@ describe("the layout of hardware blocks", () => {
       expect(box.trunkX).toBeLessThanOrEqual(bar.x1);
       expect(box.trunkY1).toBeCloseTo(bar.y1, 4);
       expect(box.trunkY2).toBe(box.busY);
-      expect(box.trunkX).toBeGreaterThanOrEqual(box.busX1 - 1e-6);
-      expect(box.trunkX).toBeLessThanOrEqual(box.busX2 + 1e-6);
+      // It leaves from a port, so it may stand half a port off the end of a short bus.
+      const half = (bar.x1 - bar.x0) / 31 / 2;
+      expect(box.trunkX).toBeGreaterThanOrEqual(box.busX1 - half - 1e-6);
+      expect(box.trunkX).toBeLessThanOrEqual(box.busX2 + half + 1e-6);
       expect(box.trunkX).toBeGreaterThan(last);
       last = box.trunkX;
     }
@@ -210,7 +213,7 @@ describe("the layout of hardware blocks", () => {
   });
 
   it("fits a hardware map no wider than a card the interior does not replace", () => {
-    expect(layout.metrics.fitTilePx).toBeLessThan(110);
+    expect(layout.metrics.fitTilePx).toBeLessThan(T_INTERNALS_ON);
     const width = layout.bounds.x1 - layout.bounds.x0;
     const columns = leaf.cols * PITCH_X + (leaf.blocks.length - 1) * BLOCK_GAP;
     expect(width).toBeGreaterThanOrEqual(columns * 0.95);

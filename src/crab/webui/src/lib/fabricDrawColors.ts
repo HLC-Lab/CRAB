@@ -105,6 +105,9 @@ const STATE_TOKENS = [
 ];
 
 /** Read the palette from the page's custom properties; a missing one keeps its default. */
+/** The share of the tier colour in a switch's body; its edge has all of it. */
+export const SWITCH_BODY = 0.45;
+
 export function readColors(get: (name: string) => string): FabColors {
   const d = DEFAULT_COLORS;
   const pick = (name: string, fallback: string) => get(name).trim() || fallback;
