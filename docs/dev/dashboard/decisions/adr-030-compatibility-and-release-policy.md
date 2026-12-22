@@ -16,6 +16,9 @@ both lines" as the usual case, not a rule.
 
 **Amendment (2026-10-23):** preset overrides are now files in `local/presets/` (an install: `~/.config/crab/presets/`), not `local/presets.json`, and the shared presets live in crab-wrappers ([ADR-041](adr-041-presets-in-crab-wrappers.md)). The rule that per-machine files stay out of git is unchanged.
 
+**Amendment (2026-12-22):** the release line is its own constant in `src/crab/release_line.py`;
+`crab.__version__` stays plain `X.Y.Z` on both lines.
+
 ## Context
 
 Partners are about to install CRAB from the `sbatchman` branch and keep files produced by it on

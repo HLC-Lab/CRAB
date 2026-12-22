@@ -12,7 +12,7 @@ import pytest
 
 import crab
 import crab.core.wrapper_paths as wrapper_paths
-from crab import paths
+from crab import paths, release_line
 from crab.core.execution.launcher import dialect
 from crab.core.execution.settings import from_preset
 from crab.core.provenance import RESULTS_SCHEMA, record_allocation, write_provenance
@@ -126,6 +126,16 @@ def test_a_checkout_records_the_checkouts_commit(
     write_provenance(str(tmp_path), _config(), [])
     data = json.loads((tmp_path / "crab_run.json").read_text())
     assert data["crab_commit"] == _git(repo, "rev-parse", "HEAD")
+
+
+def test_the_sidecar_names_the_release_line_beside_the_plain_version(
+    tmp_path: Path, wrappers: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(release_line, "RELEASE_LINE", "sbatchman")
+    write_provenance(str(tmp_path), _config(), [])
+    data = json.loads((tmp_path / "crab_run.json").read_text())
+    assert data["crab_line"] == "sbatchman"
+    assert data["crab_version"] == crab.__version__
 
 
 def test_installed_has_no_crab_commit_even_inside_a_git_repo(

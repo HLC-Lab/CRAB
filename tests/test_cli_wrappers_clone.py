@@ -482,7 +482,9 @@ def test_ensure_clones_over_leftovers_only(installed) -> None:
 
 def test_ensure_lands_on_the_release_tag_when_there_is_one(installed, monkeypatch) -> None:
     import crab
+    from crab import release_line
 
+    monkeypatch.setattr(release_line, "RELEASE_LINE", "sbatchman")  # the tag has no line suffix
     git(installed.work, "tag", "v9.9.9")
     git(installed.work, "push", "-q", "origin", "v9.9.9")
     installed.push_new()  # the default branch moves past the tag

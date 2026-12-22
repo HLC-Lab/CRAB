@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import Any
 
 import crab
-from crab import paths
+from crab import paths, release_line
 from crab.core.execution.launcher import dialect
 from crab.core.execution.settings import ExecutionSettings
 from crab.core.wrapper_paths import resolve_wrapper_path, wrapper_search_path
@@ -108,6 +108,7 @@ def build_provenance(
     provenance: dict[str, Any] = {
         "results_schema": RESULTS_SCHEMA,
         "crab_version": crab.__version__,
+        "crab_line": release_line.RELEASE_LINE,
         "crab_commit": _crab_commit(),
         "wrapper_api": base.wrapper_api,
         "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),

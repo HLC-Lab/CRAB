@@ -20,6 +20,8 @@ its notes live in the tag and the GitHub release.
 - **`crab doctor`** checks an installation (Python, packages, folder variables, wrappers, presets,
   receipts, Slurm commands, web packages), one `OK`, `WARN` or `FAIL` line each with what to do.
   It changes nothing, exits 1 when a check fails, and takes `--json`.
+- **The release line is visible:** on the `sbatchman` line `crab --version` and `crab info` show
+  `X.Y.Z+sbatchman`; `crab info --json` and `crab_run.json` gain `crab_line`.
 
 ## [1.8.0] - 2026-12-18
 

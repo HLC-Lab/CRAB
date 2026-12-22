@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from crab import paths
+from crab import paths, release_line
 from crab.cli import update
 from crab.cli.update import UpdateError, run_update
 
@@ -401,7 +401,10 @@ def test_the_wrappers_tag_is_the_crab_version_after_the_update(tmp_path) -> None
     assert _head_of(wdir) == git(wwork, "rev-parse", "v1.0.0^{commit}")
 
 
-def test_a_release_update_with_no_tag_takes_the_version_from_the_tree(tmp_path) -> None:
+def test_a_release_update_with_no_tag_takes_the_version_from_the_tree(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(release_line, "RELEASE_LINE", "sbatchman")  # the tag has no line suffix
     work, _ = _crab_install(tmp_path, tags=())
     _commit(work, "src/crab/__init__.py", '__version__ = "3.1.4"\n')
     install = tmp_path / "install2"

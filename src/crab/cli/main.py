@@ -56,12 +56,14 @@ def handle_run(args):
 
 
 def handle_info(args):
+    from crab import release_line
     from crab.cli import contract
 
     data = contract.gather_info()
+    data["crab_line"] = release_line.RELEASE_LINE
 
     def human(d):
-        print(f"CRAB {d['crab_version']}  (contract schema v{d['schema']})")
+        print(f"CRAB {release_line.display_version()}  (contract schema v{d['schema']})")
         print(f"root: {d['crab_root']}")
         print(f"layout: {d['layout']}")
         print(f"overrides: {d['presets_overrides']}")
@@ -293,10 +295,10 @@ def handle_export(args):
 
 
 def cli_router():
-    from crab import __version__
+    from crab.release_line import display_version
 
     parser = argparse.ArgumentParser(prog="crab", description="CRAB Benchmarking Framework")
-    parser.add_argument("--version", action="version", version=f"crab {__version__}")
+    parser.add_argument("--version", action="version", version=f"crab {display_version()}")
     # 'metavar' is used to hide the "worker" entry
     subparsers = parser.add_subparsers(
         title="commands",

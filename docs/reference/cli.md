@@ -3,7 +3,8 @@
 CRAB installs a single console script, `crab`. Activate the virtual
 environment first (`source .venv/bin/activate`); shell tab-completion is registered during install.
 
-The sections follow the order of `crab --help`. Every command takes `-h` and `--help`. `crab --version` prints `crab <version>` and exits; it needs no command. The `--json`
+The sections follow the order of `crab --help`. Every command takes `-h` and `--help`. `crab --version` prints `crab <version>` and exits; it needs no command. On the `sbatchman` line the
+version ends in `+sbatchman`. The `--json`
 answers carry a `schema` field, the version of the `--json` contract, which is `2`. The [web
 dashboard](../using/dashboard.md) reads these answers on each cluster.
 
@@ -152,9 +153,11 @@ The text has the version and contract schema, `root:`, `layout:`, `overrides:` (
 exists it adds a line that says so and to run `crab update`, and when the presets cannot be loaded
 it adds a `presets error:` line with the reason.
 
-With `--json` the answer carries `schema`, `crab_version`, `crab_root`, `layout`, `presets`,
-`presets_sources` and `presets_overrides`, and `presets_error` in one case. `layout` is
+With `--json` the answer carries `schema`, `crab_version`, `crab_line`, `crab_root`, `layout`,
+`presets`, `presets_sources` and `presets_overrides`, and `presets_error` in one case. `layout` is
 `"checkout"` when CRAB runs from a git checkout and `"installed"` for a pip or pipx install.
+`crab_version` is the plain version number; `crab_line` is the release line (`"sbatchman"`), empty
+on the product line. The first line of the text shows both, as `crab --version` does.
 
 | Key | Meaning |
 |-----|---------|
