@@ -221,7 +221,12 @@ export function drawMap(
 
   const sel = batches.selection;
   if (wt.tile > 0.3)
-    pass.rects(sel.tiles, { fill: 0, stroke: 1, strokeWidth: Math.max(1.5, tw * 0.06) });
+    // A ring, not a slab: a big tile keeps a thin one.
+    pass.rects(sel.tiles, {
+      fill: 0,
+      stroke: 1,
+      strokeWidth: Math.min(2.5, Math.max(1.5, tw * 0.06)),
+    });
   if (wt.tile < 0.7) pass.rects(sel.leaves);
   pass.rects(sel.islands);
   glyphs(pass);
