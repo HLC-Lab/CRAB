@@ -618,8 +618,9 @@ def test_a_job_that_outlives_its_walltime_is_stopped_and_ends_timeout(harness: H
     assert final.state == "TIMEOUT"
     assert final.exit_code in ("-15", "-9", "143")
     assert _state_file(job_dir)["state"] == "TIMEOUT"
-    assert (job_dir / "local_exit_code").read_text() == final.exit_code
+    # The supervisor writes the exit-code file just after the final state: read it once it is gone.
     _poll(lambda: _group_gone(pid), "the supervisor's process group to disappear")
+    assert (job_dir / "local_exit_code").read_text() == final.exit_code
     _poll(lambda: _group_gone(worker_pid), "the worker's process group to disappear")
     errors = (job_dir / "slurm_error.log").read_text()
     assert "crab local supervisor: walltime of 2s reached; stopping the job" in errors
@@ -763,6 +764,7 @@ def test_status_reads_the_exit_code_from_the_state_file(harness: Harness) -> Non
     """The state file alone is a complete answer: the exit-code file is written just after it."""
     job_id, job_dir = harness.submit("job", ["true"])
     _final(harness, job_id)
+    _poll(lambda: _group_gone(harness.pid(job_id)), "the supervisor to exit")
     (job_dir / "local_exit_code").unlink()
     local_state.write_job_state(job_dir, "TIMEOUT", -9)
 

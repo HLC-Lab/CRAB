@@ -178,10 +178,10 @@ def test_run_idle_wait_rejects_an_invalid_value(
 def test_version_flag_prints_version_without_subcommand(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    import crab
+    from crab.release_line import display_version
 
     monkeypatch.setattr(sys, "argv", ["crab", "--version"])
     with pytest.raises(SystemExit) as excinfo:
         main.cli_router()
     assert excinfo.value.code == 0
-    assert capsys.readouterr().out == f"crab {crab.__version__}\n"
+    assert capsys.readouterr().out == f"crab {display_version()}\n"

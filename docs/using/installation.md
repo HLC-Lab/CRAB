@@ -114,6 +114,9 @@ layout.
 To drive a cluster that has CRAB installed this way from the dashboard, fill the remote's "Crab
 command" field (see [Connect a cluster](dashboard.md#connect-a-cluster)).
 
+To check the result, run `crab doctor`: it says what is missing and how to fix it (see
+[`crab doctor`](../reference/cli.md#crab-doctor)).
+
 ## Set up benchmarks (`crab setup`)
 
 CRAB ships recipes that know how to obtain and build the supported benchmarks. The wizard turns a

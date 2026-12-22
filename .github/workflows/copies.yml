@@ -1,0 +1,30 @@
+name: Copies
+
+# The sbatchman branch keeps a copy of some code of develop (scripts/check_copies.py names it). This
+# compares the pushed files with the copy on that branch and warns when only one side has a change. It
+# never fails: develop gets a fix first and sbatchman gets it with the next merge, where
+# tests/test_check_copies.py fails until the copy has it too.
+on:
+  push:
+    branches: [develop]
+    paths: [src/crab/web/store/**, scripts/check_copies.py]
+  pull_request:
+    paths: [src/crab/web/store/**, scripts/check_copies.py]
+
+permissions:
+  contents: read
+
+jobs:
+  copies:
+    name: Code that sbatchman copies
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Compare with the copy on sbatchman
+        run: |
+          if git fetch --depth 1 origin sbatchman; then
+            python3 scripts/check_copies.py --ref FETCH_HEAD --warn
+          else
+            echo "no sbatchman branch here, nothing to compare"
+          fi

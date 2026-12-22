@@ -43,6 +43,12 @@ campaign-specific commits ([ADR-028](dev/dashboard/decisions/adr-028-branch-mode
 version of this page is
 [CONTRIBUTING.md](https://github.com/HLC-Lab/CRAB/blob/develop/CONTRIBUTING.md) in the repository.
 
+`sbatchman` keeps its campaign library (`web/store/campaign_library.py`) as a renamed copy of the
+experiment library (`web/store/library.py`), so a fix in one is needed in the other. Land it on
+`develop` first, merge down, then port it to the copy: `tests/test_check_copies.py` fails on
+`sbatchman` until both agree. On `develop` a CI warning says when the copy is behind;
+`python scripts/check_copies.py --ref origin/sbatchman` shows the same list locally.
+
 ## Project layout
 
 ```

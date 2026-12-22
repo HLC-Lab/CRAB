@@ -7,16 +7,20 @@ on:
 permissions:
   contents: read
 
+# Each action is pinned to the commit of the release named next to it and each runner to one Ubuntu
+# version, so a re-run uses the same ones. Move a pin on purpose, in its own commit.
+
 jobs:
   verify:
     name: make verify (Python + frontend)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -29,16 +33,62 @@ jobs:
         run: npm ci
         working-directory: src/crab/webui
       - name: Clone the wrappers (tests marked requires_wrappers_checkout use them)
-        run: git clone --depth 1 https://github.com/HLC-Lab/crab-wrappers.git wrappers
+        # A branch tests against the newest wrappers. A release tag uses the wrappers release of the
+        # same version when there is one, so a re-run of the tag's build tests the same pair.
+        run: |
+          url=https://github.com/HLC-Lab/crab-wrappers.git
+          ref=main
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="${GITHUB_REF_NAME%%+*}"
+            if git ls-remote --exit-code --tags "$url" "refs/tags/$tag" > /dev/null; then ref="$tag"; fi
+          fi
+          echo "Wrappers: $ref"
+          git clone --depth 1 --branch "$ref" "$url" wrappers
       - run: make verify
+
+  build-e2e:
+    name: Frontend build and e2e (the rest of make verify-full)
+    # 24.04 for its Open MPI, like the mpi job below.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/crab/webui/package-lock.json
+      - name: Install Python package with all extras
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -e ".[web,dev]"
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: src/crab/webui
+      - name: Install Open MPI (one e2e test submits a local job, which starts through mpirun)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openmpi-bin
+          mpirun --version
+      - name: Install the browser the e2e tests drive
+        run: npx playwright install --with-deps chromium
+        working-directory: src/crab/webui
+      - name: The committed static bundle and API types match their sources
+        run: make _verify_build
+      - name: Browser tests
+        run: make _verify_e2e
 
   mpi:
     name: Real MPI launches (Open MPI, MPICH)
     # Not ubuntu-latest: ubuntu-26.04's Open MPI 5.0.10 package cannot print --version (missing help file), so the tests skip.
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: Install Open MPI and MPICH
@@ -69,10 +119,11 @@ jobs:
 
   docs:
     name: Build docs (strict)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - run: pip install -r docs/requirements.txt
@@ -80,10 +131,11 @@ jobs:
 
   package:
     name: Package sanity (min Python)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           # The minimum supported version — guards against syntax newer than the
           # declared floor (e.g. 3.11+ features slipping in) breaking `crab setup`.
@@ -96,14 +148,15 @@ jobs:
 
   wheel:
     name: Wheel smoke test (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install build

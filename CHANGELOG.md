@@ -33,6 +33,11 @@ its notes live in the tag and the GitHub release.
 - **Placement of a finished run.** The job page shows where each layout group's nodes landed.
 - **Clusters that hide node details from users** (Slurm `PrivateData=nodes`): the map still shows the
   switch tree, your own jobs' nodes get a state, and the node view takes its facts from a probe in your job.
+- **`crab doctor`** checks an installation (Python, packages, folder variables, wrappers, presets,
+  receipts, Slurm commands, web packages), one `OK`, `WARN` or `FAIL` line each with what to do.
+  It changes nothing, exits 1 when a check fails, and takes `--json`.
+- **The release line is visible:** on the `sbatchman` line `crab --version` and `crab info` show
+  `X.Y.Z+sbatchman`; `crab info --json` and `crab_run.json` gain `crab_line`.
 
 ### Fixed
 

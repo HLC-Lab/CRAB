@@ -114,6 +114,7 @@ which code produced the data. This example is shortened:
 {
   "results_schema": 1,
   "crab_version": "0.5.1",
+  "crab_line": "",
   "crab_commit": "d7ce8e1a...",
   "wrapper_api": 1,
   "started": "2026-06-09T14:30:05+02:00",
@@ -136,6 +137,8 @@ The fields:
   node list.
 - `crab_version`, `crab_commit` and `wrapper_api`: the CRAB that ran and the wrapper contract it
   implements. A commit or hash is `null` when CRAB could not read it, for example without git.
+- `crab_line`: the release line of that CRAB, `"sbatchman"` on the SbatchMan line and empty on the
+  main line.
 - `wrappers`: the wrappers checkout, with its folder, its commit and `dirty` (`true` when it had
   local edits).
 - `apps`: for each experiment and app key, the wrapper file and the SHA-256 of its contents. `path`

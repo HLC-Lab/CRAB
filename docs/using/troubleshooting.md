@@ -3,6 +3,12 @@
 Messages are quoted as the code writes them, and `<...>` stands for a value that changes. Where a
 message is long, the first sentence is enough to find the entry.
 
+## First: `crab doctor`
+
+When something is wrong with the installation itself, run `crab doctor`. It checks Python, the
+packages, the wrappers, the presets and the receipts, and prints how to fix each problem. See
+[`crab doctor`](../reference/cli.md#crab-doctor).
+
 ## Before you submit: `crab validate`
 
 Start every new config with `crab validate`:

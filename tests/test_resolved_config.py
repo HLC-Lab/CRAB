@@ -126,6 +126,8 @@ def test_another_crab_version_alone_does_not_refuse() -> None:
     check_resolved_for(
         config_with({}, resolved_for=marker(crab_version="0.0.1")), ENV, settings_with()
     )
+    other_line = marker(crab_version="0.0.1", crab_line="sbatchman")
+    check_resolved_for(config_with({}, resolved_for=other_line), ENV, settings_with())
 
 
 def test_another_preset_is_refused_naming_both() -> None:

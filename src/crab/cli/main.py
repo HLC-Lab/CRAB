@@ -69,12 +69,14 @@ def handle_run(args):
 
 
 def handle_info(args):
+    from crab import release_line
     from crab.cli import contract
 
     data = contract.gather_info()
+    data["crab_line"] = release_line.RELEASE_LINE
 
     def human(d):
-        print(f"CRAB {d['crab_version']}  (contract schema v{d['schema']})")
+        print(f"CRAB {release_line.display_version()}  (contract schema v{d['schema']})")
         print(f"root: {d['crab_root']}")
         print(f"layout: {d['layout']}")
         print(f"overrides: {d['presets_overrides']}")
@@ -521,17 +523,28 @@ def handle_export(args):
 
 
 def cli_router():
-    from crab import __version__
+    from crab.release_line import display_version
 
     parser = argparse.ArgumentParser(prog="crab", description="CRAB Benchmarking Framework")
-    parser.add_argument("--version", action="version", version=f"crab {__version__}")
+    parser.add_argument("--version", action="version", version=f"crab {display_version()}")
     # 'metavar' is used to hide the "worker" entry
     subparsers = parser.add_subparsers(
         title="commands",
         dest="command",
-        metavar="{setup,run,validate,web,export,info,list-benchmarks,nodes,status,history,cancel,logs,parse,wrappers,receipts,presets,update}",
+        metavar="{setup,run,validate,web,export,info,doctor,list-benchmarks,nodes,status,history,cancel,logs,parse,wrappers,receipts,presets,update}",
     )
     subparsers.required = True
+
+    from crab.cli import doctor
+
+    # `crab doctor` runs from here, before the other commands are set up and before the folder
+    # variables are checked: it reports a bad CRAB_* value or a missing package itself, and
+    # either one can stop the imports below.
+    if sys.argv[1:2] == ["doctor"]:
+        doctor.register(subparsers)
+        args = parser.parse_args()
+        args.func(args)
+        return
 
     # 1. Setup Command
     parser_setup = subparsers.add_parser("setup", help="Launch the interactive setup wizard")
@@ -595,6 +608,8 @@ def cli_router():
 
     parser_info = subparsers.add_parser("info", help="Show version, root, and available presets")
     _add_json_flag(parser_info).set_defaults(func=handle_info)
+
+    doctor.register(subparsers)  # for --help and completion; it runs from the branch above
 
     parser_lb = subparsers.add_parser(
         "list-benchmarks", help="List installed benchmarks and discovered wrappers"
