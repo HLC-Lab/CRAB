@@ -3,8 +3,10 @@
 #
 #     . examples/nplb/lab_setup.sh
 #
-# Then `crab run -p nplb_h100_gpu examples/nplb/nplb-3node.json` submits the 3-node test.
-# Running it again only reloads the environment.
+# Then `crab run -p nplb_h100_gpu examples/nplb/final/<state>.json` submits a test.
+# Running it again only reloads the environment. It also looks up the lab's Slurm partition (the last
+# one named h100_4nodes*), exports it as SBATCH_PARTITION, which wins over the preset's, and puts its
+# nodes in NODES.
 
 _lab_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
@@ -30,4 +32,15 @@ fi
 
 . "$_lab_root/.venv/bin/activate"
 cd "$_lab_root" || true
-unset _lab_root
+
+_lab_part=$(sinfo -h -o %R 2>/dev/null | grep '^h100_4nodes' | sort -u | tail -n 1)
+if [ -n "$_lab_part" ]; then
+    export SBATCH_PARTITION="$_lab_part"
+    NODES=$(sinfo -h -N -p "$_lab_part" -o %N | sort -u | paste -sd' ' -)
+    export NODES
+    echo "partition: $SBATCH_PARTITION"
+    echo "nodes: $NODES"
+else
+    echo "warning: no h100_4nodes* partition; pick one from sinfo and export SBATCH_PARTITION=<name>"
+fi
+unset _lab_root _lab_part
