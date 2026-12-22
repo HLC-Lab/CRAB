@@ -15,6 +15,12 @@ its notes live in the tag and the GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- **`crab doctor`** checks an installation (Python, packages, folder variables, wrappers, presets,
+  receipts, Slurm commands, web packages), one `OK`, `WARN` or `FAIL` line each with what to do.
+  It changes nothing, exits 1 when a check fails, and takes `--json`.
+
 ## [1.8.0] - 2026-12-18
 
 ### Read before upgrading
