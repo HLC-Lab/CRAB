@@ -342,6 +342,12 @@ def test_the_cli_fails_on_an_unknown_preset(
 # --------------------------------------------------------------------------- #
 # the committed fixtures
 # --------------------------------------------------------------------------- #
+def under_switch(switch: int, pci: str) -> list[str]:
+    """One PCIe switch holds two GPUs and their NIC, as the probed distance matrix says."""
+    bus = 0x10 + switch * 0x20
+    return [f"pci0000:{bus:02x}", f"0000:{bus + 1:02x}:00.0", pci]
+
+
 def eight_gpu_probe(hostname: str = "node0101") -> dict[str, Any]:
     """A `crab probe --json` answer for an 8-GPU NVSwitch node with 4 NICs (hand-built sysfs data).
 
@@ -355,7 +361,7 @@ def eight_gpu_probe(hostname: str = "node0101") -> dict[str, Any]:
                 "pci": pci,
                 "vendor": "nvidia",
                 "numa": index // 4,
-                "pci_path": [f"pci0000:{0x10 + (index // 2) * 0x10:02x}", pci],
+                "pci_path": under_switch(index // 2, pci),
             }
         )
         info.append(
@@ -371,7 +377,7 @@ def eight_gpu_probe(hostname: str = "node0101") -> dict[str, Any]:
                 "link_layer": "InfiniBand",
                 "pci": pci,
                 "numa": index // 2,
-                "pci_path": [f"pci0000:{0x10 + index * 0x20:02x}", pci],
+                "pci_path": under_switch(index, pci),
             }
         )
     node: dict[str, Any] = {
