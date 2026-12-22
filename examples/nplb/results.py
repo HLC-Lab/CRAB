@@ -69,6 +69,8 @@ def problems(log: str) -> list[str]:
             text = re.sub(r"\s*│\s*", " ", text).strip()
             if text not in found:
                 found.append(text)
+        elif found and line.startswith("  - ") and line.strip() not in found:
+            found.insert(0, line.strip())  # why the node check refused: before the list of tests
     return found
 
 

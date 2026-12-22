@@ -192,3 +192,17 @@ def test_results_do_not_trust_the_finished_line_when_an_app_failed(tmp_path: Pat
     assert "  e02 App 0  FAILED  exit=1" in done.stdout
     assert "no data" in done.stdout
     assert (done.stdout.splitlines()[-1], done.returncode) == ("VERDICT: FAIL", 1)
+
+
+def test_results_say_why_the_node_check_refused_a_test(tmp_path: Path) -> None:
+    log = (
+        "[10:00:00] ERROR CRAB  Experiment e01 failed: node check failed before the first run: x\n"
+        "  - n2: mlx5_0 is not on this node\n"
+        "[10:00:01] ERROR CRAB  Experiment e02 failed: node check failed before the first run: x\n"
+        "  - n2: mlx5_0 is not on this node\n"
+    )
+    done = results(make_run(tmp_path / "run", log))
+    lines = done.stdout.splitlines()
+    at = next(i for i, line in enumerate(lines) if "error lines" in line)
+    assert lines[at + 1] == "  - n2: mlx5_0 is not on this node"
+    assert done.stdout.count("n2: mlx5_0") == 1
