@@ -120,7 +120,10 @@ test("opening a node docks its panel and zooms to its tile; Esc brings the camer
   await expect(dock).toBeVisible();
   await expect(dock.getByRole("heading", { level: 2 })).toBeVisible();
   await expect(stage).toHaveAttribute("data-level", "E");
-  expect(Number(await stage.getAttribute("data-tile-width"))).toBeGreaterThan(300);
+  // The level turns to E while the camera is still on its way: wait for it to arrive.
+  await expect
+    .poll(async () => Number(await stage.getAttribute("data-tile-width")))
+    .toBeGreaterThan(300);
   await page.keyboard.press("Escape");
   await expect(dock).toHaveCount(0);
   await expect(page).not.toHaveURL(/node=/);
