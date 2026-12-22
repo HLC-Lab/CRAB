@@ -45,6 +45,40 @@ jobs:
           git clone --depth 1 --branch "$ref" "$url" wrappers
       - run: make verify
 
+  build-e2e:
+    name: Frontend build and e2e (the rest of make verify-full)
+    # 24.04 for its Open MPI, like the mpi job below.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/crab/webui/package-lock.json
+      - name: Install Python package with all extras
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -e ".[web,dev]"
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: src/crab/webui
+      - name: Install Open MPI (one e2e test submits a local job, which starts through mpirun)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openmpi-bin
+          mpirun --version
+      - name: Install the browser the e2e tests drive
+        run: npx playwright install --with-deps chromium
+        working-directory: src/crab/webui
+      - name: The committed static bundle and API types match their sources
+        run: make _verify_build
+      - name: Browser tests
+        run: make _verify_e2e
+
   mpi:
     name: Real MPI launches (Open MPI, MPICH)
     # Not ubuntu-latest: ubuntu-26.04's Open MPI 5.0.10 package cannot print --version (missing help file), so the tests skip.
