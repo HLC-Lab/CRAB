@@ -5,11 +5,10 @@
 // bitset. A drop-in for `FabricMap.vue`: same props, same emits, same exposed methods. The canvas
 // shows the picture; the group list beside it is the keyboard and screen reader twin.
 //
-// All behaviour lives in `SceneController` (lib/fabricSceneController.ts), all drawing in
-// `drawScene` (lib/fabricSceneRender.ts), and the gesture bitmap in lib/fabricSceneCache.ts; this
-// component wires DOM events to the first and the canvas to the other two. Jobs, traffic and the
-// forecast are not drawn here yet (plan 162 step Q6): the page keeps the old map for those modes,
-// and the props that carry them are accepted and ignored.
+// All behaviour lives in `SceneController` (lib/fabricSceneController.ts) and the picture in
+// `GlPainter` (lib/gl/painter.ts): a WebGL2 canvas under the input canvas, which stays the only
+// input and accessibility surface and otherwise holds the drag box. Without WebGL2, `Fallback2d`
+// draws the picture on the input canvas with the Canvas 2D renderer.
 import { countOf } from "@/lib/plural";
 import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import FabricHoverCard from "@/components/fabric/FabricHoverCard.vue";
@@ -30,30 +29,21 @@ import type { HoverTarget } from "@/lib/fabricMapHit";
 import type { ZoomBox } from "@/lib/fabricNodeZoom";
 import { networkTag, rateText } from "@/lib/fabricPhysical";
 import { hardwareTitle } from "@/lib/fabricSceneGroups";
-import {
-  BROWSER_TIMERS,
-  FrameScheduler,
-  bitmapPlacement,
-  covers,
-  overscanView,
-} from "@/lib/fabricSceneCache";
+import { BROWSER_TIMERS, FrameScheduler } from "@/lib/fabricSceneCache";
 import { describeSceneTarget } from "@/lib/fabricSceneCard";
 import { SceneController, type SelectionChange } from "@/lib/fabricSceneController";
-import { focusOfSelection, focusOfTarget, type SceneLit } from "@/lib/fabricSceneFocus";
-import { sameSceneTarget, type SceneTarget } from "@/lib/fabricSceneHit";
-import { drawTop } from "@/lib/fabricSceneLabels";
+import { focusOfSelection, litOfTarget, type SceneLit } from "@/lib/fabricSceneFocus";
+import { sameSceneTarget, targetKey, type SceneTarget } from "@/lib/fabricSceneHit";
 import { interiorCard, interiorHit } from "@/lib/fabricSceneNode";
 import { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
 import { buildSceneTraffic, sceneNodeMask, type SceneTraffic } from "@/lib/fabricSceneOverlays";
-import {
-  drawHighlight,
-  drawScene,
-  type SceneDrawInput,
-  type DrawStats,
-} from "@/lib/fabricSceneRender";
+import type { SceneDrawInput } from "@/lib/fabricSceneRender";
 import { buildSceneBundle, sceneZoomPath, type SceneBundle } from "@/lib/fabricSceneUse";
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
-import type { View } from "@/lib/fabricMapView";
+import { levelOf } from "@/lib/fabricSceneLod";
+import { Fallback2d } from "@/lib/gl/fallback2d";
+import { InputQueue } from "@/lib/gl/inputQueue";
+import { GlPainter } from "@/lib/gl/painter";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { NodeSelection } from "@/lib/selection";
 import type { TrafficSource } from "@/lib/trafficMeasured";
@@ -96,6 +86,7 @@ const emit = defineEmits<{
 
 const root = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
+const glCanvas = ref<HTMLCanvasElement | null>(null);
 const hoverTarget = shallowRef<SceneTarget | null>(null);
 const hoverPart = shallowRef<{ node: number; id: string } | null>(null);
 const pointer = ref({ x: 0, y: 0 });
@@ -179,36 +170,51 @@ const switchLine = computed(() => {
 
 let controller: SceneController | null = null;
 let interiors: NodeInteriors | null = null;
-let baseCanvas: HTMLCanvasElement | null = null;
 let colors: FabColors = DEFAULT_COLORS;
+let accent = DEFAULT_COLORS.select;
 let colorsStale = true;
 let dpr = 1;
 let width = 0;
 let height = 0;
+/** The stage's place on the page, read on resize and scroll only. */
+let origin = { x: 0, y: 0 };
 let frameId = 0;
-let bitmap: HTMLCanvasElement | null = null;
-/** The last bitmap canvas, kept so a gesture reuses its pixel buffer instead of allocating a new one. */
-let spare: HTMLCanvasElement | null = null;
-function dropBitmap(): void {
-  if (bitmap !== null) spare = bitmap;
-  bitmap = null;
-}
-let bitmapView: View = { x: 0, y: 0, k: 1 };
+let painter: GlPainter | null = null;
+/** False while the WebGL context is lost or missing: the input canvas is drawn in 2D. */
+let useGl = false;
+let lostTimer: ReturnType<typeof setTimeout> | undefined;
+/** Whether the input canvas holds something (a drag box) that the next frame has to clear. */
+let overlayDrawn = false;
 const scheduler = new FrameScheduler(() => request(), BROWSER_TIMERS);
+const fallback = new Fallback2d(scheduler);
+const queue = new InputQueue();
 let resizeObserver: ResizeObserver | null = null;
 let themeObserver: MutationObserver | null = null;
-const stats: DrawStats = { level: "A", tileWidth: 0, tiles: 0, cables: 0, switches: 0 };
 
 function request(): void {
   if (frameId !== 0 || typeof requestAnimationFrame !== "function") return;
   frameId = requestAnimationFrame((now) => frame(now));
 }
 
+/** Apply the pointer and wheel events that arrived since the last frame: one hit test per frame. */
+function flushInput(): void {
+  const ctl = controller;
+  if (ctl === null || queue.empty) return;
+  const { move, wheel } = queue.take();
+  // A wheel picks at its own point, so a hover move before it would be a second hit test.
+  if (move !== null && (wheel === null || move.button === 0)) ctl.pointerMove(move);
+  if (wheel !== null) ctl.wheel(wheel.p, wheel.pixels, 0);
+  const last = wheel?.p ?? move!;
+  pointer.value = { x: last.x, y: last.y };
+  refreshHoverPart();
+}
+
 function frame(now: number): void {
   frameId = 0;
+  flushInput();
   const more = controller !== null && controller.step(now);
-  paint();
-  if (more) request();
+  const fading = paint(now);
+  if (more || fading) request();
 }
 
 /** A hover previews a path unless it is on what is pinned already: that stays in the pin colour. */
@@ -216,26 +222,33 @@ function previewing(ctl: SceneController): boolean {
   return ctl.hover !== null && !(ctl.pinned !== null && sameSceneTarget(ctl.hover, ctl.pinned));
 }
 
-/** The lit path to draw and the colour to draw it in: hover previews, a pin or the selection holds. */
-function focusNow(ctl: SceneController): { lit: SceneLit | null; color: string } {
-  // Traffic load is the loudest colour on the map: a hover or selection lights no path there.
-  if (traffic.value !== null) return { lit: null, color: colors.select };
+/** The last lit path per role, so a frame that changes nothing keeps the same object. */
+const litMemo = new Map<string, { key: string; lit: SceneLit }>();
+function litFor(role: string, target: SceneTarget): SceneLit {
   const b = bundle.value as SceneBundle;
-  const index = props.input.index;
-  const hover = ctl.hover;
-  if (hover !== null && previewing(ctl)) {
-    return { lit: focusOfTarget(b.scene, b.geo, index, hover), color: colors.hover };
-  }
-  const pinned = ctl.pinned;
-  if (pinned !== null) {
-    return { lit: focusOfTarget(b.scene, b.geo, index, pinned), color: colors.select };
-  }
-  return { lit: focusOfSelection(b.scene, b.geo, props.selection), color: colors.select };
+  const key = targetKey(target);
+  const memo = litMemo.get(role);
+  if (memo !== undefined && memo.key === key) return memo.lit;
+  const lit = litOfTarget(b.scene, b.geo, props.input.index, target);
+  litMemo.set(role, { key, lit });
+  return lit;
 }
 
-function drawInput(ctl: SceneController, withLit = true): SceneDrawInput {
+/** What is lit: the hover's preview, and what a pin or the selection holds. */
+function litNow(ctl: SceneController): { hover: SceneLit | null; pin: SceneLit | null } {
+  // Traffic load is the loudest colour on the map: a hover or selection lights no path there.
+  if (traffic.value !== null) return { hover: null, pin: null };
   const b = bundle.value as SceneBundle;
-  const focus = withLit ? focusNow(ctl) : { lit: null, color: colors.select };
+  const hover = ctl.hover !== null && previewing(ctl) ? litFor("hover", ctl.hover) : null;
+  const pin =
+    ctl.pinned !== null
+      ? litFor("pin", ctl.pinned)
+      : focusOfSelection(b.scene, b.geo, props.selection);
+  return { hover, pin };
+}
+
+function drawInput(lit: SceneLit | null, color: string, withJobs: boolean): SceneDrawInput {
+  const b = bundle.value as SceneBundle;
   return {
     scene: b.scene,
     layout: b.layout,
@@ -243,182 +256,134 @@ function drawInput(ctl: SceneController, withLit = true): SceneDrawInput {
     colors,
     states: drawn.value,
     selection: props.selection,
-    lit: focus.lit,
-    litColor: focus.color,
+    lit,
+    litColor: color,
     interiors,
     hoverPart: hoverPart.value,
     overlay: props.overlay ?? null,
-    jobLit: withLit ? jobLit.value : null,
+    jobLit: withJobs ? jobLit.value : null,
     traffic: traffic.value,
     overlays: [],
   };
 }
 
-/** Draw the crisp picture for the current view: the base into its cache, then the stage over it. */
-function renderCrisp(ctx: CanvasRenderingContext2D, ctl: SceneController, view: View): void {
-  const bw = Math.max(1, Math.round(width * dpr));
-  const bh = Math.max(1, Math.round(height * dpr));
-  if (baseCanvas === null) baseCanvas = document.createElement("canvas");
-  if (baseCanvas.width !== bw) baseCanvas.width = bw;
-  if (baseCanvas.height !== bh) baseCanvas.height = bh;
-  const bctx = baseCanvas.getContext("2d");
-  if (bctx === null) return;
-  const baseIn = drawInput(ctl, false);
-  drawScene(bctx, baseIn, view, width, height, dpr, stats);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = colors.bg;
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(baseCanvas, 0, 0, baseCanvas.width, baseCanvas.height, 0, 0, width, height);
-  const fullIn = drawInput(ctl, true);
-  if (fullIn.lit !== null || fullIn.jobLit !== null)
-    drawHighlight(ctx, fullIn, view, width, height, dpr);
-  drawTop(ctx, {
-    input: baseIn,
-    view,
-    width,
-    height,
-    dpr,
-    hover: hoverPart.value ? null : ctl.hover,
-    pinned: ctl.pinned,
-    box: ctl.box,
-  });
-  wantVisibleInteriors(ctl);
-  report(ctl, fullIn.lit);
+function readTheme(): void {
+  if (!colorsStale || root.value === null) return;
+  const style = getComputedStyle(root.value);
+  colors = readColors((name) => style.getPropertyValue(name));
+  accent = style.getPropertyValue("--accent").trim() || colors.select;
+  colorsStale = false;
 }
 
-/** Draw only the kept crisp picture and the highlight over it (a hover). */
-function renderHighlight(ctx: CanvasRenderingContext2D, ctl: SceneController, view: View): boolean {
-  if (baseCanvas === null) return false;
-  const baseIn = drawInput(ctl, false);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = colors.bg;
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(baseCanvas, 0, 0, baseCanvas.width, baseCanvas.height, 0, 0, width, height);
-  const fullIn = drawInput(ctl, true);
-  if (fullIn.lit !== null || fullIn.jobLit !== null)
-    drawHighlight(ctx, fullIn, view, width, height, dpr);
-  drawTop(ctx, {
-    input: baseIn,
-    view,
-    width,
-    height,
-    dpr,
-    hover: hoverPart.value ? null : ctl.hover,
-    pinned: ctl.pinned,
-    box: ctl.box,
-  });
-  report(ctl, fullIn.lit);
-  return true;
-}
-
-/** Ask once per kind for the node details of the tiles in view as their tiles come near 30 px. */
-function wantVisibleInteriors(ctl: SceneController): void {
-  const b = bundle.value;
-  if (b === null || interiors === null) return;
-  if (TILE_W * ctl.view.k < 28) return;
-  const k = ctl.view.k;
-  const pad = 8 / k;
-  const ids: number[] = [];
-  b.geo.grids.tiles.query(
-    -ctl.view.x / k - pad,
-    -ctl.view.y / k - pad,
-    (ctl.width - ctl.view.x) / k + pad,
-    (ctl.height - ctl.view.y) / k + pad,
-    ids,
-  );
-  for (const n of ids) interiors.want(n);
-}
-
-/** At load, ask for the kinds whose leaves are already in view (still never more than once per kind). */
-function wantKindsInView(ctl: SceneController): void {
-  const b = bundle.value;
-  if (b === null || interiors === null || ctl.width <= 0) return;
-  const k = ctl.view.k;
-  const pad = 8 / k;
-  const x0 = -ctl.view.x / k - pad;
-  const y0 = -ctl.view.y / k - pad;
-  const x1 = (ctl.width - ctl.view.x) / k + pad;
-  const y1 = (ctl.height - ctl.view.y) / k + pad;
-  for (const leaf of b.scene.leaves) {
-    const r = b.geo.leafBlock[leaf.index];
-    if (r.x1 < x0 || r.x0 > x1 || r.y1 < y0 || r.y0 > y1) continue;
-    if (leaf.nodeStart < leaf.nodeEnd) interiors.want(leaf.nodeStart);
-  }
-}
-
-function paint(): void {
-  const el = canvas.value;
-  const ctl = controller;
-  if (el === null || ctl === null || width === 0 || bundle.value === null) return;
+/** Draw the drag box, the only thing on the input canvas while WebGL draws the map. */
+function paintOverlay(el: HTMLCanvasElement, box: SceneController["box"]): void {
+  if (box === null && !overlayDrawn) return;
   const ctx = el.getContext("2d");
   if (ctx === null) return;
-  if (colorsStale && root.value !== null) {
-    const style = getComputedStyle(root.value);
-    colors = readColors((name) => style.getPropertyValue(name));
-    colorsStale = false;
-  }
-  const view = ctl.view;
-  const place =
-    bitmap !== null
-      ? bitmapPlacement(bitmapView, bitmap.width / dpr, bitmap.height / dpr, view)
-      : null;
-  const action = scheduler.next(bitmap !== null, place !== null && covers(place, width, height));
-  if (action === "idle") return;
-  if (action === "crisp" || (action === "highlight" && baseCanvas === null)) {
-    dropBitmap();
-    renderCrisp(ctx, ctl, view);
-    return;
-  }
-  if (action === "highlight") {
-    if (!renderHighlight(ctx, ctl, view)) renderCrisp(ctx, ctl, view);
-    return;
-  }
-  if (action === "rebuild") {
-    const ov = overscanView(view, width, height);
-    if (bitmap === null) bitmap = spare ?? document.createElement("canvas");
-    // Setting a canvas size reallocates its pixels, which a software raster pays for: only on a change.
-    const bw = Math.max(1, Math.round(ov.w * dpr));
-    const bh = Math.max(1, Math.round(ov.h * dpr));
-    if (bitmap.width !== bw) bitmap.width = bw;
-    if (bitmap.height !== bh) bitmap.height = bh;
-    const bctx = bitmap.getContext("2d");
-    if (bctx === null) return;
-    drawScene(bctx, drawInput(ctl, false), ov.view, ov.w, ov.h, dpr, stats);
-    bitmapView = ov.view;
-    scheduler.bitmapDrawn();
-  }
-  if (bitmap === null) return;
-  // The bitmap, moved and stretched to the view: all the work a frame of a gesture does.
-  const p = bitmapPlacement(bitmapView, bitmap.width / dpr, bitmap.height / dpr, view);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, el.width, el.height);
+  overlayDrawn = box !== null;
+  if (box === null) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const x = Math.min(box.x0, box.x1);
+  const y = Math.min(box.y0, box.y1);
+  const w = Math.abs(box.x1 - box.x0);
+  const h = Math.abs(box.y1 - box.y0);
+  ctx.globalAlpha = 0.18;
+  ctx.fillStyle = colors.select;
+  ctx.fillRect(x, y, w, h);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = colors.bg;
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height, p.dx, p.dy, p.dw, p.dh);
-  const fullIn = drawInput(ctl, true);
-  if (fullIn.lit !== null || fullIn.jobLit !== null)
-    drawHighlight(ctx, fullIn, view, width, height, dpr);
-  report(ctl, fullIn.lit);
+  ctx.strokeStyle = colors.select;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
 }
 
-function report(ctl: SceneController, lit: SceneLit | null): void {
-  if (level.value !== stats.level) level.value = stats.level;
-  const w = Math.round(stats.tileWidth);
+/** Draw the current state. True while a fade goes on. */
+function paint(now = performance.now()): boolean {
+  const el = canvas.value;
+  const ctl = controller;
+  const b = bundle.value;
+  if (el === null || ctl === null || width === 0 || b === null) return false;
+  readTheme();
+  const lit = litNow(ctl);
+  const hover = hoverPart.value ? null : ctl.hover;
+  let fading = false;
+  if (useGl && painter !== null) {
+    if (!scheduler.inGesture) wantVisibleInteriors(ctl);
+    fading = painter.draw({
+      view: ctl.view,
+      width,
+      height,
+      dpr,
+      now,
+      gesturing: scheduler.inGesture,
+      still: prefersReducedMotion(),
+      colors,
+      accent,
+      states: drawn.value,
+      stamp: stamp.value,
+      overlay: props.overlay ?? null,
+      jobLit: jobLit.value,
+      traffic: traffic.value,
+      selection: props.selection,
+      hover,
+      pinned: ctl.pinned,
+      hoverLit: lit.hover,
+      pinLit: lit.pin,
+      hoverPart: hoverPart.value,
+      interiors,
+    });
+    paintOverlay(el, ctl.box);
+  } else {
+    const ctx = el.getContext("2d");
+    if (ctx === null) return false;
+    const color = lit.hover !== null ? colors.hover : colors.select;
+    const crisp = fallback.paint(ctx, {
+      view: ctl.view,
+      width,
+      height,
+      dpr,
+      base: drawInput(null, colors.select, false),
+      full: drawInput(lit.hover ?? lit.pin, color, true),
+      hover,
+      pinned: ctl.pinned,
+      box: ctl.box,
+    });
+    if (crisp) wantVisibleInteriors(ctl);
+  }
+  report(ctl, lit);
+  return fading;
+}
+
+function report(ctl: SceneController, lit: { hover: SceneLit | null; pin: SceneLit | null }): void {
+  const tw = TILE_W * ctl.view.k;
+  const at = levelOf(tw);
+  if (level.value !== at) level.value = at;
+  const w = Math.round(tw);
   if (tileWidth.value !== w) tileWidth.value = w;
-  const n = lit?.switches ?? 0;
+  const n = (lit.hover ?? lit.pin)?.switches ?? 0;
   if (litSwitches.value !== n) litSwitches.value = n;
   const kind =
-    lit === null ? "" : previewing(ctl) ? "hover" : ctl.pinned !== null ? "pinned" : "selection";
+    lit.hover !== null
+      ? "hover"
+      : lit.pin === null
+        ? ""
+        : ctl.pinned !== null
+          ? "pinned"
+          : "selection";
   if (litKind.value !== kind) litKind.value = kind;
   reportPath(ctl);
 }
 
 let pathKey = "";
+let pathView = "";
 function reportPath(ctl: SceneController): void {
   const b = bundle.value;
   if (b === null) return;
+  const { x, y, k } = ctl.view;
+  const seen = `${x},${y},${k},${ctl.width},${ctl.height}`;
+  if (seen === pathView) return;
+  pathView = seen;
   const path = sceneZoomPath(props.input.index, b, ctl.view, ctl.width, ctl.height);
   const key = path.map((c) => c.group).join(",");
   if (key === pathKey) return;
@@ -428,6 +393,7 @@ function reportPath(ctl: SceneController): void {
 
 function build(): void {
   pathKey = "";
+  pathView = "";
   emit("zoom-path", []);
   const b = bundle.value;
   if (b === null) return;
@@ -440,7 +406,8 @@ function build(): void {
     },
     onChange: () => {
       if (controller === null) return;
-      dropBitmap();
+      painter?.forgetSketches();
+      fallback.drop();
       scheduler.invalidate();
       request();
     },
@@ -480,13 +447,20 @@ function build(): void {
   );
   hoverTarget.value = null;
   hoverPart.value = null;
-  dropBitmap();
-  baseCanvas = null;
+  litMemo.clear();
+  queue.take();
+  painter?.setBundle(b);
+  fallback.reset();
   if (width > 0) controller.setSize(width, height);
   if (controller.width > 0) wantKindsInView(controller);
   scheduler.invalidate();
   paint();
   request();
+}
+
+function locate(): void {
+  const rect = canvas.value?.getBoundingClientRect();
+  origin = { x: rect?.left ?? 0, y: rect?.top ?? 0 };
 }
 
 function measure(): void {
@@ -497,12 +471,83 @@ function measure(): void {
   height = el.clientHeight;
   el.width = Math.max(1, Math.round(width * dpr));
   el.height = Math.max(1, Math.round(height * dpr));
+  overlayDrawn = false;
+  locate();
   size.value = { w: width, h: height };
-  dropBitmap();
+  painter?.resize(width, height, dpr);
+  fallback.drop();
   controller?.setSize(width, height);
   scheduler.invalidate();
   paint();
   request();
+}
+
+/** The WebGL painter, when the browser has WebGL2; a lost context falls back to 2D after a wait. */
+function startGl(): void {
+  const el = glCanvas.value;
+  if (el === null) return;
+  try {
+    painter = new GlPainter(el);
+    useGl = true;
+  } catch {
+    painter = null;
+    useGl = false;
+  }
+}
+
+function onContextLost(event: Event): void {
+  // Asking to get it back; until then (or for good, after a moment) the map is drawn in 2D.
+  event.preventDefault();
+  lostTimer = setTimeout(() => {
+    useGl = false;
+    fallback.reset();
+    scheduler.invalidate();
+    request();
+  }, 1500);
+}
+
+function onContextRestored(): void {
+  clearTimeout(lostTimer);
+  painter?.restore();
+  useGl = painter !== null;
+  overlayDrawn = true;
+  scheduler.invalidate();
+  request();
+}
+
+/** Ask once per kind for the node details of the tiles in view as their tiles come near 30 px. */
+function wantVisibleInteriors(ctl: SceneController): void {
+  const b = bundle.value;
+  if (b === null || interiors === null) return;
+  if (TILE_W * ctl.view.k < 28) return;
+  const k = ctl.view.k;
+  const pad = 8 / k;
+  const ids: number[] = [];
+  b.geo.grids.tiles.query(
+    -ctl.view.x / k - pad,
+    -ctl.view.y / k - pad,
+    (ctl.width - ctl.view.x) / k + pad,
+    (ctl.height - ctl.view.y) / k + pad,
+    ids,
+  );
+  for (const n of ids) interiors.want(n);
+}
+
+/** At load, ask for the kinds whose leaves are already in view (still never more than once per kind). */
+function wantKindsInView(ctl: SceneController): void {
+  const b = bundle.value;
+  if (b === null || interiors === null || ctl.width <= 0) return;
+  const k = ctl.view.k;
+  const pad = 8 / k;
+  const x0 = -ctl.view.x / k - pad;
+  const y0 = -ctl.view.y / k - pad;
+  const x1 = (ctl.width - ctl.view.x) / k + pad;
+  const y1 = (ctl.height - ctl.view.y) / k + pad;
+  for (const leaf of b.scene.leaves) {
+    const r = b.geo.leafBlock[leaf.index];
+    if (r.x1 < x0 || r.x0 > x1 || r.y1 < y0 || r.y0 > y1) continue;
+    if (leaf.nodeStart < leaf.nodeEnd) interiors.want(leaf.nodeStart);
+  }
 }
 
 /** The part of the hovered node's interior under the pointer, or null. */
@@ -539,10 +584,9 @@ function refreshHoverPart(): void {
 }
 
 function pointerOf(event: PointerEvent | MouseEvent) {
-  const rect = canvas.value?.getBoundingClientRect();
   return {
-    x: event.clientX - (rect?.left ?? 0),
-    y: event.clientY - (rect?.top ?? 0),
+    x: event.clientX - origin.x,
+    y: event.clientY - origin.y,
     id: "pointerId" in event ? event.pointerId : 1,
     button: event.button,
     shift: event.shiftKey,
@@ -552,30 +596,32 @@ function pointerOf(event: PointerEvent | MouseEvent) {
 }
 
 function onPointerDown(event: PointerEvent) {
+  flushInput();
   canvas.value?.focus({ preventScroll: true });
   canvas.value?.setPointerCapture?.(event.pointerId);
   controller?.pointerDown(pointerOf(event));
 }
 function onPointerMove(event: PointerEvent) {
   const p = pointerOf(event);
-  pointer.value = { x: p.x, y: p.y };
-  controller?.pointerMove(p);
-  refreshHoverPart();
+  // A move carries no button of its own: 0 says a drag is on, so it is applied beside a wheel.
+  queue.pointerMove({ ...p, button: event.buttons === 0 ? -1 : 0 });
+  request();
 }
 function onPointerUp(event: PointerEvent) {
+  flushInput();
   controller?.pointerUp(pointerOf(event));
 }
 function onPointerCancel(event: PointerEvent) {
+  flushInput();
   controller?.pointerCancel(pointerOf(event));
 }
 function onWheel(event: WheelEvent) {
   event.preventDefault();
-  const p = pointerOf(event);
-  pointer.value = { x: p.x, y: p.y };
-  controller?.wheel(p, event.deltaY, event.deltaMode);
-  refreshHoverPart();
+  queue.wheel(pointerOf(event), event.deltaY, event.deltaMode);
+  request();
 }
 function onLeave() {
+  flushInput();
   controller?.pointerLeave();
   if (hoverPart.value !== null) {
     hoverPart.value = null;
@@ -584,6 +630,7 @@ function onLeave() {
   }
 }
 function onDoubleClick(event: MouseEvent) {
+  flushInput();
   controller?.doubleClick(pointerOf(event));
 }
 function zoomBy(factor: number) {
@@ -601,6 +648,7 @@ function zoomToGroup(group: number) {
   controller?.zoomToGroup(group);
 }
 function onKeyDown(event: KeyboardEvent) {
+  flushInput();
   const used = controller?.key({
     key: event.key,
     ctrl: event.ctrlKey || event.metaKey,
@@ -666,8 +714,12 @@ const keyKinds = computed(() => {
 const tag = computed(() => networkTag(props.input.index));
 
 onMounted(() => {
+  startGl();
+  glCanvas.value?.addEventListener("webglcontextlost", onContextLost);
+  glCanvas.value?.addEventListener("webglcontextrestored", onContextRestored);
   build();
   measure();
+  window.addEventListener("scroll", locate, { capture: true, passive: true });
   if (typeof ResizeObserver !== "undefined" && root.value !== null) {
     resizeObserver = new ResizeObserver(() => measure());
     resizeObserver.observe(root.value);
@@ -675,7 +727,7 @@ onMounted(() => {
   if (typeof MutationObserver !== "undefined") {
     themeObserver = new MutationObserver(() => {
       colorsStale = true;
-      dropBitmap();
+      fallback.drop();
       scheduler.invalidate();
       request();
     });
@@ -690,8 +742,14 @@ onBeforeUnmount(() => {
   if (frameId !== 0 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameId);
   frameId = 0;
   scheduler.stop();
+  clearTimeout(lostTimer);
+  window.removeEventListener("scroll", locate, { capture: true });
+  glCanvas.value?.removeEventListener("webglcontextlost", onContextLost);
+  glCanvas.value?.removeEventListener("webglcontextrestored", onContextRestored);
   resizeObserver?.disconnect();
   themeObserver?.disconnect();
+  painter?.destroy();
+  painter = null;
   controller = null;
 });
 
@@ -709,7 +767,7 @@ watch(
 watch(
   () => [props.states, props.version, props.match, tick.value],
   () => {
-    dropBitmap();
+    fallback.drop();
     scheduler.invalidate();
     request();
   },
@@ -717,7 +775,7 @@ watch(
 watch(
   () => [props.overlay, props.cableLoad, props.layout, props.mode],
   () => {
-    dropBitmap();
+    fallback.drop();
     scheduler.invalidate();
     request();
   },
@@ -793,6 +851,7 @@ defineExpose({
       :data-lit="litSwitches"
       :data-lit-kind="litKind"
     >
+      <canvas ref="glCanvas" class="fm-gl" aria-hidden="true"></canvas>
       <canvas
         ref="canvas"
         class="fm-canvas"
@@ -856,12 +915,18 @@ defineExpose({
   flex: 1 1 0;
   min-height: 0;
 }
+.fm-gl,
 .fm-canvas {
   position: absolute;
   inset: 0;
   display: block;
   width: 100%;
   height: 100%;
+}
+.fm-gl {
+  pointer-events: none;
+}
+.fm-canvas {
   cursor: grab;
   touch-action: none;
 }
