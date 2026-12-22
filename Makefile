@@ -1,5 +1,5 @@
 .PHONY: install setup clean venv core _install_core _wrappers _check_python \
-        verify verify-full fmt _verify_py _verify_fe _static_sync
+        verify verify-full fmt _verify_py _verify_fe _verify_build _verify_e2e _static_sync
 
 .DEFAULT_GOAL := install
 
@@ -33,19 +33,24 @@ _verify_fe:
 	cd $(WEBUI) && npm run --silent type-check
 	cd $(WEBUI) && npx vitest run --silent
 
-verify-full: verify
+# CI runs the two halves below in a job of their own, next to the one that runs `make verify`.
+verify-full: verify _verify_build _verify_e2e
+	@echo "[verify-full] all green"
+
+_verify_build:
 	cd $(WEBUI) && npm run --silent build
 	$(MAKE) _static_sync
 	cd $(WEBUI) && npm run --silent gen:api
 	@git diff --quiet -- $(WEBUI)/src/api/generated.ts || \
 	(echo "[!] src/api/generated.ts is stale against the backend's OpenAPI schema."; \
 	 echo "    Commit the regenerated file (npm run gen:api) with the backend change."; exit 1)
+
+_verify_e2e:
 	@if [ -f $(WEBUI)/playwright.config.ts ]; then \
 	    cd $(WEBUI) && npx playwright test; \
 	else \
 	    echo "[verify-full] playwright not set up yet, skipping e2e"; \
 	fi
-	@echo "[verify-full] all green"
 
 # The built SPA in src/crab/web/static is committed and shipped in the wheel;
 # it must always match the frontend source (see ADR-004).
