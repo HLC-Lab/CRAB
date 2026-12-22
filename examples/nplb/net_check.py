@@ -133,10 +133,10 @@ def reason(code: int, text: str) -> str:
     return f"{end}: {(telling or lines or ['no output'])[0]}"
 
 
-def remote(host: str, script: str) -> str:
+def remote(host: str, script: str, seconds: float = 40) -> str:
     ssh = os.environ.get("SSH", "ssh").split()
     argv = [*ssh, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "bash -s"]
-    return call(argv, 40, {}, script)[1]
+    return call(argv, seconds, {}, script)[1]
 
 
 def counters(hosts: list[str]) -> dict[str, Counter[str]]:
