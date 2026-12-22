@@ -215,10 +215,9 @@ export function drawLabels(
     const x = Math.max(3, sx);
     const room = layout.metrics.titleRoom * k;
     const bottom = sy + fr.h * k;
-    // Zoomed past the frame's foot, the title stays in view inside it.
-    const top = Math.min(bottom, height - Math.min(room, 32) - 4);
-    if (top < 0) continue;
-    islandTitle(ctx, input, fr.island, x, top, room, Math.min(sx + fw, width) - x + 6);
+    // Zoomed past the frame's foot the title is out of view: pinned inside, it covers nodes and the key.
+    if (bottom < 0 || bottom > height) continue;
+    islandTitle(ctx, input, fr.island, x, bottom, room, Math.min(sx + fw, width) - x + 6);
   }
   ctx.textBaseline = "middle";
 

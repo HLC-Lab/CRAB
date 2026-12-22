@@ -179,6 +179,14 @@ const sceneBundle = computed(() => {
 });
 const sceneMap = computed(() => useSceneMap(sceneBundle.value, mode.value));
 const dockedNode = computed(() => nodeHost.value !== null && sceneMap.value);
+// A link to a node opens the map at it: there is no overview to fly from.
+watch(sceneMapRef, (scene) => {
+  if (!scene || nodeHost.value === null || !input.value) return;
+  const at = input.value.index.hosts.indexOf(nodeHost.value);
+  // Two frames on: the map has its size, with the panel beside it.
+  if (at >= 0 && typeof requestAnimationFrame === "function")
+    requestAnimationFrame(() => requestAnimationFrame(() => scene.flyToNode(at, false)));
+});
 
 function groupToggle(group: number) {
   if (sceneMap.value) sceneMapRef.value?.toggleGroup(group);

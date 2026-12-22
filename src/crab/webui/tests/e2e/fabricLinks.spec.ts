@@ -84,26 +84,26 @@ async function openANode(page: Page): Promise<void> {
   throw new Error("no node opened");
 }
 
-test("the key names the link to each core group", async ({ page }) => {
+test("the key names the links to the core", async ({ page }) => {
   await open(page);
   await expect(page.getByTestId("network-tag")).toBeVisible();
-  await expect(key(page)).toContainText("link to each core group");
+  await expect(key(page)).toContainText("core link");
 });
 
 test("a selected island lights its links up to the core, and Esc puts them out", async ({
   page,
 }) => {
   await open(page);
-  await expect(key(page)).not.toContainText("lit: the selection up to the core");
+  await expect(key(page)).not.toContainText("selected path");
   const row = page
     .getByRole("tree", { name: "Groups" })
     .getByRole("treeitem", { name: /^GPU island 4 / });
   await row.focus();
   await page.keyboard.press("Space");
-  await expect(key(page)).toContainText("lit: the selection up to the core");
+  await expect(key(page)).toContainText("selected path");
   await page.locator("canvas.fm-canvas").focus();
   await page.keyboard.press("Escape");
-  await expect(key(page)).not.toContainText("lit: the selection up to the core");
+  await expect(key(page)).not.toContainText("selected path");
 });
 
 test("opening a node docks its panel and zooms to its tile; Esc brings the camera back", async ({

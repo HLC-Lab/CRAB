@@ -177,7 +177,9 @@ test.describe("the key floats in the map's lower left corner", () => {
       await zoomToLeaf(page, 0.2, 0.25);
       const canvasAgain = (await page.locator("canvas.fm-canvas").boundingBox())!;
       const again = (await page.getByTestId("fabric-key-state").boundingBox())!;
-      expect(canvasAgain.y + canvasAgain.height - (again.y + again.height)).toBeLessThan(20);
+      // The double click also selects a cell, so the key steps above the selection bar.
+      expect(again.x - canvasAgain.x).toBeLessThan(20);
+      expect(canvasAgain.y + canvasAgain.height - (again.y + again.height)).toBeLessThan(100);
       await expect(page.getByTestId("fabric-key-state")).toContainText("node cable");
       await shot(page, `P-draw-cells23-${w.name}-dark-zoom-leaf`);
       await theme(page, "light");

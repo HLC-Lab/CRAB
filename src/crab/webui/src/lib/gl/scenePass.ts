@@ -168,10 +168,12 @@ function drawLinks(input: PassInput, pass: Pass, wt: LodWeights, tw: number): vo
 
   const upperPairs = wt.uB * (input.traffic ? 1 : densityAlpha(input.spacing.pairs * k));
   const upperCables = wt.uC * (input.traffic ? 1 : densityAlpha(input.spacing.cables * k));
-  pass.curves(c.ribbons, { alpha: wt.uA, quiet: QUIET });
+  // Under traffic the middle of a link carries the load colour, so nothing is faded.
+  const quiet = input.traffic ? 0 : QUIET;
+  pass.curves(c.ribbons, { alpha: wt.uA, quiet });
   // Links that leave an island pass behind the frames of the others, then show again on their own.
-  pass.curves(c.pairsUpper, { alpha: upperPairs, quiet: QUIET });
-  pass.curves(c.cablesUpper, { alpha: upperCables, width, quiet: QUIET });
+  pass.curves(c.pairsUpper, { alpha: upperPairs, quiet });
+  pass.curves(c.cablesUpper, { alpha: upperCables, width, quiet });
   pass.rects(r.frames, { snap: true, radius: 2, solid: true });
   pass.rects(r.coreBoxes, { snap: true, radius: 2, solid: true });
   pass.rects(r.hwBlocks, { snap: true, fill: wt.lane, radius: 2, solid: true });

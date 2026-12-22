@@ -736,7 +736,7 @@ const keyKinds = computed(() => {
   const b = bundle.value;
   if (b === null) return [];
   const kinds = ["node"];
-  if (b.scene.cables.n > 0) kinds.push("uplink");
+  if (b.scene.cables.n > 0 && b.scene.hasMid) kinds.push("uplink");
   if (b.scene.hasCore) kinds.push("core");
   if (b.scene.hasMid) kinds.push("spine");
   if (props.input.index.physical != null && (props.selection?.count() ?? 0) > 0) kinds.push("lit");

@@ -32,11 +32,11 @@ const STATE_NAMES: string[] = [...STATE_ORDER, "unknown"];
 
 const KIND_LABEL: Record<string, string> = {
   node: "node cable",
-  uplink: "switch uplink",
-  core: "link to each core group",
-  lit: "lit: the selection up to the core",
+  uplink: "uplink",
+  core: "core link",
+  lit: "selected path",
   bundle: "uplink bundle",
-  spine: "spine switch",
+  spine: "spine",
   local: "local link",
   global: "global link",
   torus: "torus link",

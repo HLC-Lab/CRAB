@@ -35,8 +35,8 @@ import {
 import { CABLE_LEAF_SPINE, type Scene } from "@/lib/fabricSceneModel";
 import type { NodeSelection } from "@/lib/selection";
 
-/** The lit path is dimmed to this alpha behind the lit parts. */
-export const DIM_ALPHA = 0.2;
+/** Behind a lit path the rest of the map is eased back to this alpha. */
+export const DIM_ALPHA = 0.6;
 
 export interface OverlayFrame {
   scene: Scene;
