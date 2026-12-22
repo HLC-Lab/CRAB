@@ -219,3 +219,14 @@ describe("what each frame does", () => {
     expect(settled).toBe(1);
   });
 });
+
+describe("links to the core", () => {
+  it("stay island bands until well inside the machine, then pairs, then cables", () => {
+    const far = lodWeights(T_B * 3);
+    expect([far.uA, far.uB, far.uC]).toEqual([1, 0, 0]);
+    expect(far.C).toBeGreaterThan(0);
+    const mid = lodWeights(36);
+    expect([mid.uA, mid.uB, mid.uC]).toEqual([0, 1, 0]);
+    expect(lodWeights(90).uC).toBe(1);
+  });
+});

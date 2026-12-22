@@ -506,7 +506,8 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
       island: isl,
       group: g,
       count: scene.ribbons.count[i],
-      x1: rect.x + rect.w * (0.2 + (0.6 * (g + 0.5)) / coreGroups),
+      // The bands of an island leave it as one bundle and fan out on the way up.
+      x1: rect.x + rect.w * (0.5 + 0.16 * ((g + 0.5) / coreGroups - 0.5)),
       y1: rect.y,
       x2: end.x + (end.w * (port[isl] + 0.5)) / ni,
       y2: end.y + end.h,

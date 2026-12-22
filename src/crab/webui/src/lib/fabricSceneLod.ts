@@ -15,6 +15,10 @@
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
 
 export const T_B = 4.5;
+// Links to the core are long and many: they stay bands of an island until the view is well inside
+// the machine, then one curve per switch pair, and single cables only near a node.
+export const T_UPPER_B = 24;
+export const T_UPPER_C = 56;
 export const T_C = 13;
 export const T_D = 34;
 export const T_NAME = 52;
@@ -55,6 +59,10 @@ export interface LodWeights {
   B: number;
   /** Single cables. */
   C: number;
+  /** The same three for the links to the core. */
+  uA: number;
+  uB: number;
+  uC: number;
   /** Tile sketch: the state glyph. */
   D: number;
   /** The state glyph as drawn: it gives way to the card and to the interior. */
@@ -96,6 +104,8 @@ export function internalsWeight(
 export function lodWeights(tw: number, stage?: Stage): LodWeights {
   const b = fade(tw, T_B);
   const c = fade(tw, T_C);
+  const ub = fade(tw, T_UPPER_B);
+  const uc = fade(tw, T_UPPER_C);
   const tile = fade(tw, T_B * 0.85);
   const tileEdge = fade(tw, T_C);
   const d = fade(tw, T_D);
@@ -107,6 +117,9 @@ export function lodWeights(tw: number, stage?: Stage): LodWeights {
     A: 1 - b,
     B: b * (1 - c),
     C: c,
+    uA: 1 - ub,
+    uB: ub * (1 - uc),
+    uC: uc,
     D: d,
     stateGlyph: d * (1 - Math.max(card, e1)),
     card,
@@ -139,5 +152,5 @@ export function pairStroke(count: number): number {
 
 /** Stroke width of an island-to-core-group ribbon, in css px (level A). */
 export function ribbonStroke(count: number): number {
-  return Math.min(6, 0.9 + Math.floor(count / 8) * 1.2);
+  return Math.min(7, Math.max(1, 0.55 * Math.sqrt(count)));
 }

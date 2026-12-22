@@ -9,6 +9,7 @@
 // with the camera, the scene and the layout (jobs, traffic and the forecast hang there).
 
 import { linkPieces, linkSpan, type Route } from "@/lib/fabricSceneLink";
+import { parseColor } from "@/lib/gl/color";
 import type { FabColors, Overlay } from "@/lib/fabricDrawColors";
 import { glyphPath } from "@/lib/fabricDrawNodes";
 import { drawCards } from "@/lib/fabricSceneCards";
@@ -538,7 +539,7 @@ function drawBlocks(f: Frame): void {
 /** Level A: one ribbon per island and core group, as wide as its link count. */
 function drawRibbons(f: Frame): void {
   const { ctx, input, hair } = f;
-  if (f.wt.A < 0.01 || input.layout.ribbons.length === 0) return;
+  if (f.wt.uA < 0.01 || input.layout.ribbons.length === 0) return;
   const traffic = input.traffic;
   if (traffic != null) {
     const visible: number[] = [];
@@ -585,8 +586,8 @@ function drawRibbons(f: Frame): void {
     ctx.globalAlpha = 1;
     return;
   }
-  ctx.globalAlpha = f.wt.A * f.dim * 0.85;
-  ctx.strokeStyle = input.colors.global;
+  ctx.globalAlpha = f.wt.uA * f.dim * 0.85;
+  ctx.strokeStyle = quietMiddle(f, input.colors.global);
   const byWidth = new Map<number, number[]>();
   input.layout.ribbons.forEach((r, q) => {
     if (
@@ -613,6 +614,24 @@ function drawRibbons(f: Frame): void {
     }
     ctx.stroke();
   }
+}
+
+/**
+ * A link colour that fades between the islands and the core, so many long links read at their ends
+ * and stay quiet where they cross. The colour itself where the context has no gradients.
+ */
+function quietMiddle(f: Frame, color: string): string | CanvasGradient {
+  const { scene, layout, geo } = f.input;
+  if (!scene.hasCore || typeof f.ctx.createLinearGradient !== "function") return color;
+  const low = Math.min(...geo.islandRect.map((r) => r.y0));
+  const core = scene.coreIds[0];
+  const gradient = f.ctx.createLinearGradient(0, layout.sw.y[core] + layout.sw.h[core], 0, low);
+  const [r, g, b, a] = parseColor(color);
+  const at = (share: number) => `rgba(${r}, ${g}, ${b}, ${(a / 255) * share})`;
+  gradient.addColorStop(0, at(1));
+  gradient.addColorStop(0.5, at(0.2));
+  gradient.addColorStop(1, at(1));
+  return gradient;
 }
 
 /**
@@ -659,10 +678,11 @@ function strokeIn(
 /** Level B: one curve per pair of switches, its stroke by the number of cables. */
 function drawPairs(f: Frame, pass: LinkPass): void {
   const { ctx, input, hair } = f;
-  if (f.wt.B < 0.01) return;
   const { scene, geo, colors } = input;
   const p = geo.pair;
   const lower = pass === "lower";
+  const weight = lower ? f.wt.B : f.wt.uB;
+  if (weight < 0.01) return;
   pairIds.length = 0;
   for (let i = 0; i < scene.pairs.n; i++) {
     if ((scene.pairs.kind[i] === CABLE_LEAF_SPINE) !== lower) continue;
@@ -707,8 +727,8 @@ function drawPairs(f: Frame, pass: LinkPass): void {
     ctx.globalAlpha = 1;
     return;
   }
-  ctx.strokeStyle = lower ? colors.uplink : colors.global;
-  ctx.globalAlpha = f.wt.B * f.dim * (lower ? 0.55 : 0.4);
+  ctx.strokeStyle = lower ? colors.uplink : quietMiddle(f, colors.global);
+  ctx.globalAlpha = weight * f.dim * (lower ? 0.55 : 0.4);
   strokeIn(f, pass, pairIds, scene.pairs.island, (list) => {
     const byCount = new Map<number, number[]>();
     for (const i of list) {
@@ -737,10 +757,11 @@ function collectCables(f: Frame): void {
 /** Level C and up: every cable on its port slots. */
 function drawCables(f: Frame, pass: LinkPass): void {
   const { ctx, input, hair } = f;
-  if (f.wt.C < 0.01) return;
   const { scene, layout, colors } = input;
   const c = layout.cables;
   const lower = pass === "lower";
+  const weight = lower ? f.wt.C : f.wt.uC;
+  if (weight < 0.01) return;
   const wanted: number[] = [];
   for (const i of cableIds)
     if ((scene.cables.kind[i] === CABLE_LEAF_SPINE) === lower) wanted.push(i);
@@ -780,8 +801,8 @@ function drawCables(f: Frame, pass: LinkPass): void {
     ctx.beginPath();
     for (const i of list) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i], layout.cableRoute[i]);
     ctx.lineWidth = (f.tw > 110 ? 1.5 : 1) * hair;
-    ctx.strokeStyle = lower ? colors.uplink : colors.global;
-    ctx.globalAlpha = f.wt.C * f.dim * 0.7;
+    ctx.strokeStyle = lower ? colors.uplink : quietMiddle(f, colors.global);
+    ctx.globalAlpha = weight * f.dim * 0.7;
     ctx.stroke();
   });
   ctx.globalAlpha = 1;
@@ -1167,8 +1188,8 @@ function drawLit(f: Frame, count: number): void {
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = 1.8 * hair;
-  if (f.wt.A > 0.01) {
-    ctx.globalAlpha = f.wt.A;
+  if (f.wt.uA > 0.01) {
+    ctx.globalAlpha = f.wt.uA;
     ctx.beginPath();
     layout.ribbons.forEach((r) => {
       const at = geo.ribbonAt[r.island * Math.max(1, scene.coreGroups) + r.group];
@@ -1178,25 +1199,31 @@ function drawLit(f: Frame, count: number): void {
     ctx.stroke();
     ctx.lineWidth = 1.8 * hair;
   }
-  if (f.wt.B > 0.01) {
-    ctx.globalAlpha = f.wt.B;
-    ctx.beginPath();
-    const p = geo.pair;
-    for (let i = 0; i < scene.pairs.n; i++) {
-      if (!lit.pair[i]) continue;
-      const [xa, xb] = linkSpan(p.x1[i], p.x2[i], p.route[i]);
-      if (!meets(f, xa, p.y2[i], xb, p.y1[i])) continue;
-      curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i]);
+  // Links to the core and links inside an island come in at their own zoom.
+  for (const lower of [false, true]) {
+    const b = lower ? f.wt.B : f.wt.uB;
+    if (b > 0.01) {
+      ctx.globalAlpha = b;
+      ctx.beginPath();
+      const p = geo.pair;
+      for (let i = 0; i < scene.pairs.n; i++) {
+        if (!lit.pair[i] || (scene.pairs.kind[i] === CABLE_LEAF_SPINE) !== lower) continue;
+        const [xa, xb] = linkSpan(p.x1[i], p.x2[i], p.route[i]);
+        if (!meets(f, xa, p.y2[i], xb, p.y1[i])) continue;
+        curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i]);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
-  }
-  if (f.wt.C > 0.01) {
-    ctx.globalAlpha = f.wt.C;
-    ctx.beginPath();
-    const c = layout.cables;
-    for (const i of cableIds)
-      if (lit.cable[i]) curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i], layout.cableRoute[i]);
-    ctx.stroke();
+    const single = lower ? f.wt.C : f.wt.uC;
+    if (single > 0.01) {
+      ctx.globalAlpha = single;
+      ctx.beginPath();
+      const c = layout.cables;
+      for (const i of cableIds)
+        if (lit.cable[i] && (scene.cables.kind[i] === CABLE_LEAF_SPINE) === lower)
+          curve(ctx, c.x1[i], c.y1[i], c.x2[i], c.y2[i], layout.cableRoute[i]);
+      ctx.stroke();
+    }
   }
   if (f.wt.lane > 0.01) {
     ctx.globalAlpha = f.wt.lane;

@@ -44,12 +44,17 @@ export interface PassInput {
   traffic: boolean;
 }
 
+/** The fade of the middle of the long links to the core. */
+const QUIET = 0.82;
+
 interface CurveOptions {
   alpha: number;
   width?: number;
   clip?: boolean;
   lit?: boolean;
   litWidth?: number;
+  /** How far a long link fades towards its middle, 0 to 1. */
+  quiet?: number;
 }
 
 interface RectOptions {
@@ -102,6 +107,7 @@ export class Pass {
     this.use(program);
     const segments = view.k < 2 ? 16 : 24;
     gl.uniform1i(program.at("uSegs"), segments);
+    gl.uniform1f(program.at("uQuiet"), o.lit ? 0 : (o.quiet ?? 0));
     gl.uniform1f(program.at("uAlpha"), o.alpha);
     gl.uniform1f(program.at("uWidthMul"), o.width ?? 1);
     gl.uniform1i(program.at("uClip"), o.clip ? 1 : 0);
@@ -160,18 +166,20 @@ function drawLinks(input: PassInput, pass: Pass, wt: LodWeights, tw: number): vo
   const width = tw > 110 ? 1.5 : 1;
   const px: [number, number] = [1 / input.dpr, 1 / input.dpr];
 
-  pass.curves(c.ribbons, { alpha: wt.A });
+  const upperPairs = wt.uB * (input.traffic ? 1 : densityAlpha(input.spacing.pairs * k));
+  const upperCables = wt.uC * (input.traffic ? 1 : densityAlpha(input.spacing.cables * k));
+  pass.curves(c.ribbons, { alpha: wt.uA, quiet: QUIET });
   // Links that leave an island pass behind the frames of the others, then show again on their own.
-  pass.curves(c.pairsUpper, { alpha: pairs });
-  pass.curves(c.cablesUpper, { alpha: cables, width });
+  pass.curves(c.pairsUpper, { alpha: upperPairs, quiet: QUIET });
+  pass.curves(c.cablesUpper, { alpha: upperCables, width, quiet: QUIET });
   pass.rects(r.frames, { snap: true, radius: 2, solid: true });
   pass.rects(r.coreBoxes, { snap: true, radius: 2, solid: true });
   pass.rects(r.hwBlocks, { snap: true, fill: wt.lane, radius: 2, solid: true });
   pass.rects(r.leafBlocks, { snap: true, fill: wt.block, min: px });
   pass.curves(c.pairsLower, { alpha: pairs });
   pass.curves(c.cablesLower, { alpha: cables, width });
-  pass.curves(c.pairsUpper, { alpha: pairs, clip: true });
-  pass.curves(c.cablesUpper, { alpha: cables, width, clip: true });
+  pass.curves(c.pairsUpper, { alpha: upperPairs, clip: true });
+  pass.curves(c.cablesUpper, { alpha: upperCables, width, clip: true });
   pass.curves(c.lanes, { alpha: wt.lane });
   pass.curves(c.buses, { alpha: wt.lane });
   pass.curves(c.trunks, { alpha: wt.lane });
@@ -184,9 +192,12 @@ function drawLinks(input: PassInput, pass: Pass, wt: LodWeights, tw: number): vo
 /** The lit path over everything: only the instances with a lit byte come out of the shader. */
 function drawLit(input: PassInput, pass: Pass, wt: LodWeights): void {
   const { curves: c, rects: r } = input.batches;
-  pass.curves(c.ribbons, { alpha: wt.A, lit: true, litWidth: 2.6 });
-  for (const b of [c.pairsUpper, c.pairsLower]) pass.curves(b, { alpha: wt.B, lit: true });
-  for (const b of [c.cablesUpper, c.cablesLower]) pass.curves(b, { alpha: wt.C, lit: true });
+  // The path is drawn whole, over everything.
+  pass.curves(c.ribbons, { alpha: wt.uA, lit: true, litWidth: 2.6 });
+  pass.curves(c.pairsUpper, { alpha: wt.uB, lit: true });
+  pass.curves(c.pairsLower, { alpha: wt.B, lit: true });
+  pass.curves(c.cablesUpper, { alpha: wt.uC, lit: true });
+  pass.curves(c.cablesLower, { alpha: wt.C, lit: true });
   for (const b of [c.lanes, c.buses, c.trunks]) pass.curves(b, { alpha: wt.lane, lit: true });
   pass.rects(r.switches, { lit: 2, min: [1.5, 2] });
   pass.rects(r.frames, { lit: 1, strokeWidth: 1.5, radius: 2 });

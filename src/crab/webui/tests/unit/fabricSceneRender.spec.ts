@@ -106,7 +106,8 @@ describe("levels on screen", () => {
 
   it("draws a cable that crosses the view with both ends off screen", () => {
     const { scene, layout } = phys;
-    const k = 1;
+    // Near enough for the links to the core to be drawn one by one.
+    const k = 5;
     // A long spine-to-core cable; the view sits on its middle, 40 x 40 px.
     let cable = -1;
     for (let c = 0; c < scene.cables.n; c++) {
@@ -120,10 +121,10 @@ describe("levels on screen", () => {
     const cx = (layout.cables.x1[cable] + layout.cables.x2[cable]) / 2;
     const cy = (layout.cables.y1[cable] + layout.cables.y2[cable]) / 2;
     const view = { k, x: 20 - cx * k, y: 20 - cy * k };
-    const x0 = cx - 20 - 8;
-    const x1 = cx + 20 + 8;
-    const y0 = cy - 20 - 8;
-    const y1 = cy + 20 + 8;
+    const x0 = cx - (20 + 8) / k;
+    const x1 = cx + (20 + 8) / k;
+    const y0 = cy - (20 + 8) / k;
+    const y1 = cy + (20 + 8) / k;
     // Both ends are outside the padded view...
     for (const [x, y] of [
       [layout.cables.x1[cable], layout.cables.y1[cable]],

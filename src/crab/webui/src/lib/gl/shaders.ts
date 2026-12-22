@@ -127,6 +127,9 @@ uniform float uAlpha;
 uniform float uWidthMul;
 uniform float uLitWidth;
 uniform int uClip;
+uniform float uQuiet;
+out float vT;
+flat out float vQuiet;
 out float vOff;
 out float vLen;
 out vec2 vPos;
@@ -144,7 +147,9 @@ void main() {
   if (dot(d, d) < 1e-6) d = p3 - p0;
   vec2 n = normalize(vec2(-d.y, d.x) + vec2(0.0, 1e-9));
   float width = aWidth * uWidthMul * aStyle.x / 32.0;
-  vec4 color = vec4(aColor.rgb, aColor.a * uAlpha * dimmed());
+  // A straight drop through a gutter is shared by the bands of its island: it stays behind.
+  float drop = abs(p3.x - p0.x) + abs(p1.x - p0.x) < 0.5 ? 1.0 - 0.6 * uQuiet : 1.0;
+  vec4 color = vec4(aColor.rgb, aColor.a * uAlpha * drop * dimmed());
   bool hidden = false;
   if (uClip == 1) {
     vClip = vec4(toScreen(aClip.xy), toScreen(aClip.zw));
@@ -161,6 +166,9 @@ void main() {
     width = uLitWidth;
     vDash = 0.0;
   }
+  vT = t;
+  // Only a long link fades: a short one is all ends.
+  vQuiet = uQuiet * clamp((abs(p3.y - p0.y) - 40.0) / 200.0, 0.0, 1.0);
   vHalf = width * 0.5;
   vOff = side * (vHalf + 1.0 / uDpr);
   vLen = t * length(p3 - p0);
@@ -172,6 +180,8 @@ void main() {
 export const CURVE_FS = `#version 300 es
 precision highp float;
 uniform float uDpr;
+in float vT;
+flat in float vQuiet;
 in float vOff;
 in float vLen;
 in vec2 vPos;
@@ -184,7 +194,7 @@ void main() {
   if (vPos.x < vClip.x || vPos.y < vClip.y || vPos.x > vClip.z || vPos.y > vClip.w) discard;
   if (vDash > 0.5 && mod(vLen, 7.0) > 4.0) discard;
   float cover = clamp((vHalf - abs(vOff)) * uDpr + 0.5, 0.0, 1.0);
-  float a = vColor.a * cover;
+  float a = vColor.a * cover * (1.0 - vQuiet * smoothstep(0.0, 1.0, 4.0 * vT * (1.0 - vT)));
   o = vec4(vColor.rgb * a, a);
 }`;
 

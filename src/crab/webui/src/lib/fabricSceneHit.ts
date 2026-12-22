@@ -6,10 +6,11 @@
 import { linkPieces, linkSpan, type Route } from "@/lib/fabricSceneLink";
 import type { Hit } from "@/lib/fabricLayout";
 import type { View } from "@/lib/fabricMapView";
+import { CABLE_LEAF_SPINE } from "@/lib/fabricSceneModel";
 import { rootGroup, type SceneGeo } from "@/lib/fabricSceneGeo";
 import { queryCablesCrossing } from "@/lib/fabricSceneGrid";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
-import { T_B, T_C } from "@/lib/fabricSceneLod";
+import { T_B, T_C, T_UPPER_B, T_UPPER_C } from "@/lib/fabricSceneLod";
 import { TIER_LEAF, type Scene } from "@/lib/fabricSceneModel";
 
 /** A hit on a spine or a core switch (a leaf's bar is a `leaf` hit). */
@@ -254,6 +255,11 @@ function hitPair(
   const single = tileWidth >= T_C;
   if (!single && tileWidth < T_B * 0.6) return null;
   const tol = LINK_CATCH_PX / view.k;
+  // What is drawn as single cables here, and what as one curve per pair of switches.
+  const lower = (pair: number) => scene.pairs.kind[pair] === CABLE_LEAF_SPINE;
+  const asCable = (pair: number) => single && (lower(pair) || tileWidth >= T_UPPER_C);
+  const asPair = (pair: number) =>
+    lower(pair) ? !single : !asCable(pair) && tileWidth >= T_UPPER_B;
   const distance = (t: PairHit) => Math.sqrt(curveDistance2(x, y, ...curveOf(rig, t)));
   let best: PairHit | null = null;
   let bestD = Infinity;
@@ -267,11 +273,14 @@ function hitPair(
   if (single) {
     const box = [x - tol, y - tol, x + tol, y + tol] as const;
     for (const i of queryCablesCrossing(geo.grids.cables, layout, ...box, [])) {
-      consider({ kind: "pair", pair: scene.cables.pair[i], cable: i });
+      const pair = scene.cables.pair[i];
+      if (asCable(pair)) consider({ kind: "pair", pair, cable: i });
     }
-  } else {
+  }
+  {
     const p = geo.pair;
     for (let i = 0; i < scene.pairs.n; i++) {
+      if (!asPair(i)) continue;
       const [left, right] = linkSpan(p.x1[i], p.x2[i], p.route[i]);
       const lo = left - tol;
       const hi = right + tol;
@@ -280,7 +289,8 @@ function hitPair(
     }
   }
   // The held link counts only while it is what is drawn here (a cable near in, a bundle far out).
-  if (keep?.kind === "pair" && (keep.cable !== undefined) === single) {
+  const drawn = (t: PairHit) => (t.cable !== undefined ? asCable(t.pair) : asPair(t.pair));
+  if (keep?.kind === "pair" && drawn(keep)) {
     const d = distance(keep);
     const beaten = bestD <= d - LINK_SWITCH_PX / view.k;
     if (d <= LINK_RELEASE_PX / view.k && !beaten) return keep;
