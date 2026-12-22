@@ -61,7 +61,8 @@ campaign.
 | `node_fix.sh` | Not run on its own: sourced by `node_tools.sh`. Holds the `fix` code (`cmd_fix`: the plan and question, the export check, the NFS remount, the SR and AR steps); what `fix` does is described in the `node_tools.sh` row. |
 | `node_repair.sh` | Not run on its own: sourced by `node_tools.sh`. The four opt-in repairs of `nplb node fix`, each read-then-repair-then-read-back, per host, touching only what is wrong; a failed read-back is a `FAIL` line and a failed step of the verdict. **`--rescan`**: on a node whose `lspci -nn` shows fewer than 16 CX8 functions it runs `sh -c 'echo 1 > /sys/bus/pci/rescan'`, waits `FIX_RESCAN_WAIT` seconds and counts again (`OK <host> rescan: count now 16/16 CX8 functions`, or `FAIL ... still N of 16 CX8 functions: the card is not seen by the machine, a hardware call for the lab`; a rescan is harmless on a running node, a missing card usually stays missing). **`--links`**: for each of the 16 RDMA ports that `ibdev2netdev` (else `rdma link show`) lists as not Up it runs `ip link set <netdev> up`, waits up to `FIX_LINK_WAIT` seconds and reads the ports again (`OK <host> links: mlx5_4 is Up now`, or `FAIL ... still not Up: no signal from the far end: cable or switch port, a hardware call (run nplb node diag <host>)`); ports that are Up are not touched. **`--peermem`**: on a node whose `lsmod` lacks `nvidia_peermem` it runs `modprobe nvidia_peermem` and reads `lsmod` again; a failed `modprobe` shows its first stderr line. **`--nfs-head`**: on `HEAD` only, when `exportfs -v` does not list `NFS_PATH`: `systemctl restart nfs-server` (else `service nfs-kernel-server restart`), `exportfs -ra`, then `exportfs -v` must list it; if it still does not, the `FAIL` is followed by the line the lab adds to `/etc/exports` (`<NFS_PATH> *(rw,sync,no_root_squash,no_subtree_check)`, then `exportfs -ra`): `/etc/exports` is never written. `nplb node diag` names `--links` and `--rescan` in its `next:` line for the matching faults, and `nplb node check` prints a `hint` line for a `peermem` problem and for an `nfs` `FAIL`. |
 | `pages.py` | The report pager behind `nplb page` and `nplb reports`: shows a report in numbered pages of at most 38 lines x 100 columns (`emit NAME` saves the report read from stdin and prints page 1, `page [N\|next\|prev] [REPORT]` replays a page, `reports` lists the saved ones). Reports are saved whole in `local/nplb-work/reports`. Environment: `PAGE_LINES` and `PAGE_COLS` change the page size (defaults 38 and 100), `NPLB_REPORT_DIR` sets the reports folder, `NPLB_WORK` moves the whole work folder (reports go in its `reports` folder). The bash wrapper is in [`lib/`](lib/). |
-| `gpu_lab.sh` | Lab session for the H100 GPU suites in steps that each print one screen (38 lines x 100 columns) and keep the full detail in a log; `status` shows the checkout, the preset, `crab validate` of the three GPU configs and a node x check grid and is read only; `smoke` submits the smoke config with a plain `crab run`, waits for the job and shows whether it ran, what the victim measured, what the full suites will cost and what the NICs saw; see [below](#one-screen-lab-session). |
+| `gpu_lab.sh` | Lab session for the H100 GPU suites in steps that each print one screen (38 lines x 100 columns) and keep the full detail in a log; `status` shows the checkout, the preset, `crab validate` of the three GPU configs and a node x check grid and is read only; `smoke` submits the smoke config with a plain `crab run`, waits for the job and shows whether it ran, what the victim measured, what the full suites will cost and what the NICs saw; `report` shows one run of the GPU suites on one screen (through `gpu_report.py`) and is read only; see [below](#one-screen-lab-session). |
+| `gpu_report.py` | Behind `gpu_lab.sh report`, also runnable alone: `gpu_report.py [--counters FILE] [--log FILE] FOLDER`. One screen (at most 38 lines of 100 columns) on one run of `h100/gpu_a2a_comm.json`, `gpu_ag_comm.json` or their smoke files: verdict, the time and slowdown table, the first error line of the failed apps and the NIC counters. The final tests are read by `results.py`. Reads the run folder only, stdlib only; see [below](#one-screen-lab-session). |
 | `gpu_lab_run.sh` | Sourced by `gpu_lab.sh`: the `smoke` step (submits the smoke config with a plain `crab run`, waits for the job, then shows what ran, what the victim measured, what the full suites will cost and the NIC counters before and after), with the embedded python that reads the finished run. |
 | `gpu_lab_dual.sh` | Sourced by `gpu_lab.sh`: the `dual-port` step (Gb/s of one H100 card with one port and with both ports from GPU memory, through UCX and raw, and what the NIC counters saw) and the `salloc` wrapper the steps that need two nodes share; see [below](#one-screen-lab-session). |
 | `topology.sh` | Reports each RDMA port of every node over ssh and listens for LLDP to name the leaf switch behind it (round 2, run by `bringup.sh topo`). |
@@ -655,12 +656,13 @@ it reaches the nodes; `examples/nplb/gpu_preflight.sh -h` lists them all.
 
 `gpu_lab.sh` runs the lab checks as steps. Every step prints at most one screen, 38 lines of at
 most 100 columns, so it can be photographed and sent for diagnosis, and writes everything it saw to
-a log. So far it has three steps, `status`, `smoke` and `dual-port`; the other steps (`pin`, `all`)
+a log. So far it has four steps, `status`, `smoke`, `dual-port` and `report`; the other steps (`pin`, `all`)
 print `gpu_lab: step '<name>' is not available yet` and exit 2. `status` changes nothing on any
 node. `smoke` starts one real job, the smoke config, through the same plain `crab run` the final
 suites use; it changes no node setting and never cancels the job. `dual-port` starts only benchmark
 processes (Blink through `mpirun`, `ib_write_bw`) on two nodes it allocates for itself, and changes
-no node setting; the step lives in `gpu_lab_dual.sh`, which `gpu_lab.sh` loads.
+no node setting; the step lives in `gpu_lab_dual.sh`, which `gpu_lab.sh` loads. `report` only reads:
+the run folder, and the NIC counters when a snapshot was taken.
 
 ```bash
 # What: check the setup (preset, the three configs, every node). Why: a missing preset or a node that is
@@ -685,11 +687,21 @@ NODES="<node1> <node2>" examples/nplb/gpu_lab.sh dual-port 5
 # one. When: you ran `salloc -N 2 ...` yourself; the two nodes come from the allocation.
 GPU_LAB_ALLOC=0 examples/nplb/gpu_lab.sh dual-port
 
+# What: save the NIC counters. Why: `report` shows what moved since this snapshot. When: right before
+# the job you want to report on; name the nodes of the job.
+examples/nplb/nplb diag counters snapshot <node1> <node2> <node3> <node4>
+
+# What: one screen on one run of the GPU suites. Why: verdict, times, failures and counters on one photo.
+# When: after the job ended, or while it runs. Without a folder it takes the newest run under
+# data/nplb_h100_gpu (the folder whose config.json is the newest); DATA_ROOT names another place.
+examples/nplb/gpu_lab.sh report                    # or: examples/nplb/gpu_lab.sh report <run folder>
+
 # What: print the whole log of the last run of a step. Why: the screen cuts lines to 100 columns and to
 # 38 lines. When: a line ends in `~` or says `... N more lines`.
 examples/nplb/gpu_lab.sh show status
 examples/nplb/gpu_lab.sh show smoke
 examples/nplb/gpu_lab.sh show dual-port
+examples/nplb/gpu_lab.sh show report
 
 # What: the same smoke with the all-gather config. Why: a one-variable switch between the two victims.
 # When: after the all-to-all smoke, if the all-gather suite is also going to run.
@@ -799,10 +811,57 @@ SMOKE_JSON=examples/nplb/h100/smoke_gpu_ag_comm.json examples/nplb/gpu_lab.sh sm
   `/root/crab/lab`), `BLINK` (default `$LAB/blink-gpu/build-cuda/bin`), `CUDA_LIB`, `SALLOC` (the
   `salloc` executable), `ALLOC_TIMEOUT`, `GPU_LAB_ALLOC` and `NODES`. The exit status is 0 when no
   run failed, 1 when one did, and 2 for a bad card or setting (one line, nothing started).
+- `report [FOLDER]`: one screen on one finished (or running) job of the GPU comm-only suites,
+  `h100/gpu_a2a_comm.json`, `gpu_ag_comm.json` or their smoke files. It submits nothing and changes
+  nothing. A sample, from a made-up run with one failed app:
+
+  ```text
+  gpu_lab report  gpu_a2a_comm_2026-01-01_12-00-00-000000  gpu_a2a_comm  4 nodes
+  VERDICT: FAIL  87 of 88 results, 1 failed apps
+
+  size       ppn1 alone  x vs a2a  ppn2 alone  x vs a2a  ppn4 alone  x vs a2a  ppn8 alone  x vs a2a
+  1 KiB         3.02 us     x1.30     6.04 us     x1.30     12.1 us     x1.30     24.2 us     x1.30
+  4 KiB         3.21 us     x1.30     6.41 us     x1.30     12.8 us     x1.30     25.6 us     x1.30
+  16 KiB        3.59 us     x1.30     7.19 us     x1.30     14.4 us     x1.30     28.8 us     x1.30
+  64 KiB        4.83 us     x1.30     9.66 us     x1.30     19.3 us     x1.30     38.6 us     x1.30
+  256 KiB       9.56 us     x1.30     19.1 us     x1.30     38.2 us     x1.30     76.5 us     x1.30
+  1 MiB         28.8 us     x1.30     57.5 us     x1.30      115 us     x1.30      230 us     x1.30
+  4 MiB          108 us     x1.30      215 us     x1.30      431 us     x1.30      862 us     x1.30
+  16 MiB         433 us     x1.30      867 us     x1.30     1.73 ms     x1.30     3.47 ms     x1.30
+  64 MiB        1.78 ms     x1.30     3.55 ms     x1.30     7.10 ms     x1.30     14.2 ms     x1.30
+  256 MiB       7.31 ms     x1.30     14.6 ms     x1.30     29.2 ms     x1.30     58.4 ms     x1.30
+  512 MiB       15.0 ms     x1.30     30.1 ms     x1.30           -         -      120 ms     x1.30
+
+  failed apps (first error line of each):
+    ppn4_alone app 10 (512 MiB): ib_md.c:296 UCX ERROR ibv_reg_mr(address=0x7f1640000000, length=5368~
+
+  NIC counters since the snapshot of 2026-01-01 11:55:
+  ports with traffic: node001/mlx5_0 node001/mlx5_2 node002/mlx5_0 node002/mlx5_2
+  ECN/CNP activity: no
+  proxy: counters show whether the NICs saw ECN marks/CNPs, not the NPLB setting of the switch
+  full detail: gpu_lab.sh show report  (gpu_lab/20260101_123000/report.log)
+  ```
+
+  The first lines are the run folder, the config name, the number of nodes, and the verdict: `OK`
+  (finished, every result there, no failed app), `NOT complete` (still running, waiting in the queue,
+  or finished with results missing) or `FAIL` (a failed app, a dead worker, or results missing with an
+  error line in the job log), with the results present out of those the config asks for. A third
+  line gives the reason when the counts do not. The table has one row per message size and, per
+  `ppn`, the time alone (the median over the runs of the median time of the slowest rank, as
+  `results.py` computes it) and `x`, the slowdown against the all-to-all aggressor; `-` means no
+  result file, or one that was cut off. Failed apps are those with an `error_app_<id>.log`, at most 8,
+  each with its first line that reads as an error. The counters are the summary lines of
+  `gpu_preflight.sh counters diff` against `$WORK/counters_snapshot.txt`, used only when that file is
+  older than the run's `config.json`: they include everything the NICs carried since the snapshot,
+  not only this run. A list of ports too long for the screen becomes a count per node, a node that
+  cannot be reached one `WARN` line. `show report` prints the full log: the whole counter diff and
+  every failure and error line uncut. Exit 0 for `OK`, 1 for `FAIL` or `NOT complete`, 2 for a folder
+  that cannot be read, such as a final-test folder (use `results.py` for those).
 - `show <step>`: prints the full log of the last run of that step, which is what the screen cut.
   Use it when a line ends in `~` (cut at 100 columns) or when a line says `... N more lines`.
 
-A good result: `status: 0 FAIL, 0 WARN` and `smoke: 0 FAIL, 0 WARN`; `dual-port` is read, not passed. A `FAIL` names its cause: fix it
+A good result: `status: 0 FAIL, 0 WARN`, `smoke: 0 FAIL, 0 WARN` and `report` starting `VERDICT: OK`;
+`dual-port` is read, not passed. A `FAIL` names its cause: fix it
 (the preset is copied with the `cp` line on the screen; a node or a port that is down is for the lab
 to fix) and run the step again before going on.
 
@@ -816,7 +875,8 @@ for `topology.sh`. Other settings: `CRAB` (the crab executable, default `.venv/b
 `~/.config/crab/presets/`), `SMOKE_JSON` (the config `smoke` submits; the all-gather smoke file
 `h100/smoke_gpu_ag_comm.json` is the one-variable switch), `SMOKE_POLL` and `SMOKE_TIMEOUT` (seconds
 between two status calls, and the limit of the wait), `PYTHON` (reads the results; default
-`.venv/bin/python`, else `python3`), `PREFLIGHT_SSH` and `GPU_PREFLIGHT`;
+`.venv/bin/python`, else `python3`), `DATA_ROOT` (where `report` finds the newest run, default
+`data/nplb_h100_gpu`), `PREFLIGHT_SSH` and `GPU_PREFLIGHT`;
 `examples/nplb/gpu_lab.sh -h` lists them all.
 
 ### Running the laptop files
