@@ -210,6 +210,20 @@ const panelAvailable = computed(
   () => mode.value !== "state" || (store.index?.groups.length ?? 0) > 1,
 );
 const panelShown = computed(() => panelOpen.value && panelAvailable.value);
+/** The bar over the map has something to say: a selection, a filter's count, or an undone step. */
+const barShown = computed(
+  () => (summary.value?.nodes ?? 0) > 0 || filterNote.value !== "" || redoLabel.value !== null,
+);
+// The bar wraps on narrow maps, so the key's step above it follows its measured height.
+const float = ref<HTMLElement | null>(null);
+const barHeight = ref(0);
+let barObserver: ResizeObserver | null = null;
+watch(float, (el) => {
+  barObserver?.disconnect();
+  if (el === null || typeof ResizeObserver !== "function") return;
+  barObserver = new ResizeObserver(() => (barHeight.value = el.offsetHeight));
+  barObserver.observe(el);
+});
 watch(modes, (list) => {
   if (!list.includes(mode.value)) emit("update:mode", "state");
 });
@@ -849,6 +863,7 @@ onBeforeUnmount(() => {
   traffic.stop();
   pulse.stop();
   if (copyTimer !== null) clearTimeout(copyTimer);
+  barObserver?.disconnect();
   clearZoomTimer();
 });
 
@@ -888,14 +903,18 @@ watch(name, (next) => {
       :path="crumbs"
       :pulse="pulseText"
       :pulse-title="pulseTip"
+      :notice="notice"
+      :notice-title="pulseNote"
+      :notice-warn="!hidden"
       @toggle-panel="panelOpen = !panelOpen"
       @refresh="retry"
       @zoom-to="zoomTo"
     />
 
-    <p v-if="store.status === 'loading' && !store.index" class="fv-message" role="status">
-      Reading the fabric from {{ name }}…
-    </p>
+    <div v-if="store.status === 'loading' && !store.index" class="fv-loading" role="status">
+      <div class="fv-skel" aria-hidden="true"><i v-for="n in 24" :key="n"></i></div>
+      <p>Reading the fabric from {{ name }}…</p>
+    </div>
 
     <div
       v-else-if="store.status === 'unavailable' || store.status === 'error'"
@@ -913,8 +932,6 @@ watch(name, (next) => {
     </div>
 
     <template v-else-if="hasFabric && input && store.index && store.selection && summary">
-      <p v-if="notice" class="fv-notice" :title="pulseNote">{{ notice }}</p>
-
       <div class="fv-tools">
         <FabricFacets
           v-model:facets="facets"
@@ -933,7 +950,12 @@ watch(name, (next) => {
       </div>
 
       <div class="fv-main">
-        <div ref="mapArea" class="fv-map">
+        <div
+          ref="mapArea"
+          class="fv-map"
+          :class="{ barred: barShown }"
+          :style="{ '--bar-h': `${barHeight}px` }"
+        >
           <FabricSceneMap
             v-if="sceneMap"
             ref="sceneMapRef"
@@ -982,6 +1004,23 @@ watch(name, (next) => {
           <p v-if="trafficOn" class="fv-source" data-testid="traffic-source-tag">
             <span>source</span> {{ SOURCE_TAG[source] }}
           </p>
+          <div ref="float" class="fv-float">
+            <FabricResultBar
+              :parts="parts"
+              :mix="summary.states"
+              :selected="summary.nodes"
+              :undo-label="undoLabel"
+              :redo-label="redoLabel"
+              :copy-note="copyNote"
+              :can-copy="!picker"
+              :filter-note="filterNote"
+              @copy="copy"
+              @undo="undo"
+              @redo="redo"
+              @clear="clearSelection"
+              @select-matching="selectMatching"
+            />
+          </div>
           <aside
             v-if="nodeHost && !sceneMap"
             class="fv-node level"
@@ -1032,115 +1071,111 @@ watch(name, (next) => {
           :aria-label="jobsOn ? 'Jobs' : trafficOn ? 'Traffic' : 'Groups'"
           @keydown="onPanelKey"
         >
-          <div class="fv-panel-body">
-            <template v-if="trafficOn">
-              <TrafficPanel
-                :source="source"
-                :both="chosen.both"
-                :estimate="estimate"
-                :measured="measured"
-                :loading="traffic.loading"
-                :error="traffic.error"
-                @pick="preferred = $event"
-              />
-              <details
-                class="fv-groups"
-                :open="groupsFoldOpen"
-                @toggle="setGroupsFold(($event.target as HTMLDetailsElement).open)"
-              >
-                <summary>Groups</summary>
-                <FabricGroupList
-                  :index="store.index"
-                  :states="states"
-                  :selection="store.selection"
-                  :version="store.version"
-                  :partial="store.statePartial"
-                  :hint="hint"
-                  @toggle="groupToggle($event)"
-                  @zoom="groupZoom($event)"
+          <div class="fv-panel-fill">
+            <header class="pf-head">
+              <h2 class="pf-title">{{ jobsOn ? "Jobs" : trafficOn ? "Traffic" : "Groups" }}</h2>
+            </header>
+            <div class="fv-panel-body">
+              <template v-if="trafficOn">
+                <TrafficPanel
+                  :source="source"
+                  :both="chosen.both"
+                  :estimate="estimate"
+                  :measured="measured"
+                  :loading="traffic.loading"
+                  :error="traffic.error"
+                  @pick="preferred = $event"
                 />
-              </details>
-            </template>
-            <template v-else-if="jobsOn">
-              <ForecastBox
-                v-if="!queue.unavailable"
-                class="fv-forecast"
-                :defaults="forecastDefaults"
-                :loading="forecast.loading"
-                :answer="forecast.remote === name ? forecast.answer : null"
-                :error="forecast.error"
-                :known="forecastIdx.length"
-                @ask="askForecast"
-                @clear="forecast.clear()"
-              />
-              <JobsRail
-                :model="queue.model"
-                :banner="queue.banner"
-                :error="queue.error"
-                :unavailable="queue.unavailable"
-                :loading="queue.loading"
-                :active-id="activeJobId"
-                @hover="onRailHover"
-                @select="selectJobRow"
-              />
-              <details
-                class="fv-groups"
-                :open="groupsFoldOpen"
-                @toggle="setGroupsFold(($event.target as HTMLDetailsElement).open)"
-              >
-                <summary>Groups</summary>
-                <FabricGroupList
-                  :index="store.index"
-                  :states="states"
-                  :selection="store.selection"
-                  :version="store.version"
-                  :partial="store.statePartial"
-                  :hint="hint"
-                  @toggle="groupToggle($event)"
-                  @zoom="groupZoom($event)"
+                <details
+                  class="fv-groups"
+                  :open="groupsFoldOpen"
+                  @toggle="setGroupsFold(($event.target as HTMLDetailsElement).open)"
+                >
+                  <summary class="pf-sec">Groups</summary>
+                  <FabricGroupList
+                    :index="store.index"
+                    :states="states"
+                    :selection="store.selection"
+                    :version="store.version"
+                    :partial="store.statePartial"
+                    :hint="hint"
+                    @toggle="groupToggle($event)"
+                    @zoom="groupZoom($event)"
+                  />
+                </details>
+              </template>
+              <template v-else-if="jobsOn">
+                <ForecastBox
+                  v-if="!queue.unavailable"
+                  class="fv-forecast"
+                  :defaults="forecastDefaults"
+                  :loading="forecast.loading"
+                  :answer="forecast.remote === name ? forecast.answer : null"
+                  :error="forecast.error"
+                  :known="forecastIdx.length"
+                  @ask="askForecast"
+                  @clear="forecast.clear()"
                 />
-              </details>
-            </template>
-            <FabricGroupList
-              v-else
-              :index="store.index"
-              :states="states"
-              :selection="store.selection"
-              :version="store.version"
-              :partial="store.statePartial"
-              :hint="hint"
-              @toggle="groupToggle($event)"
-              @zoom="groupZoom($event)"
-            />
+                <JobsRail
+                  :model="queue.model"
+                  :banner="queue.banner"
+                  :error="queue.error"
+                  :unavailable="queue.unavailable"
+                  :loading="queue.loading"
+                  :active-id="activeJobId"
+                  @hover="onRailHover"
+                  @select="selectJobRow"
+                />
+                <details
+                  class="fv-groups"
+                  :open="groupsFoldOpen"
+                  @toggle="setGroupsFold(($event.target as HTMLDetailsElement).open)"
+                >
+                  <summary class="pf-sec">Groups</summary>
+                  <FabricGroupList
+                    :index="store.index"
+                    :states="states"
+                    :selection="store.selection"
+                    :version="store.version"
+                    :partial="store.statePartial"
+                    :hint="hint"
+                    @toggle="groupToggle($event)"
+                    @zoom="groupZoom($event)"
+                  />
+                </details>
+              </template>
+              <FabricGroupList
+                v-else
+                :index="store.index"
+                :states="states"
+                :selection="store.selection"
+                :version="store.version"
+                :partial="store.statePartial"
+                :hint="hint"
+                @toggle="groupToggle($event)"
+                @zoom="groupZoom($event)"
+              />
+            </div>
           </div>
         </aside>
       </div>
-
-      <FabricResultBar
-        :parts="parts"
-        :mix="summary.states"
-        :selected="summary.nodes"
-        :undo-label="undoLabel"
-        :redo-label="redoLabel"
-        :copy-note="copyNote"
-        :can-copy="!picker"
-        :filter-note="filterNote"
-        @copy="copy"
-        @undo="undo"
-        @redo="redo"
-        @clear="clearSelection"
-        @select-matching="selectMatching"
-      />
     </template>
   </section>
 </template>
 
+<style src="@/styles/fabricPanel.css"></style>
+
 <style scoped>
-/* The page fills the window under the app's top bar and above its status bar. */
+/* The page fills the window under the app's top bar and above its status bar. Words are in the
+   interface font, node names, ids and numbers in mono; three sizes. */
 .fabric-view {
+  --fs-title: 1rem;
+  --fs-body: 0.8125rem;
+  --fs-small: var(--t-sm);
   display: flex;
   flex-direction: column;
   min-height: calc(100dvh - 48px - 2.1rem);
+  font-family: var(--sans);
   background: var(--bg);
 }
 /* In the picker dialog the workspace fills the dialog's body, and the links to other pages and the
@@ -1158,41 +1193,75 @@ watch(name, (next) => {
 }
 .fv-message {
   max-width: 44rem;
-  margin: 2rem auto;
+  margin: 4rem auto;
   padding: 0 1rem;
+  text-align: center;
   color: var(--text2);
 }
 .fv-message p {
   margin: 0 0 0.75rem;
 }
 .fv-retry {
-  padding: 0.35rem 0.8rem;
-  font-family: var(--mono);
+  padding: 0.35rem 0.9rem;
+  font-family: var(--sans);
   color: var(--text);
   background: var(--bg2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border2);
   border-radius: var(--r);
   cursor: pointer;
 }
 .fv-retry:hover {
   border-color: var(--accent);
 }
-.fv-notice {
-  margin: 0;
-  padding: 6px 14px;
-  font: var(--t-sm) var(--mono);
+/* The outline of the map to come: rows of switch blocks, quietly breathing. */
+.fv-loading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  min-height: 320px;
+  font-size: var(--fs-small);
   color: var(--text3);
-  border-bottom: 1px solid var(--border);
+}
+.fv-skel {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 14px;
+  width: min(880px, 88%);
+  animation: fv-breathe 1.6s ease-in-out infinite alternate;
+}
+.fv-skel i {
+  height: 48px;
+  background: var(--bg1);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+@keyframes fv-breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fv-skel {
+    animation: none;
+  }
+}
+@media (max-width: 36rem) {
+  .fv-skel {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
 .fv-tools {
   display: flex;
-  /* One row on a wide window: turning a facet on adds its count and links, and the map must not
-     move down when it does. The facets wrap inside their own cell instead. */
+  /* One row: turning a filter on adds a link to it, and the map must not move when it does. */
   flex-wrap: nowrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px 18px;
-  padding: 8px 14px 10px;
+  gap: 8px 16px;
+  min-height: 42px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--border);
 }
 .fv-main {
@@ -1205,59 +1274,103 @@ watch(name, (next) => {
   position: relative;
   flex: 1;
   min-width: 0;
+  font-family: var(--mono);
 }
 .fv-map > :deep(.fabric-map) {
   position: absolute;
   inset: 0;
   height: auto;
 }
-/* The panel is as tall as the map and scrolls inside: a long group list never stretches the page. */
-.fv-panel {
+/* The key floats in the lower left corner, so the canvas has the whole area. */
+.fv-map :deep(.fabric-key) {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 2;
+  max-width: calc(100% - 20px);
+  min-height: 0;
+  padding: 3px 10px;
+  gap: 2px 14px;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--bg1) 92%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.fv-map :deep(.fk-cables) {
+  margin-left: 0;
+}
+/* The source tags stay in the top left corner, clear of the key and the selection bar. */
+.fv-map :deep(.fm-tag) {
+  top: 10px;
+  bottom: auto;
+}
+/* The selection bar slides over the map's lower edge; the key and the tag step above it. */
+.fv-float {
+  position: absolute;
+  right: 0;
+  bottom: 10px;
+  left: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  padding: 0 10px;
+  pointer-events: none;
+}
+.fv-map.barred :deep(.fabric-key) {
+  bottom: calc(var(--bar-h, 40px) + 16px);
+}
+/* The side panel is as tall as the map and scrolls inside: a long list never stretches the page.
+   Every mode has the same width, so switching modes or opening a node does not resize the map. */
+.fv-panel,
+.fv-dock {
   position: relative;
+  display: flex;
   flex: none;
-  width: 340px;
+  flex-direction: column;
+  width: clamp(340px, 30vw, 400px);
+  min-height: 0;
+  font-size: var(--fs-body);
   border-left: 1px solid var(--border);
   background: var(--bg);
 }
 /* The open node's side panel, docked beside the map: the interior stays on the canvas, the panel
    holds its specs, matrix, job and your own usage. */
 .fv-dock {
-  position: relative;
-  flex: none;
-  width: 380px;
-  min-height: 0;
-  border-left: 1px solid var(--border);
-  background: var(--bg);
   overflow: hidden;
 }
-.fv-panel-body {
+/* Taken out of the flow: a long list must not stretch the page, and with it the canvas. */
+.fv-panel-fill {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
-  padding: 10px;
+}
+.fv-dock > :deep(.np) {
+  position: absolute;
+  inset: 0;
+}
+.fv-panel-body {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
-.fv-panel.jobs {
-  width: 410px;
+/* The body sizes itself from the panel, never from its content. */
+.fv-panel-body > * {
+  flex: none;
 }
 .fv-forecast {
-  margin-bottom: 10px;
-  padding-bottom: 10px;
+  padding: 8px 14px 10px;
   border-bottom: 1px solid var(--border);
 }
 .fv-groups {
-  margin-top: 14px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+  margin-top: 8px;
 }
 .fv-groups > summary {
-  margin-bottom: 8px;
-  font: var(--t-xs) var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text3);
+  display: list-item;
+  padding-top: 7px;
   cursor: pointer;
+  border-top: 1px solid var(--border);
 }
 /* The node level: the node's interior fills the map's own area, under its leaf switch drawn as a
    bar on top; a full-screen sheet on a narrow window. */
@@ -1281,12 +1394,12 @@ watch(name, (next) => {
 /* The corner tag of the Traffic mode: where the numbers on the cables come from. */
 .fv-source {
   position: absolute;
-  top: 10px;
+  top: 42px;
   left: 12px;
   z-index: 2;
   margin: 0;
-  padding: 4px 9px;
-  font: var(--t-sm) var(--mono);
+  padding: 3px 8px;
+  font-size: var(--fs-small);
   color: var(--text);
   background: var(--bg1);
   border: 1px solid var(--border);
@@ -1299,18 +1412,7 @@ watch(name, (next) => {
 }
 @media (max-width: 56rem) {
   /* No room beside the map: the panel opens over it. */
-  .fv-panel {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 6;
-    width: min(340px, 100%);
-    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
-  }
-  .fv-panel.jobs {
-    width: min(410px, 100%);
-  }
+  .fv-panel,
   .fv-dock {
     position: absolute;
     top: 0;
@@ -1321,14 +1423,21 @@ watch(name, (next) => {
     box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
   }
   .fv-tools {
-    flex-wrap: wrap;
-    padding: 8px 10px;
+    padding: 6px 10px;
   }
 }
 @media (max-width: 36rem) {
-  /* Room for the key strip under the map on a phone. */
+  .fv-panel,
+  .fv-dock {
+    width: 100%;
+  }
+  /* Room for the key under the map on a phone; only its own width. */
   .fv-main {
     min-height: 420px;
+  }
+  .fv-map :deep(.fabric-key) {
+    right: 10px;
+    gap: 0 10px;
   }
 }
 </style>

@@ -140,15 +140,15 @@ const caption = computed(() =>
       <thead>
         <tr>
           <th scope="col">cable</th>
-          <th scope="col">loaded</th>
-          <th scope="col">busiest</th>
+          <th scope="col" class="num">loaded</th>
+          <th scope="col" class="num">busiest</th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="t in tiers" :key="t.key">
           <th scope="row">{{ t.label }}</th>
-          <td>{{ t.loaded }} of {{ t.cables }}</td>
-          <td>{{ percent(t.peak) }} %</td>
+          <td class="num">{{ t.loaded }} of {{ t.cables }}</td>
+          <td class="num">{{ percent(t.peak) }} %</td>
         </tr>
       </tbody>
     </table>
@@ -164,7 +164,8 @@ const caption = computed(() =>
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font: var(--t-sm) var(--mono);
+  padding: 10px 14px;
+  font-size: var(--fs-small);
   color: var(--text2);
 }
 .tp-tag {
@@ -172,46 +173,44 @@ const caption = computed(() =>
   align-items: baseline;
   gap: 10px;
   margin: 0;
-  font: 600 var(--t-md, 14px) var(--mono);
+  font-size: var(--fs-body);
+  font-weight: 600;
   color: var(--text);
 }
 .tp-busy {
-  font: var(--t-sm) var(--mono);
+  font-size: var(--fs-small);
   font-weight: 400;
   color: var(--text3);
 }
 .tp-words,
 .tp-line {
   margin: 0;
-  color: var(--text2);
   line-height: 1.5;
 }
 .tp-line {
+  font-variant-numeric: tabular-nums;
   color: var(--text3);
 }
 .tp-pick {
   display: flex;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  overflow: hidden;
   align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg1);
+  border-radius: 6px;
 }
 .tp-pick button {
-  padding: 4px 12px;
-  font: var(--t-sm) var(--mono);
+  padding: 3px 12px;
+  font-size: var(--fs-small);
   color: var(--text2);
   background: none;
   border: 0;
-  border-right: 1px solid var(--border);
+  border-radius: 4px;
   cursor: pointer;
-}
-.tp-pick button:last-child {
-  border-right: 0;
 }
 .tp-pick button[aria-pressed="true"] {
   color: var(--text);
-  background: var(--bg2);
-  box-shadow: inset 0 -2px 0 var(--fab-load-4);
+  background: var(--bg3);
 }
 .tp-pick button:focus-visible {
   outline: 2px solid var(--fab-select);
@@ -221,8 +220,7 @@ const caption = computed(() =>
   margin: 0;
   padding: 6px 8px;
   color: var(--text);
-  background: var(--bg1);
-  border: 1px solid var(--border2);
+  border: 1px solid var(--warn);
   border-radius: 4px;
 }
 .tp-list {
@@ -230,38 +228,37 @@ const caption = computed(() =>
   flex-direction: column;
   gap: 4px;
   margin: 0;
-  padding: 8px 10px;
+  padding: 0;
   list-style: none;
-  color: var(--text2);
-  background: var(--bg1);
-  border: 1px solid var(--border);
-  border-radius: 4px;
   line-height: 1.45;
 }
 .tp-tiers {
   width: 100%;
   border-collapse: collapse;
-  font: var(--t-sm) var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 .tp-tiers caption {
   padding-bottom: 4px;
   text-align: left;
-  font: var(--t-xs) var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text3);
+  font-weight: 600;
+  color: var(--text2);
 }
 .tp-tiers th,
 .tp-tiers td {
-  padding: 3px 8px 3px 0;
+  height: 28px;
+  padding: 0 0 0 8px;
   white-space: nowrap;
   text-align: left;
   font-weight: 400;
-  color: var(--text2);
   border-bottom: 1px solid var(--border);
 }
+.tp-tiers th:first-child {
+  padding-left: 0;
+}
+.tp-tiers .num {
+  text-align: right;
+}
 .tp-tiers thead th {
-  font-size: var(--t-xs);
   color: var(--text3);
 }
 .tp-tiers tbody th {

@@ -159,25 +159,25 @@ async function zoomToLeaf(page: Page, fx: number, fy: number): Promise<void> {
   }
 }
 
-test.describe("the key sits under the map", () => {
+test.describe("the key floats in the map's lower left corner", () => {
   for (const w of WIDTHS) {
-    test(`cells23 at ${w.name}: the key is below the canvas and touches no node`, async ({
-      page,
-    }) => {
+    test(`cells23 at ${w.name}: the key is inside the canvas, low and left`, async ({ page }) => {
       await open(page, "cells23", w.width, w.height);
       const canvas = (await page.locator("canvas.fm-canvas").boundingBox())!;
       const key = (await page.getByTestId("fabric-key-state").boundingBox())!;
-      expect(key.y).toBeGreaterThanOrEqual(canvas.y + canvas.height - 0.5);
+      expect(key.x - canvas.x).toBeLessThan(20);
+      expect(canvas.y + canvas.height - (key.y + key.height)).toBeLessThan(20);
+      expect(key.y).toBeGreaterThan(canvas.y + canvas.height / 2);
       expect(key.height).toBeLessThan(w.name === "w390" ? 120 : 60);
       await expect(page.getByTestId("fabric-key-state")).toContainText("idle");
       await expect(page.getByTestId("fabric-key-state")).toContainText("1,538");
-      // Zoomed to a leaf the key is still under the canvas, and the nodes are all drawn above it.
+      // Zoomed to a leaf the key stays in its corner.
       await wheelIn(page, 0.2, 0.25);
       await shot(page, `P-draw-cells23-${w.name}-dark-zoom-cell`);
       await zoomToLeaf(page, 0.2, 0.25);
       const canvasAgain = (await page.locator("canvas.fm-canvas").boundingBox())!;
       const again = (await page.getByTestId("fabric-key-state").boundingBox())!;
-      expect(again.y).toBeGreaterThanOrEqual(canvasAgain.y + canvasAgain.height - 0.5);
+      expect(canvasAgain.y + canvasAgain.height - (again.y + again.height)).toBeLessThan(20);
       await expect(page.getByTestId("fabric-key-state")).toContainText("node cable");
       await shot(page, `P-draw-cells23-${w.name}-dark-zoom-leaf`);
       await theme(page, "light");

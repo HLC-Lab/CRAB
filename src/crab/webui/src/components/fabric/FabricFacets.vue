@@ -3,9 +3,9 @@
 // nodes that do not match and recount the key; they never add map levels. A chip is a toggle: the
 // values chosen inside one facet add up (any of them), the facets together narrow (all of them).
 // A facet with a single value on this cluster would filter nothing, so it is left out. The count of
-// matching nodes and "Select matching" are in the result bar, so turning a facet on adds one link
-// ("Clear filters") to this row and the map does not move. On a phone (36rem or less) the whole row
-// folds into one "Filters" disclosure, closed until it is opened.
+// matching nodes and "Select matching" are in the result bar over the map, so turning a facet on
+// adds one link ("Clear filters") to this row and the map does not move. Where the chips do not fit
+// one line (75rem or less) they fold into one "Filters" disclosure that opens over the map.
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   NO_FACETS,
@@ -29,7 +29,7 @@ const emit = defineEmits<{
   "update:facets": [facets: Facets];
 }>();
 
-const NARROW = "(max-width: 36rem)";
+const NARROW = "(max-width: 75rem)";
 const narrow = ref(false);
 let media: MediaQueryList | null = null;
 function onMedia(event: MediaQueryListEvent) {
@@ -75,7 +75,7 @@ function toggleIdle() {
 <template>
   <div v-if="visible" class="fv-facets" role="group" aria-label="Filter the map">
     <component :is="narrow ? 'details' : 'div'" class="fx-fold">
-      <summary v-if="narrow" class="fx-sum">
+      <summary v-if="narrow" class="fx-sum" :class="{ on: active }">
         Filters<span v-if="active" class="fx-n">
           · {{ matching.toLocaleString("en-US") }} of
           {{ total.toLocaleString("en-US") }} match</span
@@ -125,29 +125,49 @@ function toggleIdle() {
   min-width: 0;
 }
 .fx-fold {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  position: relative;
   min-width: 0;
 }
 .fx-body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
+  gap: 6px 16px;
   min-width: 0;
 }
 .fx-sum {
-  font: var(--t-sm) var(--mono);
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-body);
+  line-height: 26px;
   color: var(--text2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
   cursor: pointer;
 }
-.fx-fold[open] > .fx-sum {
-  margin-bottom: 6px;
+.fx-sum.on {
+  color: var(--text);
+  background: var(--sel-bg);
+  border-color: var(--accent);
 }
+/* The folded chips open over the map, which keeps its place and size. */
 details.fx-fold > .fx-body {
-  margin-top: 0;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  flex-direction: column;
+  align-items: flex-start;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  background: var(--bg1);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+details.fx-fold:not([open]) > .fx-body {
+  display: none;
 }
 .fx-group {
   display: flex;
@@ -157,19 +177,18 @@ details.fx-fold > .fx-body {
 }
 .fx-label {
   margin-right: 2px;
-  font: var(--t-xs) var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--fs-small);
   color: var(--text3);
 }
 .fx-chip {
-  height: 24px;
+  height: 26px;
   padding: 0 9px;
-  font: var(--t-sm) var(--mono);
+  font: var(--fs-small) var(--mono);
+  font-variant-numeric: tabular-nums;
   color: var(--text2);
-  background: var(--bg1);
+  background: none;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   cursor: pointer;
 }
 .fx-chip:hover {
@@ -178,11 +197,15 @@ details.fx-fold > .fx-body {
 }
 .fx-chip[aria-pressed="true"] {
   color: var(--text);
-  background: var(--bg3);
+  background: var(--sel-bg);
   border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .fx-chip.empty:not([aria-pressed="true"]) {
   opacity: 0.55;
+}
+.fx-idle {
+  font-family: var(--sans);
 }
 .fx-n {
   margin-left: 4px;
@@ -190,7 +213,7 @@ details.fx-fold > .fx-body {
 }
 .fx-link {
   padding: 0;
-  font: var(--t-sm) var(--mono);
+  font-size: var(--fs-small);
   color: var(--text2);
   text-decoration: underline;
   background: none;

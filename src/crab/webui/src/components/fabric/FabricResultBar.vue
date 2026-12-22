@@ -1,7 +1,10 @@
 <script setup lang="ts">
 // The result bar: what the selection is (nodes, cells, leaves, GPUs per node), its state mix, and
-// the buttons that act on it: copy the hostlist, undo, redo, clear. All the numbers come from
-// `summarizeSelection`; this only lays them out.
+// the buttons that act on it: copy the hostlist, undo, redo, clear. It floats over the lower edge
+// of the map, so it never resizes the canvas, and it shows only when there is a selection or a
+// filter to report, or an undone step to redo (so Undo never takes the focused bar away with it);
+// otherwise only its status line stays, for a screen reader. All the numbers come
+// from `summarizeSelection`; this only lays them out.
 import { computed } from "vue";
 import { STATE_GLYPHS } from "@/lib/fabricDraw";
 import { STATE_ORDER } from "@/lib/fabricIndex";
@@ -37,6 +40,9 @@ const emit = defineEmits<{
 /** How to select: the empty bar says it in its tooltip and to a screen reader, not on screen. */
 const HOW = "Click a cell or a leaf, shift-drag a box, or type a hostlist.";
 
+const open = computed(
+  () => props.selected > 0 || props.filterNote !== "" || props.redoLabel !== null,
+);
 const STATE_NAMES: string[] = [...STATE_ORDER, "unknown"];
 const chips = computed(() =>
   (props.mix ?? [])
@@ -47,7 +53,7 @@ const chips = computed(() =>
 </script>
 
 <template>
-  <footer class="fv-result" aria-label="Selection">
+  <footer class="fv-result" :class="{ idle: !open }" aria-label="Selection">
     <p
       class="rb-parts"
       role="status"
@@ -74,12 +80,12 @@ const chips = computed(() =>
       </li>
     </ul>
 
-    <div class="rb-actions">
+    <div v-if="open" class="rb-actions">
       <span v-if="copyNote" class="rb-copied" role="status">{{ copyNote }}</span>
       <button v-if="filterNote" type="button" @click="emit('select-matching')">
         Select matching
       </button>
-      <button v-if="canCopy" type="button" :disabled="selected === 0" @click="emit('copy')">
+      <button v-if="canCopy && selected > 0" type="button" class="rb-main" @click="emit('copy')">
         Copy hostlist
       </button>
       <button
@@ -98,7 +104,14 @@ const chips = computed(() =>
       >
         Redo
       </button>
-      <button type="button" :disabled="selected === 0" @click="emit('clear')">Clear</button>
+      <button
+        v-if="selected > 0"
+        type="button"
+        title="Clear the selection (Ctrl-Z brings it back)"
+        @click="emit('clear')"
+      >
+        Clear
+      </button>
     </div>
   </footer>
 </template>
@@ -108,15 +121,42 @@ const chips = computed(() =>
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 18px;
-  padding: 7px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--bg1);
-  font: var(--t-sm) var(--mono);
+  justify-content: center;
+  gap: 4px 12px;
+  max-width: 100%;
+  padding: 6px 8px 6px 14px;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
   color: var(--text);
+  background: var(--bg1);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+  animation: rb-in 0.16s ease-out;
+}
+@keyframes rb-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fv-result {
+    animation: none;
+  }
+}
+.fv-result.idle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  animation: none;
 }
 .rb-parts {
   margin: 0;
+  font-size: var(--fs-body);
 }
 .rb-dot {
   margin: 0 7px;
@@ -126,13 +166,8 @@ const chips = computed(() =>
   margin: 0;
   color: var(--text2);
 }
-/* On a phone the Filters summary already says how many match. */
-@media (max-width: 36rem) {
-  .rb-filter {
-    display: none;
-  }
-}
-.rb-empty {
+/* Nothing selected while a filter is on: the filter note speaks for the bar. */
+.fv-result:not(.idle) .rb-empty {
   color: var(--text3);
 }
 .rb-sr {
@@ -145,7 +180,7 @@ const chips = computed(() =>
 .rb-mix {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 14px;
+  gap: 2px 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -175,38 +210,35 @@ const chips = computed(() =>
 }
 .rb-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-left: auto;
+  justify-content: center;
+  gap: 2px;
 }
 .rb-actions button {
   height: 26px;
-  padding: 0 11px;
-  font: var(--t-sm) var(--mono);
+  padding: 0 8px;
+  font-size: var(--fs-small);
   color: var(--text2);
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: none;
+  border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
 }
-.rb-actions button:hover:not(:disabled) {
+.rb-actions button.rb-main {
   color: var(--text);
   border-color: var(--border2);
 }
+.rb-actions button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg3);
+}
 .rb-actions button:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: default;
 }
 .rb-copied {
+  padding: 0 6px;
   color: var(--text2);
-}
-@media (max-width: 36rem) {
-  .fv-result {
-    padding: 7px 10px;
-  }
-  .rb-actions {
-    width: 100%;
-    margin-left: 0;
-  }
 }
 </style>

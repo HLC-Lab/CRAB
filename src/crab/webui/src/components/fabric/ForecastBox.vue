@@ -126,15 +126,13 @@ function clear() {
 
 <style scoped>
 .fc {
-  font: var(--t-sm) var(--mono);
+  font-size: var(--fs-small);
   color: var(--text2);
 }
 .fc > summary {
   cursor: pointer;
-  font: var(--t-xs) var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text3);
+  font-weight: 600;
+  color: var(--text2);
 }
 .fc > summary:hover {
   color: var(--text);
@@ -153,10 +151,10 @@ function clear() {
   color: var(--text3);
 }
 .fc-in {
-  width: 5ch;
+  width: 6ch;
   height: 26px;
   padding: 0 6px;
-  font: inherit;
+  font: var(--fs-small) var(--mono);
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--border);

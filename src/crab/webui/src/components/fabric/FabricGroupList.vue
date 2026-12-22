@@ -123,7 +123,7 @@ function setItem(el: unknown, row: number) {
       :aria-selected="stateOf(row.group) === 'all'"
       :tabindex="i === focused ? 0 : -1"
       :title="titleOf(row.group)"
-      :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
+      :style="{ paddingLeft: `${14 + row.depth * 16}px` }"
       @keydown="onKey($event, i)"
       @focus="focused = i"
       @click="onRowClick($event, row.group)"
@@ -152,29 +152,23 @@ function setItem(el: unknown, row: number) {
 
 <style scoped>
 .fab-list {
-  max-height: 100%;
-  overflow-y: auto;
-  background: var(--bg1);
-  border: 1px solid var(--border);
-  border-radius: 4px;
   font-family: var(--mono);
-  font-size: var(--t-sm);
-  line-height: 20px;
+  font-size: var(--fs-small);
 }
 .fl-row {
   position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 22px;
-  padding-right: 10px;
+  min-height: 28px;
+  padding-right: 14px;
   color: var(--text2);
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
 }
 .fl-row:hover {
-  background: var(--bg2);
+  background: var(--bg1);
 }
 .fl-row:focus-visible {
   outline: 2px solid var(--fab-select);
@@ -182,6 +176,7 @@ function setItem(el: unknown, row: number) {
 }
 .fl-row.on {
   color: var(--text);
+  background: var(--sel-bg);
 }
 .fl-caret {
   width: 10px;
@@ -200,6 +195,7 @@ function setItem(el: unknown, row: number) {
 .fl-count {
   margin-left: auto;
   padding-left: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--text3);
 }
 .fl-sr {
@@ -210,7 +206,8 @@ function setItem(el: unknown, row: number) {
   clip: rect(0 0 0 0);
 }
 .fl-empty {
-  padding: 8px;
+  padding: 8px 14px;
+  font-family: var(--sans);
   color: var(--text3);
 }
 </style>

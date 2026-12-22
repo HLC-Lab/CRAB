@@ -1,0 +1,39 @@
+/* The frame shared by the fabric page's side panels (Groups, Jobs, Traffic, Node): the same title
+   row, the same section heading and the same inner spacing. */
+.pf-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.pf-title {
+  margin: 0;
+  font: 600 var(--fs-title) var(--sans);
+  color: var(--text);
+}
+.pf-note {
+  margin-left: auto;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text3);
+}
+/* A section heading stays in view while its own section scrolls under it. */
+.pf-sec {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 14px;
+  font: 600 var(--fs-small) var(--sans);
+  color: var(--text2);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}

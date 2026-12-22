@@ -320,3 +320,38 @@ test("a site that hides node details shows one sentence", async ({ page }) => {
   await shot(page, "hidden7k", "state", "dark");
   await shot(page, "hidden7k", "state", "light");
 });
+
+test("the selection bar floats over the map: no canvas resize, and gone when nothing is", async ({
+  page,
+}) => {
+  await serve(page, "cells23");
+  await page.goto("/remotes/lab/fabric");
+  const canvas = page.locator(".fv-map canvas");
+  await expect(canvas).toBeVisible();
+  const before = (await canvas.boundingBox())!;
+  const copy = page.getByRole("button", { name: "Copy hostlist" });
+  await expect(copy).toHaveCount(0);
+  const hostlist = page.getByLabel("Hostlist");
+  await hostlist.fill("node[0001-0004]");
+  await hostlist.press("Enter");
+  await expect(copy).toBeVisible();
+  expect(await canvas.boundingBox()).toEqual(before);
+  // The list in the panel scrolls inside it: the page does not grow past the window.
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(copy).toHaveCount(0);
+});
+
+test("the note about hidden node details opens from its mark by keyboard", async ({ page }) => {
+  await serve(page, "hidden7k");
+  await page.goto("/remotes/lab/fabric");
+  const note = page.locator("#fv-note");
+  await expect(note).toBeAttached();
+  const width = async () => (await note.boundingBox())!.width;
+  expect(await width()).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "About this map" }).focus();
+  expect(await width()).toBeGreaterThan(100);
+});

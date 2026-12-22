@@ -108,10 +108,12 @@ const groups = computed(() =>
 
 <template>
   <section class="np" :aria-label="`Node ${host}`" data-testid="node-panel">
-    <header class="np-head">
-      <h2 class="np-title">{{ host }}</h2>
-      <span v-if="model !== null" class="np-counts">{{ counts }}</span>
-      <span class="np-sp"></span>
+    <header class="np-head pf-head">
+      <h2 class="np-title pf-title">{{ host }}</h2>
+      <span v-if="model !== null" class="np-state">
+        <i :style="{ background: stateColor(model.state) }"></i>{{ model.state ?? "state unknown" }}
+      </span>
+      <p v-if="model !== null" class="np-counts">{{ counts }}</p>
       <span v-if="entry.refreshing" class="np-busy" role="status">Refreshing…</span>
       <button type="button" class="np-btn" title="Back to the map (Esc)" @click="emit('back')">
         Back
@@ -141,9 +143,6 @@ const groups = computed(() =>
     </header>
 
     <div v-if="model !== null" class="np-strip">
-      <span class="np-state">
-        <i :style="{ background: stateColor(model.state) }"></i>{{ model.state ?? "state unknown" }}
-      </span>
       <span v-if="model.documented" class="np-tag" data-testid="node-documented">
         documented, not measured
       </span>
@@ -214,37 +213,27 @@ const groups = computed(() =>
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font: var(--t-sm) var(--mono);
-}
-.np-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-small);
 }
 .np-title {
-  font: 600 var(--t-lg) var(--sans);
-  letter-spacing: 0.01em;
-  margin: 0;
+  font-family: var(--mono);
 }
 .np-counts {
+  flex-basis: 100%;
+  margin: 0 0 4px;
+  font-variant-numeric: tabular-nums;
   color: var(--text3);
-}
-.np-sp {
-  flex: 1;
 }
 .np-busy {
   color: var(--text3);
 }
 .np-btn {
-  height: 28px;
-  padding: 0 10px;
-  font: var(--t-sm) var(--mono);
-  color: var(--text);
+  height: 26px;
+  padding: 0 7px;
+  font-size: var(--fs-small);
+  color: var(--text2);
   background: none;
-  border: 1px solid var(--border2);
+  border: 1px solid var(--border);
   border-radius: 4px;
   cursor: pointer;
 }
@@ -276,7 +265,7 @@ const groups = computed(() =>
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text);
+  color: var(--text2);
 }
 .np-state i {
   display: block;
@@ -347,10 +336,11 @@ const groups = computed(() =>
   align-items: flex-start;
 }
 .np-specs {
+  font-family: var(--mono);
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   color: var(--text2);
 }
 .np-specs h3 {

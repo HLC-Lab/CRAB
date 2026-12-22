@@ -215,7 +215,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(html).not.toContain("Nothing selected. Click");
     expect(html).toContain('aria-describedby="rb-how"');
     // The panel button says what it does, not the mode name the switch already says.
-    expect(html).toMatch(/aria-controls="fabric-panel"[^>]*>\s*(Show|Hide) panel\s*</);
+    expect(html).toMatch(/aria-controls="fabric-panel".*?>(Show|Hide) panel<\/span><\/button>/);
     // The map's canvas is named by its summary, and the key counts the states.
     expect(html).toContain('aria-label="23 cells, 396 leaves, 4248 nodes, 1538 idle"');
     expect(html).toContain("1,538");

@@ -129,19 +129,17 @@ defineExpose({ focus: () => input.value?.focus() });
   min-width: 0;
 }
 .hl-label {
-  font: var(--t-xs) var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--fs-small);
   color: var(--text3);
 }
 .hl-input {
-  flex: 0 1 300px;
-  width: 300px;
-  min-width: 220px;
+  flex: 0 1 260px;
+  width: 260px;
+  min-width: 150px;
   max-width: 100%;
   height: 28px;
   padding: 0 10px;
-  font: var(--t-sm) var(--mono);
+  font: var(--fs-small) var(--mono);
   color: var(--text);
   background: var(--bg1);
   border: 1px solid var(--border);
@@ -165,7 +163,7 @@ defineExpose({ focus: () => input.value?.focus() });
   max-width: 420px;
   margin: 3px 0 0;
   padding: 0;
-  font: var(--t-xs) var(--mono);
+  font: var(--fs-small) var(--mono);
   color: var(--text2);
   background: var(--bg);
 }
@@ -177,11 +175,19 @@ defineExpose({ focus: () => input.value?.focus() });
 }
 @media (max-width: 36rem) {
   .fv-hostlist {
-    width: 100%;
+    flex: 1;
+  }
+  .hl-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
   }
   .hl-input {
     flex: 1;
     width: auto;
+    min-width: 0;
   }
   .hl-note {
     left: 0;

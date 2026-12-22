@@ -99,6 +99,11 @@ function clear() {
   emit("hover", null);
 }
 
+function clearFilters() {
+  filters.value = { ...NO_RAIL_FILTERS };
+  search.value = "";
+}
+
 function lightRunning(job: RunningJob) {
   emit("hover", { id: job.job.id, nodes: job.nodes });
 }
@@ -174,10 +179,14 @@ function startText(job: PendingJob): string {
 
       <p v-if="filtered && rows.running.length + rows.pending.length === 0" class="jr-empty">
         No job matches.
+        <button type="button" class="jr-link" @click="clearFilters">Clear filters</button>
+      </p>
+      <p v-else-if="rows.running.length + rows.pending.length === 0" class="jr-empty">
+        No jobs running or waiting.
       </p>
 
       <section v-if="rows.running.length > 0" aria-labelledby="jr-running">
-        <h3 id="jr-running" class="jr-head">
+        <h3 id="jr-running" class="pf-sec">
           Running <span class="jr-n">{{ rows.running.length }}</span>
           <span class="jr-cols">nodes · elapsed</span>
         </h3>
@@ -213,7 +222,7 @@ function startText(job: PendingJob): string {
       </section>
 
       <section v-if="rows.pending.length > 0" aria-labelledby="jr-pending">
-        <h3 id="jr-pending" class="jr-head">
+        <h3 id="jr-pending" class="pf-sec">
           Pending <span class="jr-n">{{ rows.pending.length }}</span>
           <span class="jr-cols">nodes · wait · reason</span>
         </h3>
@@ -253,20 +262,22 @@ function startText(job: PendingJob): string {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font: var(--t-sm) var(--mono);
+  padding-top: 10px;
+  font-size: var(--fs-small);
   color: var(--text2);
 }
 .jr-banner,
 .jr-error,
 .jr-empty,
-.jr-summary {
-  margin: 0;
+.jr-summary,
+.jr-legend {
+  margin: 0 14px;
 }
 .jr-banner {
   padding: 6px 9px;
   color: var(--text);
   background: var(--bg1);
-  border: 1px solid var(--border2);
+  border: 1px solid var(--border);
   border-radius: 4px;
 }
 .jr-error {
@@ -279,11 +290,22 @@ function startText(job: PendingJob): string {
 .jr-summary {
   color: var(--text3);
 }
+.jr-summary {
+  font-variant-numeric: tabular-nums;
+}
+.jr-link {
+  padding: 0;
+  font: inherit;
+  color: var(--text2);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
 .jr-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 14px;
-  margin: 0;
   color: var(--text3);
 }
 .jr-key {
@@ -304,15 +326,16 @@ function startText(job: PendingJob): string {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  padding: 0 14px;
 }
 .jr-chip {
-  height: 24px;
+  height: 26px;
   padding: 0 9px;
   font: inherit;
   color: var(--text2);
-  background: var(--bg1);
+  background: none;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   cursor: pointer;
 }
 .jr-chip:hover {
@@ -321,16 +344,18 @@ function startText(job: PendingJob): string {
 }
 .jr-chip[aria-pressed="true"] {
   color: var(--text);
-  background: var(--bg3);
+  background: var(--sel-bg);
   border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .jr-search {
-  flex: 1 1 100%;
+  flex: 1 1 8rem;
+  min-width: 0;
   height: 26px;
   padding: 0 8px;
-  font: inherit;
+  font: var(--fs-small) var(--mono);
   color: var(--text);
-  background: var(--bg);
+  background: var(--bg1);
   border: 1px solid var(--border);
   border-radius: 4px;
 }
@@ -338,40 +363,32 @@ function startText(job: PendingJob): string {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.jr-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 4px 0 2px;
-  font: var(--t-xs) var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text3);
-}
 .jr-n {
-  color: var(--text2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--text3);
 }
 .jr-cols {
   margin-left: auto;
-  letter-spacing: 0;
-  text-transform: none;
+  font-weight: 400;
+  color: var(--text3);
 }
 .jr-row {
   display: grid;
-  grid-template-columns: 10px 8ch 8ch 4ch 11ch 1fr;
+  grid-template-columns: 10px 7ch 7ch 4ch 8ch minmax(0, 1fr);
   align-items: center;
   align-content: center;
   grid-auto-rows: 18px;
   gap: 0 7px;
   width: 100%;
   height: 100%;
-  padding: 0 4px;
-  font: inherit;
+  padding: 0 14px;
+  font: var(--fs-small) var(--mono);
+  font-variant-numeric: tabular-nums;
   text-align: left;
   color: var(--text2);
   background: none;
   border: 0;
-  border-radius: 3px;
   cursor: pointer;
 }
 .jr-row.pending .jr-reason {
@@ -392,11 +409,11 @@ function startText(job: PendingJob): string {
 .jr-row:hover,
 .jr-row.lit {
   color: var(--text);
-  background: var(--bg2);
+  background: var(--bg1);
 }
 .jr-row:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline-offset: -2px;
 }
 .jr-row.mine .jr-user {
   color: var(--text);
@@ -414,6 +431,7 @@ function startText(job: PendingJob): string {
   color: var(--text);
 }
 .jr-time {
+  text-align: right;
   color: var(--text3);
   white-space: nowrap;
 }
