@@ -24,6 +24,7 @@ import { dimStates, stateCounts, type FabricMode } from "@/lib/fabricFacets";
 import { STATE_ORDER, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { FabricLayout, LayoutInput } from "@/lib/fabricLayout";
 import { prefersReducedMotion } from "@/lib/fabricMapCanvas";
+import { DEFAULT_MARGIN, KEY_INSET, TOOLS_INSET } from "@/lib/fabricMapView";
 import type { CardRow } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import type { ZoomBox } from "@/lib/fabricNodeZoom";
@@ -40,8 +41,13 @@ import { interiorCard, interiorHit } from "@/lib/fabricSceneNode";
 import { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
 import { buildSceneTraffic, sceneNodeMask, type SceneTraffic } from "@/lib/fabricSceneOverlays";
 import type { SceneDrawInput } from "@/lib/fabricSceneRender";
-import { buildSceneBundle, sceneZoomPath, type SceneBundle } from "@/lib/fabricSceneUse";
-import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
+import {
+  buildSceneBundle,
+  fitSceneBundle,
+  sceneZoomPath,
+  type SceneBundle,
+} from "@/lib/fabricSceneUse";
+import { DEFAULT_ASPECT, TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
 import { internalsWeight, levelOf, type InternalsMode } from "@/lib/fabricSceneLod";
 import { Fallback2d } from "@/lib/gl/fallback2d";
 import { GlPainter } from "@/lib/gl/painter";
@@ -119,11 +125,18 @@ const tileWidth = ref(0);
 const litSwitches = ref(0);
 const litKind = ref("");
 
-const bundle = computed<SceneBundle | null>(() => {
-  if (props.bundle) return props.bundle;
-  const built = buildSceneBundle(props.input);
-  return built === null ? null : markRaw(built);
-});
+/** The width over height of the stage the map is laid out for; it moves only on a big change. */
+const aspect = ref(DEFAULT_ASPECT);
+const made = computed<SceneBundle | null>(() => props.bundle ?? buildSceneBundle(props.input));
+const bundle = computed<SceneBundle | null>(() =>
+  made.value === null ? null : markRaw(fitSceneBundle(props.input, made.value, aspect.value)),
+);
+function aimAt(w: number, h: number): void {
+  // The part of the stage the fit uses: not its margins, the tools or the key.
+  const next = (w - 2 * DEFAULT_MARGIN) / (h - TOOLS_INSET - KEY_INSET);
+  if (!(next > 0)) return;
+  if (Math.abs(Math.log(next / aspect.value)) > Math.log(1.25)) aspect.value = next;
+}
 const stamp = computed(() => tick.value + (props.version ?? 0));
 /** Traffic load mapped onto the scene's cables, pairs, ribbons and node wires. */
 const traffic = computed<SceneTraffic | null>(() => {
@@ -485,6 +498,7 @@ function measure(): void {
   dpr = (typeof devicePixelRatio === "number" && devicePixelRatio) || 1;
   width = el.clientWidth;
   height = el.clientHeight;
+  aimAt(width, height);
   el.width = Math.max(1, Math.round(width * dpr));
   el.height = Math.max(1, Math.round(height * dpr));
   overlayDrawn = false;
@@ -733,6 +747,7 @@ const tag = computed(() => networkTag(props.input.index));
 onMounted(() => {
   glCanvas.value?.addEventListener("webglcontextlost", onContextLost);
   glCanvas.value?.addEventListener("webglcontextrestored", onContextRestored);
+  aimAt(canvas.value?.clientWidth ?? 0, canvas.value?.clientHeight ?? 0);
   build();
   measure();
   // Two frames on: the first picture is on screen.
@@ -776,9 +791,24 @@ onBeforeUnmount(() => {
   controller = null;
 });
 
-watch(bundle, () => {
+watch(made, () => {
   if (canvas.value !== null) build();
 });
+// Another shape of stage: the same map laid out again, with nothing animated.
+watch(
+  aspect,
+  () => {
+    const b = bundle.value;
+    if (b === null || controller === null) return;
+    controller.setRig({ scene: b.scene, layout: b.layout, geo: b.geo });
+    painter?.setBundle(b);
+    fallback.reset();
+    litMemo.clear();
+    scheduler.invalidate();
+    request();
+  },
+  { flush: "sync" },
+);
 watch(
   () => props.selection,
   (selection) => {

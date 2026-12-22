@@ -18,6 +18,7 @@ import { dept16, dept64, fixtureFabric, sceneOf } from "./sceneHelpers";
 
 const physScene = sceneOf(fixtureFabric("physical7k"));
 const phys = layoutTiers(physScene);
+const cellsScene = sceneOf(fixtureFabric("cells23"));
 
 function switchId(scene: typeof physScene, label: string): number {
   for (let s = 0; s < scene.switches.n; s++) if (scene.labelOf(s) === label) return s;
@@ -75,15 +76,34 @@ describe("the documented machine (physical7k)", () => {
     expect(phys.nodes.y[physScene.leaves[0].nodeStart]).toBeGreaterThan(sw.y[leaf] + sw.h[leaf]);
   });
 
-  it("scales the gap under the core with the width of the machine", () => {
+  it("gives the core band what the stage has over, within reason", () => {
     const core = physScene.coreIds[0];
-    const width = phys.metrics.width;
-    const expected = Math.min(900, Math.max(80, 0.13 * width));
-    const spine = physScene.islands[0].spines[0];
-    const widest = Math.min(...physScene.islands.flatMap((i) => i.spines).map((s) => phys.sw.y[s]));
-    expect(widest - (phys.sw.y[core] + phys.sw.h[core])).toBeCloseTo(expected, 3);
-    expect(phys.sw.y[spine]).toBeGreaterThanOrEqual(widest);
-    expect(phys.metrics.gapTop).toBeCloseTo(expected, 3);
+    const highest = Math.min(
+      ...physScene.islands.flatMap((i) => i.spines).map((s) => phys.sw.y[s]),
+    );
+    expect(highest - (phys.sw.y[core] + phys.sw.h[core])).toBeGreaterThan(phys.metrics.gapTop);
+    for (const aspect of [1, 2, 4]) {
+      const made = layoutTiers(physScene, aspect);
+      const { width, gapTop } = made.metrics;
+      expect(gapTop).toBeGreaterThanOrEqual(Math.min(900, Math.max(60, 0.07 * width)) - 1e-6);
+      expect(gapTop).toBeLessThanOrEqual(0.24 * width + 60);
+    }
+  });
+
+  it("stacks the short islands beside the tall ones on one baseline", () => {
+    const tops = phys.frames.map((f) => Math.round(f.y));
+    const first = Math.min(...tops);
+    expect(tops.slice(0, 4)).toEqual([first, first, first, first]);
+    // No stacked island reaches below the tall ones.
+    const floor = phys.frames[0].y + phys.frames[0].h;
+    for (const f of phys.frames) expect(f.y + f.h).toBeLessThanOrEqual(floor + 1e-6);
+    expect(phys.frames.some((f) => f.y > first + 1)).toBe(true);
+  });
+
+  it("lays cells of one size in a tidy grid that follows the stage", () => {
+    const columns = (aspect: number) =>
+      new Set(layoutTiers(cellsScene, aspect).frames.map((f) => Math.round(f.x + f.w / 2))).size;
+    expect(columns(3)).toBeGreaterThan(columns(1));
   });
 
   it("orders the spines of an island by core switch, then spine index", () => {
@@ -241,9 +261,9 @@ describe("a large machine", () => {
 
 /** Positions on physical7k (x, y, glyph width), rounded to 0.01 world units. */
 const SNAP = {
-  core11: [22.06, 0, 99.67],
-  spine1: [18.75, 783.2, 43.28],
-  sw001: [14, 875.72, 22],
-  tile0: [20, 890.22],
-  width: 5990,
+  core11: [16.44, 0, 59.83],
+  spine1: [18.17, 737.29, 37.99],
+  sw001: [14, 819.37, 22],
+  tile0: [20, 833.87],
+  width: 3692,
 };

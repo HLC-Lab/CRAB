@@ -20,6 +20,8 @@ export const DEFAULT_MARGIN = 24;
 
 /** The zoom control sits in the top-right corner (10 px off, 28 px tall): a fit keeps clear of it. */
 export const TOOLS_INSET = 48;
+/** Room the scene map's fit leaves at the bottom for the floating key. */
+export const KEY_INSET = 48;
 
 /**
  * A ring group's name and count sit outside its tile, up to this many pixels beyond it (a gap and
@@ -51,8 +53,9 @@ export function fitView(
   margin = DEFAULT_MARGIN,
   maxK = Infinity,
   top = margin,
+  bottom = margin,
 ): View {
-  const room = vh - margin - top;
+  const room = vh - bottom - top;
   const fit = Math.min((vw - 2 * margin) / world.w, room / world.h);
   const k = Math.max(1e-6, Math.min(maxK, fit));
   return { k, x: (vw - world.w * k) / 2, y: top + (room - world.h * k) / 2 };

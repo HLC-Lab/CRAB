@@ -9,6 +9,7 @@ import type { KeyInput, PointerInput, SelectionChange } from "@/lib/fabricMapInp
 import { applyNodes, applyRanges, modeOf, rangesOfHit } from "@/lib/fabricMapHit";
 import {
   DEFAULT_MARGIN,
+  KEY_INSET,
   TOOLS_INSET,
   easeInOut,
   fitRect,
@@ -175,6 +176,22 @@ export class SceneController {
     return this.opened;
   }
 
+  /** The map was laid out again: look at it anew, at the open node if there is one. */
+  setRig(rig: SceneRig): void {
+    this.rig = rig;
+    this.animation = null;
+    this.returnView = null;
+    this.pin = null;
+    this.intent.reset();
+    if (this.width <= 0) return;
+    this.minK = this.fitTarget().k * 0.5;
+    const at = this.opened !== null ? this.nodeTarget(this.opened) : null;
+    this.fitted = at === null;
+    this.atNode = at !== null;
+    this.view = at ?? this.fitTarget();
+    this.listener.invalidate();
+  }
+
   setSize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
     const first = this.width === 0;
@@ -219,7 +236,8 @@ export class SceneController {
       this.height,
       DEFAULT_MARGIN,
       this.rig.layout.metrics.fitTilePx / TILE_W,
-      Math.max(TOOLS_INSET, DEFAULT_MARGIN),
+      TOOLS_INSET,
+      KEY_INSET,
     );
     return { k: v.k, x: v.x - b.x0 * v.k, y: v.y - b.y0 * v.k };
   }

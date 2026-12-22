@@ -2,6 +2,7 @@
  * The uniform grid over tiles, switches and cable boxes (culling and hit testing), the segment test
  * and the camera clamp. Pure: no canvas.
  */
+import { linkSpan } from "@/lib/fabricSceneLink";
 import { describe, expect, it } from "vitest";
 import { clampCamera, type TileSet } from "@/lib/fabricSceneCamera";
 import {
@@ -71,8 +72,10 @@ describe("the rectangle grid", () => {
 
   it("returns exactly the brute-force answer on random rectangles (cable boxes)", () => {
     const c = layout.cables;
-    const minX = c.x1.map((v, i) => Math.min(v, c.x2[i]));
-    const maxX = c.x1.map((v, i) => Math.max(v, c.x2[i]));
+    // A routed cable reaches its gutter too.
+    const span = Array.from(c.x1, (v, i) => linkSpan(v, c.x2[i], layout.cableRoute[i]));
+    const minX = Float32Array.from(span, (s) => s[0]);
+    const maxX = Float32Array.from(span, (s) => s[1]);
     const minY = c.y1.map((v, i) => Math.min(v, c.y2[i]));
     const maxY = c.y1.map((v, i) => Math.max(v, c.y2[i]));
     for (const r of randomRects(200, 13)) {

@@ -153,7 +153,8 @@ export function buildGeo(scene: Scene, layout: SceneLayout, index?: FabricIndex)
   for (let k = 0; k < nc.n; k++) {
     const node = nc.node[k];
     const leaf = scene.nodes.leaf[node];
-    const key = leaf * 100003 + scene.nodes.col[node];
+    // A column of the grid as laid out: the nodes that share a lane x.
+    const key = leaf * 1000003 + Math.round(w.gx[k] * 2);
     let q = laneKey.get(key);
     if (q === undefined) {
       q = lx.length;

@@ -6,6 +6,13 @@
 // Only the tree (and a flat cluster, which is a tree of one level) is built here; for any other kind
 // `layoutFor` answers null and the caller keeps the existing map.
 
+import {
+  arrangements,
+  columnChoices,
+  fitScore,
+  isUniform,
+  type Arrangement,
+} from "@/lib/fabricSceneArrange";
 import { gutterX, type Route } from "@/lib/fabricSceneLink";
 import type { Scene } from "@/lib/fabricSceneModel";
 
@@ -31,8 +38,12 @@ const BLOCK_LABEL_ROOM = 12;
 export const FIT_TILE_PX_GROUPED = 92;
 
 const LEAF_GAP = 10;
+/** A large cluster's leaves stand closer, so its tiles come out bigger. */
+const LEAF_GAP_LARGE = 6;
 const ISLAND_PAD = 14;
-const ISLAND_GAP = 64;
+/** Between columns of islands and between stacked islands: the gutters of the routed uplinks. */
+const ISLAND_GAP = 40;
+const STACK_GAP = 16;
 const CORE_BOX_GAP = 40;
 const CORE_BOX_PAD = 8;
 /** Room a spine glyph gets at least on its island: the glyph (min 6) plus a gap. */
@@ -124,10 +135,14 @@ export interface SceneLayout {
   /** Hardware blocks of small clusters, leaf by leaf; empty for a plain map. */
   blocks: SceneBlockBox[];
   ribbons: SceneRibbon[];
-  metrics: { width: number; gapTop: number; rowStep: number; fitTilePx: number };
+  metrics: { width: number; gapTop: number; fitTilePx: number };
 }
 
-export type LayoutFn = (scene: Scene) => SceneLayout;
+/** `aspect` is the width over height of the stage the map is to fill. */
+export type LayoutFn = (scene: Scene, aspect?: number) => SceneLayout;
+
+/** The stage the layout aims for until the page knows its own. */
+export const DEFAULT_ASPECT = 2;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -140,7 +155,110 @@ interface IslandPlan {
   rowsMax: number;
 }
 
-export function layoutTiers(scene: Scene): SceneLayout {
+/** Columns and rows of each leaf's node grid. */
+interface Grid {
+  cols: number[];
+  rows: number[];
+}
+
+const leafGap = (scene: Scene) => (scene.small ? LEAF_GAP : LEAF_GAP_LARGE);
+
+/** Island widths: leaves in a row, and room for every spine glyph. */
+function planIslands(scene: Scene, grid: Grid): IslandPlan[] {
+  const { islands, leaves } = scene;
+  const gap = leafGap(scene);
+  return islands.map((island) => {
+    const leafWidths = island.leaves.map((li) => {
+      const leaf = leaves[li];
+      const count = leaf.nodeEnd - leaf.nodeStart;
+      const nodes = grid.cols[li] * PITCH_X + Math.max(0, leaf.blocks.length - 1) * BLOCK_GAP;
+      return Math.max(nodes, 0.6 * Math.max(leaf.up, count) * (count > 40 ? 0.5 : 1));
+    });
+    let width = leafWidths.reduce((s, w) => s + w + gap, -gap) + 2 * ISLAND_PAD;
+    if (island.spines.length > 0)
+      width = Math.max(width, island.spines.length * SPINE_PITCH_MIN + 2 * ISLAND_PAD);
+    width = Math.max(width, 2 * ISLAND_PAD);
+    return {
+      index: island.index,
+      width,
+      leafWidths,
+      gapMid: island.spines.length > 0 ? clamp(0.09 * width, 40, 560) : 0,
+      rowsMax: Math.max(1, ...island.leaves.map((li) => grid.rows[li])),
+    };
+  });
+}
+
+/** From the top of an island's frame to its leaf bar, with the gap under its spines. */
+function leafDrop(scene: Scene, island: number, gapMid: number): number {
+  return scene.islands[island].spines.length > 0 ? FRAME_TOP_PAD + SWITCH_H + gapMid : 20;
+}
+
+function islandHeight(scene: Scene, p: IslandPlan): number {
+  return (
+    leafDrop(scene, p.index, p.gapMid) +
+    (scene.hasLeafSwitch ? SWITCH_H + LEAF_TO_TILES : 0) +
+    (scene.grouped ? BLOCK_TOP : 0) +
+    p.rowsMax * PITCH_Y +
+    FRAME_BOTTOM_PAD
+  );
+}
+
+/** The narrowest core band: a glyph of the minimum width for every core switch. */
+function coreMin(scene: Scene): number {
+  if (!scene.hasCore) return 40;
+  const box = 2 * CORE_BOX_PAD + scene.coreWidth * SPINE_PITCH_MIN;
+  return scene.coreGroups * box + CORE_BOX_GAP * (scene.coreGroups - 1);
+}
+
+/** World room under each island's frame for its title, on a map about `width` wide. */
+function titleRoom(scene: Scene, width: number): number {
+  return scene.hasCore || scene.islands.length > 1 ? clamp(0.016 * width, 28, 120) : 0;
+}
+
+interface Placing {
+  /** The room under each frame. */
+  room: number;
+  grid: Grid;
+  plans: IslandPlan[];
+  at: Arrangement;
+}
+
+/** The columns per leaf and the arrangement of the islands that fit the stage at the biggest zoom. */
+function arrange(scene: Scene, aspect: number): Placing {
+  const count = scene.leaves.map((l) => l.nodeEnd - l.nodeStart);
+  // A small cluster keeps the model's grid: its blocks and cards are laid out for reading.
+  const fixed = scene.small || scene.grouped;
+  const sizes = fixed ? [] : [...new Set(count)].sort((a, b) => a - b);
+  let best: Placing | null = null;
+  let bestScore = -1;
+  for (const choice of columnChoices(sizes)) {
+    const cols = scene.leaves.map((l, i) => (fixed ? l.cols : choice[sizes.indexOf(count[i])]));
+    const rows = scene.leaves.map((l, i) =>
+      fixed ? l.rows : Math.max(1, Math.ceil(count[i] / cols[i])),
+    );
+    const grid = { cols, rows };
+    const plans = planIslands(scene, grid);
+    const sum = plans.reduce((s, p) => s + p.width + ISLAND_GAP, 0);
+    const room = titleRoom(scene, Math.max(coreMin(scene), sum * 0.7));
+    const boxes = plans.map((p) => ({ w: p.width, h: islandHeight(scene, p) + room }));
+    const uniform = isUniform(boxes.filter((_, i) => !scene.islands[i].short).map((b) => b.h));
+    const narrow = 1 - 0.002 * choice.reduce((s, c) => s + c - 1, 0);
+    for (const at of arrangements(boxes, uniform, ISLAND_GAP, STACK_GAP)) {
+      const w = Math.max(at.w, coreMin(scene));
+      const core = scene.hasCore ? SWITCH_H + clamp(0.07 * w, 60, 900) : 0;
+      // A little in favour of fewer rows and narrower leaves, so near ties stay simple.
+      const rows = 1 - 0.01 * Math.max(0, ...at.level);
+      const score = fitScore(w, at.h + core, aspect) * rows * narrow;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { grid, plans, at, room };
+      }
+    }
+  }
+  return best!;
+}
+
+export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout {
   const { islands, leaves, switches, hasCore, coreGroups, coreWidth } = scene;
   const nS = switches.n;
   const sx = new Float32Array(nS);
@@ -148,65 +266,21 @@ export function layoutTiers(scene: Scene): SceneLayout {
   const sw = new Float32Array(nS);
   const sh = new Float32Array(nS).fill(SWITCH_H);
 
-  // ---- island widths: leaves in a row, and room for every spine glyph
-  const plans: IslandPlan[] = islands.map((island) => {
-    const leafWidths = island.leaves.map((li) => {
-      const leaf = leaves[li];
-      const count = leaf.nodeEnd - leaf.nodeStart;
-      const nodes = leaf.cols * PITCH_X + Math.max(0, leaf.blocks.length - 1) * BLOCK_GAP;
-      return Math.max(nodes, 0.6 * Math.max(leaf.up, count) * (count > 40 ? 0.5 : 1));
-    });
-    let width = leafWidths.reduce((s, w) => s + w + LEAF_GAP, -LEAF_GAP) + 2 * ISLAND_PAD;
-    if (island.spines.length > 0)
-      width = Math.max(width, island.spines.length * SPINE_PITCH_MIN + 2 * ISLAND_PAD);
-    let rowsMax = 1;
-    for (const li of island.leaves) rowsMax = Math.max(rowsMax, leaves[li].rows);
-    return {
-      index: island.index,
-      width: Math.max(width, 2 * ISLAND_PAD),
-      leafWidths,
-      gapMid: 0,
-      rowsMax,
-    };
-  });
-
-  // Several islands of one level sit side by side, wrapped into rows after 14.
+  const { grid, plans, at, room } = arrange(scene, aspect);
   const ni = plans.length;
-  const perRow = ni <= 14 ? Math.max(ni, 1) : Math.ceil(Math.sqrt(ni * 2.4));
-  const rowCount = Math.max(1, Math.ceil(ni / perRow));
-  const rowWidth: number[] = [];
-  for (let r = 0; r < rowCount; r++) {
-    rowWidth.push(
-      plans
-        .slice(r * perRow, (r + 1) * perRow)
-        .reduce((s, p) => s + p.width + ISLAND_GAP, -ISLAND_GAP),
-    );
-  }
-  let width = Math.max(...rowWidth, 40);
-  if (hasCore) {
-    // Every core switch gets room for a glyph of at least the minimum width.
-    const boxMin = 2 * CORE_BOX_PAD + coreWidth * SPINE_PITCH_MIN;
-    width = Math.max(width, coreGroups * boxMin + CORE_BOX_GAP * (coreGroups - 1));
-  }
+  const width = Math.max(at.w, coreMin(scene));
 
-  // ---- vertical: core, spines (the gap scales with the island's width), leaves, tiles
+  // ---- vertical: the core band takes what the stage has over, within reason
   const hasMid = scene.hasMid;
-  const gapTop = hasCore ? clamp(0.13 * width, 80, 900) : 0;
-  let widestGap = 0;
-  for (const p of plans) {
-    if (islands[p.index].spines.length === 0) continue;
-    p.gapMid = clamp(0.09 * p.width, 40, 560);
-    widestGap = Math.max(widestGap, p.gapMid);
-  }
+  const gapTop = hasCore
+    ? clamp(width / aspect - at.h - SWITCH_H, clamp(0.07 * width, 60, 900), 0.24 * width + 60)
+    : 0;
   const yCore = 0;
-  const yMid0 = hasCore ? yCore + SWITCH_H + gapTop : 0;
-  const yLeaf0 = hasMid ? yMid0 + SWITCH_H + widestGap : yMid0;
-  const yNodes0 = scene.hasLeafSwitch ? yLeaf0 + SWITCH_H + LEAF_TO_TILES : yLeaf0;
-  // Hardware blocks start their tiles lower: the trunk comes down to a bus above the first row.
-  const yTiles0 = scene.grouped ? yNodes0 + BLOCK_TOP : yNodes0;
-  const rowsMaxAll = Math.max(1, ...plans.map((p) => p.rowsMax));
-  const rowH = yTiles0 - yMid0 + rowsMaxAll * PITCH_Y + 6 + 40;
-  const rowStep = rowH + (hasCore ? clamp(0.04 * width, 60, 240) : 0);
+  const yTop = hasCore ? yCore + SWITCH_H + gapTop : 0;
+  // The top islands share one baseline: their frames start together and their leaf bars line up.
+  const top0 = plans.filter((p) => at.level[p.index] === 0);
+  const widestGap = Math.max(0, ...top0.map((p) => p.gapMid));
+  for (const p of top0) if (p.gapMid > 0) p.gapMid = widestGap;
 
   // ---- the core band
   const coreBoxes: SceneCoreBox[] = [];
@@ -240,6 +314,8 @@ export function layoutTiers(scene: Scene): SceneLayout {
   // ---- islands: spines, leaves, tiles
   const nodeX = new Float32Array(scene.nodes.n);
   const nodeY = new Float32Array(scene.nodes.n);
+  /** The column of each node in its leaf's grid, as laid out. */
+  const column = new Int32Array(scene.nodes.n);
   const islandRect: Array<{ x: number; y: number; w: number; h: number }> = new Array(ni);
   const leafBx = new Float32Array(leaves.length);
   const wires = {
@@ -255,21 +331,22 @@ export function layoutTiers(scene: Scene): SceneLayout {
   /** Where the lane of a node's column sits and where it starts (the bus of a block, or the bar). */
   const laneX = (n: number) => {
     const leaf = scene.nodes.leaf[n];
-    return (
-      leafBx[leaf] +
-      scene.nodes.col[n] * PITCH_X +
-      scene.nodes.block[n] * BLOCK_GAP +
-      GUTTER / 2 +
-      1
-    );
+    return leafBx[leaf] + column[n] * PITCH_X + scene.nodes.block[n] * BLOCK_GAP + GUTTER / 2 + 1;
   };
 
-  for (let r = 0; r < rowCount; r++) {
-    const row = plans.slice(r * perRow, (r + 1) * perRow);
-    let x = (width - rowWidth[r]) / 2;
-    const y0 = r * rowStep;
-    for (const p of row) {
+  {
+    for (const p of plans) {
       const island = islands[p.index];
+      const x = (width - at.w) / 2 + at.x[p.index];
+      const top = yTop + at.y[p.index];
+      // A lone leaf on the baseline lines its bar up with the others.
+      const yLeaf =
+        at.level[p.index] === 0 && hasMid
+          ? top + FRAME_TOP_PAD + SWITCH_H + widestGap
+          : top + leafDrop(scene, p.index, p.gapMid);
+      const yNodes = yLeaf + (scene.hasLeafSwitch ? SWITCH_H + LEAF_TO_TILES : 0);
+      // Hardware blocks start their tiles lower: the trunk comes down to a bus above the first row.
+      const yTiles = yNodes + (scene.grouped ? BLOCK_TOP : 0);
       const ns = island.spines.length;
       // Spines in display order, left to right: by core switch, then spine index.
       if (ns > 0) {
@@ -279,7 +356,7 @@ export function layoutTiers(scene: Scene): SceneLayout {
         // A spine with many ports is drawn wider, up to its share of the island.
         const ports = 0.5 * (switches.dn[ids[0]] + switches.up[ids[0]]);
         const gw = Math.max(base, Math.min(pitch * 0.95, ports));
-        const ySpine = y0 + yLeaf0 - SWITCH_H - p.gapMid;
+        const ySpine = yLeaf - SWITCH_H - p.gapMid;
         ids.forEach((id, pos) => {
           sx[id] = x + ISLAND_PAD + pos * pitch + (pitch - gw) / 2;
           sy[id] = ySpine;
@@ -293,24 +370,28 @@ export function layoutTiers(scene: Scene): SceneLayout {
         const lw = p.leafWidths[k];
         if (leaf.switchId >= 0) {
           sx[leaf.switchId] = lx;
-          sy[leaf.switchId] = y0 + yLeaf0;
+          sy[leaf.switchId] = yLeaf;
           sw[leaf.switchId] = lw;
         }
-        const content = leaf.cols * PITCH_X + Math.max(0, leaf.blocks.length - 1) * BLOCK_GAP;
+        const content = grid.cols[li] * PITCH_X + Math.max(0, leaf.blocks.length - 1) * BLOCK_GAP;
         const bx = lx + (lw - content) / 2;
         leafBx[li] = bx;
-        const by = y0 + yTiles0;
+        const by = yTiles;
+        const own = grid.cols[li] === leaf.cols;
         for (let n = leaf.nodeStart; n < leaf.nodeEnd; n++) {
-          const col = scene.nodes.col[n];
+          const k = n - leaf.nodeStart;
+          const col = own ? scene.nodes.col[n] : Math.floor(k / grid.rows[li]);
+          const row = own ? scene.nodes.row[n] : k % grid.rows[li];
+          column[n] = col;
           nodeX[n] = bx + col * PITCH_X + scene.nodes.block[n] * BLOCK_GAP + GUTTER + 3;
-          nodeY[n] = by + scene.nodes.row[n] * PITCH_Y;
+          nodeY[n] = by + row * PITCH_Y;
         }
         // Hardware blocks: one frame each, as tall as its own rows, a bus above the tiles
         // and a trunk from the leaf bar down to the middle of the bus.
         for (const block of leaf.blocks) {
           const x0 = bx + block.colStart * PITCH_X + block.index * BLOCK_GAP;
-          const frameTop = y0 + yNodes0 + 0.5;
-          const busY = y0 + yNodes0 + 3.5;
+          const frameTop = yNodes + 0.5;
+          const busY = yNodes + 3.5;
           const laneFirst = x0 + GUTTER / 2 + 1;
           const laneLast = laneFirst + (block.cols - 1) * PITCH_X;
           blockBoxes.push({
@@ -321,41 +402,37 @@ export function layoutTiers(scene: Scene): SceneLayout {
             w: block.cols * PITCH_X + 1.5,
             h: by + (block.rows - 1) * PITCH_Y + TILE_H + 2 - frameTop,
             trunkX: (laneFirst + laneLast) / 2,
-            trunkY1: y0 + yLeaf0 + SWITCH_H,
+            trunkY1: yLeaf + SWITCH_H,
             trunkY2: busY,
             busX1: laneFirst,
             busX2: laneLast,
             busY,
           });
         }
-        lx += lw + LEAF_GAP;
+        lx += lw + leafGap(scene);
       });
       // The frame holds the spines and the node grid and no more: its height follows its content.
-      const top = ns > 0 ? y0 + yLeaf0 - SWITCH_H - p.gapMid - FRAME_TOP_PAD : y0 + yLeaf0 - 20;
-      const bottom = y0 + yNodes0 + p.rowsMax * PITCH_Y + FRAME_BOTTOM_PAD;
-      islandRect[p.index] = { x, y: top, w: p.width, h: bottom - top };
-      x += p.width + ISLAND_GAP;
+      const frameY = ns > 0 ? yLeaf - SWITCH_H - p.gapMid - FRAME_TOP_PAD : yLeaf - 20;
+      const bottom = yTiles + p.rowsMax * PITCH_Y + FRAME_BOTTOM_PAD;
+      islandRect[p.index] = { x, y: frameY, w: p.width, h: bottom - frameY };
     }
   }
 
-  // ---- routes: the uplinks of a lower row drop through a gutter of the rows above
+  // ---- routes: the uplinks of an island under others go through a gutter beside the columns
   const route: (Route | null)[] = new Array(ni).fill(null);
   if (hasCore) {
-    const rows = Array.from({ length: rowCount }, (_, r) =>
-      plans.slice(r * perRow, (r + 1) * perRow).map((p) => p.index),
-    );
-    const top = (r: number) => Math.min(...rows[r].map((i) => islandRect[i].y));
-    const blocked: [number, number][] = [];
-    for (let r = 1; r < rowCount; r++) {
-      const above = rows[r - 1].map((i) => islandRect[i]);
-      for (const c of above) blocked.push([c.x - 2, c.x + c.w + 2]);
-      const low = Math.max(...above.map((c) => c.y + c.h));
-      const gap = (low + top(r)) / 2;
-      rows[r].forEach((i, k) => {
-        const rect = islandRect[i];
-        const x = gutterX(blocked, rect.x + rect.w / 2, k, rows[r].length, ISLAND_GAP);
-        route[i] = { x, gap, low, high: top(0) };
+    const high = Math.min(...islandRect.map((r) => r.y));
+    for (let i = 0; i < ni; i++) {
+      if (at.level[i] === 0) continue;
+      const rect = islandRect[i];
+      const blocked: [number, number][] = [];
+      islandRect.forEach((c, j) => {
+        if (at.column[j] !== at.column[i] || at.level[j] < at.level[i])
+          blocked.push([c.x - 2, c.x + c.w + 2]);
       });
+      const deepest = Math.max(...at.level.filter((_, j) => at.column[j] === at.column[i]));
+      const x = gutterX(blocked, rect.x + rect.w / 2, at.level[i] - 1, deepest, ISLAND_GAP);
+      route[i] = { x, gap: rect.y - STACK_GAP / 2, low: rect.y - STACK_GAP + 1, high };
     }
   }
   const isCore = new Set<number>(scene.coreIds);
@@ -450,7 +527,7 @@ export function layoutTiers(scene: Scene): SceneLayout {
   };
   for (let s = 0; s < nS; s++) grow(sx[s], sy[s], sw[s], sh[s]);
   for (let n = 0; n < scene.nodes.n; n++) grow(nodeX[n], nodeY[n], TILE_W, TILE_H);
-  for (const f of frames) grow(f.x, f.y, f.w, f.h);
+  for (const f of frames) grow(f.x, f.y, f.w, f.h + room);
   for (const b of coreBoxes) grow(b.x, b.y, b.w, b.h);
   for (const b of blockBoxes) grow(b.x, b.y, b.w, b.h + BLOCK_LABEL_ROOM);
   for (const r of route) if (r !== null) grow(r.x, r.gap, 0, 0);
@@ -476,7 +553,6 @@ export function layoutTiers(scene: Scene): SceneLayout {
     metrics: {
       width,
       gapTop,
-      rowStep,
       fitTilePx: scene.grouped ? FIT_TILE_PX_GROUPED : FIT_TILE_PX,
     },
   };

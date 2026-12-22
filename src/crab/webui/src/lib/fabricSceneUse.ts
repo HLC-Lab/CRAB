@@ -14,7 +14,7 @@ import { buildGeo, type SceneGeo } from "@/lib/fabricSceneGeo";
 import { layoutFor, type SceneLayout } from "@/lib/fabricSceneLayout";
 import { buildScene, type Scene } from "@/lib/fabricSceneModel";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
-import { DEFAULT_MARGIN, TOOLS_INSET, fitRect, fitView } from "@/lib/fabricMapView";
+import { DEFAULT_MARGIN, KEY_INSET, TOOLS_INSET, fitRect, fitView } from "@/lib/fabricMapView";
 import { TILE_W } from "@/lib/fabricSceneLayout";
 
 export interface SceneBundle {
@@ -24,15 +24,25 @@ export interface SceneBundle {
 }
 
 /** The scene, its layout and geometry for a fabric, or null when the old map keeps drawing it. */
-export function buildSceneBundle(input: LayoutInput): SceneBundle | null {
+export function buildSceneBundle(input: LayoutInput, aspect?: number): SceneBundle | null {
   const kind = input.hint;
   if (kind === undefined) return null;
   const strategy = layoutFor(kind);
   if (strategy === null) return null;
   const scene = buildScene({ layout_hint: kind } as Fabric, input.index);
   if (!scene.supported) return null;
-  const layout = strategy(scene);
+  const layout = strategy(scene, aspect);
   return { scene, layout, geo: buildGeo(scene, layout, input.index) };
+}
+
+/** The same scene laid out for a stage of another width over height. */
+export function fitSceneBundle(
+  input: LayoutInput,
+  bundle: SceneBundle,
+  aspect: number,
+): SceneBundle {
+  const layout = layoutFor(bundle.scene.kind)!(bundle.scene, aspect);
+  return { scene: bundle.scene, layout, geo: buildGeo(bundle.scene, layout, input.index) };
 }
 
 /** Whether the scene map draws this fabric in this mode (all modes use it when it can lay it out). */
@@ -58,7 +68,8 @@ export function sceneZoomPath(
     height,
     DEFAULT_MARGIN,
     layout.metrics.fitTilePx / TILE_W,
-    Math.max(TOOLS_INSET, DEFAULT_MARGIN),
+    TOOLS_INSET,
+    KEY_INSET,
   ).k;
   if (view.k < 1.8 * fit) return [];
   const cx = (width / 2 - view.x) / view.k;

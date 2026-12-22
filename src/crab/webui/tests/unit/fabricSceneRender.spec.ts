@@ -60,7 +60,7 @@ describe("levels on screen", () => {
   it("the fit of the 7.6k machine draws bars for every switch (at least 2 css px high) and no per-node text", () => {
     const c = countingCtx();
     const stats = drawScene(c.ctx, phys.input(), phys.fit, 1440, 900, 1);
-    expect(stats.level).toBe("A");
+    expect(stats.level).toBe("B");
     expect(stats.switches).toBeGreaterThan(300);
     expect(c.texts.some((t) => /^node/.test(t))).toBe(false);
     // Island titles stay.
