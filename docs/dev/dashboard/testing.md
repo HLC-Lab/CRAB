@@ -51,11 +51,16 @@ on the Python side, `prettier --write` on the frontend.
 
 | Job | Runs on | What it does |
 |---|---|---|
-| `verify` | ubuntu-latest, Python 3.12, Node 22 | Installs `.[web,dev]` and the frontend dependencies, clones crab-wrappers into `wrappers/`, runs `make verify`. It does not run `verify-full`: the build, static and generated-types checks and the e2e suite stay a local gate. |
+| `verify` | ubuntu-26.04, Python 3.12, Node 22 | Installs `.[web,dev]` and the frontend dependencies, clones crab-wrappers into `wrappers/`, runs `make verify`. It does not run `verify-full`: the build, static and generated-types checks and the e2e suite stay a local gate. |
 | `mpi` | ubuntu-24.04 | Installs Open MPI and MPICH and runs `pytest -m mpi` with `CRAB_TEST_MPIRUNS` naming both `mpirun` binaries. The job fails if any test was skipped, because a skip means an MPI dialect lost coverage. It is pinned to 24.04 because the Open MPI package of newer Ubuntu images cannot print its version, which makes the tests skip. |
-| `docs` | ubuntu-latest | `pip install -r docs/requirements.txt`, then `mkdocs build --strict`. A broken link or a warning fails it. |
-| `package` | ubuntu-latest, Python 3.10 | The minimum supported version: `pip install -e .`, `compileall` over `src/`, and `crab --help`. It catches syntax newer than the declared floor. |
-| `wheel` | ubuntu-latest, Python 3.10 and 3.12 | Builds the wheel and the sdist, installs the wheel in a clean venv and runs CRAB from it with `scripts/wheel_smoke.sh`, and checks that the sdist holds no `node_modules`. |
+| `docs` | ubuntu-26.04 | `pip install -r docs/requirements.txt`, then `mkdocs build --strict`. A broken link or a warning fails it. |
+| `package` | ubuntu-26.04, Python 3.10 | The minimum supported version: `pip install -e .`, `compileall` over `src/`, and `crab --help`. It catches syntax newer than the declared floor. |
+| `wheel` | ubuntu-26.04, Python 3.10 and 3.12 | Builds the wheel and the sdist, installs the wheel in a clean venv and runs CRAB from it with `scripts/wheel_smoke.sh`, and checks that the sdist holds no `node_modules`. |
+
+The actions are pinned to a commit (the comment next to each names its release), the runners to one
+Ubuntu version and `mkdocs-material` to one release, so a re-run of an old build does not pick up a
+newer one. On a release tag, `verify` clones the crab-wrappers release of the same version when there
+is one, and the newest wrappers otherwise. The Python packages follow the ranges in `pyproject.toml`.
 
 The docs are outside `make verify`. To build them locally, install `docs/requirements.txt` into a
 separate virtual environment and run `mkdocs build --strict -d <output dir>` from the repository
