@@ -283,16 +283,17 @@ describe("pan, zoom and keys", () => {
     expect(r.ctl.view.k).toBeCloseTo(fitK, 6);
   });
 
-  it("animates a zoom over 200 ms unless motion is reduced, and asks for the bitmap path while it runs", () => {
+  it("glides a zoom to its scale unless motion is reduced, and asks for the bitmap path while it runs", () => {
     const r = rig("physical7k", 1440, 900, false);
     const k0 = r.ctl.view.k;
     r.ctl.zoomBy(2);
     expect(r.ctl.view.k).toBe(k0);
     expect(r.ctl.step(1000)).toBe(true);
-    expect(r.ctl.step(1100)).toBe(true);
     expect(r.ctl.view.k).toBeGreaterThan(k0);
     expect(r.ctl.view.k).toBeLessThan(k0 * 2);
-    expect(r.ctl.step(1300)).toBe(false);
+    let now = 1000;
+    while (r.ctl.step((now += 16)));
+    expect(now - 1000).toBeLessThan(400);
     expect(r.ctl.view.k).toBeCloseTo(k0 * 2, 6);
     expect(r.gestures()).toBeGreaterThan(0);
   });

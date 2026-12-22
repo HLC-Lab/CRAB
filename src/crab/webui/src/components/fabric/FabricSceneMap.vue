@@ -94,6 +94,7 @@ const emit = defineEmits<{
 const root = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const glCanvas = ref<HTMLCanvasElement | null>(null);
+const ghost = ref<HTMLCanvasElement | null>(null);
 const hoverTarget = shallowRef<SceneTarget | null>(null);
 const hoverPart = shallowRef<{ node: number; id: string } | null>(null);
 const pointer = ref({ x: 0, y: 0 });
@@ -225,6 +226,29 @@ const fallback = new Fallback2d(scheduler);
 let resizeObserver: ResizeObserver | null = null;
 let themeObserver: MutationObserver | null = null;
 
+/** What the last WebGL frame was drawn from: it redraws the picture as it was, see `crossfade`. */
+let lastGl: Parameters<GlPainter["draw"]>[0] | null = null;
+const CROSSFADE_MS = 250;
+
+/** New data fades in: the picture as it was is laid over the new one and fades out. */
+function crossfade(): void {
+  const over = ghost.value;
+  const base = canvas.value;
+  if (over === null || base === null || typeof over.animate !== "function") return;
+  if (base.width === 0 || controller?.moving || prefersReducedMotion()) return;
+  const ctx = over.getContext("2d");
+  if (ctx === null) return;
+  over.width = base.width;
+  over.height = base.height;
+  if (useGl && painter !== null && lastGl !== null && glCanvas.value !== null) {
+    // A WebGL picture is gone once shown: drawn again, it can be copied in the same task.
+    painter.draw(lastGl);
+    ctx.drawImage(glCanvas.value, 0, 0, over.width, over.height);
+  }
+  ctx.drawImage(base, 0, 0);
+  over.animate([{ opacity: 1 }, { opacity: 0 }], { duration: CROSSFADE_MS, easing: "ease-out" });
+}
+
 function request(): void {
   if (frameId !== 0 || typeof requestAnimationFrame !== "function") return;
   frameId = requestAnimationFrame((now) => frame(now));
@@ -335,7 +359,7 @@ function paint(now = performance.now()): boolean {
   let fading = false;
   if (useGl && painter !== null) {
     if (!scheduler.inGesture) wantVisibleInteriors(ctl);
-    fading = painter.draw({
+    lastGl = {
       view: ctl.view,
       width,
       height,
@@ -358,7 +382,8 @@ function paint(now = performance.now()): boolean {
       hoverPart: hoverPart.value,
       interiors,
       internals: internals.value,
-    });
+    };
+    fading = painter.draw(lastGl);
     paintOverlay(el, ctl.box);
   } else {
     const ctx = el.getContext("2d");
@@ -817,6 +842,9 @@ watch(
     request();
   },
 );
+watch([() => props.states, () => props.mode, () => props.overlay, () => props.cableLoad], () =>
+  crossfade(),
+);
 watch(
   () => [props.states, props.version, props.match, tick.value],
   () => {
@@ -920,6 +948,7 @@ defineExpose({
         @wheel="onWheel"
         @keydown="onKeyDown"
       ></canvas>
+      <canvas ref="ghost" class="fm-ghost" aria-hidden="true"></canvas>
 
       <div class="fm-tools">
         <button type="button" aria-label="Zoom in" title="Zoom in (+)" @click="zoomBy(1.5)">
@@ -985,6 +1014,14 @@ defineExpose({
   height: 100%;
 }
 .fm-gl {
+  pointer-events: none;
+}
+.fm-ghost {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
   pointer-events: none;
 }
 .fm-canvas {

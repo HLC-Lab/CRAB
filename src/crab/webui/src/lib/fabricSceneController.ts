@@ -19,6 +19,14 @@ import {
   zoomAt,
   type View,
 } from "@/lib/fabricMapView";
+import {
+  COAST_TAU,
+  coastFrame,
+  glideScale,
+  releaseVelocity,
+  type PointerSample,
+  type Velocity,
+} from "@/lib/fabricGlide";
 import { clampCamera, CAMERA_MAX_K } from "@/lib/fabricSceneCamera";
 import { flightMs, flightTarget, flightView } from "@/lib/fabricSceneFlight";
 import { groupRect } from "@/lib/fabricSceneGeo";
@@ -77,6 +85,13 @@ interface Drag {
   moved: boolean;
 }
 
+/** The zoom still to do, about a point of the stage. */
+interface Glide {
+  k: number;
+  px: number;
+  py: number;
+}
+
 interface Animation {
   from: View;
   to: View;
@@ -112,6 +127,10 @@ export class SceneController {
   private returnView: View | null = null;
   /** The camera has arrived at the open node and nobody has moved it since. */
   private atNode = false;
+  private glide: Glide | null = null;
+  private coast: Velocity | null = null;
+  private stepped = -1;
+  private samples: PointerSample[] = [];
 
   constructor(
     public rig: SceneRig,
@@ -141,7 +160,11 @@ export class SceneController {
 
   /** The camera is moving or has only just stopped: the hover stays as it is. */
   get moving(): boolean {
-    return this.resting !== null || this.animation !== null || this.drag?.moved === true;
+    return (
+      this.resting !== null ||
+      (this.animation ?? this.glide ?? this.coast) !== null ||
+      this.drag?.moved === true
+    );
   }
 
   dispose(): void {
@@ -178,6 +201,7 @@ export class SceneController {
 
   /** The map was laid out again: look at it anew, at the open node if there is one. */
   setRig(rig: SceneRig): void {
+    this.still();
     this.rig = rig;
     this.animation = null;
     this.returnView = null;
@@ -193,6 +217,7 @@ export class SceneController {
   }
 
   setSize(width: number, height: number): void {
+    this.still();
     if (width <= 0 || height <= 0) return;
     const first = this.width === 0;
     const dx = (width - this.width) / 2;
@@ -247,6 +272,7 @@ export class SceneController {
   private goTo(target: View, animate: boolean, flight = false): void {
     this.fitted = false;
     this.atNode = false;
+    this.still();
     const to = this.clamp(target);
     if (!animate || this.reducedMotion()) {
       this.animation = null;
@@ -269,9 +295,63 @@ export class SceneController {
     this.listener.invalidate();
   }
 
+  /** Stop whatever the camera is still doing: a new input takes over from where it is. */
+  private still(): void {
+    this.glide = null;
+    this.coast = null;
+  }
+
+  /** Zoom by `factor` about a point of the stage, on top of the zoom still to do. */
+  private zoomTo(px: number, py: number, factor: number): void {
+    const want = (this.glide?.k ?? this.view.k) * factor;
+    const k = Math.min(CAMERA_MAX_K, Math.max(this.minK, want));
+    this.animation = null;
+    this.coast = null;
+    this.fitted = false;
+    this.atNode = false;
+    if (this.reducedMotion()) {
+      this.glide = null;
+      this.zoomStep(px, py, k);
+    } else {
+      if (this.glide === null) this.stepped = -1;
+      this.glide = { k, px, py };
+    }
+    this.moved();
+  }
+
+  private zoomStep(px: number, py: number, k: number): void {
+    this.view = this.clamp(
+      zoomAt(this.view, px, py, k / this.view.k, { min: this.minK, max: CAMERA_MAX_K }),
+    );
+  }
+
+  private slide(dx: number, dy: number): void {
+    this.view = this.clamp({ ...this.view, x: this.view.x + dx, y: this.view.y + dy });
+  }
+
+  /** One frame of the glide or the coast. */
+  private drift(now: number): boolean {
+    if (this.glide === null && this.coast === null) return false;
+    const dt = this.stepped < 0 ? 16 : Math.min(64, Math.max(0, now - this.stepped));
+    this.stepped = now;
+    const g = this.glide;
+    if (g !== null) {
+      const k = glideScale(this.view.k, g.k, dt);
+      this.zoomStep(g.px, g.py, k);
+      if (k === g.k) this.glide = null;
+    }
+    if (this.coast !== null) {
+      const f = coastFrame(this.coast, dt);
+      this.slide(f.dx, f.dy);
+      this.coast = f.left;
+    }
+    this.moved();
+    return this.glide !== null || this.coast !== null;
+  }
+
   step(now: number): boolean {
     const a = this.animation;
-    if (a === null) return false;
+    if (a === null) return this.drift(now);
     if (a.start < 0) a.start = now;
     const t = (now - a.start) / a.ms;
     if (t >= 1) {
@@ -349,8 +429,12 @@ export class SceneController {
   }
 
   zoomBy(factor: number, px = this.width / 2, py = this.height / 2, animate = true): void {
-    const base = this.animation ? this.animation.to : this.view;
-    this.goTo(zoomAt(base, px, py, factor, { min: this.minK, max: CAMERA_MAX_K }), animate);
+    if (animate) {
+      this.zoomTo(px, py, factor);
+      return;
+    }
+    const base = this.animation?.to ?? this.view;
+    this.goTo(zoomAt(base, px, py, factor, { min: this.minK, max: CAMERA_MAX_K }), false);
   }
 
   zoomToGroup(group: number, animate = true): void {
@@ -446,6 +530,8 @@ export class SceneController {
   // Pointer input
 
   pointerDown(p: PointerInput): void {
+    this.still();
+    this.samples = [];
     if (p.button !== 0) return;
     this.pointers.set(p.id, { x: p.x, y: p.y });
     this.animation = null;
@@ -490,6 +576,8 @@ export class SceneController {
     }
     if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) < CLICK_SLOP) return;
     drag.moved = true;
+    this.samples.push({ x: p.x, y: p.y, t: performance.now() });
+    if (this.samples.length > 8) this.samples.shift();
     this.intent.hold();
     if (drag.box) {
       this.box = { x0: drag.sx, y0: drag.sy, x1: p.x, y1: p.y };
@@ -520,6 +608,10 @@ export class SceneController {
     if (drag === null) return;
     if (!drag.moved) this.click(p);
     else if (drag.box && this.box) this.boxSelect(this.box, p);
+    else if (!this.reducedMotion()) {
+      this.coast = releaseVelocity(this.samples, performance.now());
+      this.stepped = -1;
+    }
     this.box = null;
     this.last = { x: p.x, y: p.y };
     this.rest();
@@ -542,19 +634,10 @@ export class SceneController {
 
   wheel(p: PointerInput, deltaY: number, deltaMode: number): void {
     const pixels = deltaMode === 1 ? deltaY * 16 : deltaY;
-    this.animation = null;
-    this.view = this.clamp(
-      zoomAt(this.view, p.x, p.y, Math.exp(-pixels * 0.0016), {
-        min: this.minK,
-        max: CAMERA_MAX_K,
-      }),
-    );
-    this.fitted = false;
-    this.atNode = false;
     this.last = { x: p.x, y: p.y };
     // Zooming in on a node only shows more of it: the interior is drawn in the tile (level E), so
     // there is nothing to open and nothing that moves the camera but the wheel.
-    this.moved();
+    this.zoomTo(p.x, p.y, Math.exp(-pixels * 0.0016));
   }
 
   doubleClick(p: PointerInput): void {
@@ -722,9 +805,15 @@ export class SceneController {
 
   private panBy(dx: number, dy: number): boolean {
     this.animation = null;
-    this.view = this.clamp({ ...this.view, x: this.view.x + dx, y: this.view.y + dy });
+    this.glide = null;
     this.fitted = false;
     this.atNode = false;
+    if (this.reducedMotion()) this.slide(dx, dy);
+    else {
+      if (this.coast === null) this.stepped = -1;
+      const v = this.coast ?? { vx: 0, vy: 0 };
+      this.coast = { vx: v.vx + dx / COAST_TAU, vy: v.vy + dy / COAST_TAU };
+    }
     this.moved();
     return true;
   }
