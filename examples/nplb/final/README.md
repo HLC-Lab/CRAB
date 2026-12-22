@@ -9,6 +9,16 @@ read the network state, so set it on the NICs and the switches before each run.
 crab run -p nplb_h100_gpu examples/nplb/final/sr-on_ar-off_nplb-on.json
 ```
 
+Before the first run, check the nodes and do the short rehearsal (`check.json`: the same tests with
+two sizes and one run each, a few minutes). `results.py` shows the newest run on one screen, also for
+the runs after it:
+
+```bash
+examples/nplb/check.sh
+crab run -p nplb_h100_gpu examples/nplb/final/check.json
+examples/nplb/results.py
+```
+
 The files work with any 4 nodes. In host name order, the victim runs on the first and third node and
 the aggressor on the second and fourth, 8 ranks per node, one GPU and its nearest NIC port per rank.
 Nodes of one leaf pair have neighbouring names, so both apps cross the spines and meet on the same
@@ -21,6 +31,7 @@ all-gather and all-reduce on GPU memory, at 64 KiB, 1 MiB, 16 MiB and 64 MiB. Th
 
 | File | Selective repeat | Adaptive routing | NPLB |
 |------|------|------|------|
+| `check.json` | as it is | as it is | as it is |
 | `sr-on_ar-on_nplb-on.json` | on | on | on |
 | `sr-on_ar-on_nplb-off.json` | on | on | off |
 | `sr-on_ar-off_nplb-on.json` | on | off | on |

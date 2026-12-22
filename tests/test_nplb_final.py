@@ -29,7 +29,8 @@ make_final = importlib.util.module_from_spec(_spec)
 sys.modules["make_final"] = make_final
 _spec.loader.exec_module(make_final)
 
-FILES = sorted((NPLB / "final").glob("*.json"))
+FILES = sorted((NPLB / "final").glob("sr-*.json"))
+CHECK_FILE = NPLB / "final" / "check.json"
 VICTIM_PORTS = tuple(f"mlx5_{n}:1" for n in (0, 2, 4, 8, 10, 12, 14, 16))
 LAB = ["node110", "node114", "node116", "node117"]
 
@@ -58,7 +59,7 @@ def test_there_is_one_file_per_network_state() -> None:
 def test_the_files_are_the_generator_output(tmp_path: Path) -> None:
     assert make_final.main(["--out", str(tmp_path)]) == 0
     assert {p.name: p.read_text() for p in tmp_path.iterdir()} == {
-        p.name: p.read_text() for p in FILES
+        p.name: p.read_text() for p in [*FILES, CHECK_FILE]
     }
 
 
@@ -71,7 +72,7 @@ def test_the_files_differ_only_in_the_name_which_names_the_results_folder() -> N
     assert all(body == bodies[0] for body in bodies)
 
 
-@pytest.mark.parametrize("path", FILES, ids=lambda path: path.stem)
+@pytest.mark.parametrize("path", [*FILES, CHECK_FILE], ids=lambda path: path.stem)
 def test_a_file_names_no_cluster_and_validates_without_warnings(
     path: Path, settings: ExecutionSettings
 ) -> None:
@@ -91,7 +92,7 @@ def test_every_victim_runs_alone_then_steady_then_bursty_over_four_sizes() -> No
     ]
     for name, body in experiments.items():
         runs = 5 if "_perm_" in name else 3
-        assert body["local_options"] == {"minruns": runs, "maxruns": runs + 1}, name
+        assert body["local_options"] == {"minruns": runs, "maxruns": runs}, name
         apps = list(body["apps"].values())
         victims = [app for app in apps if app["collect"]]
         sizes = [app["args"].split()[1] for app in victims]
@@ -137,3 +138,23 @@ def test_every_app_uses_all_gpus_and_the_nearest_port_of_each(settings: Executio
             assert placed.nics[index] == VICTIM_PORTS, (name, index)
             assert placed.envs[index]["UCX_MAX_RNDV_RAILS"] == "1", (name, index)
         assert placed.cpu_lists[0] == (0, 1, 2, 3, 40, 41, 42, 43), name
+
+
+def test_the_check_run_covers_every_program_flag_and_node_of_the_final_tests() -> None:
+    final, check = (load(path)["experiments"] for path in (FILES[0], CHECK_FILE))
+    assert [name.split("_", 1)[1] for name in check] == [
+        "perm-others_alone",
+        *(name.split("_", 1)[1] for name in final),
+    ]
+    assert next(iter(check.values()))["apps"]["0"]["on"] == ["aggressor"]
+
+    def flags(experiments: dict[str, Any]) -> set[tuple[str, ...]]:
+        return {
+            (app["path"], *(word for word in app["args"].split() if word.startswith("-")))
+            for body in experiments.values()
+            for app in body["apps"].values()
+        }
+
+    assert flags(check) == flags(final)
+    for body in check.values():
+        assert body["local_options"] == {"minruns": 1, "maxruns": 1}

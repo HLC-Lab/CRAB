@@ -16,6 +16,10 @@ Victims: `perm` (every GPU exchanges with the matching GPU of the other node), `
 `ag` (all-gather), `ar` (all-reduce). Conditions: `alone`, `steady` (an endless 16 MiB all-to-all)
 and `bursty` (the same in 10 ms bursts with 10 ms pauses).
 
+`check.json` is the short rehearsal to run first: the same victims, conditions, placement and flags
+with two sizes, few iterations and one run, plus the pairwise exchange on the aggressor's nodes, whose
+speed the other experiments do not show.
+
     python3 examples/nplb/make_final.py              # write examples/nplb/final/*.json
     python3 examples/nplb/make_final.py --out DIR
 """
@@ -25,7 +29,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +53,8 @@ CONDITIONS = {
         "against a 16 MiB all-to-all in 10 ms bursts with 10 ms pauses",
     ),
 }
+CHECK_SIZES = (64 * KIB, 64 * MIB)
+SIZE_TEXT = {64 * KIB: "64 KiB", MIB: "1 MiB", 16 * MIB: "16 MiB", 64 * MIB: "64 MiB"}
 DEFAULT_OUT = Path(__file__).with_name("final")
 
 
@@ -63,8 +69,11 @@ class Victim:
     name: str
     path: str
     text: str
-    iterations: tuple[int, int, int, int]
+    iterations: tuple[int, ...]
     runs: int
+    check_iterations: tuple[int, ...]
+    sizes: tuple[int, ...] = SIZES
+    group: str = "victim"
 
 
 VICTIMS = (
@@ -74,6 +83,7 @@ VICTIMS = (
         "Pairwise exchange between matching GPUs of the two victim nodes",
         (40000, 40000, 10000, 2500),
         5,
+        (5000, 500),
     ),
     Victim(
         "a2a",
@@ -81,6 +91,7 @@ VICTIMS = (
         "All-to-all on the two victim nodes",
         (20000, 10000, 1000, 300),
         3,
+        (5000, 60),
     ),
     Victim(
         "ag",
@@ -88,6 +99,7 @@ VICTIMS = (
         "All-gather on the two victim nodes",
         (3000, 500, 800, 200),
         3,
+        (1000, 60),
     ),
     Victim(
         "ar",
@@ -95,6 +107,7 @@ VICTIMS = (
         "All-reduce on the two victim nodes",
         (20000, 5000, 800, 200),
         3,
+        (3000, 60),
     ),
 )
 
@@ -130,18 +143,18 @@ def _app(
 def _experiment(victim: Victim, condition: str) -> dict[str, Any]:
     aggressor_args, text = CONDITIONS[condition]
     apps: dict[str, Any] = {}
-    for key, (size, count) in enumerate(zip(SIZES, victim.iterations, strict=True)):
+    for key, (size, count) in enumerate(zip(victim.sizes, victim.iterations, strict=True)):
         head_start = "0" if aggressor_args is None else VICTIM_LEAD
         apps[str(key)] = _app(
             victim.path,
             f"-msgsize {size} -iter {count} -warmup {count // 10} -grty 1 -maxsamples {count} -gpu",
-            "victim" if key == 0 else None,
+            victim.group if key == 0 else None,
             start=head_start if key == 0 else f"s{key - 1}",
             end="",
             collect=True,
         )
     if aggressor_args is not None:
-        apps[str(len(SIZES))] = _app(
+        apps[str(len(victim.sizes))] = _app(
             "blink/alltoall/alltoall_comm_only.py",
             aggressor_args,
             "aggressor",
@@ -149,38 +162,59 @@ def _experiment(victim: Victim, condition: str) -> dict[str, Any]:
             end="f",
             collect=False,
         )
+    *first, last = (SIZE_TEXT[size] for size in victim.sizes)
     return {
-        "description": f"{victim.text}, {text}, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
-        "local_options": {"minruns": victim.runs, "maxruns": victim.runs + 1},
+        "description": f"{victim.text}, {text}, at {', '.join(first)} and {last}.",
+        "local_options": {"minruns": victim.runs, "maxruns": victim.runs},
         "apps": apps,
     }
 
 
-def build(state: str) -> dict[str, Any]:
-    """The complete config of one network state."""
-    pairs = itertools.product(VICTIMS, CONDITIONS)
+def _config(name: str, walltime: str, tests: list[tuple[str, Victim, str]]) -> dict[str, Any]:
     return {
         "schema_version": 2,
         "global_options": {
-            "name": state,
+            "name": name,
             "exclusive": True,
             "timeout": 900.0,
-            "walltime": "02:00:00",
+            "walltime": walltime,
             "layout": {
                 "groups": {"victim": {"nodes": 2}, "aggressor": {"nodes": 2}},
                 "order": "interleaved",
             },
         },
         "experiments": {
-            f"e{number:02d}_{victim.name}_{condition}": _experiment(victim, condition)
-            for number, (victim, condition) in enumerate(pairs, start=1)
+            f"e{number:02d}_{label}_{condition}": _experiment(victim, condition)
+            for number, (label, victim, condition) in enumerate(tests, start=1)
         },
     }
 
 
-def render(state: str) -> str:
+def build(state: str) -> dict[str, Any]:
+    """The complete config of one network state."""
+    pairs = itertools.product(VICTIMS, CONDITIONS)
+    return _config(state, "02:00:00", [(victim.name, victim, cond) for victim, cond in pairs])
+
+
+def build_check() -> dict[str, Any]:
+    """The rehearsal: every victim and condition once, and `perm` on the aggressor's nodes."""
+    short = [
+        replace(victim, iterations=victim.check_iterations, sizes=CHECK_SIZES, runs=1)
+        for victim in VICTIMS
+    ]
+    others = replace(
+        short[0],
+        text="Pairwise exchange between matching GPUs of the two aggressor nodes",
+        group="aggressor",
+    )
+    tests = [("perm-others", others, "alone")]
+    tests += [(victim.name, victim, cond) for victim, cond in itertools.product(short, CONDITIONS)]
+    return _config("check", "00:30:00", tests)
+
+
+def render(config: dict[str, Any]) -> str:
     """The config file text, ready to commit."""
-    return json.dumps(build(state), indent=2) + "\n"
+    return json.dumps(config, indent=2) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -189,7 +223,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     for state in STATES:
-        (args.out / f"{state}.json").write_text(render(state))
+        (args.out / f"{state}.json").write_text(render(build(state)))
+    (args.out / "check.json").write_text(render(build_check()))
     return 0
 
 

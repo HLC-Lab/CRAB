@@ -22,7 +22,7 @@
       "description": "Pairwise exchange between matching GPUs of the two victim nodes, alone, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 5,
-        "maxruns": 6
+        "maxruns": 5
       },
       "apps": {
         "0": {
@@ -119,7 +119,7 @@
       "description": "Pairwise exchange between matching GPUs of the two victim nodes, against an endless 16 MiB all-to-all, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 5,
-        "maxruns": 6
+        "maxruns": 5
       },
       "apps": {
         "0": {
@@ -241,7 +241,7 @@
       "description": "Pairwise exchange between matching GPUs of the two victim nodes, against a 16 MiB all-to-all in 10 ms bursts with 10 ms pauses, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 5,
-        "maxruns": 6
+        "maxruns": 5
       },
       "apps": {
         "0": {
@@ -363,7 +363,7 @@
       "description": "All-to-all on the two victim nodes, alone, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 3,
-        "maxruns": 4
+        "maxruns": 3
       },
       "apps": {
         "0": {
@@ -460,7 +460,7 @@
       "description": "All-to-all on the two victim nodes, against an endless 16 MiB all-to-all, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 3,
-        "maxruns": 4
+        "maxruns": 3
       },
       "apps": {
         "0": {
@@ -582,7 +582,7 @@
       "description": "All-to-all on the two victim nodes, against a 16 MiB all-to-all in 10 ms bursts with 10 ms pauses, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 3,
-        "maxruns": 4
+        "maxruns": 3
       },
       "apps": {
         "0": {
@@ -704,7 +704,7 @@
       "description": "All-gather on the two victim nodes, alone, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 3,
-        "maxruns": 4
+        "maxruns": 3
       },
       "apps": {
         "0": {
@@ -801,7 +801,7 @@
       "description": "All-gather on the two victim nodes, against an endless 16 MiB all-to-all, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 3,
-        "maxruns": 4
+        "maxruns": 3
       },
       "apps": {
         "0": {
@@ -923,7 +923,7 @@
       "description": "All-gather on the two victim nodes, against a 16 MiB all-to-all in 10 ms bursts with 10 ms pauses, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 3,
-        "maxruns": 4
+        "maxruns": 3
       },
       "apps": {
         "0": {
@@ -1045,7 +1045,7 @@
       "description": "All-reduce on the two victim nodes, alone, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 3,
-        "maxruns": 4
+        "maxruns": 3
       },
       "apps": {
         "0": {
@@ -1142,7 +1142,7 @@
       "description": "All-reduce on the two victim nodes, against an endless 16 MiB all-to-all, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 3,
-        "maxruns": 4
+        "maxruns": 3
       },
       "apps": {
         "0": {
@@ -1264,7 +1264,7 @@
       "description": "All-reduce on the two victim nodes, against a 16 MiB all-to-all in 10 ms bursts with 10 ms pauses, at 64 KiB, 1 MiB, 16 MiB and 64 MiB.",
       "local_options": {
         "minruns": 3,
-        "maxruns": 4
+        "maxruns": 3
       },
       "apps": {
         "0": {

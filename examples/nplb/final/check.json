@@ -1,0 +1,937 @@
+{
+  "schema_version": 2,
+  "global_options": {
+    "name": "check",
+    "exclusive": true,
+    "timeout": 900.0,
+    "walltime": "00:30:00",
+    "layout": {
+      "groups": {
+        "victim": {
+          "nodes": 2
+        },
+        "aggressor": {
+          "nodes": 2
+        }
+      },
+      "order": "interleaved"
+    }
+  },
+  "experiments": {
+    "e01_perm-others_alone": {
+      "description": "Pairwise exchange between matching GPUs of the two aggressor nodes, alone, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/pairwise/pairwise_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/pairwise_b",
+          "args": "-msgsize 65536 -iter 5000 -warmup 500 -grty 1 -maxsamples 5000 -gpu",
+          "collect": true,
+          "start": "0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "aggressor"
+          ]
+        },
+        "1": {
+          "path": "blink/pairwise/pairwise_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/pairwise_b",
+          "args": "-msgsize 67108864 -iter 500 -warmup 50 -grty 1 -maxsamples 500 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        }
+      }
+    },
+    "e02_perm_alone": {
+      "description": "Pairwise exchange between matching GPUs of the two victim nodes, alone, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/pairwise/pairwise_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/pairwise_b",
+          "args": "-msgsize 65536 -iter 5000 -warmup 500 -grty 1 -maxsamples 5000 -gpu",
+          "collect": true,
+          "start": "0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/pairwise/pairwise_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/pairwise_b",
+          "args": "-msgsize 67108864 -iter 500 -warmup 50 -grty 1 -maxsamples 500 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        }
+      }
+    },
+    "e03_perm_steady": {
+      "description": "Pairwise exchange between matching GPUs of the two victim nodes, against an endless 16 MiB all-to-all, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/pairwise/pairwise_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/pairwise_b",
+          "args": "-msgsize 65536 -iter 5000 -warmup 500 -grty 1 -maxsamples 5000 -gpu",
+          "collect": true,
+          "start": "3",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/pairwise/pairwise_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/pairwise_b",
+          "args": "-msgsize 67108864 -iter 500 -warmup 50 -grty 1 -maxsamples 500 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        },
+        "2": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 16777216 -endl -warmup 0 -grty 1 -gpu",
+          "collect": false,
+          "start": "0",
+          "end": "f",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "aggressor"
+          ]
+        }
+      }
+    },
+    "e04_perm_bursty": {
+      "description": "Pairwise exchange between matching GPUs of the two victim nodes, against a 16 MiB all-to-all in 10 ms bursts with 10 ms pauses, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/pairwise/pairwise_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/pairwise_b",
+          "args": "-msgsize 65536 -iter 5000 -warmup 500 -grty 1 -maxsamples 5000 -gpu",
+          "collect": true,
+          "start": "3",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/pairwise/pairwise_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/pairwise_b",
+          "args": "-msgsize 67108864 -iter 500 -warmup 50 -grty 1 -maxsamples 500 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        },
+        "2": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 16777216 -endl -warmup 0 -grty 1 -gpu -blength 10ms -bpause 10ms",
+          "collect": false,
+          "start": "0",
+          "end": "f",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "aggressor"
+          ]
+        }
+      }
+    },
+    "e05_a2a_alone": {
+      "description": "All-to-all on the two victim nodes, alone, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 65536 -iter 5000 -warmup 500 -grty 1 -maxsamples 5000 -gpu",
+          "collect": true,
+          "start": "0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 67108864 -iter 60 -warmup 6 -grty 1 -maxsamples 60 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        }
+      }
+    },
+    "e06_a2a_steady": {
+      "description": "All-to-all on the two victim nodes, against an endless 16 MiB all-to-all, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 65536 -iter 5000 -warmup 500 -grty 1 -maxsamples 5000 -gpu",
+          "collect": true,
+          "start": "3",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 67108864 -iter 60 -warmup 6 -grty 1 -maxsamples 60 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        },
+        "2": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 16777216 -endl -warmup 0 -grty 1 -gpu",
+          "collect": false,
+          "start": "0",
+          "end": "f",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "aggressor"
+          ]
+        }
+      }
+    },
+    "e07_a2a_bursty": {
+      "description": "All-to-all on the two victim nodes, against a 16 MiB all-to-all in 10 ms bursts with 10 ms pauses, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 65536 -iter 5000 -warmup 500 -grty 1 -maxsamples 5000 -gpu",
+          "collect": true,
+          "start": "3",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 67108864 -iter 60 -warmup 6 -grty 1 -maxsamples 60 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        },
+        "2": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 16777216 -endl -warmup 0 -grty 1 -gpu -blength 10ms -bpause 10ms",
+          "collect": false,
+          "start": "0",
+          "end": "f",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "aggressor"
+          ]
+        }
+      }
+    },
+    "e08_ag_alone": {
+      "description": "All-gather on the two victim nodes, alone, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/allgather/allgather_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allgather_comm_only",
+          "args": "-msgsize 65536 -iter 1000 -warmup 100 -grty 1 -maxsamples 1000 -gpu",
+          "collect": true,
+          "start": "0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/allgather/allgather_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allgather_comm_only",
+          "args": "-msgsize 67108864 -iter 60 -warmup 6 -grty 1 -maxsamples 60 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        }
+      }
+    },
+    "e09_ag_steady": {
+      "description": "All-gather on the two victim nodes, against an endless 16 MiB all-to-all, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/allgather/allgather_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allgather_comm_only",
+          "args": "-msgsize 65536 -iter 1000 -warmup 100 -grty 1 -maxsamples 1000 -gpu",
+          "collect": true,
+          "start": "3",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/allgather/allgather_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allgather_comm_only",
+          "args": "-msgsize 67108864 -iter 60 -warmup 6 -grty 1 -maxsamples 60 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        },
+        "2": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 16777216 -endl -warmup 0 -grty 1 -gpu",
+          "collect": false,
+          "start": "0",
+          "end": "f",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "aggressor"
+          ]
+        }
+      }
+    },
+    "e10_ag_bursty": {
+      "description": "All-gather on the two victim nodes, against a 16 MiB all-to-all in 10 ms bursts with 10 ms pauses, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/allgather/allgather_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allgather_comm_only",
+          "args": "-msgsize 65536 -iter 1000 -warmup 100 -grty 1 -maxsamples 1000 -gpu",
+          "collect": true,
+          "start": "3",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/allgather/allgather_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allgather_comm_only",
+          "args": "-msgsize 67108864 -iter 60 -warmup 6 -grty 1 -maxsamples 60 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        },
+        "2": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 16777216 -endl -warmup 0 -grty 1 -gpu -blength 10ms -bpause 10ms",
+          "collect": false,
+          "start": "0",
+          "end": "f",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "aggressor"
+          ]
+        }
+      }
+    },
+    "e11_ar_alone": {
+      "description": "All-reduce on the two victim nodes, alone, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/allreduce/allreduce_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allreduce_b",
+          "args": "-msgsize 65536 -iter 3000 -warmup 300 -grty 1 -maxsamples 3000 -gpu",
+          "collect": true,
+          "start": "0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/allreduce/allreduce_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allreduce_b",
+          "args": "-msgsize 67108864 -iter 60 -warmup 6 -grty 1 -maxsamples 60 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        }
+      }
+    },
+    "e12_ar_steady": {
+      "description": "All-reduce on the two victim nodes, against an endless 16 MiB all-to-all, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/allreduce/allreduce_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allreduce_b",
+          "args": "-msgsize 65536 -iter 3000 -warmup 300 -grty 1 -maxsamples 3000 -gpu",
+          "collect": true,
+          "start": "3",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/allreduce/allreduce_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allreduce_b",
+          "args": "-msgsize 67108864 -iter 60 -warmup 6 -grty 1 -maxsamples 60 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        },
+        "2": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 16777216 -endl -warmup 0 -grty 1 -gpu",
+          "collect": false,
+          "start": "0",
+          "end": "f",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "aggressor"
+          ]
+        }
+      }
+    },
+    "e13_ar_bursty": {
+      "description": "All-reduce on the two victim nodes, against a 16 MiB all-to-all in 10 ms bursts with 10 ms pauses, at 64 KiB and 64 MiB.",
+      "local_options": {
+        "minruns": 1,
+        "maxruns": 1
+      },
+      "apps": {
+        "0": {
+          "path": "blink/allreduce/allreduce_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allreduce_b",
+          "args": "-msgsize 65536 -iter 3000 -warmup 300 -grty 1 -maxsamples 3000 -gpu",
+          "collect": true,
+          "start": "3",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "victim"
+          ]
+        },
+        "1": {
+          "path": "blink/allreduce/allreduce_b.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/allreduce_b",
+          "args": "-msgsize 67108864 -iter 60 -warmup 6 -grty 1 -maxsamples 60 -gpu",
+          "collect": true,
+          "start": "s0",
+          "end": "",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            }
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          }
+        },
+        "2": {
+          "path": "blink/alltoall/alltoall_comm_only.py",
+          "binary": "~/crab/lab/blink-gpu/build-cuda/bin/alltoall_comm_only",
+          "args": "-msgsize 16777216 -endl -warmup 0 -grty 1 -gpu -blength 10ms -bpause 10ms",
+          "collect": false,
+          "start": "0",
+          "end": "f",
+          "ppn": "gpus",
+          "bind": {
+            "gpu": "per-rank",
+            "nic": {
+              "pick": "nearest",
+              "ports": 1
+            },
+            "cores": "nearest"
+          },
+          "env": {
+            "UCX_MAX_RNDV_RAILS": "1",
+            "UCX_IB_ROCE_REACHABILITY_MODE": "all",
+            "CUDA_DEVICE_ORDER": "PCI_BUS_ID"
+          },
+          "on": [
+            "aggressor"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -16,7 +16,10 @@ campaign.
 | `make_configs.py` | Writes the CRAB configs of both test sets from the profile (`md_set.py`, `colleague_set.py`, `naming.py`). |
 | `gpu_set.py` | Writes the GPU comm-only suites (all-to-all and all-gather victims with the buffers in GPU memory, against a steady all-to-all aggressor); see [below](#gpu-comm-only-suites). |
 | `lab_setup.sh` | Source it once per shell on the lab: installs the checkout on the first run, loads the environment and the lab presets, and prints the Slurm partition and its nodes. |
-| `make_final.py` | Writes the 8 configs in `final/` (stdlib only). |
+| `mount.sh` | Mounts the shared folder on the nodes where it is missing or hangs, and checks that each one can run the checkout's Python. |
+| `check.sh` | All checks before the final tests in about a minute, on one screen: shared folder, node grid, topology against the preset, free GPUs, Blink programs, MPI start, Slurm queue. |
+| `results.py` | One screen for one run of the final tests: complete or not, errors, times, slowdown against the victim alone, spread between runs. |
+| `make_final.py` | Writes the configs in `final/` (stdlib only). |
 | `final/` | The final 4-node tests, one config per network state (`sr-on_ar-off_nplb-on.json`, ...); see [`final/README.md`](final/README.md). |
 | `make_3node.py` | Writes `nplb-3node.json` (stdlib only). |
 | `nplb-3node.json` | The portable 3-node NPLB test: ceiling, victim alone and against steady, bursty, heavy and incast aggressors in ABA order, with no host, device or scheduler names; see [Portable 3-node test](#portable-3-node-test). |
