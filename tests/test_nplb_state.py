@@ -1,0 +1,209 @@
+"""examples/nplb/state.py: SR, AR and NPLB of the lab, against fake switches and fake NIC helpers.
+
+The fake ssh is a small switch: views, a candidate configuration that `commit` makes live, a prompt.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+NPLB = Path(__file__).resolve().parents[1] / "examples" / "nplb"
+PASSWORD = "pw$@1"
+NPLB_ON = [
+    "nplb-er mode mode2",
+    "mode2 enable",
+    "id 1001 match nplb-er mode2 qos-local-id 13",
+]
+RAIL = "load-balance ecmp rail-group enable"
+ADAPTIVE = "load-balance adaptive-orchestrator enable"
+
+FAKE_SSH = f"""#!{sys.executable}
+import os, subprocess, sys
+from pathlib import Path
+world = Path(os.environ["WORLD"])
+address = sys.argv[-1].split("@")[1]
+given = subprocess.run([os.environ["SSH_ASKPASS"]], capture_output=True, text=True).stdout.strip()
+if given != {PASSWORD!r}:
+    print("Permission denied (password)."); sys.exit(255)
+file = world / address
+live = file.read_text().splitlines()
+new, view = list(live), []
+def prompt():
+    mark = "*" if new != live else "~"
+    print("[" + mark + "-".join(["SW", *view[1:]]) + "]" if view else "<SW>", end="", flush=True)
+print("Info: the last login"); prompt()
+for line in sys.stdin:
+    line = line.strip(); print(line)
+    with (world / "typed").open("a") as log: log.write(address + " " + line + "\\n")
+    if line == "quit":
+        if not view: break
+        view.pop()
+    elif line == "return": view = []
+    elif line == "system-view": view = ["sys"]
+    elif line == "commit":
+        if (world / "asks").exists():
+            print("Warning: this may break things. Continue? [Y/N]:", end="", flush=True); continue
+        live = list(new); file.write_text("\\n".join(live))
+    elif line.startswith("display"):
+        print("\\n".join(" " + text for text in live if line.split("include ")[1] in text))
+    elif line in ("packet event monitor", "packet-loss self-heal"): view.append(line)
+    elif line.startswith("undo "):
+        if line[5:] in new: new.remove(line[5:])
+        else: print("Error: The configuration does not exist.")
+    elif view and not (address == os.environ.get("STUCK") and line == "mode2 enable"):
+        if line not in new: new.append(line)
+        if line == "nplb-er mode mode2": view.append(line)
+    prompt()
+"""
+FAKE_STATE = """echo "$*" >> "$WORLD/nics"
+read -r sr ar < "$WORLD/nic"
+for i in 1 2 3; do echo "n1  mlx5_$i  0000:1$i:00.0  SR=$sr AR=$ar"; done
+"""
+FAKE_SET = """read -r sr ar < "$WORLD/nic"
+echo "%s=$*" >> "$WORLD/nics"
+echo "%s" > "$WORLD/nic"
+"""
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> Path:
+    scripts = tmp_path / "examples" / "nplb"
+    scripts.mkdir(parents=True)
+    shutil.copy(NPLB / "state.py", scripts)
+    (scripts / "sr_state.sh").write_text(FAKE_STATE)
+    (scripts / "sr_set.sh").write_text(FAKE_SET % ("sr", "$1 $ar"))
+    (scripts / "ar_set.sh").write_text(FAKE_SET % ("ar", "$sr $1"))
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    (commands / "ssh").write_text(FAKE_SSH)
+    (commands / "squeue").write_text('#!/bin/sh\ncat "$WORLD/queue" 2>/dev/null\nexit 0\n')
+    for command in commands.iterdir():
+        command.chmod(0o755)
+    (tmp_path / "nic").write_text("1 0\n")
+    for end in (77, 78, 75, 176, 204, 205, 79, 80):
+        (tmp_path / f"80.3.149.{end}").write_text(RAIL)
+    return tmp_path
+
+
+def run(
+    world: Path, *words: str, password: str = PASSWORD, **more: str
+) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "WORLD": str(world), "NODES": "n1 n2", "SWITCH_WAIT": "10", **more}
+    env["PATH"] = f"{world / 'bin'}:{env['PATH']}"
+    return subprocess.run(
+        [sys.executable, str(world / "examples" / "nplb" / "state.py"), *words],
+        input=password + "\n",
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        start_new_session=True,  # no terminal: getpass reads the password from stdin
+    )
+
+
+def config(world: Path, end: int) -> list[str]:
+    return sorted((world / f"80.3.149.{end}").read_text().splitlines())
+
+
+def test_it_shows_the_state_and_the_run_that_fits(world: Path) -> None:
+    done = run(world)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "NICs    SR on       AR off      (3 ports)" in done.stdout
+    assert "Leaf4   NPLB off     AR off      rail-group on" in done.stdout
+    assert "crab run -p nplb_h100_gpu examples/nplb/final/sr-on_ar-off_nplb-off.json" in done.stdout
+    typed = (world / "typed").read_text()
+    assert "system-view" not in typed and "commit" not in typed
+
+
+def test_it_sets_everything_and_back(world: Path) -> None:
+    done = run(world, "sr-off_ar-on_nplb-on")
+    assert done.returncode == 0, done.stdout + done.stderr
+    for end in (77, 78, 75, 176, 204, 205):
+        assert config(world, end) == sorted([*NPLB_ON, ADAPTIVE])
+    assert (world / "nic").read_text().split() == ["0", "1"]
+    assert "final/sr-off_ar-on_nplb-on.json" in done.stdout.splitlines()[-1]
+    done = run(world, "sr-on_ar-off_nplb-off")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert config(world, 205) == [RAIL]
+
+
+def test_only_what_differs_is_changed(world: Path) -> None:
+    run(world, "sr-off_ar-off_nplb-off")
+    assert "system-view" not in (world / "typed").read_text()
+    assert [line for line in (world / "nics").read_text().splitlines() if "=" in line] == [
+        "sr=0 n1 n2"
+    ]
+
+
+def test_the_other_switches_wait_for_the_first(world: Path) -> None:
+    done = run(world, "sr-on_ar-off_nplb-on", STUCK="80.3.149.77")
+    assert done.returncode == 1
+    assert "Leaf1   NPLB partial" in done.stdout and "VERDICT: FAIL" in done.stdout
+    assert config(world, 78) == [RAIL]
+
+
+def test_a_question_is_never_answered(world: Path) -> None:
+    (world / "asks").touch()
+    done = run(world, "sr-on_ar-off_nplb-on")
+    assert done.returncode == 1
+    assert "the switch asks: Warning: this may break things. Continue? [Y/N]:" in done.stdout
+    assert config(world, 77) == [RAIL]
+
+
+def test_one_switch_alone_leaves_the_rest_and_shows_the_session(world: Path) -> None:
+    done = run(world, "--only", "Leaf1", "sr-off_ar-off_nplb-on")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "mode2 enable" in done.stdout and "VERDICT: OK" in done.stdout
+    assert config(world, 78) == [RAIL]
+    assert not (world / "nics").exists()
+
+
+def test_nothing_changes_while_a_job_runs_or_with_a_wrong_password(world: Path) -> None:
+    done = run(world, "sr-off_ar-off_nplb-on", password="wrong")
+    assert done.returncode == 1 and "Permission denied" in done.stdout
+    (world / "queue").write_text("  42 part crab_job root R 1:00 4 n[1-4]\n")
+    done = run(world, "sr-off_ar-off_nplb-on")
+    assert done.returncode == 1 and "a job is running, nothing was changed: 42 part" in done.stdout
+    assert (world / "nic").read_text() == "1 0\n"
+
+
+def test_the_password_is_asked_once_and_kept_private(world: Path) -> None:
+    kept = world / "local" / "nplb-work" / "switch_password"
+    run(world, password="wrong")
+    assert not kept.exists()
+    run(world)
+    assert kept.stat().st_mode & 0o777 == 0o600
+    done = run(world, password="wrong")  # not read: the kept one is used
+    assert done.returncode == 0 and "switch password" not in done.stdout + done.stderr
+
+
+def test_nplb_per_port_is_shown_and_never_changed(world: Path) -> None:
+    for end in (77, 78, 75, 176, 204, 205):
+        (world / f"80.3.149.{end}").write_text("nplb-er mode2 enable\n" * 8)
+    done = run(world)
+    assert "Leaf1 Leaf2 Leaf3 Leaf4 Leaf5 Leaf6: 8x nplb-er mode2 enable" in done.stdout
+    assert f"Spine1 Spine2: 1x {RAIL}" in done.stdout
+    assert "Leaf1   NPLB ports" in done.stdout and done.returncode == 1
+    done = run(world, "sr-off_ar-off_nplb-off")
+    assert done.returncode == 1 and "nothing was changed" in done.stdout
+    assert "system-view" not in (world / "typed").read_text()
+    assert (world / "nic").read_text() == "1 0\n"
+
+
+def test_the_password_is_not_in_the_output_or_the_logs(world: Path) -> None:
+    done = run(world, "sr-on_ar-off_nplb-on")
+    logs = list((world / "local" / "nplb-work" / "switch_log").iterdir())
+    assert logs and all(PASSWORD not in log.read_text() for log in logs)
+    assert PASSWORD not in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("words", [["nplb-on"], ["--only", "Spine1"], ["--only"], ["a", "b"]])
+def test_bad_words_say_the_usage(world: Path, words: list[str]) -> None:
+    done = run(world, *words)
+    assert done.returncode == 2 and "usage: state.py" in done.stderr
