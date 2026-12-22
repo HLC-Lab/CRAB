@@ -171,6 +171,65 @@ crab info
 crab info --json
 ```
 
+## `crab doctor`
+
+Checks this installation and says how to fix what is wrong. It only reads: it writes nothing,
+starts no job, needs no network and clones nothing.
+
+```bash
+crab doctor [--json]
+```
+
+| Flag | Meaning | Default |
+|------|---------|---------|
+| `--json` | Print JSON instead of text. | off |
+
+It prints one line per check, `OK`, `WARN` or `FAIL`, with a sentence. A `WARN` or `FAIL` line is
+followed by a `fix:` line. The last line counts the failed checks and the warnings.
+
+| Check | What it looks at | `WARN` | `FAIL` |
+|-------|------------------|--------|--------|
+| `python` | The Python version and whether it runs in a virtual environment. | A git checkout that runs outside a virtual environment. | Python older than 3.10. |
+| `packages` | The packages CRAB always needs, and their minimum versions. | CRAB has no package information, so they cannot be listed. | A package is missing or too old. |
+| `install` | The installed package version against the version of the code. | In a git checkout, the list of packages CRAB needs changed since the install; in a pip install, the versions differ. Also when CRAB is not installed at all. | |
+| `paths` | Every `CRAB_*` folder variable. | | A variable holds a relative path. |
+| `wrappers` | The wrappers on the [wrappers search path](#crab-wrappers). | Some wrappers cannot be loaded (up to three are named). | No wrapper is found. |
+| `presets` | The shared presets and your override files. | A preset has an error. | The presets cannot be loaded (also a single-file override from before 1.2), or there is none. |
+| `receipts` | The [receipts](../extending/receipts.md) and the programs they point to. | A program is not there, or no benchmark is set up yet. | A receipt cannot be read. |
+| `scheduler` | `sbatch` and `sinfo` on `PATH`. | One is missing: only local presets can run on this machine. | |
+| `web` | The packages of the web dashboard. | One is missing: `crab web` offers to install them. | |
+
+A preset that still holds an unset `<YOUR_...>` mark is not a warning: the `presets` line says how
+many need your values. A bare command name in a receipt is looked up on `PATH`; when the receipt
+loads modules first and the name is not on `PATH`, it can only be checked in a job, and the line
+says so. A check that cannot run is a `FAIL` line that starts with `could not run:`.
+
+Run it where your jobs start (on a cluster, the login node). Unlike the other commands, it also
+runs when a `CRAB_*` variable holds a relative path, and reports it.
+
+Exit codes: 0 when no check fails (warnings are allowed), 1 when at least one fails.
+
+With `--json` the answer carries `schema`, `ok` (`false` when a check failed) and `checks`, in the
+order of the table. Each check has `id`, `status` (`"ok"`, `"warn"` or `"fail"`), `summary` and
+`fix` (`null` when the status is `"ok"`).
+
+A git checkout on a machine without Slurm, where no benchmark is set up yet:
+
+```text
+OK    python: Python 3.13.5 in a virtual environment (/home/you/CRAB/.venv)
+OK    packages: 7 required packages are installed
+OK    install: CRAB 1.8.0
+OK    paths: folder settings are valid, CRAB keeps its files in /home/you/CRAB
+OK    wrappers: 84 wrappers in /home/you/CRAB/wrappers
+OK    presets: 10 presets can be read, 4 need your values before you can run with them
+WARN  receipts: no benchmark is set up yet
+      fix: run `crab setup`, or `crab receipts set <id> --binary <path>`
+WARN  scheduler: sbatch and sinfo not found, so Slurm presets cannot run here; local presets still work
+      fix: on a Slurm cluster, run this on a login node; without Slurm there is nothing to fix
+OK    web: the web dashboard's packages are installed
+crab doctor: 2 warnings
+```
+
 ## `crab list-benchmarks`
 
 Lists the installed benchmarks and the wrappers CRAB can find.

@@ -301,9 +301,20 @@ def cli_router():
     subparsers = parser.add_subparsers(
         title="commands",
         dest="command",
-        metavar="{setup,run,validate,web,export,info,list-benchmarks,nodes,status,history,cancel,logs,parse,wrappers,receipts,presets,update}",
+        metavar="{setup,run,validate,web,export,info,doctor,list-benchmarks,nodes,status,history,cancel,logs,parse,wrappers,receipts,presets,update}",
     )
     subparsers.required = True
+
+    from crab.cli import doctor
+
+    # `crab doctor` runs from here, before the other commands are set up and before the folder
+    # variables are checked: it reports a bad CRAB_* value or a missing package itself, and
+    # either one can stop the imports below.
+    if sys.argv[1:2] == ["doctor"]:
+        doctor.register(subparsers)
+        args = parser.parse_args()
+        args.func(args)
+        return
 
     # 1. Setup Command
     parser_setup = subparsers.add_parser("setup", help="Launch the interactive setup wizard")
@@ -367,6 +378,8 @@ def cli_router():
 
     parser_info = subparsers.add_parser("info", help="Show version, root, and available presets")
     _add_json_flag(parser_info).set_defaults(func=handle_info)
+
+    doctor.register(subparsers)  # for --help and completion; it runs from the branch above
 
     parser_lb = subparsers.add_parser(
         "list-benchmarks", help="List installed benchmarks and discovered wrappers"
