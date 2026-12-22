@@ -230,3 +230,13 @@ describe("links to the core", () => {
     expect(lodWeights(90).uC).toBe(1);
   });
 });
+
+describe("fault marks", () => {
+  it("shows drained and down glyphs before the other states, and both give way to cards", () => {
+    const mid = lodWeights(T_C + 1);
+    expect(mid.faultGlyph).toBeGreaterThan(0.9);
+    expect(mid.stateGlyph).toBeLessThan(0.01);
+    expect(lodWeights(T_B).faultGlyph).toBeLessThan(0.01);
+    expect(lodWeights(400).faultGlyph).toBeLessThan(0.01);
+  });
+});

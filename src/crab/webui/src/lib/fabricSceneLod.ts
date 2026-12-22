@@ -21,6 +21,8 @@ export const T_UPPER_B = 24;
 export const T_UPPER_C = 56;
 export const T_C = 13;
 export const T_D = 34;
+/** Drained and down nodes carry their mark from here, so colour is not the only sign. */
+export const T_FAULT = 9;
 export const T_NAME = 52;
 export const T_E1 = 110;
 /** A large cluster's tiles turn into cards from here; a small cluster's from `T_D`. */
@@ -66,6 +68,8 @@ export interface LodWeights {
   /** Tile sketch: the state glyph. */
   D: number;
   /** The state glyph as drawn: it gives way to the card and to the interior. */
+  /** The same glyph on drained and down nodes, shown from much further out. */
+  faultGlyph: number;
   stateGlyph: number;
   /** A large cluster's card; a small cluster's card starts at `D`. */
   card: number;
@@ -122,6 +126,7 @@ export function lodWeights(tw: number, stage?: Stage): LodWeights {
     uC: uc,
     D: d,
     stateGlyph: d * (1 - Math.max(card, e1)),
+    faultGlyph: fade(tw, T_FAULT) * (1 - Math.max(card, e1)),
     card,
     E1: e1,
     E2: e1 * fade(tw, 360),

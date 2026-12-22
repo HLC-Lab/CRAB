@@ -18,6 +18,9 @@ function chipPath(p: Pass, node: number, size: number, radius: number): void {
 }
 
 /** Pull one glyph into the current path: strokes for lines and rings, `fills` for solid shapes. */
+/** The state codes that mean a node cannot take work: drained and down. */
+export const isFault = (code: number): boolean => code === 4 || code === 5;
+
 export function glyphPath(
   ctx: Ctx,
   code: number,

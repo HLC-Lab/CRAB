@@ -11,7 +11,7 @@
 import { linkPieces, linkSpan, type Route } from "@/lib/fabricSceneLink";
 import { mixColor, parseColor, type Rgba } from "@/lib/gl/color";
 import { SWITCH_BODY, type FabColors, type Overlay } from "@/lib/fabricDrawColors";
-import { glyphPath } from "@/lib/fabricDrawNodes";
+import { glyphPath, isFault } from "@/lib/fabricDrawNodes";
 import { drawCards } from "@/lib/fabricSceneCards";
 import { BUCKET_COUNT, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { View } from "@/lib/fabricMapView";
@@ -1156,18 +1156,20 @@ function drawSelection(f: Frame, count: number): void {
   ctx.setLineDash([]);
 }
 
-/** The state glyph inside a tile that is wide enough to show it (level D). */
+/** The state glyph inside a tile that is wide enough to show it; faults show it earlier. */
 function drawGlyphs(f: Frame, count: number): void {
-  if (f.wt.stateGlyph < 0.02 || count === 0 || count > 4000) return;
+  const all = f.wt.stateGlyph >= 0.02 && count <= 4000;
+  if ((!all && f.wt.faultGlyph < 0.02) || count === 0) return;
   // A small cluster's cards carry their own glyph (`fabricSceneCards.ts`).
   if (f.input.scene.small) return;
   const { ctx, input } = f;
   const { layout, colors } = input;
-  const r = Math.min(8, Math.max(1.6, f.tw * 0.13)) / f.k;
-  ctx.globalAlpha = f.wt.stateGlyph * f.dim * f.nodeDim;
+  const r = Math.min(8, Math.max(2, f.tw * 0.13)) / f.k;
   ctx.lineWidth = Math.max(1, f.tw * 0.05) * f.hair;
   ctx.lineCap = "round";
   for (let b = 0; b < BUCKET_COUNT; b++) {
+    if (!all && !isFault(b)) continue;
+    ctx.globalAlpha = (isFault(b) ? f.wt.faultGlyph : f.wt.stateGlyph) * f.dim * f.nodeDim;
     for (const solid of [false, true]) {
       ctx.beginPath();
       let any = false;

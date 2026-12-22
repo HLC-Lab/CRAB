@@ -365,9 +365,11 @@ export class GlPainter {
 
   private glyphs(f: Frame, pass: Pass): void {
     const { tw, wt } = weightsOf(f.view, f);
-    const alpha = wt.stateGlyph * (f.traffic !== null ? 0.45 : 1);
-    if (this.bundle!.scene.small || alpha < 0.02) return;
-    const r = Math.round(Math.min(8, Math.max(1.6, tw * 0.13)) * 2) / 2;
+    const faded = f.traffic !== null ? 0.45 : 1;
+    const alpha = wt.stateGlyph * faded;
+    const fault = wt.faultGlyph * faded;
+    if (this.bundle!.scene.small || fault < 0.02) return;
+    const r = Math.round(Math.min(8, Math.max(2, tw * 0.13)) * 2) / 2;
     const stroke = Math.round(Math.max(1, tw * 0.05) * 2) / 2;
     const size = Math.ceil(2 * r + stroke + 2);
     // The strip is exactly 9 slots of `size`: the sprite's padding is taken back out of it.
@@ -382,7 +384,7 @@ export class GlPainter {
         drawGlyphStrip(ctx, f.colors, size, r, stroke);
       },
     );
-    if (strip !== null) pass.glyphs(this.batches!.glyphs, alpha, size, strip.texture);
+    if (strip !== null) pass.glyphs(this.batches!.glyphs, alpha, fault, size, strip.texture);
   }
 
   /**

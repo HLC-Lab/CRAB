@@ -137,12 +137,13 @@ export class Pass {
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.n);
   }
 
-  glyphs(batch: Batch, alpha: number, size: number, texture: WebGLTexture): void {
+  glyphs(batch: Batch, alpha: number, fault: number, size: number, texture: WebGLTexture): void {
     if (batch.n === 0) return;
     const { gl, programs } = this.p;
     const program = programs.glyph;
     this.use(program);
     gl.uniform1f(program.at("uAlpha"), alpha);
+    gl.uniform1f(program.at("uFaultA"), fault);
     gl.uniform1f(program.at("uSize"), size);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texture);

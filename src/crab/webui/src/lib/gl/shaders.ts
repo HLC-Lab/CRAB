@@ -205,14 +205,18 @@ layout(location = 5) in vec4 aHl;
 uniform float uSize;
 uniform float uPin;
 uniform float uAlpha;
+uniform float uFaultA;
 out vec2 vUv;
 flat out float vAlpha;
 void main() {
   vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
   vec2 centre = toScreen(aRect.xy + aRect.zw * 0.5);
-  vUv = vec2((floor(aBucket.x * 255.0 + 0.5) + corner.x) / 9.0, corner.y);
-  vAlpha = uAlpha * mix(1.0, mix(0.6, 1.0, max(aHl.z, aHl.w)), uPin);
-  gl_Position = clipPos(centre + (corner - 0.5) * uSize);
+  float code = floor(aBucket.x * 255.0 + 0.5);
+  // Drained and down (4 and 5) show their mark before the other states do.
+  float base = code == 4.0 || code == 5.0 ? uFaultA : uAlpha;
+  vUv = vec2((code + corner.x) / 9.0, corner.y);
+  vAlpha = base * mix(1.0, mix(0.6, 1.0, max(aHl.z, aHl.w)), uPin);
+  gl_Position = base < 0.002 ? vec4(2.0, 2.0, 2.0, 1.0) : clipPos(centre + (corner - 0.5) * uSize);
 }`;
 
 export const TEXTURE_FS = `#version 300 es
