@@ -1,30 +1,22 @@
 /**
- * The node interior inside the scene map (LOD E): the level weights, the geometry of one node's
- * interior in its tile (positions inside the tile, no overlapping GPU boxes, NIC wires that end on the
- * leaf anchor), the hit test and the card text, on the committed node fixtures.
+ * The node interior inside the scene map: when it shows, what a card says below that, and the hit
+ * test and card text of a part, on the committed node fixtures.
  */
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { NodeDetailAnswer } from "@/api/types";
-import { T_E1, T_E2, fade, levelOf, lodWeights } from "@/lib/fabricSceneLod";
+import { cardLines, hardwareOfModel, hardwareOfProfile } from "@/lib/fabricSceneCards";
+import { flightTarget } from "@/lib/fabricSceneFlight";
+import { internalsWeight, levelOf, lodWeights, T_CARD, T_E1 } from "@/lib/fabricSceneLod";
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
 import {
   ANCHOR,
-  NAME_BAND,
   buildInterior,
   interiorCard,
   interiorHit,
-  interiorWeights,
   type Interior,
 } from "@/lib/fabricSceneNode";
-import { boxesOverlap, buildNodeModel } from "@/lib/nodeLayout";
+import { buildNodeModel } from "@/lib/nodeLayout";
 import { gpuTitle } from "@/lib/nodeText";
-
-function read(name: string): NodeDetailAnswer {
-  const url = new URL(`./../fixtures/fabric/${name}`, import.meta.url);
-  return JSON.parse(readFileSync(fileURLToPath(url), "utf8"));
-}
+import { read } from "./nodeWiringCases";
 
 const FIXTURES = [
   "node-live.json",
@@ -39,149 +31,100 @@ function interiorOf(name: string, sharedBy: number | null = null): Interior {
   return buildInterior(buildNodeModel(read(name), { leaf: null }), { sharedBy });
 }
 
-describe("LOD E weights", () => {
-  it("level E starts at a tile 110 px wide, D below it", () => {
-    expect(T_E1).toBe(110);
-    expect(T_E2).toBe(240);
-    expect(levelOf(109.9)).toBe("D");
+describe("the internals weight", () => {
+  const stage = { width: 1600, height: 1000 };
+
+  it("comes in when a tile's height is 45% of the stage's, with a short crossfade", () => {
+    const tw = (share: number) => (share * stage.height * TILE_W) / TILE_H;
+    expect(internalsWeight(tw(0.45), 1600, 1000, "auto")).toBeCloseTo(0.5, 6);
+    expect(internalsWeight(tw(0.38), 1600, 1000, "auto")).toBe(0);
+    expect(internalsWeight(tw(0.52), 1600, 1000, "auto")).toBe(1);
+  });
+
+  it("is a share of the stage, not a pixel width", () => {
+    expect(internalsWeight(600, 1600, 1000, "auto")).toBeLessThan(0.5);
+    expect(internalsWeight(600, 800, 500, "auto")).toBe(1);
+  });
+
+  it("with the switch on, is in by a tile 220 px wide", () => {
+    expect(internalsWeight(150, 3840, 1600, "on")).toBe(0);
+    expect(internalsWeight(220, 3840, 1600, "on")).toBe(1);
+    expect(internalsWeight(220 * 1.3, 3840, 1600, "on")).toBe(1);
+    expect(internalsWeight(220 * 1.3, 3840, 1600, "auto")).toBe(0);
+  });
+
+  it.each([
+    [1600, 1000],
+    [1440, 900],
+    [390, 700],
+  ])("is full where a node opens on a %i x %i stage", (width, height) => {
+    const view = flightTarget({ x: 0, y: 0, w: TILE_W, h: TILE_H }, width, height);
+    expect(internalsWeight(TILE_W * view.k, width, height, "auto")).toBe(1);
+  });
+
+  it("drives level E's weight, and the card gives way to it", () => {
+    expect(lodWeights(60, stage).E1).toBe(0);
+    expect(lodWeights(180, stage).card).toBe(1);
+    expect(lodWeights(180, stage).E1).toBe(0);
+    expect(lodWeights(1200, stage).E1).toBe(1);
+    expect(lodWeights(1200, stage).E2).toBe(1);
+    expect(lodWeights(300, { ...stage, internals: "on" }).E1).toBe(1);
     expect(levelOf(110)).toBe("E");
-    expect(levelOf(900)).toBe("E");
+    expect(T_CARD).toBeLessThan(T_E1);
   });
 
-  it("the sockets, GPUs and NICs fade in around 110 px, the cores, text and wires around 240 px", () => {
-    expect(lodWeights(60).E1).toBe(0);
-    expect(lodWeights(60).E2).toBe(0);
-    expect(lodWeights(110).E1).toBeCloseTo(0.5, 6);
-    expect(lodWeights(110 * 1.3).E1).toBe(1);
-    expect(lodWeights(240).E2).toBeCloseTo(0.5, 6);
-    expect(lodWeights(240 / 1.3).E2).toBe(0);
-    expect(lodWeights(240 * 1.3).E2).toBe(1);
-    expect(lodWeights(1000).E1).toBe(1);
-    expect(lodWeights(1000).E2).toBe(1);
-  });
-
-  it("never swaps: each weight grows by less than 0.1 per 1% zoom step", () => {
-    for (const edge of [T_E1, T_E2]) {
-      let last = 0;
-      for (let tw = edge / 1.3; tw <= edge * 1.3; tw *= 1.01) {
-        const w = fade(tw, edge);
-        expect(w - last).toBeLessThan(0.1);
-        last = w;
-      }
+  it("never swaps: it grows by less than 0.1 per 1% zoom step", () => {
+    let last = 0;
+    for (let tw = 500; tw <= 1000; tw *= 1.01) {
+      const w = internalsWeight(tw, 1600, 1000, "auto");
+      expect(w - last).toBeLessThan(0.1);
+      last = w;
     }
-  });
-
-  it("the state glyph of level D gives way to the interior", () => {
-    expect(lodWeights(60).stateGlyph).toBeCloseTo(lodWeights(60).D, 6);
-    expect(lodWeights(110).stateGlyph).toBeCloseTo(lodWeights(110).D * 0.5, 6);
-    expect(lodWeights(300).stateGlyph).toBe(0);
-  });
-
-  it("text fades in with its size on screen, never below 7 px", () => {
-    const small = interiorWeights(120);
-    const big = interiorWeights(1000);
-    expect(small.text).toBe(0);
-    expect(big.text).toBe(1);
-    expect(interiorWeights(300).text).toBeLessThan(0.5);
   });
 });
 
-describe.each(FIXTURES)("the interior of %s inside its tile", (name) => {
-  const it0 = interiorOf(name);
-  const model = it0.model;
-  const inside = (r: { x: number; y: number; w: number; h: number }) => {
-    expect(r.x).toBeGreaterThanOrEqual(0);
-    expect(r.y).toBeGreaterThanOrEqual(0);
-    expect(r.x + r.w).toBeLessThanOrEqual(TILE_W + 1e-9);
-    expect(r.y + r.h).toBeLessThanOrEqual(TILE_H - NAME_BAND + 1e-9);
-  };
-
-  it("every box sits inside the tile above the name band, the chassis inset from its edges", () => {
-    inside(it0.chassis);
-    expect(it0.chassis.x).toBeGreaterThan(0.1);
-    expect(it0.chassis.x + it0.chassis.w).toBeLessThan(TILE_W - 0.1);
-    for (const g of it0.gpus) inside(g);
-    for (const n of it0.nics) inside(n);
-    for (const d of it0.domains) {
-      inside(d);
-      inside(d.mem);
-      for (const c of d.cores) inside(c);
-    }
-    for (const d of it0.disks) inside(d);
-    if (it0.nvswitch !== null) inside(it0.nvswitch);
+describe("the card's lines", () => {
+  it("the name first, then the state, then the hardware", () => {
+    expect(cardLines(50)).toEqual({ name: false, state: false, hardware: false });
+    expect(cardLines(60)).toEqual({ name: true, state: false, hardware: false });
+    expect(cardLines(90)).toEqual({ name: true, state: true, hardware: false });
+    expect(cardLines(110)).toEqual({ name: true, state: true, hardware: true });
   });
 
-  it("draws every GPU, NIC and core the model has, and no two GPU boxes overlap", () => {
+  it("says GPUs, InfiniBand ports and cores, shorter when the room is short", () => {
+    const model = buildNodeModel(read("node-documented.json"), { leaf: null });
+    expect(hardwareOfModel(model)).toEqual([
+      "4 × H100, 4 × 200G, 80 cores",
+      "4 × H100, 80 cores",
+      "4 × H100",
+    ]);
+  });
+
+  it("calls Slurm's logical count CPUs", () => {
+    const profile = { gpus: 2, gpu_type: "quadro_rtx_6000", cpus: 64 };
+    expect(hardwareOfProfile(profile)[0]).toBe("2 × QUADRO RTX 6000, 64 CPUs");
+  });
+});
+
+describe.each(FIXTURES)("the interior of %s", (name) => {
+  it("draws every GPU, NIC and core the model has, the same every time", () => {
+    const it0 = interiorOf(name);
+    const model = it0.model;
     expect(it0.gpus).toHaveLength(model.gpus.length);
     expect(it0.nics).toHaveLength(model.nics.length);
     expect(it0.domains.map((d) => d.cores.length)).toEqual(model.domains.map((d) => d.cores));
-    for (let i = 0; i < it0.gpus.length; i++) {
-      for (let j = i + 1; j < it0.gpus.length; j++) {
-        expect(boxesOverlap(it0.gpus[i], it0.gpus[j])).toBe(false);
-      }
+    expect(JSON.stringify(interiorOf(name).wires)).toBe(JSON.stringify(it0.wires));
+  });
+
+  it("ends every cable of the fabric on the tile's left edge, where the leaf's lane arrives", () => {
+    const it0 = interiorOf(name);
+    for (const w of it0.wires.filter((x) => x.fact.kind === "cable")) {
+      expect(w.points[w.points.length - 1][0]).toBe(ANCHOR.x);
     }
-  });
-
-  it("every InfiniBand port has a wire that ends exactly on the leaf anchor", () => {
-    const ib = it0.wires.filter((w) => w.layer === "ib");
-    const ports = model.nics.flatMap((c) => c.ports).filter((p) => p.layer === "InfiniBand");
-    expect(ib).toHaveLength(ports.length);
-    for (const w of ib) {
-      const end = w.points[w.points.length - 1];
-      expect(end).toEqual([ANCHOR.x, ANCHOR.y]);
-      for (const [x, y] of w.points) {
-        expect(x).toBeGreaterThanOrEqual(0);
-        expect(x).toBeLessThanOrEqual(TILE_W);
-        expect(y).toBeGreaterThanOrEqual(0);
-        expect(y).toBeLessThanOrEqual(TILE_H);
-      }
-    }
-    // An Ethernet port never ends on the leaf anchor.
-    for (const w of it0.wires.filter((x) => x.layer !== "ib")) {
-      expect(w.points[w.points.length - 1]).not.toEqual([ANCHOR.x, ANCHOR.y]);
-    }
-  });
-
-  it("is a pure function of the model: the same model gives the same interior", () => {
-    expect(JSON.stringify(interiorOf(name).gpus)).toBe(JSON.stringify(it0.gpus));
-  });
-});
-
-describe("the parts of an interior", () => {
-  const gpu = interiorOf("node-live.json");
-  const sw = interiorOf("node-nvswitch.json");
-  const cpu = interiorOf("node-cpu.json");
-
-  it("a GPU node has GPUs with NVLink, a CPU node has none", () => {
-    expect(gpu.gpus.length).toBeGreaterThan(0);
-    expect(gpu.links.some((l) => l.kind === "nvlink")).toBe(true);
-    expect(cpu.gpus).toHaveLength(0);
-    expect(cpu.links.some((l) => l.kind === "nvlink")).toBe(false);
-  });
-
-  it("an NVSwitch node draws the switch bar and one NVLink per GPU to it", () => {
-    expect(sw.nvswitch).not.toBeNull();
-    const nv = sw.links.filter((l) => l.kind === "nvlink");
-    expect(nv).toHaveLength(sw.gpus.length);
-  });
-
-  it("the NIC wires leave the NIC's top edge", () => {
-    for (const w of gpu.wires.filter((x) => x.layer === "ib")) {
-      const [x0, y0] = w.points[0];
-      const nic = gpu.nics.find((n) => x0 >= n.x - 1e-9 && x0 <= n.x + n.w + 1e-9);
-      expect(nic).toBeDefined();
-      expect(y0).toBeCloseTo(nic!.y, 6);
-    }
-  });
-
-  it("the interior stays inside its chassis: wires and links are in the tile", () => {
-    for (const l of gpu.links) {
-      for (const s of l.segs) {
-        for (let i = 1; i < s.length; i += 2) {
-          expect(s[i] as number).toBeGreaterThanOrEqual(0);
-          expect(s[i] as number).toBeLessThanOrEqual(TILE_W);
-        }
-      }
+    expect(it0.leaf.y).toBeLessThanOrEqual(ANCHOR.y);
+    expect(it0.leaf.y + it0.leaf.h).toBeGreaterThanOrEqual(ANCHOR.y);
+    for (const w of it0.wires.filter((x) => x.fact.kind === "stub")) {
+      expect(w.points[w.points.length - 1][0]).toBeGreaterThan(ANCHOR.x);
     }
   });
 });

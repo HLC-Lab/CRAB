@@ -1,17 +1,19 @@
-// Drawing the node interior inside the scene map's tiles (LOD E): the socket / NUMA cells, memory,
-// core grids, GPUs, NVLink mesh or NVSwitch bar, PCIe lines, NICs and their wires to the leaf
-// anchor, and disks, all inside the tile's own rectangle in world units. Text is drawn in screen
-// space by `drawInteriorText` so it stays at a readable size. Pure: no DOM, only canvas calls.
+// Drawing the node interior inside the scene map's tiles: a wiring diagram with thin frames, quiet
+// fills and one accent per part type, in the tile's own rectangle in world units. Text is drawn in
+// screen space by `drawInteriorText` at 11, 12 or 14 css px. Pure: no DOM, only canvas calls.
 
+import { STATE_ORDER, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { FabColors } from "@/lib/fabricDrawColors";
 import type { View } from "@/lib/fabricMapView";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
 import type { Scene } from "@/lib/fabricSceneModel";
-import type { LodWeights } from "@/lib/fabricSceneLod";
-import { diskLabel, formatKb } from "@/lib/nodeLayout";
-import type { Interior, NodeBox } from "@/lib/fabricSceneNode";
-import { interiorWeights } from "@/lib/fabricSceneNode";
+import { fade, internalsWeight, type InternalsMode, type LodWeights } from "@/lib/fabricSceneLod";
+import { ANCHOR, NAME_BAND, type Interior, type NodeBox } from "@/lib/fabricSceneNode";
+import type { InteriorWire } from "@/lib/fabricSceneNodeWires";
 import type { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
+
+/** The tile width in css px where the words of a drawing come in: below it, chips and wires only. */
+const T_WORDS = 360;
 
 export interface InteriorFrame {
   ctx: CanvasRenderingContext2D;
@@ -24,509 +26,331 @@ export interface InteriorFrame {
   wt: LodWeights;
   dim: number;
   interiors: NodeInteriors | null;
+  /** `on`: internals show as soon as a tile is wide enough; `auto` (default): when one fills. */
+  internals?: InternalsMode;
+  states?: AppliedStates | null;
   hoverPart?: { node: number; id: string } | null;
   tileIds: number[];
   tileCount: number;
 }
 
-interface Palette {
-  socket: string;
-  cell: string;
-  core: string;
-  mem: string;
-  gpu: string;
-  nvlink: string;
-  nic: string;
-  wire: string;
-  pcie: string;
-  disk: string;
-  textOnChip: string;
-  textOnNic: string;
-  textOnMem: string;
-  textOnCore: string;
-}
-
-function isLight(bg: string): boolean {
-  const m = /^#([0-9a-f]{6})$/i.exec(bg.trim());
-  if (m === null) return false;
-  const n = parseInt(m[1], 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.55;
-}
-
-function paletteFor(colors: FabColors): Palette {
-  if (isLight(colors.bg)) {
-    return {
-      socket: "rgba(255,255,255,0.82)",
-      cell: "rgba(80,110,170,0.22)",
-      core: "rgba(70,110,190,0.6)",
-      mem: "rgba(40,150,110,0.72)",
-      gpu: "#2faa73",
-      nvlink: "#c28a00",
-      nic: "#3d6fd6",
-      wire: "rgba(50,80,190,0.9)",
-      pcie: "rgba(60,70,110,0.5)",
-      disk: "rgba(180,186,208,0.9)",
-      textOnChip: "#ffffff",
-      textOnNic: "#ffffff",
-      textOnMem: "#ffffff",
-      textOnCore: "#10204a",
-    };
-  }
-  return {
-    socket: "rgba(20,26,40,0.72)",
-    cell: "rgba(70,100,160,0.32)",
-    core: "rgba(150,190,250,0.6)",
-    mem: "rgba(110,200,160,0.72)",
-    gpu: "#4cc08a",
-    nvlink: "#e8c25a",
-    nic: "#7aa7ff",
-    wire: "rgba(140,170,240,0.9)",
-    pcie: "rgba(190,200,230,0.5)",
-    disk: "rgba(120,130,165,0.9)",
-    textOnChip: "#06210f",
-    textOnNic: "#08183a",
-    textOnMem: "#04150e",
-    textOnCore: "#dbe7ff",
-  };
-}
-
-interface TileInterior {
+interface Tile {
   n: number;
   x: number;
   y: number;
   interior: Interior;
 }
 
-function strokePolyline(
+/** How strongly the internals show at this zoom on this stage, 0 to 1. */
+function weightOf(f: Pick<InteriorFrame, "view" | "width" | "height" | "internals">): number {
+  return internalsWeight(TILE_W * f.view.k, f.width, f.height, f.internals ?? "auto");
+}
+
+function visibleTiles(f: Omit<InteriorFrame, "ctx" | "wt">): Tile[] {
+  const out: Tile[] = [];
+  const { view, layout, interiors } = f;
+  const k = view.k;
+  for (let i = 0; i < f.tileCount; i++) {
+    const n = f.tileIds[i];
+    const x = layout.nodes.x[n];
+    const y = layout.nodes.y[n];
+    const sx = x * k + view.x;
+    const sy = y * k + view.y;
+    if (sx + TILE_W * k < 0 || sx > f.width || sy + TILE_H * k < 0 || sy > f.height) continue;
+    const interior = interiors?.interiorOf(n) ?? null;
+    if (interior !== null) out.push({ n, x, y, interior });
+  }
+  return out;
+}
+
+function rounded(ctx: CanvasRenderingContext2D, x: number, y: number, b: NodeBox, r: number) {
+  const radius = Math.max(0, Math.min(r, b.w / 2, b.h / 2));
+  const x0 = x + b.x;
+  const y0 = y + b.y;
+  ctx.moveTo(x0 + radius, y0);
+  ctx.arcTo(x0 + b.w, y0, x0 + b.w, y0 + b.h, radius);
+  ctx.arcTo(x0 + b.w, y0 + b.h, x0, y0 + b.h, radius);
+  ctx.arcTo(x0, y0 + b.h, x0, y0, radius);
+  ctx.arcTo(x0, y0, x0 + b.w, y0, radius);
+  ctx.closePath();
+}
+
+/** A quiet fill and a thin frame of one colour. */
+function chips(
   ctx: CanvasRenderingContext2D,
-  seg: number[],
-  ox: number,
-  oy: number,
+  tile: Tile,
+  boxes: NodeBox[],
+  color: string,
+  alpha: number,
+  hair: number,
+  opts: { fill?: number; dashed?: boolean; radius?: number } = {},
 ): void {
-  if (seg.length < 4) return;
-  ctx.moveTo(ox + seg[0], oy + seg[1]);
-  for (let i = 2; i < seg.length; i += 2) ctx.lineTo(ox + seg[i], oy + seg[i + 1]);
+  if (boxes.length === 0) return;
+  ctx.beginPath();
+  for (const b of boxes) rounded(ctx, tile.x, tile.y, b, opts.radius ?? 3 * hair);
+  ctx.globalAlpha = alpha * (opts.fill ?? 0.14);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = hair;
+  ctx.setLineDash(opts.dashed ? [4 * hair, 3 * hair] : []);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/** Where a wire passes the NVSwitch bar, the bar hops over it: one bar, no connection there. */
+function drawBridges(
+  ctx: CanvasRenderingContext2D,
+  t: Tile,
+  segments: NodeBox[],
+  alpha: number,
+  color: string,
+  hair: number,
+): void {
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5 * hair;
+  for (let n = 1; n < segments.length; n++) {
+    const a = segments[n - 1];
+    const radius = (segments[n].y - a.y - a.h) / 2;
+    ctx.beginPath();
+    const y = t.y + a.y + a.h + radius;
+    ctx.arc(t.x + a.x + a.w / 2, y, radius, -Math.PI / 2, Math.PI / 2);
+    ctx.stroke();
+  }
+}
+
+/** An orthogonal polyline with small rounded corners. */
+function route(ctx: CanvasRenderingContext2D, x: number, y: number, w: InteriorWire, r: number) {
+  const p = w.points;
+  ctx.moveTo(x + p[0][0], y + p[0][1]);
+  for (let i = 1; i < p.length - 1; i++) {
+    ctx.arcTo(x + p[i][0], y + p[i][1], x + p[i + 1][0], y + p[i + 1][1], r);
+  }
+  ctx.lineTo(x + p[p.length - 1][0], y + p[p.length - 1][1]);
+}
+
+function drawWires(f: InteriorFrame, t: Tile, alpha: number, hair: number): void {
+  const { ctx, colors } = f;
+  const look: Record<string, [string, number]> = {
+    cable: [colors.jobs[1], 1.5],
+    stub: [colors.jobs[1], 1],
+    pcie: [colors.text3, 1],
+    nvlink: [colors.jobs[2], 1],
+    socket: [colors.text2, 1.5],
+    disk: [colors.text3, 1],
+  };
+  ctx.globalAlpha = alpha;
+  for (const wire of t.interior.wires) {
+    const [color, width] = look[wire.fact.kind];
+    const down = wire.fact.detail.endsWith("down");
+    ctx.strokeStyle = color;
+    // NVLink is as thick as its link count; on a small tile every line stays fine.
+    const scale = Math.min(1, Math.max(0.45, f.view.k / 60));
+    ctx.lineWidth = (width + (wire.fact.links ?? 0) * 0.25) * scale * hair;
+    ctx.setLineDash(down ? [4 * hair, 3 * hair] : []);
+    ctx.beginPath();
+    route(ctx, t.x, t.y, wire, 5 * hair);
+    ctx.stroke();
+    if (wire.fact.kind === "stub") {
+      const [ex, ey] = wire.points[wire.points.length - 1];
+      ctx.beginPath();
+      ctx.moveTo(t.x + ex, t.y + ey - 4 * hair);
+      ctx.lineTo(t.x + ex, t.y + ey + 4 * hair);
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+  const leaf = t.interior.leaf;
+  if (t.interior.wires.some((w) => w.fact.kind === "cable")) {
+    ctx.strokeStyle = colors.jobs[1];
+    ctx.lineWidth = 2.5 * hair;
+    ctx.beginPath();
+    ctx.moveTo(t.x + leaf.x, t.y + leaf.y);
+    ctx.lineTo(t.x + leaf.x, t.y + leaf.y + leaf.h);
+    // The leaf's lane arrives here, from outside the tile.
+    ctx.moveTo(t.x + ANCHOR.x, t.y + ANCHOR.y);
+    ctx.lineTo(t.x + ANCHOR.x - 0.4, t.y + ANCHOR.y);
+    ctx.stroke();
+  }
+}
+
+function drawCores(f: InteriorFrame, t: Tile, alpha: number, k: number): void {
+  const { ctx, colors } = f;
+  const split = (t.interior.model.threadsPerCore ?? 1) > 1;
+  ctx.beginPath();
+  for (const d of t.interior.domains) {
+    for (const c of d.cores) {
+      const x = t.x + c.x;
+      const y = t.y + c.y;
+      // Two halves for a core with two threads, when the dot is big enough to show it.
+      if (split && c.w * k >= 5) {
+        const half = c.w / 2 - 0.5 / k;
+        ctx.rect(x, y, half, c.h);
+        ctx.rect(x + c.w - half, y, half, c.h);
+      } else ctx.rect(x, y, c.w, c.h);
+    }
+  }
+  ctx.globalAlpha = alpha * 0.4;
+  ctx.fillStyle = colors.jobs[4];
+  ctx.fill();
 }
 
 /** Draw the shapes of every visible node's interior in world units (the engine's transform). */
 export function drawInteriors(f: InteriorFrame): void {
-  const { ctx, wt, interiors, layout } = f;
-  if (interiors === null || f.tileCount === 0) return;
-  const w1 = wt.E1 * f.dim;
-  const w2 = wt.E2 * f.dim;
-  if (w1 < 0.01) return;
-  const pal = paletteFor(f.colors);
-  const hair = 1 / f.view.k;
-  const tiles: TileInterior[] = [];
-  for (let i = 0; i < f.tileCount; i++) {
-    const n = f.tileIds[i];
-    const interior = interiors.interiorOf(n);
-    if (interior !== null) {
-      tiles.push({ n, x: layout.nodes.x[n], y: layout.nodes.y[n], interior });
-    }
-  }
+  if (f.interiors === null || f.tileCount === 0) return;
+  const alpha = weightOf(f) * f.dim;
+  if (alpha < 0.01) return;
+  const tiles = visibleTiles(f);
   if (tiles.length === 0) return;
+  const { ctx, colors } = f;
+  const k = f.view.k;
+  const hair = 1 / k;
   ctx.save();
   ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-
-  // Sockets as the plate under the NUMA domains.
-  if (w1 > 0.01) {
-    ctx.globalAlpha = w1 * 0.9;
-    ctx.fillStyle = pal.socket;
-    ctx.beginPath();
-    for (const t of tiles) {
-      const ch = t.interior.chassis;
-      ctx.rect(t.x + ch.x, t.y + ch.y, ch.w, ch.h);
-    }
-    ctx.fill();
-  }
-  // Chassis outline.
-  ctx.globalAlpha = w1;
-  ctx.strokeStyle = f.colors.frameBorder;
-  ctx.lineWidth = Math.max(0.05, 1 * hair);
-  ctx.beginPath();
+  ctx.lineCap = "butt";
   for (const t of tiles) {
-    const ch = t.interior.chassis;
-    ctx.rect(t.x + ch.x, t.y + ch.y, ch.w, ch.h);
-  }
-  ctx.stroke();
+    const i = t.interior;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = colors.bg;
+    ctx.fillRect(t.x, t.y, TILE_W, TILE_H);
+    ctx.strokeStyle = colors.frameBorder;
+    ctx.lineWidth = hair;
+    ctx.strokeRect(t.x, t.y, TILE_W, TILE_H);
 
-  // NUMA cells.
-  if (w1 > 0.01) {
-    ctx.globalAlpha = w1;
-    ctx.fillStyle = pal.cell;
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const d of t.interior.domains) ctx.rect(t.x + d.x, t.y + d.y, d.w, d.h);
-    }
-    ctx.fill();
-    // Memory strips.
-    ctx.fillStyle = pal.mem;
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const d of t.interior.domains) {
-        const m = d.mem;
-        ctx.rect(t.x + m.x, t.y + m.y, m.w, m.h);
-      }
-    }
-    ctx.fill();
-  }
+    chips(ctx, t, i.sockets, colors.text3, alpha, hair, { fill: 0.05, radius: 6 * hair });
+    chips(ctx, t, i.domains, colors.jobs[4], alpha, hair, { fill: 0.07 });
+    drawCores(f, t, alpha, k);
+    drawWires(f, t, alpha, hair);
 
-  // Cores (E2).
-  if (w2 > 0.01) {
-    ctx.globalAlpha = w2;
-    ctx.fillStyle = pal.core;
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const d of t.interior.domains) {
-        for (const c of d.cores) {
-          ctx.rect(t.x + c.x, t.y + c.y, Math.max(c.w, 0.5 * hair), Math.max(c.h, 0.5 * hair));
-        }
+    const down = (n: number) => i.model.nics[n].ports.some((p) => p.up === false);
+    const unknown = (id: string) => i.wiring.unlinked.has(id);
+    i.gpus.forEach((g, n) => {
+      chips(ctx, t, [g], colors.jobs[3], alpha, hair, { dashed: unknown(`gpu${n}`) });
+    });
+    i.nics.forEach((c, n) => {
+      if (c.shared) {
+        const behind = { x: c.x + 5 * hair, y: c.y - 5 * hair, w: c.w, h: c.h };
+        chips(ctx, t, [behind], colors.jobs[1], alpha, hair, { fill: 0 });
       }
-    }
-    ctx.fill();
-  }
-
-  // PCIe and cross-socket links, then NVLink.
-  if (w2 > 0.01) {
-    ctx.globalAlpha = w2 * 0.85;
-    ctx.strokeStyle = pal.pcie;
-    ctx.lineWidth = Math.max(0.045, 1.1 * hair);
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const l of t.interior.links) {
-        if (l.kind !== "pcie") continue;
-        for (const s of l.segs) strokePolyline(ctx, s, t.x, t.y);
-      }
-    }
-    ctx.stroke();
-    ctx.setLineDash([Math.max(0.1, 3 * hair), Math.max(0.08, 2.5 * hair)]);
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const l of t.interior.links) {
-        if (l.kind !== "numa") continue;
-        for (const s of l.segs) strokePolyline(ctx, s, t.x, t.y);
-      }
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // NVSwitch bar.
-    ctx.fillStyle = pal.nvlink;
-    ctx.beginPath();
-    let anySw = false;
-    for (const t of tiles) {
-      const sw = t.interior.nvswitch;
-      if (sw === null) continue;
-      ctx.rect(t.x + sw.x, t.y + sw.y, sw.w, sw.h);
-      anySw = true;
-    }
-    if (anySw) ctx.fill();
-
-    // NVLink mesh.
-    ctx.strokeStyle = pal.nvlink;
-    ctx.lineWidth = Math.max(0.075, 1.7 * hair);
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const l of t.interior.links) {
-        if (l.kind !== "nvlink") continue;
-        for (const s of l.segs) strokePolyline(ctx, s, t.x, t.y);
-      }
-    }
-    ctx.stroke();
-  }
-
-  // GPUs.
-  if (w1 > 0.01) {
-    ctx.globalAlpha = w1;
-    ctx.fillStyle = pal.gpu;
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const g of t.interior.gpus) {
-        if (g === undefined) continue;
-        ctx.rect(t.x + g.x, t.y + g.y, g.w, g.h);
-      }
-    }
-    ctx.fill();
-    // NICs.
-    ctx.fillStyle = pal.nic;
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const n of t.interior.nics) ctx.rect(t.x + n.x, t.y + n.y, n.w, n.h);
-    }
-    ctx.fill();
-  }
-
-  // Wires from the NIC ports to the leaf anchor (E2).
-  if (w2 > 0.01) {
-    ctx.globalAlpha = w2;
-    ctx.strokeStyle = pal.wire;
-    ctx.lineWidth = Math.max(0.085, 1.5 * hair);
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const w of t.interior.wires) {
-        if (w.layer !== "ib") continue;
-        const pts = w.points;
-        if (pts.length === 0) continue;
-        ctx.moveTo(t.x + pts[0][0], t.y + pts[0][1]);
-        for (let i = 1; i < pts.length; i++) ctx.lineTo(t.x + pts[i][0], t.y + pts[i][1]);
-      }
-    }
-    ctx.stroke();
-    // Ethernet and other ports end at their own edge, dashed.
-    ctx.setLineDash([Math.max(0.1, 3 * hair), Math.max(0.08, 2 * hair)]);
-    ctx.strokeStyle = pal.wire;
-    ctx.globalAlpha = w2 * 0.7;
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const w of t.interior.wires) {
-        if (w.layer === "ib") continue;
-        const pts = w.points;
-        if (pts.length === 0) continue;
-        ctx.moveTo(t.x + pts[0][0], t.y + pts[0][1]);
-        for (let i = 1; i < pts.length; i++) ctx.lineTo(t.x + pts[i][0], t.y + pts[i][1]);
-      }
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Port ticks on the NICs' top edge.
-    ctx.globalAlpha = w2;
-    ctx.fillStyle = pal.wire;
-    ctx.beginPath();
-    for (const t of tiles) {
-      const model = t.interior.model;
-      model.nics.forEach((c, i) => {
-        const n = t.interior.nics[i];
-        if (n === undefined) return;
-        const k = Math.max(1, c.ports.length);
-        const pw = Math.max((n.w / k) * 0.35, 0.6 * hair);
-        for (let p = 0; p < k; p++) {
-          const px = n.x + (n.w * (p + 0.5)) / k - pw / 2;
-          ctx.rect(t.x + px, t.y + n.y - 1.6 * hair, pw, 1.8 * hair);
-        }
+      // The card hides what passes behind it, so the shared card's second frame stays behind.
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = colors.bg;
+      ctx.beginPath();
+      rounded(ctx, t.x, t.y, c, 3 * hair);
+      ctx.fill();
+      chips(ctx, t, [c], colors.jobs[1], alpha, hair, {
+        fill: down(n) ? 0 : 0.14,
+        dashed: down(n) || unknown(`nic${n}`),
       });
+    });
+    chips(ctx, t, i.disks, colors.jobs[6], alpha, hair);
+    if (i.nvswitch !== null) {
+      chips(ctx, t, i.nvswitch.segments, colors.jobs[2], alpha, hair, { fill: 0.5, radius: 0 });
+      drawBridges(ctx, t, i.nvswitch.segments, alpha, colors.jobs[2], hair);
     }
-    ctx.fill();
-
-    // Disks.
-    ctx.globalAlpha = w2;
-    ctx.fillStyle = pal.disk;
-    ctx.strokeStyle = f.colors.frameBorder;
-    ctx.lineWidth = Math.max(0.04, 0.9 * hair);
-    ctx.beginPath();
-    for (const t of tiles) {
-      for (const d of t.interior.disks) ctx.rect(t.x + d.x, t.y + d.y, d.w, d.h);
+    for (const s of i.switches) {
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(t.x + s.x + s.w / 2, t.y + s.y + s.h / 2, s.w / 2, 0, Math.PI * 2);
+      ctx.fillStyle = colors.bg;
+      ctx.fill();
+      ctx.strokeStyle = colors.text2;
+      ctx.lineWidth = 1.2 * hair;
+      ctx.stroke();
     }
-    ctx.fill();
-    ctx.stroke();
   }
 
-  // A hovered part gets a bright outline.
   const hover = f.hoverPart ?? null;
-  if (hover !== null && w2 > 0.01) {
-    const t = tiles.find((x) => f.scene.nodes.host[x.n] === hover.node);
-    if (t !== undefined) {
-      const box = partBox(t.interior, hover.id);
-      if (box !== null) {
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = f.colors.hover;
-        ctx.lineWidth = Math.max(0.08, 2 * hair);
-        ctx.strokeRect(t.x + box.x - hair, t.y + box.y - hair, box.w + 2 * hair, box.h + 2 * hair);
-      }
+  const hovered = hover && tiles.find((t) => f.scene.nodes.host[t.n] === hover.node);
+  if (hover && hovered) {
+    const box = partBox(hovered.interior, hover.id);
+    if (box !== null) {
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = colors.hover;
+      ctx.lineWidth = 1.5 * hair;
+      ctx.beginPath();
+      rounded(ctx, hovered.x, hovered.y, box, 3 * hair);
+      ctx.stroke();
     }
   }
   ctx.restore();
-  ctx.globalAlpha = 1;
-  void TILE_W;
-  void TILE_H;
 }
 
 function partBox(interior: Interior, id: string): NodeBox | null {
-  if (id.startsWith("gpu")) {
-    const key = id.slice(3);
-    const g = interior.gpus.find(
-      (x, i) => x !== undefined && (String(x.index) === key || String(i) === key),
-    );
-    return g ?? null;
-  }
-  if (id.startsWith("nic")) {
-    const key = id.slice(3);
-    return interior.nics.find((x, i) => String(x.index) === key || String(i) === key) ?? null;
-  }
-  if (id.startsWith("numa")) {
-    const key = id.slice(4);
-    return interior.domains.find((x, i) => String(x.id) === key || String(i) === key) ?? null;
-  }
+  const n = Number(id.replace(/\D/g, ""));
+  if (id.startsWith("gpu")) return interior.gpus.find((g) => g.index === n) ?? null;
+  if (id.startsWith("nic")) return interior.nics.find((c) => c.index === n) ?? null;
+  if (id.startsWith("numa")) return interior.domains.find((d) => d.id === n) ?? null;
   if (id === "nvsw") return interior.nvswitch;
-  if (id.startsWith("disk")) return interior.disks[Number(id.slice(4))] ?? null;
-  return null;
+  return id.startsWith("disk") ? (interior.disks[n] ?? null) : null;
 }
 
-function pickText(ctx: CanvasRenderingContext2D, options: string[], room: number): string | null {
-  for (const t of options) {
-    if (t !== "" && ctx.measureText(t).width <= room) return t;
-  }
-  return null;
+/** The longest of `options` that fits `room` css px with the context's font, or null. */
+export function pickText(
+  ctx: CanvasRenderingContext2D,
+  options: readonly string[],
+  room: number,
+): string | null {
+  return options.find((t) => t !== "" && ctx.measureText(t).width <= room) ?? null;
 }
 
-function rateShort(mbps: number | null): string {
-  if (mbps === null) return "?";
-  return mbps >= 1000 ? `${Math.round(mbps / 1000)}G` : `${mbps}M`;
+/** The node's name and state in the band under its drawing. */
+function drawName(
+  ctx: CanvasRenderingContext2D,
+  f: Omit<InteriorFrame, "ctx" | "wt">,
+  t: Tile,
+): void {
+  const { view, colors, scene } = f;
+  const k = view.k;
+  const left = (t.x + 0.3) * k + view.x;
+  const y = (t.y + TILE_H - NAME_BAND / 2) * k + view.y;
+  const code = f.states ? f.states.codes[scene.nodes.host[t.n]] : UNKNOWN_BUCKET;
+  ctx.textAlign = "left";
+  ctx.font = `600 ${TILE_W * k >= T_WORDS ? 14 : 11}px ${colors.mono}`;
+  ctx.fillStyle = colors.text;
+  const name = scene.hostOf(t.n);
+  ctx.fillText(name, left, y);
+  if (code === UNKNOWN_BUCKET) return;
+  const after = left + ctx.measureText(name).width + 12;
+  ctx.fillStyle = colors.states[code];
+  ctx.fillRect(after, y - 4, 8, 8);
+  ctx.font = `11px ${colors.mono}`;
+  ctx.fillStyle = colors.text2;
+  ctx.fillText(STATE_ORDER[code], after + 13, y);
 }
 
-/** The interior text of big tiles, in css px over the map: labels, rates, memory, disks, hidden note. */
+/** The words of the visible drawings, in css px over the map. */
 export function drawInteriorText(
   ctx: CanvasRenderingContext2D,
   f: Omit<InteriorFrame, "ctx" | "wt"> & { wt: LodWeights; dpr: number },
 ): void {
-  const { interiors, layout, view, colors, wt } = f;
-  if (interiors === null || f.tileCount === 0) return;
-  if (wt.E2 < 0.02 && wt.E1 < 0.02) return;
+  if (f.interiors === null || f.tileCount === 0) return;
+  const alpha = weightOf(f) * f.dim;
+  if (alpha < 0.01) return;
+  const { view, colors } = f;
   const k = view.k;
-  const tw = TILE_W * k;
-  const iw = interiorWeights(tw);
-  const pal = paletteFor(colors);
-  const toX = (x: number) => x * k + view.x;
-  const toY = (y: number) => y * k + view.y;
+  const words = fade(TILE_W * k, T_WORDS) * alpha;
   ctx.save();
   ctx.textBaseline = "middle";
-  ctx.textAlign = "center";
-
-  // Hidden notes on plain tiles (LOD E, not only when the text weight is up yet).
-  if (wt.E1 > 0.05 && f.tileCount < 500) {
-    const font = Math.max(7, Math.min(12, tw * 0.06));
-    ctx.font = `${font}px ${colors.mono}`;
-    ctx.globalAlpha = wt.E1 * f.dim;
-    ctx.fillStyle = colors.text;
-    for (let i = 0; i < f.tileCount; i++) {
-      const n = f.tileIds[i];
-      if (interiors.interiorOf(n) !== null) continue;
-      const note = interiors.hiddenNote(n);
-      if (note === "") continue;
-      const x = layout.nodes.x[n];
-      const y = layout.nodes.y[n];
-      const cx = toX(x + TILE_W / 2);
-      const cy = toY(y + (TILE_H - 1.5) / 2);
-      if (cx < -tw || cx > f.width + tw || cy < -20 || cy > f.height + 20) continue;
-      // One line; shrink only down to the 7 px floor, otherwise clip to the tile width.
-      const room = tw - 6;
-      if (ctx.measureText(note).width <= room) ctx.fillText(note, cx, cy);
-      else ctx.fillText(note, cx, cy, room);
+  for (const t of visibleTiles(f)) {
+    ctx.globalAlpha = alpha;
+    drawName(ctx, f, t);
+    if (words < 0.02) continue;
+    ctx.globalAlpha = words;
+    for (const label of t.interior.labels) {
+      const { box, size } = label;
+      if (box.h * k < size) continue;
+      ctx.font = `${size}px ${colors.mono}`;
+      const text = pickText(ctx, label.options, box.w * k - 4);
+      if (text === null) continue;
+      const centre = label.align === "center";
+      ctx.textAlign = centre ? "center" : "left";
+      ctx.fillStyle = label.tone === "text" ? colors.text : colors.text2;
+      const x = t.x + box.x + (centre ? box.w / 2 : 0);
+      ctx.fillText(text, x * k + view.x + (centre ? 0 : 2), (t.y + box.y + box.h / 2) * k + view.y);
     }
-  }
-
-  if (iw.text < 0.02 || wt.E2 < 0.02 || f.tileCount > 120) {
-    ctx.restore();
-    return;
-  }
-  const size = iw.font;
-  ctx.font = `${size}px ${colors.mono}`;
-  ctx.globalAlpha = iw.text;
-  const lineGap = size * 1.15;
-
-  for (let q = 0; q < f.tileCount; q++) {
-    const n = f.tileIds[q];
-    const interior = interiors.interiorOf(n);
-    if (interior === null) continue;
-    const tx = layout.nodes.x[n];
-    const ty = layout.nodes.y[n];
-    const model = interior.model;
-    // Skip tiles off screen.
-    const sx0 = toX(tx);
-    const sy0 = toY(ty);
-    if (sx0 + tw < -4 || sx0 > f.width + 4 || sy0 + TILE_H * k < -4 || sy0 > f.height + 4) continue;
-
-    // NUMA memory strip text.
-    interior.domains.forEach((d, di) => {
-      const dom = model.domains[di];
-      if (dom === undefined) return;
-      const cores = dom.cores;
-      const mem = dom.memKb !== null ? formatKb(dom.memKb) : "";
-      const opts = [
-        `NUMA ${dom.id} · ${cores} cores${mem ? ` · ${mem}` : ""}`,
-        `NUMA ${dom.id} · ${cores}c${mem ? ` · ${mem}` : ""}`,
-        `N${dom.id} · ${cores}c`,
-        `N${dom.id}`,
-      ];
-      const room = d.mem.w * k - 3;
-      const txt = pickText(ctx, opts, room);
-      if (txt !== null) {
-        ctx.fillStyle = pal.textOnMem;
-        ctx.fillText(txt, toX(tx + d.mem.x + d.mem.w / 2), toY(ty + d.mem.y + d.mem.h / 2));
-      }
-    });
-
-    // GPU labels and, when the box has room, a second line with the model / memory.
-    interior.gpus.forEach((g, gi) => {
-      if (g === undefined) return;
-      const part = model.gpus[gi];
-      const name = part?.name ?? "";
-      const mem =
-        part?.memMib !== null && part?.memMib !== undefined
-          ? `${Math.round(part.memMib / 1024)}G`
-          : "";
-      const room = g.w * k - 3;
-      const label = pickText(ctx, [`GPU${g.index}`, `G${g.index}`], room);
-      if (label === null) return;
-      const cy = toY(ty + g.y + g.h / 2);
-      ctx.fillStyle = pal.textOnChip;
-      if (g.h * k >= size * 2.7 && (name !== "" || mem !== "")) {
-        const second = pickText(ctx, [`${name}${mem ? ` ${mem}` : ""}`, mem], room);
-        if (second !== null) {
-          ctx.fillText(label, toX(tx + g.x + g.w / 2), cy - lineGap * 0.45);
-          ctx.fillText(second, toX(tx + g.x + g.w / 2), cy + lineGap * 0.55);
-          return;
-        }
-      }
-      ctx.fillText(label, toX(tx + g.x + g.w / 2), cy);
-    });
-
-    // NIC labels: a rate per card when its slice has room, else a short layer tag.
-    interior.nics.forEach((nbox, ni) => {
-      const card = model.nics[ni];
-      if (card === undefined) return;
-      const room = nbox.w * k - 2;
-      const rate = rateShort(card.ports[0]?.rateMbps ?? null);
-      const layer =
-        card.ports[0]?.layer === "Ethernet"
-          ? "Eth"
-          : card.ports[0]?.layer === "InfiniBand"
-            ? "IB"
-            : "";
-      const opts = [rate, `${rate}${layer ? ` ${layer}` : ""}`, layer];
-      const txt = pickText(ctx, opts, room);
-      if (txt === null) return;
-      ctx.fillStyle = pal.textOnNic;
-      ctx.fillText(txt, toX(tx + nbox.x + nbox.w / 2), toY(ty + nbox.y + nbox.h / 2));
-    });
-
-    // NVSwitch bar label.
-    if (interior.nvswitch !== null) {
-      const sw = interior.nvswitch;
-      const txt = pickText(ctx, ["NVSwitch", "NVS"], sw.w * k - 4);
-      if (txt !== null) {
-        ctx.fillStyle = colors.bg;
-        ctx.fillText(txt, toX(tx + sw.x + sw.w / 2), toY(ty + sw.y + sw.h / 2));
-      }
-    }
-
-    // Disk labels.
-    interior.disks.forEach((db, di) => {
-      const disk = model.disks[di];
-      if (disk === undefined) return;
-      const full = diskLabel(disk);
-      const room = db.w * k - 4;
-      const txt = pickText(ctx, [full, disk.name, ""], room);
-      if (txt === null || txt === "") return;
-      ctx.fillStyle = colors.text;
-      ctx.fillText(txt, toX(tx + db.x + db.w / 2), toY(ty + db.y + db.h / 2));
-    });
   }
   ctx.restore();
-  ctx.globalAlpha = 1;
 }

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { NodeDetailAnswer } from "@/api/types";
 import { buildFabricIndex } from "@/lib/fabricIndex";
 import { layoutInputOf } from "@/lib/fabricMapCard";
-import { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
+import { NodeInteriors, publishNodeAnswer } from "@/lib/fabricSceneNodeKinds";
 import { buildSceneBundle, type SceneBundle } from "@/lib/fabricSceneUse";
 import { fixtureFabric } from "./sceneHelpers";
 
@@ -179,5 +179,33 @@ describe("a cluster with no documented interior", () => {
     expect(kinds.statusOf(0)).toBe("hidden");
     expect(kinds.interiorOf(0)).toBeNull();
     expect(kinds.hiddenNote(0)).toBe("details hidden on this site");
+  });
+});
+
+describe("the opened node draws what its side panel says", () => {
+  const b = bundleOf("physical7k");
+  const [cpu1, cpu2] = nodesOfKind(b, "CPU leaf", 2);
+
+  it("draws a node from its own published answer, its neighbours from the kind", () => {
+    const onChange = vi.fn();
+    const kinds = new NodeInteriors({ scene: b.scene, loader: loader().load, onChange });
+    publishNodeAnswer(b.scene.index, b.scene.hostOf(cpu1), node("node-live.json"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(kinds.interiorOf(cpu1)!.gpus).toHaveLength(4);
+    expect(kinds.interiorOf(cpu1)).toBe(kinds.interiorOf(cpu1));
+    expect(kinds.interiorOf(cpu2)!.gpus).toHaveLength(0);
+  });
+
+  it("draws nothing for a node whose own answer hides it, as the panel shows nothing", () => {
+    const kinds = new NodeInteriors({
+      scene: b.scene,
+      loader: loader().load,
+      onChange: () => undefined,
+    });
+    publishNodeAnswer(b.scene.index, b.scene.hostOf(cpu2), {
+      ...node("node-live.json"),
+      available: false,
+    });
+    expect(kinds.interiorOf(cpu2)).toBeNull();
   });
 });

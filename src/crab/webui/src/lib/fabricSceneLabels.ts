@@ -222,11 +222,8 @@ export function drawLabels(
     }
   }
 
-  // Node names over big tiles.
-  // In a small cluster the card carries the name until the interior is well in.
-  const nameWeight = scene.small
-    ? wt.name * Math.max(0, Math.min(1, (wt.E1 - 0.4) / 0.6))
-    : wt.name;
+  // Node names over big tiles, until the card or the interior carries the name.
+  const nameWeight = scene.small ? 0 : wt.name * (1 - Math.max(wt.card, wt.E1));
   if (nameWeight > 0.02 && tileCount > 0 && tileCount < 1200) {
     const size = Math.min(12, Math.max(9, k * 0.55));
     font(ctx, input, size);
@@ -236,7 +233,7 @@ export function drawLabels(
       const n = tileIds[i];
       const host = scene.nodes.host[n];
       const code = input.states === null ? UNKNOWN_BUCKET : input.states.codes[host];
-      ctx.fillStyle = code === UNKNOWN_BUCKET || scene.small ? colors.text : colors.ink;
+      ctx.fillStyle = code === UNKNOWN_BUCKET ? colors.text : colors.ink;
       const cx = toX(layout.nodes.x[n] + TILE_W / 2);
       const cy = toY(layout.nodes.y[n] + TILE_H) - size * 0.9;
       ctx.fillText(scene.hostOf(n), cx, cy);
@@ -338,9 +335,13 @@ export function drawTop(ctx: CanvasRenderingContext2D, top: TopInput): void {
     if (top.pinned.kind === "pair") linkLabel(ctx, top, top.pinned.pair);
   }
   if (top.hover !== null) {
+    // A node that fills much of the stage says it is hovered quietly: no bright frame round it.
+    const big = top.hover.kind === "node" && TILE_W * top.view.k > 300;
     ctx.strokeStyle = colors.hover;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = big ? 1 : 1.5;
+    ctx.globalAlpha = big ? 0.3 : 1;
     outline(ctx, top, top.hover);
+    ctx.globalAlpha = 1;
     if (top.hover.kind === "pair") linkLabel(ctx, top, top.hover.pair);
   }
   if (top.box !== null) {

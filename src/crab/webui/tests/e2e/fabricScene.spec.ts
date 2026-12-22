@@ -422,7 +422,8 @@ test("opening a node flies the camera, docks the panel, and Esc flies back; hove
       await page.waitForTimeout(30);
       const card = page.getByTestId("fabric-card");
       const text = (await card.count()) > 0 ? ((await card.textContent()) ?? "") : "";
-      if (/GPU\d/.test(text)) {
+      // The card of a GPU itself: a NIC card names the GPU behind its switch too.
+      if (/^GPU\d/.test(text)) {
         foundGpu = true;
         expect(text).toMatch(/PCI/);
         expect(text).toMatch(/documented|probe/);

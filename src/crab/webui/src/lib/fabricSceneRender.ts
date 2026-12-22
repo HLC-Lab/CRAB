@@ -27,6 +27,7 @@ import {
   ribbonStroke,
   levelOf,
   type Level,
+  type InternalsMode,
   type LodWeights,
 } from "@/lib/fabricSceneLod";
 import { CABLE_LEAF_SPINE, type Scene } from "@/lib/fabricSceneModel";
@@ -59,8 +60,10 @@ export interface SceneDrawInput {
   /** The lit path and its colour; the rest of the map is dimmed. */
   lit: SceneLit | null;
   litColor: string;
-  /** The node interiors per kind, drawn in the tiles from level E. */
+  /** The node interiors per kind, drawn in the tiles when one node nearly fills the stage. */
   interiors?: NodeInteriors | null;
+  /** The "Internals" switch: `on` shows them from 220 px tiles. */
+  internals?: InternalsMode;
   /** The part of a node's interior under the pointer (`gpu0`...), outlined. */
   hoverPart?: { node: number; id: string } | null;
   /** Jobs and forecast overlay, indexed by host (the page's own overlay). */
@@ -191,7 +194,7 @@ export function drawScene(
     k,
     hair: 1 / k,
     tw,
-    wt: lodWeights(tw),
+    wt: lodWeights(tw, { width, height, internals: input.internals }),
     dim: input.lit !== null ? DIM_ALPHA : 1,
     nodeDim: input.traffic != null ? 0.45 : 1,
     x0: -view.x / k - pad,
@@ -227,14 +230,16 @@ export function drawScene(
   drawSwitches(f);
   const nTiles = collectTiles(f);
   drawTiles(f, nTiles);
-  if (input.scene.small && f.wt.D > 0.01 && nTiles > 0) {
-    // A small cluster's tiles are cards from level D; the interior comes in over them at level E.
+  const card = input.scene.small ? f.wt.D : f.wt.card;
+  if (card > 0.01 && nTiles > 0) {
+    // Tiles are cards until the interior comes in over them.
     screenTransform(f);
     drawCards({
       ctx,
       input,
       view,
       wt: f.wt,
+      weight: card,
       dim: f.dim * f.nodeDim,
       tileIds,
       tileCount: nTiles,
@@ -253,6 +258,8 @@ export function drawScene(
       wt: f.wt,
       dim: f.dim * f.nodeDim,
       interiors: input.interiors,
+      internals: input.internals,
+      states: input.states,
       hoverPart: input.hoverPart ?? null,
       tileIds,
       tileCount: nTiles,
@@ -275,6 +282,8 @@ export function drawScene(
       height,
       dim: f.dim * f.nodeDim,
       interiors: input.interiors,
+      internals: input.internals,
+      states: input.states,
       hoverPart: input.hoverPart ?? null,
       tileIds,
       tileCount: nTiles,
@@ -406,7 +415,7 @@ export function drawHighlight(
     k,
     hair: 1 / k,
     tw,
-    wt: lodWeights(tw),
+    wt: lodWeights(tw, { width, height, internals: input.internals }),
     dim: DIM_ALPHA,
     nodeDim: input.traffic != null ? 0.45 : 1,
     x0: -view.x / k - pad,
@@ -957,8 +966,8 @@ function drawTiles(f: Frame, count: number): void {
   const { layout, colors, overlay } = input;
   const light = input.jobLit ?? null;
   const minSide = hair;
-  // In a small cluster the solid tile gives way to the card as level D comes in.
-  const solid = input.scene.small ? 1 - f.wt.D : 1;
+  // The solid tile gives way to the card.
+  const solid = 1 - (input.scene.small ? f.wt.D : f.wt.card);
   const base = f.wt.tile * f.dim * f.nodeDim * solid;
   if (overlay != null) {
     // Jobs: nodes of a job take the job colour, the rest step back; a highlighted job dims the rest.
@@ -1065,7 +1074,8 @@ function drawSelection(f: Frame, count: number): void {
   ctx.strokeStyle = colors.select;
   ctx.globalAlpha = 1;
   if (f.wt.tile > 0.3 && selection !== null) {
-    ctx.lineWidth = Math.max(1.5, f.tw * 0.06) * hair;
+    // A ring, not a slab: a big tile keeps a thin one.
+    ctx.lineWidth = Math.min(2.5, Math.max(1.5, f.tw * 0.06)) * hair;
     ctx.beginPath();
     for (let i = 0; i < count; i++) {
       const n = tileIds[i];

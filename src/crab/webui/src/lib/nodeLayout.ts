@@ -159,6 +159,7 @@ export interface NodeModel {
   state: string | null;
   job: { id: string; name: string; user: string | null } | null;
   cpuModel: string | null;
+  threadsPerCore: number | null;
   totalMemKb: number | null;
   cpus: number | null;
   domains: DomainPart[];
@@ -403,7 +404,8 @@ export function buildNodeModel(
   for (let i = 0; i < count; i += 1) {
     const gi = info.find((g) => g.index === i) ?? info[i];
     const infoName = gi !== undefined ? str(gi.name) : null;
-    const slurmName = detail.profile?.gpu_type ? detail.profile.gpu_type.toUpperCase() : null;
+    // Slurm writes `quadro_rtx_6000`.
+    const slurmName = detail.profile?.gpu_type?.replace(/_/g, " ").toUpperCase() ?? null;
     const affinity = links?.numaAffinity[`GPU${i}`];
     gpus.push({
       index: i,
@@ -489,11 +491,14 @@ export function buildNodeModel(
       card.known = true;
       card.gpus = [];
       card.dist = null;
-      for (const g of gpus) {
-        const kind = cell(links, `GPU${g.index}`, label);
-        if (kind === "PIX" || kind === "PXB") {
-          card.gpus.push(g.index);
-          if (card.dist !== "PIX") card.dist = kind;
+      // The card shares a switch with the closest GPUs only: PIX is closer than PXB.
+      for (const level of ["PIX", "PXB"]) {
+        card.gpus = gpus
+          .filter((g) => cell(links, `GPU${g.index}`, label) === level)
+          .map((g) => g.index);
+        if (card.gpus.length > 0) {
+          card.dist = level;
+          break;
         }
       }
     }
@@ -575,6 +580,7 @@ export function buildNodeModel(
     state: detail.state ?? null,
     job: detail.job ? { id: detail.job.id, name: detail.job.name, user: detail.job.user } : null,
     cpuModel: cpu !== null ? shortCpuName(str(cpu.model)) : null,
+    threadsPerCore: cpu !== null ? num(cpu.threads_per_core) : null,
     totalMemKb: totalKb,
     cpus: detail.profile?.cpus ?? null,
     domains,

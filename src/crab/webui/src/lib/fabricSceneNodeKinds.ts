@@ -5,7 +5,7 @@
 // Pure: the loader and the change callback are the host's.
 
 import type { NodeDetailAnswer } from "@/api/types";
-import { NO_PROFILE } from "@/lib/fabricIndex";
+import { NO_PROFILE, type FabricIndex } from "@/lib/fabricIndex";
 import type { Scene } from "@/lib/fabricSceneModel";
 import { buildNodeModel, type NodeModel } from "@/lib/nodeLayout";
 import { buildInterior, type Interior } from "@/lib/fabricSceneNode";
@@ -48,7 +48,39 @@ function modelOf(answer: NodeDetailAnswer, options: { hosts?: Iterable<string> }
   return buildNodeModel(answer, { leaf: null, host: null, hosts: options.hosts });
 }
 
+/** What a node answered about itself, as the side panel read it, per loaded fabric. */
+const ownAnswers = new WeakMap<
+  FabricIndex,
+  { byHost: Map<string, NodeDetailAnswer>; changed: () => void }
+>();
+
+function answersOf(index: FabricIndex) {
+  let made = ownAnswers.get(index);
+  if (made === undefined) {
+    made = { byHost: new Map(), changed: () => undefined };
+    ownAnswers.set(index, made);
+  }
+  return made;
+}
+
+/**
+ * The answer a node gave about itself. From here on the map draws that node from it, not from its
+ * kind, so the panel and the picture of an opened node always say the same.
+ */
+export function publishNodeAnswer(
+  index: FabricIndex,
+  host: string,
+  answer: NodeDetailAnswer,
+): void {
+  const own = answersOf(index);
+  if (own.byHost.get(host) === answer) return;
+  own.byHost.set(host, answer);
+  own.changed();
+}
+
 export class NodeInteriors {
+  /** The interior of each published answer (null for one that hides the node). */
+  private readonly ofAnswer = new WeakMap<NodeDetailAnswer, Interior | null>();
   private readonly states = new Map<string, KindState>();
   private readonly kindOfNode: (node: number) => {
     key: string;
@@ -60,6 +92,7 @@ export class NodeInteriors {
 
   constructor(private readonly opts: NodeInteriorsOptions) {
     const { scene } = opts;
+    answersOf(scene.index).changed = opts.onChange;
     this.kindOfNode = (node: number) => {
       const leafIdx = scene.nodes.leaf[node];
       const leaf = leafIdx >= 0 ? scene.leaves[leafIdx] : undefined;
@@ -110,7 +143,25 @@ export class NodeInteriors {
 
   /** The interior to draw for a scene node now: documented or probed, or null for the plain tile. */
   interiorOf(node: number): Interior | null {
-    return this.stateOf(node).interior;
+    const host = this.opts.scene.nodes.host[node];
+    const name = host >= 0 ? this.opts.scene.index.hosts[host] : undefined;
+    const answer = name && answersOf(this.opts.scene.index).byHost.get(name);
+    if (!answer) return this.stateOf(node).interior;
+    let own = this.ofAnswer.get(answer);
+    if (own === undefined) {
+      own = null;
+      if (answer.available !== false) {
+        try {
+          own = buildInterior(modelOf(answer, { hosts: this.opts.scene.index.hosts }), {
+            sharedBy: this.kindOfNode(node).sharedBy,
+          });
+        } catch {
+          own = this.stateOf(node).interior;
+        }
+      }
+      this.ofAnswer.set(answer, own);
+    }
+    return own;
   }
 
   statusOf(node: number): InteriorStatus {

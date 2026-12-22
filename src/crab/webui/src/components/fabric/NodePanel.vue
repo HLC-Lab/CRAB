@@ -20,6 +20,7 @@ import {
   shortCpuName,
   type NodeJobInfo,
 } from "@/lib/nodeLayout";
+import { publishNodeAnswer } from "@/lib/fabricSceneNodeKinds";
 import { countsOf, probeLine } from "@/lib/nodeText";
 import { memoryShare, usageLine, type UsageView } from "@/lib/jobUsage";
 import { useNodeDetailStore } from "@/stores/nodeDetail";
@@ -46,6 +47,15 @@ function ensure() {
 }
 onMounted(ensure);
 watch(() => [props.remote, props.host], ensure);
+
+// The map draws the opened node from the same answer this panel reads.
+watch(
+  () => [props.index, props.host, entry.value.answer] as const,
+  ([index, host, answer]) => {
+    if (index != null && answer !== null) publishNodeAnswer(index, host, answer);
+  },
+  { immediate: true },
+);
 
 const showMatrix = ref(props.initialMatrix ?? false);
 watch(
