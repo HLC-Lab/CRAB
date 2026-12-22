@@ -2,6 +2,8 @@
 // `uCamLo` is the world point at the stage's top-left corner) and all sizes of strokes are css px, so
 // a hairline stays a hairline at every zoom. Antialiasing is analytic (no multisampling).
 
+import { LANE } from "@/lib/fabricSceneLink";
+
 const HEAD = `#version 300 es
 precision highp float;
 precision highp int;
@@ -45,6 +47,8 @@ uniform vec2 uMin;
 uniform float uGatePx;
 uniform int uSnap;
 uniform int uSolid;
+uniform float uMaxH;
+uniform float uFoot;
 out vec2 vLocal;
 flat out vec2 vHalf;
 flat out vec4 vFill;
@@ -56,6 +60,11 @@ void main() {
   vec2 size = aRect.zw * uK;
   vec2 grown = max(size, uMin);
   p0.y -= (grown.y - size.y) * 0.5;
+  // A capped bar keeps one edge in place: its foot (uFoot = 1) or its head.
+  if (uMaxH > 0.0 && grown.y > uMaxH) {
+    p0.y += (grown.y - uMaxH) * uFoot;
+    grown.y = uMaxH;
+  }
   float pad = (aStyle.w - 128.0) / 8.0;
   p0 -= pad;
   vec2 p1 = p0 + grown + 2.0 * pad;
@@ -122,6 +131,7 @@ layout(location = 2) in float aWidth;
 layout(location = 3) in vec4 aClip;
 layout(location = 4) in vec4 aColor;
 layout(location = 6) in vec4 aStyle;
+layout(location = 7) in float aTone;
 uniform int uSegs;
 uniform float uAlpha;
 uniform float uWidthMul;
@@ -130,15 +140,29 @@ uniform int uClip;
 uniform float uQuiet;
 out float vT;
 flat out float vQuiet;
+flat out float vFrom;
 out float vOff;
 out float vLen;
 out vec2 vPos;
-flat out float vHalf;
+out float vHalf;
 flat out vec4 vColor;
 flat out float vDash;
 flat out vec4 vClip;
+// An S-curve that leaves and arrives upright turns tightly near its ends when it is wide: samples
+// even in t would show corners there, so they are spread by the angle turned (r = width / height),
+// with a little of a cubic spread so the flat middle is not one long segment.
+float bendT(float s, float r) {
+  float h = s < 0.5 ? 2.0 * s : 2.0 - 2.0 * s;
+  float w = tan(h * atan(2.0 * r)) / (4.0 * r);
+  float t = 0.5 - 0.5 * sqrt(max(0.0, 1.0 - 4.0 * w / (1.0 + 2.0 * w)));
+  t = mix(t, 0.5 * h * h * h, 0.25);
+  return s < 0.5 ? t : 1.0 - t;
+}
 void main() {
   float t = float(gl_VertexID >> 1) / float(uSegs);
+  bool upright = abs(aA.z - aA.x) < 0.01 && abs(aB.z - aB.x) < 0.01;
+  float bend = abs(aB.z - aA.x) / max(abs(aB.w - aA.y), 1.0);
+  if (upright && bend > 0.5) t = bendT(t, bend);
   float side = float(gl_VertexID & 1) * 2.0 - 1.0;
   vec2 p0 = toScreen(aA.xy), p1 = toScreen(aA.zw), p2 = toScreen(aB.xy), p3 = toScreen(aB.zw);
   float u = 1.0 - t;
@@ -147,9 +171,9 @@ void main() {
   if (dot(d, d) < 1e-6) d = p3 - p0;
   vec2 n = normalize(vec2(-d.y, d.x) + vec2(0.0, 1e-9));
   float width = aWidth * uWidthMul * aStyle.x / 32.0;
-  // A straight drop through a gutter is shared by the bands of its island: it stays behind.
-  float drop = abs(p3.x - p0.x) + abs(p1.x - p0.x) < 0.5 ? 1.0 - 0.85 * uQuiet : 1.0;
-  vec4 color = vec4(aColor.rgb, aColor.a * uAlpha * drop * dimmed());
+  // Where long links fade, the lane of a routed link is quiet all along; it takes no other fade.
+  float tone = aTone > 0.0 && uQuiet > 0.0 ? aTone : 1.0;
+  vec4 color = vec4(aColor.rgb, aColor.a * uAlpha * tone * dimmed());
   bool hidden = false;
   if (uClip == 1) {
     vClip = vec4(toScreen(aClip.xy), toScreen(aClip.zw));
@@ -166,9 +190,17 @@ void main() {
     width = uLitWidth;
     vDash = 0.0;
   }
+  // Lanes stay apart when the view is far out: their lines thin with the step between them, and the
+  // climb out of a lane widens again to the link's own stroke.
+  if (aTone != 0.0 && uLit == 0) {
+    float fine = min(width, ${LANE.toFixed(1)} * uK * 0.6);
+    width = aTone > 0.0 ? fine : mix(fine, width, t);
+  }
   vT = t;
   // Only a long link fades: a short one is all ends.
-  vQuiet = uQuiet * clamp((abs(p3.y - p0.y) - 40.0) / 200.0, 0.0, 1.0);
+  vQuiet = aTone > 0.0 ? 0.0 : uQuiet * clamp((abs(p3.y - p0.y) - 40.0) / 200.0, 0.0, 1.0);
+  // The climb out of a lane starts at the lane's strength and ends at full.
+  vFrom = aTone < 0.0 && uQuiet > 0.0 ? -aTone : 1.0;
   vHalf = width * 0.5;
   vOff = side * (vHalf + 1.0 / uDpr);
   vLen = t * length(p3 - p0);
@@ -182,10 +214,11 @@ precision highp float;
 uniform float uDpr;
 in float vT;
 flat in float vQuiet;
+flat in float vFrom;
 in float vOff;
 in float vLen;
 in vec2 vPos;
-flat in float vHalf;
+in float vHalf;
 flat in vec4 vColor;
 flat in float vDash;
 flat in vec4 vClip;
@@ -194,7 +227,8 @@ void main() {
   if (vPos.x < vClip.x || vPos.y < vClip.y || vPos.x > vClip.z || vPos.y > vClip.w) discard;
   if (vDash > 0.5 && mod(vLen, 7.0) > 4.0) discard;
   float cover = clamp((vHalf - abs(vOff)) * uDpr + 0.5, 0.0, 1.0);
-  float a = vColor.a * cover * (1.0 - vQuiet * smoothstep(0.0, 1.0, 4.0 * vT * (1.0 - vT)));
+  float quiet = 1.0 - vQuiet * smoothstep(0.0, 1.0, 4.0 * vT * (1.0 - vT));
+  float a = vColor.a * cover * quiet * mix(vFrom, 1.0, vT);
   o = vec4(vColor.rgb * a, a);
 }`;
 

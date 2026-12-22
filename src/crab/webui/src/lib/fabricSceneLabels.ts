@@ -10,7 +10,7 @@ import type { View } from "@/lib/fabricMapView";
 import { groupTitle } from "@/lib/fabricNames";
 import type { SceneDrawInput } from "@/lib/fabricSceneRender";
 import type { SceneTarget } from "@/lib/fabricSceneHit";
-import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
+import { TILE_H, TILE_W, barSpan } from "@/lib/fabricSceneLayout";
 import { internalsWeight, T_B, type LodWeights } from "@/lib/fabricSceneLod";
 import { hardwareParts } from "@/lib/fabricSceneGroups";
 import { rateText } from "@/lib/fabricPhysical";
@@ -97,9 +97,11 @@ function islandTitle(
     0,
   );
   const name = isl.short
-    ? scene.leaves[isl.leaves[0]].id
+    ? groupTitle(scene.index, scene.leaves[isl.leaves[0]].group, null)
     : groupTitle(scene.index, isl.group, null);
   const size = room >= 17 ? TITLE_PX : NAME_PX;
+  // A lone leaf's frame is one column of nodes: its title runs on into the free space beside it.
+  if (isl.short) wide = Math.max(wide, 100);
   const meta: Run = {
     text: countOf(nodes, "node"),
     size: NAME_PX,
@@ -264,10 +266,11 @@ export function drawLabels(
       const wpx = sw.w[s] * k;
       if (wpx < 36) continue;
       const cx = toX(sw.x[s]) + wpx / 2;
-      const sy = toY(sw.y[s]);
+      const [top, tall] = barSpan(layout, s, k);
+      const sy = toY(top);
       if (cx + wpx / 2 < 0 || cx - wpx / 2 > width || sy < -40 || sy > height + 10) continue;
       const tier = scene.switches.tier[s];
-      const inside = sw.h[s] * k >= 15;
+      const inside = tall * k >= 15;
       const alone = tier === 0 ? aloneSwitchLabels(scene, s) : null;
       const label =
         alone !== null
@@ -277,7 +280,7 @@ export function drawLabels(
             : nameOf(s);
       if (label === "") continue;
       ctx.fillStyle = inside ? colors.text : colors.text3;
-      ctx.fillText(label, cx, inside ? sy + (sw.h[s] * k) / 2 : sy - 8);
+      ctx.fillText(label, cx, inside ? sy + (tall * k) / 2 : sy - 8);
     }
     ctx.textAlign = "left";
   }
@@ -339,7 +342,8 @@ function outline(ctx: CanvasRenderingContext2D, top: TopInput, target: SceneTarg
     }
     case "switch": {
       const { sw } = layout;
-      rect(sw.x[target.sw], sw.y[target.sw], sw.w[target.sw], sw.h[target.sw], 2.5);
+      const [y, h] = barSpan(layout, target.sw, k);
+      rect(sw.x[target.sw], y, sw.w[target.sw], h, 2.5);
       break;
     }
     case "group": {

@@ -56,7 +56,7 @@ export function outlineRects(
       const p = geo.pair;
       const i = t.pair;
       for (const piece of linkPieces(p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i])) {
-        curves.push(...piece, width + 0.5, 0, 0, 0, 0);
+        curves.push(...piece, width + 0.5, 0, 0, 0, 0, 0);
         lines.push(color);
       }
       return;

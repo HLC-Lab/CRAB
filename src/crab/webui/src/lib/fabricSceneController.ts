@@ -262,7 +262,7 @@ export class SceneController {
       this.height,
       DEFAULT_MARGIN,
       this.rig.layout.metrics.fitTilePx / TILE_W,
-      TOOLS_INSET,
+      TOOLS_INSET + this.rig.layout.metrics.headroom,
       KEY_INSET,
     );
     return { k: v.k, x: v.x - b.x0 * v.k, y: v.y - b.y0 * v.k };

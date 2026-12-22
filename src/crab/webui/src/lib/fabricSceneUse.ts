@@ -68,7 +68,7 @@ export function sceneZoomPath(
     height,
     DEFAULT_MARGIN,
     layout.metrics.fitTilePx / TILE_W,
-    TOOLS_INSET,
+    TOOLS_INSET + layout.metrics.headroom,
     KEY_INSET,
   ).k;
   if (view.k < 1.8 * fit) return [];

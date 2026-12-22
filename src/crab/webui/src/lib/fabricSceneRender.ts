@@ -22,7 +22,13 @@ import { drawLabels } from "@/lib/fabricSceneLabels";
 import { drawInteriorText, drawInteriors } from "@/lib/fabricSceneNodeDraw";
 import type { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
 import { drawSceneJobMarks, jobColor, type SceneTraffic } from "@/lib/fabricSceneOverlays";
-import { TILE_H, TILE_W, type SceneBlockBox, type SceneLayout } from "@/lib/fabricSceneLayout";
+import {
+  TILE_H,
+  TILE_W,
+  barSpan,
+  type SceneBlockBox,
+  type SceneLayout,
+} from "@/lib/fabricSceneLayout";
 import {
   lodWeights,
   pairStroke,
@@ -946,9 +952,8 @@ function drawSwitches(f: Frame): void {
     ctx.beginPath();
     for (const s of switchIds) {
       if (scene.switches.tier[s] !== tier) continue;
-      const h = Math.max(sw.h[s], minH);
+      const [y, h] = barSpan(layout, s, f.k, minH);
       const w = Math.max(sw.w[s], minW);
-      const y = sw.y[s] + (sw.h[s] - h) / 2;
       // Rounded where the bar is big enough to show it.
       if (h * f.k >= 6 && typeof ctx.roundRect === "function")
         ctx.roundRect(sw.x[s], y, w, h, 2 / f.k);
@@ -969,8 +974,10 @@ function drawSwitches(f: Frame): void {
       const pw = Math.min(0.45, (sw.w[s] / Math.max(up, dn, 1)) * 0.5);
       for (let j = 0; j < up; j++)
         ctx.rect(sw.x[s] + (sw.w[s] * (j + 0.5)) / up - pw / 2, sw.y[s] - 0.9, pw, 0.9);
+      const cap = layout.metrics.barCapPx / 5 / f.k;
+      const ph = cap > 0 ? Math.min(0.9, cap) : 0.9;
       for (let j = 0; j < dn; j++)
-        ctx.rect(sw.x[s] + (sw.w[s] * (j + 0.5)) / dn - pw / 2, sw.y[s] + sw.h[s], pw, 0.9);
+        ctx.rect(sw.x[s] + (sw.w[s] * (j + 0.5)) / dn - pw / 2, sw.y[s] + sw.h[s], pw, ph);
     }
     ctx.fill();
   }
@@ -1274,13 +1281,8 @@ function drawLit(f: Frame, count: number): void {
   geo.grids.switches.query(f.x0, f.y0, f.x1, f.y1, switchIds);
   for (const s of switchIds) {
     if (!lit.sw[s]) continue;
-    const h = Math.max(layout.sw.h[s], minH);
-    ctx.rect(
-      layout.sw.x[s],
-      layout.sw.y[s] + (layout.sw.h[s] - h) / 2,
-      Math.max(layout.sw.w[s], minW),
-      h,
-    );
+    const [y, h] = barSpan(layout, s, f.k, minH);
+    ctx.rect(layout.sw.x[s], y, Math.max(layout.sw.w[s], minW), h);
   }
   ctx.fill();
   // Tiles (or, far out, the blocks of the lit leaves).

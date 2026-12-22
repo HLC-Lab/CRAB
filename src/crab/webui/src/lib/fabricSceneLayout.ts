@@ -13,7 +13,7 @@ import {
   isUniform,
   type Arrangement,
 } from "@/lib/fabricSceneArrange";
-import { gutterX, type Route } from "@/lib/fabricSceneLink";
+import { LANE, RUN_CLEAR, gutterSpan, laneBundle, type Route } from "@/lib/fabricSceneLink";
 import type { Scene } from "@/lib/fabricSceneModel";
 
 /** A tile is never fitted wider than this many css px (the controller and the zoom path share it). */
@@ -46,6 +46,10 @@ const ISLAND_PAD = 14;
 /** Between columns of islands and between stacked islands: the gutters of the routed uplinks. */
 const ISLAND_GAP = 40;
 const STACK_GAP = 16;
+/** The bar of a cluster with no network above it is never drawn taller than this, in css px. */
+const LONE_SWITCH_CAP_PX = 20;
+/** The height of a core group's title above its box, in css px. */
+const CORE_TITLE_PX = 16;
 const CORE_BOX_GAP = 40;
 const CORE_BOX_PAD = 8;
 /** Room a spine glyph gets at least on its island: the glyph (min 6) plus a gap. */
@@ -137,7 +141,16 @@ export interface SceneLayout {
   /** Hardware blocks of small clusters, leaf by leaf; empty for a plain map. */
   blocks: SceneBlockBox[];
   ribbons: SceneRibbon[];
-  metrics: { width: number; gapTop: number; fitTilePx: number; titleRoom: number };
+  metrics: {
+    width: number;
+    gapTop: number;
+    fitTilePx: number;
+    titleRoom: number;
+    /** Css px the titles above the bounds take: the fit leaves them free. */
+    headroom: number;
+    /** A switch bar is drawn no taller than this, in css px, hanging from its foot; 0 for no cap. */
+    barCapPx: number;
+  };
 }
 
 /** `aspect` is the width over height of the stage the map is to fill. */
@@ -147,6 +160,13 @@ export type LayoutFn = (scene: Scene, aspect?: number) => SceneLayout;
 export const DEFAULT_ASPECT = 2;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** Between stacked islands: with a core, the runs of the lower one's lanes go in here. */
+const stackGap = (scene: Scene) =>
+  scene.hasCore ? RUN_CLEAR + (scene.coreGroups - 1) * LANE + 8 : STACK_GAP;
+
+/** The one switch of a cluster with no network above it. */
+const isLone = (scene: Scene) => scene.grouped && !scene.hasCore && !scene.hasMid;
 
 interface IslandPlan {
   index: number;
@@ -196,10 +216,9 @@ function leafDrop(scene: Scene, island: number, gapMid: number): number {
 }
 
 function islandHeight(scene: Scene, p: IslandPlan): number {
-  const lone = scene.grouped && !scene.hasCore && !scene.hasMid;
   return (
     leafDrop(scene, p.index, p.gapMid) +
-    (scene.hasLeafSwitch ? (lone ? LONE_SWITCH_H : SWITCH_H) + LEAF_TO_TILES : 0) +
+    (scene.hasLeafSwitch ? (isLone(scene) ? LONE_SWITCH_H : SWITCH_H) + LEAF_TO_TILES : 0) +
     (scene.grouped ? BLOCK_TOP : 0) +
     p.rowsMax * PITCH_Y +
     FRAME_BOTTOM_PAD
@@ -246,7 +265,7 @@ function arrange(scene: Scene, aspect: number): Placing {
     const boxes = plans.map((p) => ({ w: p.width, h: islandHeight(scene, p) + room }));
     const uniform = isUniform(boxes.filter((_, i) => !scene.islands[i].short).map((b) => b.h));
     const narrow = 1 - 0.002 * choice.reduce((s, c) => s + c - 1, 0);
-    for (const at of arrangements(boxes, uniform, ISLAND_GAP, STACK_GAP)) {
+    for (const at of arrangements(boxes, uniform, ISLAND_GAP, stackGap(scene))) {
       const w = Math.max(at.w, coreMin(scene));
       const core = scene.hasCore ? SWITCH_H + clamp(0.07 * w, 60, 900) : 0;
       // A little in favour of fewer rows and narrower leaves, so near ties stay simple.
@@ -275,15 +294,26 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
 
   // ---- vertical: the core band takes what the stage has over, within reason
   const hasMid = scene.hasMid;
-  const gapTop = hasCore
-    ? clamp(width / aspect - at.h - SWITCH_H, clamp(0.07 * width, 60, 900), 0.24 * width + 60)
-    : 0;
-  const yCore = 0;
-  const yTop = hasCore ? yCore + SWITCH_H + gapTop : 0;
   // The top islands share one baseline: their frames start together and their leaf bars line up.
   const top0 = plans.filter((p) => at.level[p.index] === 0);
   const widestGap = Math.max(0, ...top0.map((p) => p.gapMid));
-  for (const p of top0) if (p.gapMid > 0) p.gapMid = widestGap;
+  // An island that grows to line up takes what stands under it down with it, so the gap between the
+  // rows stays.
+  const grown = new Map<number, number>();
+  for (const p of top0)
+    if (p.gapMid > 0) {
+      grown.set(at.column[p.index], widestGap - p.gapMid);
+      p.gapMid = widestGap;
+    }
+  const lower = plans.map((p) =>
+    at.level[p.index] > 0 ? (grown.get(at.column[p.index]) ?? 0) : 0,
+  );
+  const tall = at.h + Math.max(0, ...lower);
+  const gapTop = hasCore
+    ? clamp(width / aspect - tall - SWITCH_H, clamp(0.07 * width, 60, 900), 0.24 * width + 60)
+    : 0;
+  const yCore = 0;
+  const yTop = hasCore ? yCore + SWITCH_H + gapTop : 0;
 
   // ---- the core band
   const coreBoxes: SceneCoreBox[] = [];
@@ -348,14 +378,13 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
     for (const p of plans) {
       const island = islands[p.index];
       const x = (width - at.w) / 2 + at.x[p.index];
-      const top = yTop + at.y[p.index];
+      const top = yTop + at.y[p.index] + lower[p.index];
       // A lone leaf on the baseline lines its bar up with the others.
       const yLeaf =
         at.level[p.index] === 0 && hasMid
           ? top + FRAME_TOP_PAD + SWITCH_H + widestGap
           : top + leafDrop(scene, p.index, p.gapMid);
-      const lone = scene.grouped && !hasCore && !hasMid;
-      const barH = lone ? LONE_SWITCH_H : SWITCH_H;
+      const barH = isLone(scene) ? LONE_SWITCH_H : SWITCH_H;
       const yNodes = yLeaf + (scene.hasLeafSwitch ? barH + LEAF_TO_TILES : 0);
       // Hardware blocks start their tiles lower: the trunk comes down to a bus above the first row.
       const yTiles = yNodes + (scene.grouped ? BLOCK_TOP : 0);
@@ -432,8 +461,9 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
     }
   }
 
-  // ---- routes: the uplinks of an island under others go through a gutter beside the columns
-  const route: (Route | null)[] = new Array(ni).fill(null);
+  // ---- routes: the uplinks of an island under others go up a gutter beside its column, one lane
+  // per core group
+  const lanes: (ReturnType<typeof laneBundle> | null)[] = new Array(ni).fill(null);
   if (hasCore) {
     const high = Math.min(...islandRect.map((r) => r.y));
     for (let i = 0; i < ni; i++) {
@@ -444,13 +474,21 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
         if (at.column[j] !== at.column[i] || at.level[j] < at.level[i])
           blocked.push([c.x - 2, c.x + c.w + 2]);
       });
-      const deepest = Math.max(...at.level.filter((_, j) => at.column[j] === at.column[i]));
-      const x = gutterX(blocked, rect.x + rect.w / 2, at.level[i] - 1, deepest, ISLAND_GAP);
-      // It turns into the island just above its frame, under the title of the one above.
-      route[i] = { x, gap: rect.y - 5, low: rect.y - STACK_GAP + 2, high };
+      const centre = rect.x + rect.w / 2;
+      lanes[i] = laneBundle({
+        span: gutterSpan(blocked, centre, ISLAND_GAP),
+        centre,
+        top: rect.y,
+        high,
+        level: at.level[i],
+        deepest: Math.max(...at.level.filter((_, j) => at.column[j] === at.column[i])),
+        n: coreGroups,
+      });
     }
   }
-  const isCore = new Set<number>(scene.coreIds);
+  const groupOfCore = new Map<number, number>(
+    Array.from(scene.coreIds, (id, i) => [id, Math.floor(i / coreWidth)]),
+  );
 
   // ---- cables: slots spread over the glyph, in port order
   const slotX = (s: number, slot: number, ports: number) =>
@@ -470,7 +508,8 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
     cables.y1[c] = sy[a];
     cables.x2[c] = slotX(b, scene.cables.slotB[c], switches.dn[b]);
     cables.y2[c] = sy[b] + sh[b];
-    if (isCore.has(b)) cableRoute[c] = route[scene.cables.island[c]] ?? null;
+    const g = groupOfCore.get(b);
+    if (g !== undefined) cableRoute[c] = lanes[scene.cables.island[c]]?.[g].route ?? null;
   }
 
   // ---- node wires: slot on the leaf switch, lane down the column, anchor on the tile's left edge
@@ -504,7 +543,7 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
   // ---- ribbons: one per (island, core group), at the machine zoom
   const ribbons: SceneRibbon[] = [];
   // The order the islands arrive in from left to right, so their ports do not cross.
-  const from = (i: number) => route[i]?.x ?? islandRect[i].x + islandRect[i].w / 2;
+  const from = (i: number) => lanes[i]?.[0].route.x ?? islandRect[i].x + islandRect[i].w / 2;
   const port = new Int32Array(ni);
   Array.from({ length: ni }, (_, i) => i)
     .sort((a, b) => from(a) - from(b))
@@ -515,6 +554,7 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
     const g = scene.ribbons.group[i];
     const rect = islandRect[isl];
     const box = coreBoxAt[g] ?? coreBoxAt[0];
+    const lane = lanes[isl]?.[g];
     // Without a box round it (one top switch), a ribbon ends on the switch itself.
     const end = coreBoxes.length > 0 ? box : { x: sx[top], y: sy[top], w: sw[top], h: sh[top] };
     ribbons.push({
@@ -522,11 +562,11 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
       group: g,
       count: scene.ribbons.count[i],
       // The bands of an island leave it as one bundle and fan out on the way up.
-      x1: rect.x + rect.w * (0.5 + 0.16 * ((g + 0.5) / coreGroups - 0.5)),
+      x1: lane?.port ?? rect.x + rect.w * (0.5 + 0.16 * ((g + 0.5) / coreGroups - 0.5)),
       y1: rect.y,
       x2: end.x + (end.w * (port[isl] + 0.5)) / ni,
       y2: end.y + end.h,
-      route: route[isl],
+      route: lane?.route ?? null,
     });
   }
 
@@ -546,7 +586,7 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
   for (const f of frames) grow(f.x, f.y, f.w, f.h + room);
   for (const b of coreBoxes) grow(b.x, b.y, b.w, b.h);
   for (const b of blockBoxes) grow(b.x, b.y, b.w, b.h + BLOCK_LABEL_ROOM);
-  for (const r of route) if (r !== null) grow(r.x, r.gap, 0, 0);
+  for (const { route } of lanes.flatMap((l) => l ?? [])) grow(route.x, route.run, 0, 0);
   if (!Number.isFinite(x0)) {
     x0 = 0;
     y0b = 0;
@@ -571,8 +611,22 @@ export function layoutTiers(scene: Scene, aspect = DEFAULT_ASPECT): SceneLayout 
       gapTop,
       titleRoom: room,
       fitTilePx: scene.grouped ? FIT_TILE_PX_GROUPED : FIT_TILE_PX,
+      headroom: coreBoxes.length > 0 ? CORE_TITLE_PX : 0,
+      barCapPx: hasCore || scene.hasMid ? 0 : LONE_SWITCH_CAP_PX,
     },
   };
+}
+
+/**
+ * The top and height, in world units, of switch `s` as it is drawn at `k` px per unit: at least
+ * `min` tall, and hanging from its foot where the layout caps the bar.
+ */
+export function barSpan(layout: SceneLayout, s: number, k: number, min = 0): [number, number] {
+  const { y, h } = layout.sw;
+  const cap = layout.metrics.barCapPx / k;
+  if (cap > 0 && h[s] > cap) return [y[s] + h[s] - cap, cap];
+  const tall = Math.max(h[s], min);
+  return [y[s] + (h[s] - tall) / 2, tall];
 }
 
 /** Layout strategies by topology kind (`Fabric.layout_hint`). */

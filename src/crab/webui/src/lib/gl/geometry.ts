@@ -3,7 +3,7 @@
 // stub. World units. `ids` ties an instance back to the thing it draws, so the colours and the lit
 // path (both dynamic) can be written without touching the geometry again. Pure.
 
-import { linkPieces, type Route } from "@/lib/fabricSceneLink";
+import { linkPieces, pieceTone, type Route } from "@/lib/fabricSceneLink";
 import type { SceneGeo } from "@/lib/fabricSceneGeo";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
 import { pairStroke, ribbonStroke } from "@/lib/fabricSceneLod";
@@ -15,8 +15,11 @@ export type Entity =
 
 /** Floats per rectangle: x, y, w, h, and the screen width (world units) that lets it show. */
 export const RECT_FLOATS = 5;
-/** Floats per curve: four control points, the width in css px, and the rectangle it is clipped to. */
-export const CURVE_FLOATS = 13;
+/**
+ * Floats per curve: four control points, the width in css px, the rectangle it is clipped to, and
+ * its tone (see `pieceTone`).
+ */
+export const CURVE_FLOATS = 14;
 
 export interface Layer {
   n: number;
@@ -77,15 +80,16 @@ function sCurve(
   clip = NO_CLIP,
   route: Route | null = null,
 ) {
-  // A routed link is three instances of one id: colour and lit state follow the id.
-  for (const piece of linkPieces(x1, y1, x2, y2, route)) b.add(id, ...piece, w, ...clip);
+  // A routed link is several instances of one id: colour and lit state follow the id.
+  const pieces = linkPieces(x1, y1, x2, y2, route);
+  pieces.forEach((piece, i) => b.add(id, ...piece, w, ...clip, pieceTone(i, pieces.length)));
 }
 
 /** A straight run as a cubic with evenly spaced control points. */
 function line(b: Builder, id: number, x1: number, y1: number, x2: number, y2: number, w: number) {
   const dx = (x2 - x1) / 3;
   const dy = (y2 - y1) / 3;
-  b.add(id, x1, y1, x1 + dx, y1 + dy, x2 - dx, y2 - dy, x2, y2, w, ...NO_CLIP);
+  b.add(id, x1, y1, x1 + dx, y1 + dy, x2 - dx, y2 - dy, x2, y2, w, ...NO_CLIP, 0);
 }
 
 export function buildGeometry(scene: Scene, layout: SceneLayout, geo: SceneGeo): Geometry {
@@ -173,6 +177,7 @@ export function buildGeometry(scene: Scene, layout: SceneLayout, geo: SceneGeo):
           w.sy[k] + 8,
           1.1,
           ...NO_CLIP,
+          0,
         );
     }
   }

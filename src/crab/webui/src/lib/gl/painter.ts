@@ -407,6 +407,14 @@ export class GlPainter {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
+  private caps(f: Frame): { barCap: number; outlineCap: number } {
+    const barCap = this.bundle!.layout.metrics.barCapPx;
+    const targets = [f.hover, f.pinned].filter((t) => t !== null);
+    const bars = targets.every((t) => t.kind === "switch" || t.kind === "pair");
+    // The outline of a bar stands 2.5 px outside it.
+    return { barCap, outlineCap: bars && barCap > 0 ? barCap + 5 : 0 };
+  }
+
   /** Draw one frame. True while something still fades. */
   draw(f: Frame): boolean {
     const batches = this.batches;
@@ -437,6 +445,7 @@ export class GlPainter {
         lit: this.channels.lit(f.now),
         spacing: this.spacing,
         traffic: f.traffic !== null,
+        ...this.caps(f),
       },
       () => this.sketches(f, pin),
       (pass) => this.glyphs(f, pass),

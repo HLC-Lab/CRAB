@@ -109,6 +109,7 @@ export function makeBatch(
       f(1, 4, CURVE_FLOATS, 4),
       f(2, 1, CURVE_FLOATS, 8),
       f(3, 4, CURVE_FLOATS, 9),
+      f(7, 1, CURVE_FLOATS, 13),
     ]);
     gl.bindBuffer(gl.ARRAY_BUFFER, dynamic);
     gl.bufferData(gl.ARRAY_BUFFER, layer.n * CURVE_BYTES, gl.DYNAMIC_DRAW);

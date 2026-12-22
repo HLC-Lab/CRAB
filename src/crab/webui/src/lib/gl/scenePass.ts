@@ -42,6 +42,10 @@ export interface PassInput {
   /** World units between neighbouring cables and pairs, for the density of thin links. */
   spacing: { cables: number; pairs: number };
   traffic: boolean;
+  /** The tallest a switch bar is drawn, in css px, or 0. */
+  barCap: number;
+  /** The same cap for the hover and pin outlines, when all of them are round switches. */
+  outlineCap: number;
 }
 
 /** The fade of the middle of the long links to the core. */
@@ -69,6 +73,9 @@ interface RectOptions {
   solid?: boolean;
   /** The lit pass: 1 draws rings, 2 fills. */
   lit?: 1 | 2;
+  /** No taller than this on screen (css px, 0 for no cap), hanging from its foot or its head. */
+  cap?: number;
+  foot?: boolean;
 }
 
 export class Pass {
@@ -105,7 +112,7 @@ export class Pass {
     const { gl, programs, view } = this.p;
     const program = programs.curve;
     this.use(program);
-    const segments = view.k < 2 ? 16 : 24;
+    const segments = view.k < 2 ? 40 : 48;
     gl.uniform1i(program.at("uSegs"), segments);
     gl.uniform1f(program.at("uQuiet"), o.lit ? 0 : (o.quiet ?? 0));
     gl.uniform1f(program.at("uAlpha"), o.alpha);
@@ -133,6 +140,8 @@ export class Pass {
     gl.uniform1i(program.at("uSolid"), o.solid ? 1 : 0);
     gl.uniform1f(program.at("uGatePx"), o.gate ?? 0);
     gl.uniform1i(program.at("uLit"), o.lit ?? 0);
+    gl.uniform1f(program.at("uMaxH"), o.cap ?? 0);
+    gl.uniform1f(program.at("uFoot"), o.foot ? 1 : 0);
     gl.bindVertexArray(batch.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.n);
   }
@@ -188,8 +197,8 @@ function drawLinks(input: PassInput, pass: Pass, wt: LodWeights, tw: number): vo
   pass.curves(c.trunks, { alpha: wt.lane });
   pass.curves(c.nodeCurves, { alpha: wt.stub });
   pass.curves(c.stubs, { alpha: wt.stub });
-  pass.rects(r.switches, { min: [1.5, 2], radius: 2 });
-  pass.rects(r.ports, { fill: wt.C, gate: 36 });
+  pass.rects(r.switches, { min: [1.5, 2], radius: 2, cap: input.barCap, foot: true });
+  pass.rects(r.ports, { fill: wt.C, gate: 36, cap: input.barCap / 5 });
 }
 
 /** The lit path over everything: only the instances with a lit byte come out of the shader. */
@@ -202,7 +211,7 @@ function drawLit(input: PassInput, pass: Pass, wt: LodWeights): void {
   pass.curves(c.cablesUpper, { alpha: wt.uC, lit: true });
   pass.curves(c.cablesLower, { alpha: wt.C, lit: true });
   for (const b of [c.lanes, c.buses, c.trunks]) pass.curves(b, { alpha: wt.lane, lit: true });
-  pass.rects(r.switches, { lit: 2, min: [1.5, 2] });
+  pass.rects(r.switches, { lit: 2, min: [1.5, 2], cap: input.barCap, foot: true });
   pass.rects(r.frames, { lit: 1, strokeWidth: 1.5, radius: 2 });
   if (wt.tile > 0.3) pass.rects(r.tiles, { lit: 1, stroke: wt.tile, strokeWidth: 1.5 });
   else pass.rects(r.leafBlocks, { lit: 1, strokeWidth: 1.5, min: [3, 3] });
@@ -249,6 +258,6 @@ export function drawMap(
   if (wt.tile > 0.3) pass.rects(batches.marks.tiles);
   else pass.rects(batches.marks.leaves);
   pass.curves(batches.outline.curves, { alpha: 1 });
-  pass.rects(batches.outline.rects);
+  pass.rects(batches.outline.rects, { cap: input.outlineCap, foot: true });
   gl.bindVertexArray(null);
 }

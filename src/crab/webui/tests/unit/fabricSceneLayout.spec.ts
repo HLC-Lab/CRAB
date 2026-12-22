@@ -10,9 +10,11 @@ import {
   SPINE_MIN_W,
   TILE_H,
   TILE_W,
+  barSpan,
   layoutFor,
   layoutTiers,
 } from "@/lib/fabricSceneLayout";
+import { LANE, RUN_CLEAR } from "@/lib/fabricSceneLink";
 import { huge50kFabric } from "./scaleHelpers";
 import { dept16, dept64, fixtureFabric, sceneOf } from "./sceneHelpers";
 
@@ -98,6 +100,20 @@ describe("the documented machine (physical7k)", () => {
     const floor = phys.frames[0].y + phys.frames[0].h;
     for (const f of phys.frames) expect(f.y + f.h).toBeLessThanOrEqual(floor + 1e-6);
     expect(phys.frames.some((f) => f.y > first + 1)).toBe(true);
+  });
+
+  it("leaves room for the title and the lanes between a row and the one under it", () => {
+    const { frames, metrics, ribbons } = phys;
+    const lanes = RUN_CLEAR + (physScene.coreGroups - 1) * LANE;
+    const lower = frames.filter((f) => f.y > Math.min(...frames.map((g) => g.y)) + 1);
+    expect(lower.length).toBeGreaterThan(0);
+    for (const f of lower) {
+      const above = frames.filter((g) => g.y < f.y && g.x < f.x + f.w && g.x + g.w > f.x);
+      for (const g of above) expect(f.y - (g.y + g.h)).toBeGreaterThan(metrics.titleRoom + lanes);
+    }
+    // The titles above the core boxes are left free by the fit.
+    expect(metrics.headroom).toBeGreaterThan(0);
+    expect(ribbons.some((r) => r.route !== null)).toBe(true);
   });
 
   it("lays cells of one size in a tidy grid that follows the stage", () => {
@@ -198,6 +214,19 @@ describe("the documented machine (physical7k)", () => {
 });
 
 describe("small clusters", () => {
+  it("caps the height of a one-switch cluster's bar on screen, hanging from its foot", () => {
+    const layout = layoutTiers(sceneOf(dept16()));
+    const foot = layout.sw.y[0] + layout.sw.h[0];
+    const k = 20;
+    const [y, h] = barSpan(layout, 0, k);
+    expect(h * k).toBeCloseTo(layout.metrics.barCapPx);
+    expect(y + h).toBeCloseTo(foot);
+    // Far out the bar is its own size, and a large machine has no cap.
+    expect(barSpan(layout, 0, 0.5)).toEqual([layout.sw.y[0], layout.sw.h[0]]);
+    expect(barSpan(phys, 0, k)).toEqual([phys.sw.y[0], phys.sw.h[0]]);
+    expect(layout.metrics.headroom).toBe(0);
+  });
+
   it("draws no frame and no core band for lab4", () => {
     const scene = sceneOf(fixtureFabric("lab4"));
     const layout = layoutTiers(scene);
@@ -262,8 +291,8 @@ describe("a large machine", () => {
 /** Positions on physical7k (x, y, glyph width), rounded to 0.01 world units. */
 const SNAP = {
   core11: [17.27, 0, 65.76],
-  spine1: [18.17, 886.49, 37.99],
-  sw001: [14, 968.57, 22],
-  tile0: [20, 983.07],
+  spine1: [18.17, 848.91, 37.99],
+  sw001: [14, 930.99, 22],
+  tile0: [20, 945.49],
   width: 4034,
 };

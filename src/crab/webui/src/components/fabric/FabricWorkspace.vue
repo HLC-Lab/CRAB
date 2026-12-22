@@ -1325,7 +1325,8 @@ watch(name, (next) => {
   padding: 0 10px;
   pointer-events: none;
 }
-.fv-map.barred :deep(.fabric-key) {
+.fv-map.barred :deep(.fabric-key),
+.fv-map.barred .fv-source {
   bottom: calc(var(--bar-h, 40px) + 16px);
 }
 /* The side panel is as tall as the map and scrolls inside: a long list never stretches the page.
@@ -1399,11 +1400,12 @@ watch(name, (next) => {
     box-shadow: none;
   }
 }
-/* The corner tag of the Traffic mode: where the numbers on the cables come from. */
+/* The corner tag of the Traffic mode: where the numbers on the cables come from. Low on the right,
+   clear of the titles at the top and of the key on the left. */
 .fv-source {
   position: absolute;
-  top: 42px;
-  left: 12px;
+  right: 12px;
+  bottom: 10px;
   z-index: 2;
   margin: 0;
   padding: 3px 8px;
