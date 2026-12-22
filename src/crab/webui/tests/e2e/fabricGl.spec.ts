@@ -138,9 +138,12 @@ test("WebGL draws the map and follows zoom, hover, selection and theme", async (
   await page.waitForTimeout(600);
   const before = await picture(page);
   const box = (await stage(page).boundingBox())!;
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
-  for (let i = 0; i < 30 && (await stage(page).getAttribute("data-lit-kind")) !== "hover"; i++)
-    await page.mouse.move(box.x + box.width * (0.3 + i * 0.015), box.y + box.height * 0.5);
+  // Rest at each point: a hover lights only once the pointer has settled on something.
+  for (let i = 0; i < 40 && (await stage(page).getAttribute("data-lit-kind")) !== "hover"; i++) {
+    const [fx, fy] = [0.1 + (i % 8) * 0.1, 0.8 - Math.floor(i / 8) * 0.1];
+    await page.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
+    await page.waitForTimeout(250);
+  }
   await expect(stage(page)).toHaveAttribute("data-lit-kind", "hover");
   await page.waitForTimeout(400);
   expect(await picture(page)).not.toEqual(before);

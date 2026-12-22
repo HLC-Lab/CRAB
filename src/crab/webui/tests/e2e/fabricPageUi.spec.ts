@@ -326,7 +326,7 @@ test("the selection bar floats over the map: no canvas resize, and gone when not
 }) => {
   await serve(page, "cells23");
   await page.goto("/remotes/lab/fabric");
-  const canvas = page.locator(".fv-map canvas");
+  const canvas = page.locator(".fv-map .fm-canvas");
   await expect(canvas).toBeVisible();
   const before = (await canvas.boundingBox())!;
   const copy = page.getByRole("button", { name: "Copy hostlist" });
