@@ -6,6 +6,7 @@
 // of order, filters and search is in `lib/jobOverlay.ts`.
 import { countOf } from "@/lib/plural";
 import { computed, ref } from "vue";
+import VirtualRows from "@/components/fabric/VirtualRows.vue";
 import {
   NO_RAIL_FILTERS,
   type HoveredJob,
@@ -40,6 +41,17 @@ const emit = defineEmits<{
   hover: [job: HoveredJob | null];
   select: [job: RunningJob, mode: SelectMode];
 }>();
+
+/** Row heights in px, as the style below lays them out: one line, or two. */
+const ROW = 24;
+const TWO_LINE_ROW = 42;
+
+function runningHeight(job: RunningJob): number {
+  return usageOf(job) ? TWO_LINE_ROW : ROW;
+}
+
+const pendingHeight = () => TWO_LINE_ROW;
+const jobKey = (row: RunningJob | PendingJob) => row.job.id;
 
 const filters = ref<RailFilters>({ ...NO_RAIL_FILTERS, ...props.initialFilters });
 const search = ref(props.initialSearch ?? "");
@@ -108,9 +120,11 @@ function usageOf(job: RunningJob): UsageView | null {
 function usageTitle(job: RunningJob): string {
   const view = usageOf(job);
   if (view === null) return "";
-  return view.steps
-    .map((s) => `${s.step}: ${s.cpu || "no CPU figure"}, ${s.rss || "no memory figure"}`)
-    .join("\n");
+  const steps = view.steps.map(
+    (s) => `${s.step}: ${s.cpu || "no CPU figure"}, ${s.rss || "no memory figure"}`,
+  );
+  // The line itself is cut to the row's width, so the tooltip starts with all of it.
+  return [usageLine(view), ...steps].join("\n");
 }
 
 function startText(job: PendingJob): string {
@@ -167,8 +181,8 @@ function startText(job: PendingJob): string {
           Running <span class="jr-n">{{ rows.running.length }}</span>
           <span class="jr-cols">nodes · elapsed</span>
         </h3>
-        <ul class="jr-list">
-          <li v-for="r in rows.running" :key="r.job.id">
+        <VirtualRows :items="rows.running" :height-of="runningHeight" :key-of="jobKey">
+          <template #default="{ item: r }">
             <button
               type="button"
               class="jr-row"
@@ -194,8 +208,8 @@ function startText(job: PendingJob): string {
                 >{{ usageLine(usageOf(r)!) }}</span
               >
             </button>
-          </li>
-        </ul>
+          </template>
+        </VirtualRows>
       </section>
 
       <section v-if="rows.pending.length > 0" aria-labelledby="jr-pending">
@@ -203,8 +217,8 @@ function startText(job: PendingJob): string {
           Pending <span class="jr-n">{{ rows.pending.length }}</span>
           <span class="jr-cols">nodes · wait · reason</span>
         </h3>
-        <ul class="jr-list">
-          <li v-for="p in rows.pending" :key="p.job.id">
+        <VirtualRows :items="rows.pending" :height-of="pendingHeight" :key-of="jobKey">
+          <template #default="{ item: p }">
             <button
               type="button"
               class="jr-row pending"
@@ -227,8 +241,8 @@ function startText(job: PendingJob): string {
               <span class="jr-name" :class="{ crab: p.job.crab }">{{ p.job.name }}</span>
               <span class="jr-reason">{{ p.job.reason }}</span>
             </button>
-          </li>
-        </ul>
+          </template>
+        </VirtualRows>
       </section>
     </template>
   </div>
@@ -342,18 +356,16 @@ function startText(job: PendingJob): string {
   letter-spacing: 0;
   text-transform: none;
 }
-.jr-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .jr-row {
   display: grid;
   grid-template-columns: 10px 8ch 8ch 4ch 11ch 1fr;
   align-items: center;
+  align-content: center;
+  grid-auto-rows: 18px;
   gap: 0 7px;
   width: 100%;
-  padding: 3px 4px;
+  height: 100%;
+  padding: 0 4px;
   font: inherit;
   text-align: left;
   color: var(--text2);
@@ -364,12 +376,17 @@ function startText(job: PendingJob): string {
 }
 .jr-row.pending .jr-reason {
   grid-column: 2 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text3);
 }
 /* Your running job's CPU time per step, peak memory and energy, under its row. */
 .jr-usage {
   grid-column: 2 / -1;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text3);
 }
 .jr-row:hover,

@@ -88,17 +88,23 @@ describe("the jobs rail", () => {
     const html = await render({ model });
     expect(html).toContain("264 running · 44 pending · 2,541 nodes busy");
     const ids = rowIds(html);
-    expect(ids).toHaveLength(264 + 44);
+    // Only the rows near the view are in the page; each list says how long it really is.
+    expect(ids.length).toBeLessThan(120);
     expect(ids.slice(0, 3)).toEqual(model.running.slice(0, 3).map((r) => r.job.id));
-    expect(ids.slice(264)).toEqual(model.pending.map((p) => p.job.id));
+    expect(ids).toContain(model.running[263].job.id);
+    expect(ids.at(-1)).toBe(model.pending[43].job.id);
+    expect(html).toContain('aria-setsize="264"');
+    expect(html).toContain('aria-setsize="44"');
+    expect(html).toContain('aria-posinset="264"');
     expect(html.indexOf("Running")).toBeLessThan(html.indexOf("Pending"));
   });
 
   it("paints each job's swatch with its palette colour, and 'other' past the palette", async () => {
-    const html = await render({ model });
-    expect(html).toContain("background:var(--fab-job-1)");
-    expect(html).toContain("background:var(--fab-job-12)");
-    expect(html).toContain("background:var(--fab-job-other)");
+    for (const color of [1, 12, 13]) {
+      const job = model.running.find((r) => r.color === color)!;
+      const html = await render({ model, initialSearch: job.job.id });
+      expect(html).toContain(`background:var(--fab-job-${color === 13 ? "other" : color})`);
+    }
   });
 
   it("shows how long a pending job waits and why", async () => {
@@ -110,7 +116,8 @@ describe("the jobs rail", () => {
 
   it("applies the filters and the search it starts with", async () => {
     const pending = await render({ model, initialFilters: { pending: true } });
-    expect(rowIds(pending)).toHaveLength(44);
+    expect(pending).toContain('aria-setsize="44"');
+    expect(rowIds(pending)[0]).toBe(model.pending[0].job.id);
     expect(pending).toContain('aria-pressed="true"');
     expect(pending).not.toContain("Running <");
     const mine = rowIds(await render({ model, initialFilters: { mine: true } }));

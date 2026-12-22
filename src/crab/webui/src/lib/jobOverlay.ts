@@ -30,11 +30,22 @@ export interface HoveredJob {
   nodes: ArrayLike<number>;
 }
 
+// Sorting a queue of two thousand jobs compares ids some twenty thousand times. One collator for
+// all of them (`localeCompare` with options makes a new one each call), and none at all for two
+// plain numbers, which is what a Slurm job id usually is.
+const collator = new Intl.Collator(undefined, { numeric: true });
+const DIGITS = /^\d+$/;
+
+function byId(a: string, b: string): number {
+  if (!DIGITS.test(a) || !DIGITS.test(b)) return collator.compare(a, b);
+  return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+
 /** `a` before `b` when it should get a colour first: yours, then bigger, then by id. */
 function colorOrder(a: QueueJob, b: QueueJob): number {
   if (a.mine !== b.mine) return a.mine ? -1 : 1;
   if (a.node_count !== b.node_count) return b.node_count - a.node_count;
-  return a.id.localeCompare(b.id, undefined, { numeric: true });
+  return byId(a.id, b.id);
 }
 
 /**
@@ -106,7 +117,18 @@ export interface JobModel {
   generatedAt: string | null;
 }
 
-function nodesOf(index: FabricIndex, text: string): { nodes: Int32Array; missing: number } {
+interface HostNodes {
+  nodes: Int32Array;
+  missing: number;
+}
+
+/**
+ * The hostlists of the last queue answer, parsed. A job keeps its nodes from poll to poll, so all
+ * but the new jobs are read from here instead of being expanded and looked up again.
+ */
+const parsed = new WeakMap<FabricIndex, Map<string, HostNodes>>();
+
+function parseHosts(index: FabricIndex, text: string): HostNodes {
   const found: number[] = [];
   let missing = 0;
   for (const host of expandHostlist(text)) {
@@ -114,17 +136,17 @@ function nodesOf(index: FabricIndex, text: string): { nodes: Int32Array; missing
     if (at === undefined) missing += 1;
     else found.push(at);
   }
-  found.sort((a, b) => a - b);
-  return { nodes: Int32Array.from(found), missing };
+  // A typed array sorts numbers natively, without a comparator call per pair.
+  return { nodes: new Int32Array(found).sort(), missing };
 }
 
 function rangesOf(nodes: Int32Array): IndexRange[] {
-  return rangesFromIndices(Array.from(nodes));
+  return rangesFromIndices(nodes);
 }
 
 function bySize(a: QueueJob, b: QueueJob): number {
   if (a.node_count !== b.node_count) return b.node_count - a.node_count;
-  return a.id.localeCompare(b.id, undefined, { numeric: true });
+  return byId(a.id, b.id);
 }
 
 export function buildJobModel(
@@ -135,13 +157,21 @@ export function buildJobModel(
   const size = index.hosts.length;
   const jobs = [...(queue.running ?? [])].sort(bySize);
   const assignments = assignColors(jobs, previous);
+  const known = parsed.get(index);
+  const kept = new Map<string, HostNodes>();
+  parsed.set(index, kept);
+  const nodesOf = (text: string): HostNodes => {
+    const hit = kept.get(text) ?? known?.get(text) ?? parseHosts(index, text);
+    kept.set(text, hit);
+    return hit;
+  };
   const colors = new Uint16Array(size);
   const outline = new Uint8Array(size);
   const expected = new Uint8Array(size);
   const owner = new Int32Array(size).fill(-1);
   let shared = 0;
   const running: RunningJob[] = jobs.map((job, j) => {
-    const { nodes, missing } = nodesOf(index, job.nodes);
+    const { nodes, missing } = nodesOf(job.nodes);
     const color = assignments.get(job.id) ?? OTHER_COLOR;
     for (const n of nodes) {
       if (owner[n] !== -1) shared += 1;
@@ -152,7 +182,7 @@ export function buildJobModel(
     return { job, color, nodes, ranges: rangesOf(nodes), missing };
   });
   const pending: PendingJob[] = (queue.pending ?? []).map((job) => {
-    const { nodes } = nodesOf(index, job.expected_nodes);
+    const { nodes } = nodesOf(job.expected_nodes);
     for (const n of nodes) expected[n] = 1;
     return { job, expected: nodes, ranges: rangesOf(nodes) };
   });

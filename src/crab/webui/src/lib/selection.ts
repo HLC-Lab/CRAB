@@ -28,7 +28,7 @@ function popcount(value: number): number {
 }
 
 /** Merge sorted node indices into half-open `[start, end)` ranges (repeats are ignored). */
-export function rangesFromIndices(sorted: number[]): IndexRange[] {
+export function rangesFromIndices(sorted: ArrayLike<number> & Iterable<number>): IndexRange[] {
   const ranges: IndexRange[] = [];
   for (const index of sorted) {
     const last = ranges[ranges.length - 1];

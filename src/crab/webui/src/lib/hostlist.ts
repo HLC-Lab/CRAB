@@ -93,8 +93,12 @@ function expandPart(prefix: string, part: string, suffix: string, out: string[])
     throw new Error(`malformed hostlist range ${repr(part)}: end is below start`);
   }
   const width = firstText.length;
+  // With no bracket left the names are done: a queue of thousands of jobs comes through here.
+  const plain = !/[[\]]/.test(prefix + suffix);
   for (let value = first; value <= last; value += step) {
-    expandEntry(`${prefix}${padded(value, width)}${suffix}`, out);
+    const name = `${prefix}${padded(value, width)}${suffix}`;
+    if (plain) out.push(name);
+    else expandEntry(name, out);
   }
 }
 
