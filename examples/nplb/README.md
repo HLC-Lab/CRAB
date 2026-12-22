@@ -20,7 +20,7 @@ campaign.
 | `check.sh` | All checks before the final tests in about a minute, on one screen: shared folder, node grid, topology against the preset, free GPUs, Blink programs, MPI start, Slurm queue. |
 | `results.py` | One screen for one run of the final tests: complete or not, errors, times, slowdown against the victim alone, spread between runs. |
 | `net_check.py` | For a run that fails or crawls: takes the nodes in one Slurm job for one to two minutes and shows MPI start with srun and with ssh, the NIC settings per node, and a 64 MiB all-to-all between every two nodes with what the NICs counted (timeouts, lost and reordered packets, drops, ECN, pause frames). |
-| `nic_fix.py` | Sets the trust mode and PFC priorities most RDMA ports have on the ports that differ (`mlnx_qos`, until the node reboots; `--dry-run` only shows them), then prints what else differs between the nodes, pings between every two GPU ports and the full message of a failed MPI run. |
+| `nic_fix.py` | Sets the trust mode and PFC priorities most RDMA ports have on the ports that differ (`mlnx_qos`) and adds the source routing rules a node misses (`ip rule`), both until the node reboots (`--dry-run` only shows them); then prints what else differs between the nodes, pings between every two GPU ports and the full message of a failed MPI run. |
 | `make_final.py` | Writes the configs in `final/` (stdlib only). |
 | `final/` | The final 4-node tests, one config per network state (`sr-on_ar-off_nplb-on.json`, ...); see [`final/README.md`](final/README.md). |
 | `make_3node.py` | Writes `nplb-3node.json` (stdlib only). |

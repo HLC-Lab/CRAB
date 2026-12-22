@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Give every node the same RDMA flow control settings, then show what else differs between the nodes.
+"""Give every node the same RDMA flow control and source routing, then show what else differs.
 
     examples/nplb/nic_fix.py [--dry-run] [HOST...]     (default: the nodes in $NODES, set by lab_setup.sh)
 
 Run it with an empty queue; it takes about a minute and prints one screen:
   1. flow control: the trust mode and PFC priorities most ports have are set with mlnx_qos on the ports
-     that differ (until the next reboot of the node), and read again. Nothing else is changed;
-     --dry-run only shows them.
-  2. what still differs between the ports or the nodes: QoS table, ECN, PCIe link, port rate, GIDs,
+     that differ, and read again;
+  2. source routing: each RDMA port sends through its own gateway because of one `ip rule` per port
+     address and a routing table behind it. A node with fewer rules than most gets the missing ones,
+     copied from the first complete node with its own addresses and interface names;
+  3. what still differs between the ports or the nodes: QoS table, ECN, PCIe link, port rate, GIDs,
      address, firmware, PCIe access control (ACS), IOMMU, kernel, driver;
-  3. pings from every GPU's port to every GPU's port of the other nodes, and the first failure;
-  4. the full message of an MPI run between the first node and each node.
+  4. pings from every GPU's port to every GPU's port of the other nodes, and the first failure;
+  5. the full message of an MPI run between the first node and each node.
+Both changes last until the node reboots; nothing else is changed. --dry-run only shows them.
 Exit 0 when nothing differs and everything answers, 1 otherwise, 2 for bad usage.
 Env: LAB (default /root/crab/lab), SSH (default ssh).
 """
@@ -65,6 +68,11 @@ n acs-ports-on "$(timeout 20 lspci -vvv 2>/dev/null | grep -c 'ACSCtl:.*SrcValid
 n iommus "$(ls /sys/class/iommu 2>/dev/null | wc -l)"
 n gpu-link "$(nvidia-smi --query-gpu=pcie.link.gen.max,pcie.link.width.current --format=csv,noheader 2>/dev/null | sort | uniq -c | tr -s ' \\n' ' ')"
 n routing-rules "$(ip rule 2>/dev/null | wc -l)"
+n rp-filter "$(cat /proc/sys/net/ipv4/conf/all/rp_filter)"
+ip -N rule show 2>/dev/null | tr -s '[:blank:]' ' ' | sed 's/^/RULE|/'
+for t in 254 $(ip -N rule show 2>/dev/null | grep -o 'lookup [0-9]*' | cut -d' ' -f2 | sort -nu | grep -vx '25[345]'); do
+    ip -N route show table "$t" 2>/dev/null | sed "s/^/ROUTE|$t|/"
+done
 """
 )
 
@@ -116,6 +124,83 @@ def flow_fix(hosts: list[str], facts: dict[str, list[list[str]]], dry: bool) -> 
         return False
     for host, lines in everywhere(list(scripts), scripts).items():
         for line in lines[:2]:
+            show(f"{host} {' '.join(line[1:])}")
+    return True
+
+
+def missing_routing(good: list[list[str]], bad: list[list[str]]) -> tuple[list[str], list[str]]:
+    """The `ip` arguments that give `bad` the source rules of `good`: its routes, then its rules."""
+    here = {line[1]: line[2:] for line in bad if line[0] == "IP" and line[3]}
+    words: dict[str, str] = {}
+    for line in good:
+        if line[0] == "IP" and line[3] and line[1] in here:
+            net, address = here[line[1]]
+            words[line[2]] = net
+            words[line[3].rpartition(".")[0] + "."] = address.rpartition(".")[0] + "."
+    if not words:
+        return [], []
+    known = "|".join(re.escape(word) for word in sorted(words, key=len, reverse=True))
+    # A whole interface name, or the first three numbers of an address.
+    pattern = re.compile(rf"(?<![\w.])(?:{known})(?=\d|\s|$)")
+
+    def translate(text: str) -> str:
+        return pattern.sub(lambda match: words[match[0]], text)
+
+    gateways = {
+        found[2]: found[1]
+        for line in bad
+        if line[:2] == ["ROUTE", "254"]
+        and (found := re.search(r"via (\S+) dev (\S+)", line[2])) is not None
+    }
+    present = {line[1].partition(":")[2].strip() for line in bad if line[0] == "RULE"}
+    rules, tables = [], []
+    for line in good:
+        if line[0] != "RULE":
+            continue
+        priority, _, body = line[1].partition(":")
+        wanted = translate(body.strip())
+        table = re.search(r"lookup (\d+)", wanted)
+        if wanted == body.strip() or wanted in present or table is None:
+            continue
+        rules.append(f"rule add priority {priority} {wanted}")
+        tables.append(table[1])
+    routes = []
+    for line in good:
+        if line[0] == "ROUTE" and line[1] in tables:
+            text = translate(re.sub(r" (linkdown|dead)\b", "", line[2]).strip())
+            found = re.search(r"via (\S+) dev (\S+)", text)
+            if found and found[2] in gateways:  # the node's own main table knows its gateway
+                text = text.replace(f"via {found[1]} ", f"via {gateways[found[2]]} ")
+            routes.append(f"route replace {text} table {line[1]}")
+    return routes, rules
+
+
+def routing_fix(hosts: list[str], facts: dict[str, list[list[str]]], dry: bool) -> bool:
+    """Add the source rules a node misses. True: changed."""
+    count = {host: sum(line[0] == "RULE" for line in facts[host]) for host in hosts}
+    usual = Counter(count.values()).most_common(1)[0][0]
+    model = next(host for host in hosts if count[host] == usual)
+    scripts = {}
+    for host in hosts:
+        if count[host] >= usual:
+            continue
+        routes, rules = missing_routing(facts[model], facts[host])
+        note = " (not changed)" if dry else ""
+        show(
+            f"{host} has {count[host]} rules, most {usual}: {len(rules)} to add as on {model}{note}"
+        )
+        for command in (*rules[:1], *routes[:2]):
+            show(f"    ip {command}")
+        if rules:
+            scripts[host] = "\n".join(
+                f"ip {command} 2>&1 | sed 's/^/ERR|/'" for command in routes + rules
+            )
+    if len(set(count.values())) == 1:
+        show(f"all OK: {usual} rules")
+    if not scripts or dry:
+        return False
+    for host, lines in everywhere(list(scripts), scripts).items():
+        for line in lines[:3]:
             show(f"{host} {' '.join(line[1:])}")
     return True
 
@@ -172,15 +257,15 @@ def pings(hosts: list[str], facts: dict[str, list[list[str]]]) -> int:
             "one() {",
             '    o=$(ping -c 1 -W 2 -I "$2" "$4" 2>&1) && echo "OK|$3" && return',
             '    w=$(grep -m 1 -iE "unreach|unknown|invalid|cannot|denied|bind" <<<"$o")',
-            '    r=$(ip route get "$4" oif "$2" 2>&1 | head -n 1 | tr -s " ")',
+            '    r=$(ip route get "$4" from "$2" 2>&1 | head -n 1 | tr -s " ")',
             '    echo "BAD|$3|$1 to $5: ${w:-no answer}; route: $r"',
             "}",
         ]
-        for dev, net, _ in ports[host]:
+        for dev, _, address in ports[host]:  # from the address: the source rules need it
             for other in hosts:
                 if other != host:
                     lines += [
-                        f"one {dev} {net} {other} {far[2] or 'none'} {far[0]} &"
+                        f"one {dev} {address or 'none'} {other} {far[2] or 'none'} {far[0]} &"
                         for far in ports[other]
                     ]
             lines.append("wait")
@@ -246,11 +331,15 @@ def main(argv: list[str]) -> int:
     if flow_fix(hosts, facts, dry):
         facts = read(hosts)
         flow_fix(hosts, facts, True)
-    show("2. what else differs")
+    show("2. source routing")
+    if routing_fix(hosts, facts, dry):
+        facts = read(hosts)
+        routing_fix(hosts, facts, True)
+    show("3. what else differs")
     different = differences(hosts, facts)
-    show("3. pings between the GPUs' ports")
+    show("4. pings between the GPUs' ports")
     lost = pings(hosts, facts)
-    show("4. MPI over RDMA")
+    show("5. MPI over RDMA")
     failed = mpi_runs(hosts)
     good = not (different or lost or failed)
     print(

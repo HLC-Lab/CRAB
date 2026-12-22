@@ -37,12 +37,20 @@ printf '\\tpriority    0   1   2   3   4   5   6   7\\n\\tenabled     %s\\n' "${
 """
 FAKE_PING = """#!/usr/bin/env bash
 [[ -e $WORLD/$HOST/noroute ]] && { echo "ping: connect: Network is unreachable"; exit 2; }
+[[ $6 == 10.* && $HOST == n3 ]] && ! grep -q "from $6 " "$WORLD/$HOST/rules" && exit 1
 exit 0
 """
 FAKE_IP = """#!/usr/bin/env bash
 case "$*" in
-    "-4 -o addr show dev "*) echo "3: $6    inet 10.0.0.1/24 scope global $6" ;;
+    "-4 -o addr show dev "*) echo "3: $6    inet 10.${6#*eth}.${HOST#n}.1/24 scope global $6" ;;
     "route get"*) echo "RTNETLINK answers: Network is unreachable" ;;
+    "rule add "* | "route replace "*)
+        echo "$HOST $*" >> "$WORLD/ip.log"
+        [[ $1 == rule ]] && echo "$4: ${*:5}" >> "$WORLD/$HOST/rules" ;;
+    *"rule show" | rule) cat "$WORLD/$HOST/rules" ;;
+    *"route show table 254") cat "$WORLD/$HOST/main" 2>/dev/null ;;
+    *"route show table 1"*) t=${*: -1}; n=$((t - 100))
+        echo "default via 10.$n.${HOST#n}.254 dev eth$n proto static " ;;
 esac
 """
 FAKE_MPIRUN = """#!/usr/bin/env bash
@@ -79,6 +87,9 @@ def world(tmp_path: Path) -> Path:
             (port / "ports" / "1" / "rate").write_text("400 Gb/sec (4X NDR)\n")
             (port / "device" / "net" / f"eth{number}").mkdir(parents=True)
             (tmp_path / host / f"eth{number}.qos").write_text(GOOD)
+        own = [f"3200{n}: from 10.{n}.{host[1:]}.1 lookup 10{n}" for n in (0, 1, 2)]
+        rules = ["0: from all lookup 255", *own, "32766: from all lookup 254"]
+        (tmp_path / host / "rules").write_text("\n".join(rules) + "\n")
     return tmp_path
 
 
@@ -139,3 +150,29 @@ def test_it_names_the_port_that_differs_and_why_a_node_is_not_reached(world: Pat
         "    ibv_create_ah(::ffff:10.0.0.1) for UD on mlx5_0 failed: Network is unr" in done.stdout
     )
     assert done.stdout.splitlines()[-1] == "VERDICT: 1 differences, 8 pings lost, 1 MPI runs failed"
+
+
+def test_a_node_without_source_rules_gets_them_with_its_own_addresses(world: Path) -> None:
+    (world / "n3" / "rules").write_text("0: from all lookup 255\n32766: from all lookup 254\n")
+    (world / "n3" / "main").write_text("10.1.0.0/16 via 10.1.3.253 dev eth1 \n")
+    done = run(world, *HOSTS)
+    assert "n3 has 2 rules, most 5: 3 to add as on n1" in done.stdout
+    assert "all OK: 5 rules" in done.stdout
+    assert "n3 to n1 4/4  n2 4/4" in done.stdout
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (world / "ip.log").read_text().splitlines() == [
+        "n3 route replace default via 10.0.3.254 dev eth0 proto static table 100",
+        "n3 route replace default via 10.1.3.253 dev eth1 proto static table 101",
+        "n3 route replace default via 10.2.3.254 dev eth2 proto static table 102",
+        "n3 rule add priority 32000 from 10.0.3.1 lookup 100",
+        "n3 rule add priority 32001 from 10.1.3.1 lookup 101",
+        "n3 rule add priority 32002 from 10.2.3.1 lookup 102",
+    ]
+
+
+def test_a_dry_run_only_shows_the_missing_rules(world: Path) -> None:
+    (world / "n3" / "rules").write_text("0: from all lookup 255\n32766: from all lookup 254\n")
+    done = run(world, "--dry-run", *HOSTS)
+    assert "3 to add as on n1 (not changed)" in done.stdout
+    assert "n3 to n1 0/4  n2 0/4" in done.stdout
+    assert not (world / "ip.log").exists()
