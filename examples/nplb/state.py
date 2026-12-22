@@ -99,7 +99,8 @@ PER_PORT = "nplb-er mode2 enable"
 
 
 def commands_for(key: str, value: str, ports: list[str], has_id: bool) -> list[str]:
-    """The lines to type; with `ports`, NPLB is set on those instead of the general way."""
+    """The lines to type; with `ports`, NPLB is set on those only and rail-group is left as it is
+    (the general `nplb-er mode mode2` stays, and the switch refuses rail-group next to it)."""
     if key != "nplb" or not ports:
         return list(SET[key, value])
     undo = "" if value == "on" else "undo "
@@ -114,8 +115,8 @@ def commands_for(key: str, value: str, ports: list[str], has_id: bool) -> list[s
     ]
     heal = heal if has_id else []
     if value == "on":
-        return ["system-view", f"undo {RAIL}", "commit", *each, "commit", *heal, "return"]
-    return ["system-view", *heal, *each, "commit", RAIL, "commit", "return"]
+        return ["system-view", *each, "commit", *heal, "return"]
+    return ["system-view", *heal, *each, "commit", "return"]
 
 
 class SwitchError(Exception):

@@ -196,7 +196,8 @@ def test_nplb_per_port_goes_off_and_comes_back_on_the_same_ports(world: Path) ->
     assert "Leaf1   NPLB on      AR off      rail-group off (8 ports)" in done.stdout
     done = run(world, "sr-on_ar-off_nplb-off")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert config(world, 205) == [RAIL]
+    assert config(world, 205) == []
+    assert "rail-group" not in (world / "typed").read_text()
     done = run(world, "sr-on_ar-off_nplb-on")
     assert done.returncode == 0, done.stdout + done.stderr
     assert config(world, 78) == sorted([*ports, NPLB_ON[2]])

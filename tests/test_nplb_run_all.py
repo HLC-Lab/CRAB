@@ -41,14 +41,14 @@ def run(world: Path, *states: str, **more: str) -> subprocess.CompletedProcess[s
     return subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
 
 
-def test_by_default_it_does_the_seven_other_states(world: Path) -> None:
+def test_by_default_it_does_the_three_other_states_with_ar_off(world: Path) -> None:
     done = run(world)
     assert done.returncode == 0 and "ALL DONE" in done.stdout, done.stdout + done.stderr
     log = (world / "log").read_text().splitlines()
     states = [line.split()[1] for line in log[::3]]
     assert log[:3] == [f"set {states[0]}", f"run {states[0]}.json", "results"]
-    every = {path.stem for path in (NPLB / "final").glob("sr-*.json")}
-    assert len(states) == 7 and set(states) == every - {"sr-on_ar-off_nplb-on"}
+    every = {path.stem for path in (NPLB / "final").glob("sr-*_ar-off_*.json")}
+    assert len(states) == 3 and set(states) == every - {"sr-on_ar-off_nplb-on"}
 
 
 def test_it_stops_when_a_state_cannot_be_set_and_says_how_to_go_on(world: Path) -> None:
