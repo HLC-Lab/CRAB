@@ -65,21 +65,39 @@ describe("the 4-GPU node with a live probe", () => {
   const model = buildNodeModel(LIVE, { leaf: "leaf 7.4" });
   const layout = layoutNode(model);
 
-  it("has 4 GPUs with name and memory, 2 NUMA domains of 16 cores, 2 sockets", () => {
+  it("has 4 GPUs with name and memory, 2 NUMA domains of 16 cores, 1 socket", () => {
     expect(model.gpus).toHaveLength(4);
     expect(model.gpus[0].name).toBe("A100-SXM");
     expect(model.gpus[0].memMib).toBe(65536);
     expect(model.domains.map((d) => d.cores)).toEqual([16, 16]);
     expect(model.domains[0].memKb).toBe(263804052);
-    expect(model.sockets).toHaveLength(2);
+    expect(model.sockets).toHaveLength(1);
   });
 
   it("reads which GPUs share a PCIe switch with which NIC from the matrix", () => {
     const byName = Object.fromEntries(model.nics.map((n) => [n.name, n.gpus]));
-    expect(byName["mlx5_0"]).toEqual([0, 1]);
-    expect(byName["mlx5_1"]).toEqual([2, 3]);
-    // The matrix has no row for these cards: unknown, not "no GPU nearby".
-    expect(model.nics.find((n) => n.name === "mlx5_2")?.known).toBe(false);
+    expect(byName["mlx5_0"]).toEqual([0]);
+    expect(byName["mlx5_3"]).toEqual([3]);
+    expect(model.notes.join()).not.toContain("disagree");
+  });
+
+  it("trusts the PCI paths over a matrix that says otherwise, and says so", () => {
+    const answer = structuredClone(LIVE);
+    const links = (
+      answer.probe as { gpu_links: { matrix: Record<string, Record<string, string>> } }
+    ).gpu_links.matrix;
+    links.GPU1.NIC0 = links.NIC0.GPU1 = "PIX";
+    const other = buildNodeModel(answer);
+    expect(other.nics.find((n) => n.name === "mlx5_0")?.gpus).toEqual([0]);
+    expect(other.notes.join()).toContain("disagree on the GPUs behind mlx5_0");
+  });
+
+  it("reads the matrix where the node gave no PCI paths", () => {
+    const answer = structuredClone(LIVE);
+    const probe = answer.probe as { nics: { pci_path?: string[] }[] };
+    for (const nic of probe.nics) delete nic.pci_path;
+    const other = buildNodeModel(answer);
+    expect(other.nics.find((n) => n.name === "mlx5_2")?.gpus).toEqual([2]);
   });
 
   it("draws 4 GPU boxes and 6 NVLink pairs labelled NV4", () => {
@@ -190,8 +208,7 @@ describe("hover relations", () => {
   it("NIC0 lights the GPUs next to it", () => {
     const rel = relatedParts(layout, "nic0");
     expect(rel.hot.has("gpu0")).toBe(true);
-    expect(rel.hot.has("gpu1")).toBe(true);
-    expect(rel.hot.has("gpu2")).toBe(false);
+    expect(rel.hot.has("gpu1")).toBe(false);
   });
 
   it("no hover lights nothing", () => {
@@ -205,12 +222,17 @@ describe("the matrix view", () => {
   it("rows and cells follow nvidia-smi topo -m, with the diagonal as X and the affinities", () => {
     const view = matrixView(buildNodeModel(LIVE));
     expect(view).not.toBeNull();
-    expect(view!.labels).toEqual(["GPU0", "GPU1", "GPU2", "GPU3", "NIC0", "NIC1"]);
-    expect(view!.rows[0].cells).toEqual(["X", "NV4", "NV4", "NV4", "PIX", "SYS"]);
-    expect(view!.rows[4].cells[0]).toBe("PIX");
+    expect(view!.labels).toEqual(["GPU0", "GPU1", "GPU2", "GPU3", "NIC0", "NIC1", "NIC2", "NIC3"]);
+    expect(view!.rows[0].cells).toEqual(["X", "NV4", "NV4", "NV4", "PXB", "SYS", "SYS", "SYS"]);
+    expect(view!.rows[4].cells[0]).toBe("PXB");
     expect(view!.rows[0].cpuAffinity).toBe("0-15");
     expect(view!.rows[2].numaAffinity).toBe("1");
-    expect(view!.nicNames).toEqual({ NIC0: "mlx5_0", NIC1: "mlx5_1" });
+    expect(view!.nicNames).toEqual({
+      NIC0: "mlx5_0",
+      NIC1: "mlx5_1",
+      NIC2: "mlx5_2",
+      NIC3: "mlx5_3",
+    });
   });
 
   it("is null for a node with no probe", () => {

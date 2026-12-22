@@ -42,11 +42,12 @@ export interface NodeBoxes {
   disks: NodeBox[];
 }
 
-/** The lowest point of the drawing: below it is the node's name. */
-export const BODY_BOTTOM = 8.3;
-const BODY_TOP = 0.2;
-/** The room the NVLink legend takes under the parts. */
-export const LEGEND_H = 0.55;
+/** The strip along the top of the tile that carries the drawing's title. */
+export const TITLE_H = 1;
+const BODY_TOP = TITLE_H + 0.05;
+const BODY_BOTTOM = 9.8;
+/** A part's row is never taller than this: a node with few parts sits in the middle. */
+const SLOT_MAX = 2.4;
 const SOCKET_HEAD = 0.5;
 const SOCKET_PAD = 0.12;
 const SOCKET_GAP = 0.55;
@@ -57,12 +58,12 @@ const BARE_H = 3;
 export const COLUMN = {
   nic: { x: 2.9, w: 2.0 },
   sharedNic: { x: 0.35, w: 3.55 },
-  dot: { x: 5.2, step: 0.22, size: 0.24 },
+  dot: { x: 5.3, size: 0.24 },
   gpu: { x: 6.2, w: 2.2 },
   /** NVLink arcs and the NVSwitch bar. */
   lanes: { x: 8.62, step: 0.2 },
   bar: { x: 9.0, w: 0.14 },
-  domain: { withGpus: 10.1, plain: 5.9, right: 15.3 },
+  domain: { withGpus: 10.1, plain: 5.9, shared: 4.9, right: 15.3 },
   frameRight: TILE_W - 0.25,
 };
 
@@ -105,7 +106,8 @@ function rowsOf(model: NodeModel, wiring: Wiring): Row[] {
   const rows: Row[] = [...model.domains]
     .sort((a, b) => a.socket - b.socket || a.id - b.id)
     .map((d) => {
-      const at = model.domainsKnown ? d.id : -1;
+      // With the layout unknown the one box of all cores holds the rows of every part.
+      const at = model.domainsKnown ? d.id : null;
       const slots = slotsOf(
         wiring,
         indices<number | null>(gpuDomain, at),
@@ -122,7 +124,10 @@ function rowsOf(model: NodeModel, wiring: Wiring): Row[] {
     indices<number | null>(nicAt, null),
     indices<number | null>(diskAt, null),
   );
-  if (rest.length > 0) rows.push({ domain: null, socket: null, slots: rest });
+  if (model.domainsKnown && rest.length > 0) rows.push({ domain: null, socket: null, slots: rest });
+  if (rows.length === 0 && rest.length > 0) {
+    rows.push({ domain: null, socket: null, slots: rest });
+  }
   return rows;
 }
 
@@ -154,8 +159,6 @@ function coreGrids(areas: { count: number; area: NodeBox }[]): NodeBox[][] {
 export function nodeBoxes(model: NodeModel, wiring: Wiring, sharedBy: number | null): NodeBoxes {
   const rows = rowsOf(model, wiring);
   const hasGpus = model.gpus.length > 0;
-  const nvLegend = model.nvswitch !== null || model.nvPairs.length > 0 || model.nvOmitted;
-  const bottom = BODY_BOTTOM - (nvLegend ? LEGEND_H : 0);
 
   // The height one slot gets once the frames and gaps are taken off.
   const gapBefore = (i: number): number => {
@@ -173,9 +176,15 @@ export function nodeBoxes(model: NodeModel, wiring: Wiring, sharedBy: number | n
   const fixed =
     rows.reduce((a, _, i) => a + gapBefore(i), 0) +
     (last !== undefined && last.socket !== null ? SOCKET_PAD : 0);
-  const unit = Math.max(0.1, (bottom - BODY_TOP - fixed) / Math.max(1, total));
+  const room = BODY_BOTTOM - BODY_TOP - fixed;
+  const unit = Math.max(0.1, Math.min(SLOT_MAX, room / Math.max(1, total)));
 
-  const domainX = hasGpus ? COLUMN.domain.withGpus : COLUMN.domain.plain;
+  const shares = (sharedBy ?? 0) > 1;
+  const domainX = hasGpus
+    ? COLUMN.domain.withGpus
+    : shares
+      ? COLUMN.domain.shared
+      : COLUMN.domain.plain;
   const domainW = COLUMN.domain.right - domainX;
   const out: NodeBoxes = {
     sockets: [],
@@ -189,7 +198,7 @@ export function nodeBoxes(model: NodeModel, wiring: Wiring, sharedBy: number | n
   const gpuY = new Array<number>(model.gpus.length).fill(0);
 
   const grids: { count: number; area: NodeBox }[] = [];
-  let y = BODY_TOP;
+  let y = BODY_TOP + Math.max(0, room - unit * total) / 2;
   rows.forEach((row, r) => {
     y += gapBefore(r);
     const top = y;
@@ -219,7 +228,7 @@ export function nodeBoxes(model: NodeModel, wiring: Wiring, sharedBy: number | n
         const dh = Math.min(h - 0.14, 0.55);
         out.disks[slot.disk] = {
           x: domainX + 0.4,
-          y: y + h - dh,
+          y: y + 0.12,
           w: Math.min(3.4, domainW - 0.8),
           h: dh,
         };
@@ -263,16 +272,16 @@ export function nodeBoxes(model: NodeModel, wiring: Wiring, sharedBy: number | n
     });
   }
 
-  wiring.switches.forEach((s, n) => {
+  for (const s of wiring.switches) {
     const at = nicY[s.nics[0]] || gpuY[s.gpus[0]];
     const size = COLUMN.dot.size;
     out.switches.push({
       id: s.id,
-      x: COLUMN.dot.x + (n % 3) * COLUMN.dot.step,
+      x: COLUMN.dot.x,
       y: at - size / 2,
       w: size,
       h: size,
     });
-  });
+  }
   return out;
 }

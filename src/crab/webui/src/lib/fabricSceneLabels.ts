@@ -11,7 +11,7 @@ import { groupTitle } from "@/lib/fabricNames";
 import type { SceneDrawInput } from "@/lib/fabricSceneRender";
 import type { SceneTarget } from "@/lib/fabricSceneHit";
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
-import { T_B, type LodWeights } from "@/lib/fabricSceneLod";
+import { internalsWeight, T_B, type LodWeights } from "@/lib/fabricSceneLod";
 import { hardwareParts } from "@/lib/fabricSceneGroups";
 import { rateText } from "@/lib/fabricPhysical";
 import { TIER_CORE, TIER_SPINE, type Scene } from "@/lib/fabricSceneModel";
@@ -337,20 +337,18 @@ export function drawTop(ctx: CanvasRenderingContext2D, top: TopInput): void {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.globalAlpha = 1;
+  // A node that fills much of the stage gets no frame: its parts say what is under the pointer.
+  const opened = internalsWeight(TILE_W * top.view.k, top.width, top.height, "auto") > 0.5;
   if (top.pinned !== null) {
     ctx.strokeStyle = colors.select;
     ctx.lineWidth = 2;
-    outline(ctx, top, top.pinned);
+    if (!(opened && top.pinned.kind === "node")) outline(ctx, top, top.pinned);
     if (top.pinned.kind === "pair") linkLabel(ctx, top, top.pinned.pair);
   }
   if (top.hover !== null) {
-    // A node that fills much of the stage says it is hovered quietly: no bright frame round it.
-    const big = top.hover.kind === "node" && TILE_W * top.view.k > 300;
     ctx.strokeStyle = colors.hover;
-    ctx.lineWidth = big ? 1 : 1.5;
-    ctx.globalAlpha = big ? 0.3 : 1;
-    outline(ctx, top, top.hover);
-    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1.5;
+    if (!(opened && top.hover.kind === "node")) outline(ctx, top, top.hover);
     if (top.hover.kind === "pair") linkLabel(ctx, top, top.hover.pair);
   }
   if (top.box !== null) {

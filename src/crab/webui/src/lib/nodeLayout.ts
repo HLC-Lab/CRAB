@@ -363,6 +363,16 @@ export function normalizeNoteHosts(
   });
 }
 
+/** The same classes as `nvidia-smi topo -m`, from two PCI paths that share a root; null otherwise. */
+function switchedBy(a: unknown, b: unknown): "PIX" | "PXB" | "apart" | null {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || b.length === 0) return null;
+  let common = 0;
+  while (common < Math.min(a.length, b.length) && a[common] === b[common]) common += 1;
+  if (common <= 1) return "apart";
+  const below = a.length - common - 1;
+  return below === b.length - common - 1 && below <= 1 ? "PIX" : "PXB";
+}
+
 export function buildNodeModel(
   detail: NodeDetailAnswer,
   opts?: { leaf?: string | null; host?: string | null; hosts?: Iterable<string> },
@@ -415,7 +425,7 @@ export function buildNodeModel(
           ? shortGpuName(infoName, gi !== undefined && num(gi.memory_mib) !== null)
           : slurmName,
       memMib: gi !== undefined ? num(gi.memory_mib) : null,
-      pci: str(pgpus[i]?.pci) ?? (gi !== undefined ? str(gi.pci) : null) ?? str(tgpus[i]?.pci),
+      pci: (gi !== undefined ? str(gi.pci) : null) ?? str(pgpus[i]?.pci) ?? str(tgpus[i]?.pci),
       // `nvidia-smi topo -m` says which NUMA domain a GPU is nearest to; the sysfs reading in
       // `gpus` and the preset follow it.
       numa:
@@ -504,6 +514,22 @@ export function buildNodeModel(
     }
   }
   const nics = [...cards.values()];
+  // The PCI paths read on the node win over the matrix; a difference is said, never drawn mixed.
+  const disputed: string[] = [];
+  for (const card of nics) {
+    const path = nicRows.find((r) => str(r.dev)?.split(":")[0] === card.name)?.pci_path;
+    const found = gpus.map((g) => {
+      const same = pgpus.find((p) => p.pci === g.pci) ?? pgpus[g.index];
+      return { index: g.index, level: switchedBy(path, same?.pci_path) };
+    });
+    if (gpus.length === 0 || found.some((f) => f.level === null)) continue;
+    const level = ["PIX", "PXB"].find((l) => found.some((f) => f.level === l)) ?? null;
+    const joined = found.filter((f) => f.level === level).map((f) => f.index);
+    if (card.known && joined.join() !== card.gpus.join()) disputed.push(card.name);
+    card.gpus = joined;
+    card.dist = level;
+    card.known = true;
+  }
   if (gpus.length === 0) for (const c of nics) c.gpuless = true;
 
   // NVLink
@@ -599,7 +625,14 @@ export function buildNodeModel(
     probedAt: detail.probed_at ?? null,
     leaf: opts?.leaf ?? null,
     missing,
-    notes: normalizeNoteHosts(detail.notes ?? [], opts?.host ?? null, opts?.hosts, detail.host),
+    notes: [
+      ...normalizeNoteHosts(detail.notes ?? [], opts?.host ?? null, opts?.hosts, detail.host),
+      ...(disputed.length > 0
+        ? [
+            `PCI paths and nvidia-smi disagree on the GPUs behind ${disputed.join(", ")}. The PCI paths are shown.`,
+          ]
+        : []),
+    ],
   };
 }
 

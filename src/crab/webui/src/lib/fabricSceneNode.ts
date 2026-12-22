@@ -5,7 +5,7 @@
 // is the cable side. Pure: no canvas.
 
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
-import { nodeBoxes, type NodeBox, type NodeBoxes } from "@/lib/fabricSceneNodeBoxes";
+import { nodeBoxes, TITLE_H, type NodeBox, type NodeBoxes } from "@/lib/fabricSceneNodeBoxes";
 import { nodeLabels, type InteriorLabel } from "@/lib/fabricSceneNodeLabels";
 import { nodeWires, type NodeWires } from "@/lib/fabricSceneNodeWires";
 import { type DiskPart, type NodeModel } from "@/lib/nodeLayout";
@@ -23,14 +23,14 @@ export type {
   NodeBox,
 } from "@/lib/fabricSceneNodeBoxes";
 
-/** The strip along the bottom of the tile kept clear for the node's name. */
-export const NAME_BAND = 1.5;
+/** The strip along the top of the tile kept for the drawing's title. */
+export const NAME_BAND = TITLE_H;
 
 export interface Interior extends NodeBoxes, NodeWires {
   model: NodeModel;
   wiring: Wiring;
   sharedBy: number | null;
-  /** Everything above the name band. */
+  /** The whole tile: the title strip and the parts. */
   chassis: NodeBox;
   labels: InteriorLabel[];
 }
@@ -52,7 +52,7 @@ export function buildInterior(model: NodeModel, opts?: { sharedBy?: number | nul
     model,
     wiring,
     sharedBy,
-    chassis: { x: 0, y: 0, w: TILE_W, h: TILE_H - NAME_BAND },
+    chassis: { x: 0, y: 0, w: TILE_W, h: TILE_H },
     ...boxes,
     ...wires,
     labels: nodeLabels(model, wiring, boxes, wires, sharedBy),
@@ -61,7 +61,7 @@ export function buildInterior(model: NodeModel, opts?: { sharedBy?: number | nul
 
 export interface InteriorHit {
   id: string;
-  kind: "gpu" | "nic" | "numa" | "nvswitch" | "disk";
+  kind: "gpu" | "nic" | "numa" | "nvswitch" | "disk" | "switch";
 }
 
 /** What part of the interior is under a tile-local point, or null. */
@@ -71,6 +71,12 @@ export function interiorHit(interior: Interior, lx: number, ly: number): Interio
   const inside = (r: NodeBox) => lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h;
   for (const g of interior.gpus) {
     if (inside(g)) return { id: `gpu${g.index}`, kind: "gpu" };
+  }
+  // The dot is small: its hit area is a little wider than it is drawn.
+  for (const s of interior.switches) {
+    if (inside({ x: s.x - 0.12, y: s.y - 0.12, w: s.w + 0.24, h: s.h + 0.24 })) {
+      return { id: s.id, kind: "switch" };
+    }
   }
   for (const n of interior.nics) {
     if (inside(n)) return { id: `nic${n.index}`, kind: "nic" };
@@ -107,7 +113,16 @@ export function interiorCard(
   const model = interior.model;
   const shared = sharedBy ?? interior.sharedBy;
   let text: string | null = null;
-  if (id.startsWith("gpu")) {
+  const group = interior.wiring.switches.find((s) => s.id === id);
+  if (group !== undefined) {
+    text = [
+      "PCIe switch",
+      `behind it: ${[
+        ...group.gpus.map((g) => `GPU${model.gpus[g].index}`),
+        ...group.nics.map((n) => model.nics[n].name),
+      ].join(", ")}`,
+    ].join("\n");
+  } else if (id.startsWith("gpu")) {
     const key = id.slice(3);
     const g = model.gpus.find((x, i) => String(x.index) === key || String(i) === key);
     if (g !== undefined) text = gpuTitle(g);

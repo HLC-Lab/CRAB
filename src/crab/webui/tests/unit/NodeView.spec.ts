@@ -196,9 +196,9 @@ describe("the node view, rendered on the server", () => {
   it("the Matrix toggle shows the probe's table with its cells and the card names", async () => {
     const html = await render({ answer: LIVE }, { initialMatrix: true });
     expect(html).toContain("<table");
-    expect(html.match(/<tr/g)).toHaveLength(7);
+    expect(html.match(/<tr/g)).toHaveLength(9);
     expect(html).toContain("NV4");
-    expect(html).toContain("PIX");
+    expect(html).toContain("PXB");
     expect(html).toContain("mlx5_0");
     expect(html).toContain("0-15");
     expect(html).not.toContain('data-part="gpu0"');

@@ -48,22 +48,67 @@ CPU_LINE = "cpu0001|intel|(null)|64|256000|cpu_part|idle\n"
 LIVE_ARGV = [sys.executable, "-m", "crab", "probe", "--json"]
 
 
+def _one_root_per_pair(node):
+    """Put each GPU with its card under one PCI root, and say the same in addresses and matrix."""
+    names = []
+    for i, (gpu, nic) in enumerate(zip(node["gpus"], node["nics"], strict=True)):
+        root = gpu["pci_path"][0]
+        bus = int(gpu["pci_path"][1].split(":")[1], 16)
+        up = f"0000:{bus:02x}:00.0"
+        gpu["pci"] = node["gpu_info"][i]["pci"] = f"0000:{bus + 2:02x}:00.0"
+        gpu["pci_path"] = [
+            root,
+            up,
+            f"0000:{bus + 1:02x}:00.0",
+            f"0000:{bus + 1:02x}:01.0",
+            gpu["pci"],
+        ]
+        nic["pci"] = f"0000:{bus + 4:02x}:00.0"
+        nic["pci_path"] = [
+            root,
+            up,
+            f"0000:{bus + 3:02x}:00.0",
+            f"0000:{bus + 3:02x}:01.0",
+            nic["pci"],
+        ]
+        gpu["numa"] = nic["numa"] = i // 2
+        names.append(nic["dev"].split(":")[0])
+    gpus, nics = [f"GPU{i}" for i in range(4)], [f"NIC{i}" for i in range(4)]
+    columns = gpus + nics
+    matrix = {}
+    for i, row in enumerate(columns):
+        matrix[row] = {
+            column: "NV4" if i < 4 and k < 4 else "PXB" if i % 4 == k % 4 else "SYS"
+            for k, column in enumerate(columns)
+            if k != i
+        }
+    node["gpu_links"] = {
+        "gpus": gpus,
+        "nics": nics,
+        "nic_names": dict(zip(nics, names, strict=True)),
+        "matrix": matrix,
+        "cpu_affinity": {g: "0-15" if i < 2 else "16-31" for i, g in enumerate(gpus)},
+        "numa_affinity": {g: str(i // 2) for i, g in enumerate(gpus)},
+    }
+
+
 def four_gpu_probe(hostname: str = "node0001") -> dict[str, Any]:
     """A `crab probe --json` answer for a 4-GPU, 4-NIC node, with CPU, memory and GPU links."""
     sample = json.loads((FIXTURES / "four_gpu_four_nic_infiniband.json").read_text())
     node: dict[str, Any] = {**sample["node"], "hostname": hostname}
     node["cpu"] = {
         "model": "Intel(R) Xeon(R) Platinum 8358 CPU @ 2.60GHz",
-        "sockets": 2,
-        "cores_per_socket": 16,
+        "sockets": 1,
+        "cores_per_socket": 32,
         "threads_per_core": 1,
-        "socket_cpulists": {"0": "0-15", "1": "16-31"},
+        "socket_cpulists": {"0": "0-31"},
     }
     node["memory"] = {"total_kb": 527804052, "numa_kb": {"0": 263804052, "1": 264000000}}
     node["gpu_info"] = parse_gpu_query((FIXTURES / "nvidia_query_gpu_four_a100.csv").read_text())
     node["gpu_links"] = parse_topo_matrix(
         (FIXTURES / "nvidia_topo_four_gpu_nv4_two_nic.txt").read_text()
     )
+    _one_root_per_pair(node)
     block, warnings = build_topology(node, "2026-03-01")
     return {"node": node, "topology": block, "warnings": warnings}
 

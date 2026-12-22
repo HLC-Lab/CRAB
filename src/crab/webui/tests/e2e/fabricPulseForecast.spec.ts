@@ -258,7 +258,7 @@ test("opening a node keeps the map, flies to its tile and docks the node panel",
   expect(opened).toBe(true);
   const dock = page.getByTestId("fabric-node");
   await expect(dock).toBeVisible();
-  await expect(dock.getByRole("heading")).toBeVisible();
+  await expect(dock.getByRole("heading", { level: 2 })).toBeVisible();
   // The scene map stays in place: the camera flies to the tile and the interior is drawn there.
   const stage = page.getByTestId("scene-map");
   await expect(stage).toHaveAttribute("data-level", "E");

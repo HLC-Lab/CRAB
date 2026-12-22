@@ -1244,7 +1244,8 @@ function drawLit(f: Frame, count: number): void {
   ctx.fill();
   // Tiles (or, far out, the blocks of the lit leaves).
   if (f.wt.tile > 0.3 && count > 0) {
-    ctx.globalAlpha = f.wt.tile;
+    // Not round an opened node: its drawing is not framed.
+    ctx.globalAlpha = f.wt.tile * (1 - f.wt.E1);
     ctx.lineWidth = 1.5 * hair;
     ctx.beginPath();
     for (let i = 0; i < count; i++) {

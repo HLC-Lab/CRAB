@@ -7,21 +7,10 @@ import { computed, onMounted, ref, watch } from "vue";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import { groupTitle } from "@/lib/fabricNames";
-import {
-  buildNodeModel,
-  diskLabel,
-  formatKb,
-  formatMib,
-  formatRate,
-  layerName,
-  matrixView,
-  nicRateLine,
-  nicStatusLine,
-  shortCpuName,
-  type NodeJobInfo,
-} from "@/lib/nodeLayout";
+import { buildNodeModel, formatKb, matrixView, type NodeJobInfo } from "@/lib/nodeLayout";
 import { publishNodeAnswer } from "@/lib/fabricSceneNodeKinds";
 import { countsOf, probeLine } from "@/lib/nodeText";
+import { factGroups } from "@/lib/nodeFacts";
 import { memoryShare, usageLine, type UsageView } from "@/lib/jobUsage";
 import { useNodeDetailStore } from "@/stores/nodeDetail";
 import NodeMatrix from "./NodeMatrix.vue";
@@ -112,58 +101,9 @@ const missing = computed(() => {
   return [...m.missing, ...m.notes];
 });
 
-function gpuLine(index: number): string {
-  const g = model.value?.gpus[index];
-  if (g === undefined) return "";
-  const bits = [g.name ?? "type unknown"];
-  if (g.memMib !== null) bits.push(formatMib(g.memMib));
-  return bits.join(" · ");
-}
-
-function gpuRange(list: number[]): string {
-  return list.map((i) => `GPU${i}`).join(", ");
-}
-
-const specs = computed<string[]>(() => {
-  const m = model.value;
-  if (m === null) return [];
-  const out: string[] = [];
-  const cpu = shortCpuName(m.cpuModel);
-  if (m.sockets.length > 0) {
-    for (const s of m.sockets) {
-      out.push(`socket ${s.id}: ${cpu ? `${cpu}, ` : ""}${s.cores} cores`);
-    }
-  }
-  for (const d of m.domains) {
-    out.push(
-      `${m.domainsKnown ? `NUMA ${d.id}` : "cores"}: ${d.cores} cores${
-        d.memKb !== null ? `, ${formatKb(d.memKb)}` : ""
-      }`,
-    );
-  }
-  for (const g of m.gpus) {
-    out.push(`GPU${g.index}: ${gpuLine(g.index)}${g.numa !== null ? `, NUMA ${g.numa}` : ""}`);
-  }
-  for (const p of m.nvPairs) out.push(`GPU${p.a} to GPU${p.b}: ${p.label}`);
-  if (m.nvswitch !== null) out.push(`NVSwitch: every GPU pair ${m.nvswitch.label}`);
-  for (const c of m.nics) {
-    const ports = c.ports
-      .map((p) => {
-        const rate = [formatRate(p.rateMbps), layerName(p.layer)].join(" ").trim();
-        return `${p.dev} ${rate || "rate unknown"}${p.layer === "Ethernet" ? " (Ethernet)" : ""}`;
-      })
-      .join("; ");
-    out.push(
-      `NIC${c.index} ${c.name}: ${nicRateLine(c)} · ${nicStatusLine(c, props.sharedBy)}${
-        ports ? ` · ${ports}` : ""
-      }${c.dist !== null && c.gpus.length > 0 ? ` · ${c.dist} to ${gpuRange(c.gpus)}` : ""}`,
-    );
-  }
-  for (const d of m.disks) {
-    out.push(`disk ${diskLabel(d)}${d.numa !== null ? `, NUMA ${d.numa}` : ""}`);
-  }
-  return out;
-});
+const groups = computed(() =>
+  model.value === null ? [] : factGroups(model.value, props.sharedBy),
+);
 </script>
 
 <template>
@@ -252,7 +192,10 @@ const specs = computed<string[]>(() => {
       </div>
       <NodeMatrix v-else-if="matrixOn && matrix !== null" :view="matrix" />
       <div v-else class="np-specs" data-testid="node-specs">
-        <p v-for="line in specs" :key="line">{{ line }}</p>
+        <section v-for="group in groups" :key="group.title">
+          <h3>{{ group.title }}</h3>
+          <p v-for="row in group.rows" :key="row">{{ row }}</p>
+        </section>
       </div>
     </div>
 
@@ -406,9 +349,15 @@ const specs = computed<string[]>(() => {
 .np-specs {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 12px;
   padding: 12px 14px;
   color: var(--text2);
+}
+.np-specs h3 {
+  margin: 0 0 3px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
 }
 .np-specs p {
   margin: 0;

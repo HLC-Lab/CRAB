@@ -118,7 +118,7 @@ test("opening a node docks its panel and zooms to its tile; Esc brings the camer
   await openANode(page);
   const dock = page.getByTestId("fabric-node");
   await expect(dock).toBeVisible();
-  await expect(dock.getByRole("heading")).toBeVisible();
+  await expect(dock.getByRole("heading", { level: 2 })).toBeVisible();
   await expect(stage).toHaveAttribute("data-level", "E");
   expect(Number(await stage.getAttribute("data-tile-width"))).toBeGreaterThan(300);
   await page.keyboard.press("Escape");

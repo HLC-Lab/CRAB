@@ -4,8 +4,8 @@
  * the affinity letters of `nvidia-smi topo -m` read in their order of closeness.
  */
 import { describe, expect, it } from "vitest";
-import { buildInterior, type Interior, type NodeBox } from "@/lib/fabricSceneNode";
-import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
+import { NAME_BAND, buildInterior, type Interior, type NodeBox } from "@/lib/fabricSceneNode";
+import { TILE_W } from "@/lib/fabricSceneLayout";
 import { boxesOverlap, buildNodeModel } from "@/lib/nodeLayout";
 import { nodeWiring, nvLinkText } from "@/lib/nodeWiring";
 import { answer, CASES, read } from "./nodeWiringCases";
@@ -19,7 +19,7 @@ function parts(i: Interior): [string, NodeBox][] {
     ...i.disks.map((b, n): [string, NodeBox] => [`disk${n}`, b]),
     ...i.domains.map((d): [string, NodeBox] => [`numa${d.id}`, d]),
     ...i.switches.map((s): [string, NodeBox] => [s.id, s]),
-    ...(i.nvswitch?.segments ?? []).map((s): [string, NodeBox] => ["nvsw", s]),
+    ...(i.nvswitch ? [["nvsw", i.nvswitch] as [string, NodeBox]] : []),
   ];
 }
 
@@ -76,6 +76,8 @@ describe.each(CASES)("the drawing of the %s", (_, detail, sharedBy) => {
       for (let n = 1; n < points.length; n++) {
         for (const [id, box] of parts(it0)) {
           if (id === fact.from || id === fact.to) continue;
+          // A thin line passes the NVSwitch bar through a gap drawn for it.
+          if (id === "nvsw" && fact.kind === "pcie") continue;
           expect(
             through(points[n - 1], points[n], box),
             `${fact.from} to ${fact.to} crosses ${id}`,
@@ -85,20 +87,19 @@ describe.each(CASES)("the drawing of the %s", (_, detail, sharedBy) => {
     }
   });
 
-  it("overlaps no two parts and keeps everything above the name band", () => {
+  it("overlaps no two parts and keeps everything under the title strip", () => {
     const all = parts(it0);
     for (let a = 0; a < all.length; a++) {
       const [id, box] = all[a];
       expect(box.x, id).toBeGreaterThanOrEqual(0);
       expect(box.x + box.w, id).toBeLessThanOrEqual(TILE_W + EPS);
-      expect(box.y, id).toBeGreaterThanOrEqual(0);
+      expect(box.y, id).toBeGreaterThanOrEqual(NAME_BAND);
       expect(box.y + box.h, id).toBeLessThanOrEqual(it0.chassis.h + EPS);
       expect(box.h, id).toBeGreaterThan(0);
       for (let b = a + 1; b < all.length; b++) {
         expect(boxesOverlap(box, all[b][1]), `${id} over ${all[b][0]}`).toBe(false);
       }
     }
-    expect(it0.chassis.h).toBeLessThan(TILE_H);
   });
 
   it("puts no words over a wire, another part or other words", () => {

@@ -8,6 +8,9 @@ import type { Wiring, WiringFact } from "@/lib/nodeWiring";
 
 /** The point on the tile's left edge where the node's cables meet the leaf's lane. */
 export const ANCHOR = { x: 0, y: TILE_H / 2 };
+/** Between two cables where they leave the tile together, and between their turns. */
+const EXIT_STEP = 0.14;
+const TURN_STEP = 0.14;
 /** Where the cable of a port that is not on this fabric ends. */
 const STUB_END = 1.2;
 
@@ -18,9 +21,10 @@ export interface InteriorWire {
 
 export interface NodeWires {
   wires: InteriorWire[];
-  /** The edge the fabric cables run to, `ANCHOR` included. */
+  /** Where the fabric cables leave the tile, side by side. */
   leaf: NodeBox;
-  nvswitch: (NodeBox & { segments: NodeBox[] }) | null;
+  /** A whole bar; a thin line passing it is drawn with a gap. */
+  nvswitch: NodeBox | null;
 }
 
 const at = (box: NodeBox) => box.y + box.h / 2;
@@ -77,27 +81,34 @@ function pairWires(pairs: WiringFact[], gpus: NodeBox[]): InteriorWire[] {
   });
 }
 
-/** The NVSwitch bar beside the GPUs, open where a wire to the right goes through. */
-function barOf(gpus: NodeBox[], wires: InteriorWire[]): NodeWires["nvswitch"] {
-  const { x, w } = COLUMN.bar;
+/** The NVSwitch bar beside the GPUs. */
+function barOf(gpus: NodeBox[]): NodeBox {
   const top = Math.min(...gpus.map(at)) - 0.4;
   const end = Math.max(...gpus.map(at)) + 0.3;
-  const crossings = wires
-    .flatMap((wire) =>
-      wire.points.slice(1).flatMap(([x1, y1], i) => {
-        const [x0, y0] = wire.points[i];
-        return y0 === y1 && Math.min(x0, x1) < x && Math.max(x0, x1) > x + w ? [y0] : [];
-      }),
-    )
-    .sort((a, b) => a - b);
-  const segments: NodeBox[] = [];
-  let from = top;
-  for (const y of [...crossings.filter((c) => c > top && c < end), end]) {
-    const to = y === end ? end : y - 0.07;
-    if (to > from) segments.push({ x, y: from, w, h: to - from });
-    from = y + 0.07;
-  }
-  return { x, y: top, w, h: end - top, segments };
+  return { ...COLUMN.bar, y: top, h: end - top };
+}
+
+/**
+ * Each fabric cable runs to the tile's edge, turns into its own track and leaves beside the others
+ * at the anchor. The outermost cable turns last, so no two cables cross.
+ */
+function bundle(cables: InteriorWire[]): NodeBox {
+  cables.sort((a, b) => a.points[0][1] - b.points[0][1]);
+  const n = cables.length;
+  const above = cables.filter((c) => c.points[0][1] < ANCHOR.y).length;
+  cables.forEach((cable, i) => {
+    const [x, y] = cable.points[0];
+    const exit = ANCHOR.y + (i - (n - 1) / 2) * EXIT_STEP;
+    const turn = 0.12 + (i < above ? i : n - 1 - i) * TURN_STEP;
+    cable.points = [
+      [x, y],
+      [turn, y],
+      [turn, exit],
+      [0, exit],
+    ];
+  });
+  const h = Math.max(0, n - 1) * EXIT_STEP;
+  return { x: 0, y: ANCHOR.y - h / 2, w: 0, h };
 }
 
 export function nodeWires(boxes: NodeBoxes, wiring: Wiring, ports: number[]): NodeWires {
@@ -105,7 +116,6 @@ export function nodeWires(boxes: NodeBoxes, wiring: Wiring, ports: number[]): No
   const pairs: WiringFact[] = [];
   const toBar: WiringFact[] = [];
   const domain = (id: string) => boxes.domains.find((d) => d.id === slotIndex(id))!;
-  const cableYs = [ANCHOR.y];
 
   for (const fact of wiring.facts) {
     const i = slotIndex(fact.from);
@@ -113,7 +123,6 @@ export function nodeWires(boxes: NodeBoxes, wiring: Wiring, ports: number[]): No
       const nic = boxes.nics[i];
       const y = nic.y + (nic.h * ((fact.port ?? 0) + 0.5)) / Math.max(1, ports[i]);
       const end = fact.kind === "cable" ? 0 : Math.min(STUB_END, nic.x - 0.3);
-      if (fact.kind === "cable") cableYs.push(y);
       wires.push({
         fact,
         points: [
@@ -127,17 +136,20 @@ export function nodeWires(boxes: NodeBoxes, wiring: Wiring, ports: number[]): No
       const box = nic ? boxes.nics[i] : boxes.gpus[i];
       const x = nic ? box.x + box.w : box.x;
       const y = at(box);
-      const cx = dot.x + dot.w / 2;
+      // A part off the dot's row branches from the dot's side, in the gap before its column.
+      const cx = nic ? dot.x - 0.2 : dot.x + dot.w + 0.2;
+      const side = nic ? dot.x : dot.x + dot.w;
       const points: [number, number][] =
         Math.abs(y - at(dot)) < 1e-6
           ? [
               [x, y],
-              [nic ? dot.x : dot.x + dot.w, y],
+              [side, y],
             ]
           : [
               [x, y],
               [cx, y],
-              [cx, y < at(dot) ? dot.y : dot.y + dot.h],
+              [cx, at(dot)],
+              [side, at(dot)],
             ];
       wires.push({ fact, points });
     } else if (fact.kind === "pcie") {
@@ -188,10 +200,9 @@ export function nodeWires(boxes: NodeBoxes, wiring: Wiring, ports: number[]): No
       ],
     });
   }
-  const top = Math.min(...cableYs);
   return {
     wires,
-    leaf: { x: 0, y: top, w: 0, h: Math.max(...cableYs) - top },
-    nvswitch: toBar.length > 0 ? barOf(boxes.gpus, wires) : null,
+    leaf: bundle(wires.filter((w) => w.fact.kind === "cable")),
+    nvswitch: toBar.length > 0 ? barOf(boxes.gpus) : null,
   };
 }

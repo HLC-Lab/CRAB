@@ -8,7 +8,9 @@ import type { View } from "@/lib/fabricMapView";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
 import type { Scene } from "@/lib/fabricSceneModel";
 import { fade, internalsWeight, type InternalsMode, type LodWeights } from "@/lib/fabricSceneLod";
-import { ANCHOR, NAME_BAND, type Interior, type NodeBox } from "@/lib/fabricSceneNode";
+import { NAME_BAND, type Interior, type NodeBox } from "@/lib/fabricSceneNode";
+import { hardwareOfModel } from "@/lib/fabricSceneCards";
+import { groupTitle } from "@/lib/fabricNames";
 import type { InteriorWire } from "@/lib/fabricSceneNodeWires";
 import type { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
 
@@ -101,28 +103,6 @@ function chips(
   ctx.setLineDash([]);
 }
 
-/** Where a wire passes the NVSwitch bar, the bar hops over it: one bar, no connection there. */
-function drawBridges(
-  ctx: CanvasRenderingContext2D,
-  t: Tile,
-  segments: NodeBox[],
-  alpha: number,
-  color: string,
-  hair: number,
-): void {
-  ctx.globalAlpha = alpha * 0.85;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.5 * hair;
-  for (let n = 1; n < segments.length; n++) {
-    const a = segments[n - 1];
-    const radius = (segments[n].y - a.y - a.h) / 2;
-    ctx.beginPath();
-    const y = t.y + a.y + a.h + radius;
-    ctx.arc(t.x + a.x + a.w / 2, y, radius, -Math.PI / 2, Math.PI / 2);
-    ctx.stroke();
-  }
-}
-
 /** An orthogonal polyline with small rounded corners. */
 function route(ctx: CanvasRenderingContext2D, x: number, y: number, w: InteriorWire, r: number) {
   const p = w.points;
@@ -136,7 +116,7 @@ function route(ctx: CanvasRenderingContext2D, x: number, y: number, w: InteriorW
 function drawWires(f: InteriorFrame, t: Tile, alpha: number, hair: number): void {
   const { ctx, colors } = f;
   const look: Record<string, [string, number]> = {
-    cable: [colors.jobs[1], 1.5],
+    cable: [colors.jobs[1], 1],
     stub: [colors.jobs[1], 1],
     pcie: [colors.text3, 1],
     nvlink: [colors.jobs[2], 1],
@@ -144,7 +124,11 @@ function drawWires(f: InteriorFrame, t: Tile, alpha: number, hair: number): void
     disk: [colors.text3, 1],
   };
   ctx.globalAlpha = alpha;
-  for (const wire of t.interior.wires) {
+  // NVLink goes last over a halo of the background: what it crosses gets a gap, not a joint.
+  const order = [...t.interior.wires].sort(
+    (a, b) => Number(a.fact.kind === "nvlink") - Number(b.fact.kind === "nvlink"),
+  );
+  for (const wire of order) {
     const [color, width] = look[wire.fact.kind];
     const down = wire.fact.detail.endsWith("down");
     ctx.strokeStyle = color;
@@ -154,7 +138,23 @@ function drawWires(f: InteriorFrame, t: Tile, alpha: number, hair: number): void
     ctx.setLineDash(down ? [4 * hair, 3 * hair] : []);
     ctx.beginPath();
     route(ctx, t.x, t.y, wire, 5 * hair);
+    if (wire.fact.kind === "nvlink") {
+      const width = ctx.lineWidth;
+      ctx.strokeStyle = colors.bg;
+      ctx.lineWidth = width + 5 * scale * hair;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+    }
     ctx.stroke();
+    if (wire.fact.kind === "cable") {
+      // On out of the tile, to the leaf's lane.
+      const [ex, ey] = wire.points[wire.points.length - 1];
+      ctx.beginPath();
+      ctx.moveTo(t.x + ex, t.y + ey);
+      ctx.lineTo(t.x + ex - 0.5, t.y + ey);
+      ctx.stroke();
+    }
     if (wire.fact.kind === "stub") {
       const [ex, ey] = wire.points[wire.points.length - 1];
       ctx.beginPath();
@@ -164,18 +164,6 @@ function drawWires(f: InteriorFrame, t: Tile, alpha: number, hair: number): void
     }
   }
   ctx.setLineDash([]);
-  const leaf = t.interior.leaf;
-  if (t.interior.wires.some((w) => w.fact.kind === "cable")) {
-    ctx.strokeStyle = colors.jobs[1];
-    ctx.lineWidth = 2.5 * hair;
-    ctx.beginPath();
-    ctx.moveTo(t.x + leaf.x, t.y + leaf.y);
-    ctx.lineTo(t.x + leaf.x, t.y + leaf.y + leaf.h);
-    // The leaf's lane arrives here, from outside the tile.
-    ctx.moveTo(t.x + ANCHOR.x, t.y + ANCHOR.y);
-    ctx.lineTo(t.x + ANCHOR.x - 0.4, t.y + ANCHOR.y);
-    ctx.stroke();
-  }
 }
 
 function drawCores(f: InteriorFrame, t: Tile, alpha: number, k: number): void {
@@ -222,7 +210,10 @@ export function drawInteriors(f: InteriorFrame): void {
     ctx.strokeRect(t.x, t.y, TILE_W, TILE_H);
 
     chips(ctx, t, i.sockets, colors.text3, alpha, hair, { fill: 0.05, radius: 6 * hair });
-    chips(ctx, t, i.domains, colors.jobs[4], alpha, hair, { fill: 0.07 });
+    chips(ctx, t, i.domains, colors.jobs[4], alpha, hair, {
+      fill: 0.07,
+      dashed: !i.model.domainsKnown,
+    });
     drawCores(f, t, alpha, k);
     drawWires(f, t, alpha, hair);
 
@@ -249,8 +240,23 @@ export function drawInteriors(f: InteriorFrame): void {
     });
     chips(ctx, t, i.disks, colors.jobs[6], alpha, hair);
     if (i.nvswitch !== null) {
-      chips(ctx, t, i.nvswitch.segments, colors.jobs[2], alpha, hair, { fill: 0.5, radius: 0 });
-      drawBridges(ctx, t, i.nvswitch.segments, alpha, colors.jobs[2], hair);
+      // The bar is whole; the thin lines that pass it stop short of it on both sides.
+      const b = i.nvswitch;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = colors.bg;
+      ctx.fillRect(t.x + b.x - 4 * hair, t.y + b.y, b.w + 8 * hair, b.h);
+      chips(ctx, t, [b], colors.jobs[2], alpha, hair, { fill: 0.5, radius: 0 });
+      // Its own GPU links still reach it.
+      ctx.strokeStyle = colors.jobs[2];
+      ctx.lineWidth = 2.5 * hair;
+      ctx.beginPath();
+      for (const w of i.wires) {
+        if (w.fact.to !== "nvsw") continue;
+        const [x, y] = w.points[w.points.length - 1];
+        ctx.moveTo(t.x + x - 5 * hair, t.y + y);
+        ctx.lineTo(t.x + x, t.y + y);
+      }
+      ctx.stroke();
     }
     for (const s of i.switches) {
       ctx.globalAlpha = alpha;
@@ -286,6 +292,7 @@ function partBox(interior: Interior, id: string): NodeBox | null {
   if (id.startsWith("nic")) return interior.nics.find((c) => c.index === n) ?? null;
   if (id.startsWith("numa")) return interior.domains.find((d) => d.id === n) ?? null;
   if (id === "nvsw") return interior.nvswitch;
+  if (id.startsWith("sw")) return interior.switches.find((s) => s.id === id) ?? null;
   return id.startsWith("disk") ? (interior.disks[n] ?? null) : null;
 }
 
@@ -307,20 +314,30 @@ function drawName(
   const { view, colors, scene } = f;
   const k = view.k;
   const left = (t.x + 0.3) * k + view.x;
-  const y = (t.y + TILE_H - NAME_BAND / 2) * k + view.y;
+  const y = (t.y + NAME_BAND / 2) * k + view.y;
   const code = f.states ? f.states.codes[scene.nodes.host[t.n]] : UNKNOWN_BUCKET;
   ctx.textAlign = "left";
   ctx.font = `600 ${TILE_W * k >= T_WORDS ? 14 : 11}px ${colors.mono}`;
   ctx.fillStyle = colors.text;
   const name = scene.hostOf(t.n);
   ctx.fillText(name, left, y);
-  if (code === UNKNOWN_BUCKET) return;
-  const after = left + ctx.measureText(name).width + 12;
-  ctx.fillStyle = colors.states[code];
-  ctx.fillRect(after, y - 4, 8, 8);
+  let from = left + ctx.measureText(name).width + 12;
   ctx.font = `11px ${colors.mono}`;
+  if (code !== UNKNOWN_BUCKET) {
+    ctx.fillStyle = colors.states[code];
+    ctx.fillRect(from, y - 4, 8, 8);
+    ctx.fillStyle = colors.text2;
+    ctx.fillText(STATE_ORDER[code], from + 13, y);
+    from += 13 + ctx.measureText(STATE_ORDER[code]).width + 20;
+  }
+  if (TILE_W * k < T_WORDS) return;
   ctx.fillStyle = colors.text2;
-  ctx.fillText(STATE_ORDER[code], after + 13, y);
+  const line = pickText(
+    ctx,
+    hardwareOfModel(t.interior.model),
+    (t.x + TILE_W) * k + view.x - from - 8,
+  );
+  if (line !== null) ctx.fillText(line, from, y);
 }
 
 /** The words of the visible drawings, in css px over the map. */
@@ -345,7 +362,15 @@ export function drawInteriorText(
       const { box, size } = label;
       if (box.h * k < size) continue;
       ctx.font = `${size}px ${colors.mono}`;
-      const text = pickText(ctx, label.options, box.w * k - 4);
+      const leaf = f.scene.leaves?.[f.scene.nodes.leaf?.[t.n] ?? -1];
+      const options =
+        label.cables !== undefined && leaf !== undefined
+          ? [
+              `${label.options[0]} to ${groupTitle(f.scene.index, leaf.group, null)}`,
+              ...label.options,
+            ]
+          : label.options;
+      const text = pickText(ctx, options, box.w * k - 4);
       if (text === null) continue;
       const centre = label.align === "center";
       ctx.textAlign = centre ? "center" : "left";

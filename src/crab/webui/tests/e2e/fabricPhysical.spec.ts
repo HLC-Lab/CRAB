@@ -150,7 +150,6 @@ test("the node panel lists the interior details, and there is no second node vie
   const specs = page.getByTestId("fabric-node").getByTestId("node-specs");
   await expect(specs).toBeVisible();
   const lines = await specs.locator("p").allTextContents();
-  expect(lines.length).toBeGreaterThan(8);
-  expect(lines.join(" ")).toMatch(/NIC\d/);
-  expect(lines.join(" ")).toMatch(/GPU\d/);
+  await expect(specs.locator("h3", { hasText: "Network" })).toBeVisible();
+  expect(lines.join(" ")).toMatch(/\d × /);
 });

@@ -442,7 +442,7 @@ test("the node of your job on a site that hides node details is drawn from its p
   await expect(drawer).toContainText("these facts come from the probe in your job");
   const specs = drawer.getByTestId("node-specs");
   await expect(specs).toBeVisible();
-  await expect(specs.locator("p", { hasText: /^GPU\d+:/ })).toHaveCount(4);
+  await expect(specs.locator("p", { hasText: /^4 × / })).toHaveCount(1);
   await shot(page, "M13b-hidden-node-probe");
 });
 

@@ -106,6 +106,8 @@ const partIntent = new HoverIntent<{ node: number; id: string }>(
   },
   BROWSER_TIMERS,
 );
+/** A node's inside fills the stage. Set on each paint: the camera moves without a new hover. */
+const opened = ref(false);
 const size = ref({ w: 0, h: 0 });
 /** The "Internals" switch: `on` shows what is inside each node from a smaller tile. */
 const internals = ref<InternalsMode>("auto");
@@ -311,6 +313,7 @@ function paint(now = performance.now()): boolean {
   const ctl = controller;
   const b = bundle.value;
   if (el === null || ctl === null || width === 0 || b === null) return false;
+  opened.value = internalsWeight(TILE_W * ctl.view.k, ctl.width, ctl.height, internals.value) > 0.5;
   readTheme();
   const lit = litNow(ctl);
   const hover = hoverPart.value ? null : ctl.hover;
@@ -686,6 +689,8 @@ const card = computed(() => {
     }
   }
   if (target === null) return null;
+  // Over an opened node only its parts have a card: a node card would cover the drawing.
+  if (target.kind === "node" && opened.value) return null;
   const base = describeSceneTarget(b.scene, b.geo, props.states, props.selection, target);
   const extra =
     props.cardExtra && (target.kind === "node" || target.kind === "leaf" || target.kind === "group")
