@@ -124,7 +124,8 @@ test("moving a pixel at a time over dense links changes the picture only a few t
   const start = box.x + box.width * 0.3;
   const began = Date.now();
   let steps = 0;
-  while (Date.now() - began < 2000) {
+  // At least two seconds and 90 steps: a busy machine sends fewer moves a second.
+  while (Date.now() - began < 2000 || steps < 90) {
     await page.mouse.move(start + steps, y + (steps % 2));
     await page.waitForTimeout(8);
     steps += 1;
@@ -133,7 +134,6 @@ test("moving a pixel at a time over dense links changes the picture only a few t
   const changes = await page.evaluate(
     () => (window as unknown as { __changes: string[] }).__changes,
   );
-  expect(steps).toBeGreaterThan(80);
   expect(changes.length, changes.join("\n")).toBeLessThanOrEqual(4);
 });
 
