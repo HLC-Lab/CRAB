@@ -97,6 +97,9 @@ function rectBytes(layer: Layer, write: (out: Uint8Array, i: number, id: number)
   return out;
 }
 
+/** How strong an idle link stays under traffic. */
+const LOAD_ALPHA = 0.35;
+
 export function paint(geometry: Geometry, input: PaintInput): Painted {
   const { scene, colors, states, overlay, traffic } = input;
   const c = geometry.curves;
@@ -110,6 +113,7 @@ export function paint(geometry: Geometry, input: PaintInput): Painted {
   const port = parseColor(colors.port);
   const stateRgb = colors.states.map(parseColor);
   const tiers = [parseColor(colors.barLeaf), parseColor(colors.barCell), parseColor(colors.barTop)];
+  const ramp = colors.ramp.map(parseColor);
   const jobRgb = new Map<number, Rgba>();
   const jobOf = (id: number): Rgba => {
     let v = jobRgb.get(id);
@@ -117,7 +121,10 @@ export function paint(geometry: Geometry, input: PaintInput): Painted {
     return v;
   };
 
-  /** A link with traffic: thicker and brighter as it fills, dashed and faint where nothing was read. */
+  const hot = (v: number): Rgba =>
+    ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor(v * ramp.length)))];
+
+  /** A link with traffic: thicker and hotter as it fills, dashed and faint where nothing was read. */
   const loaded = (
     base: Rgba,
     value: number,
@@ -128,7 +135,7 @@ export function paint(geometry: Geometry, input: PaintInput): Painted {
   ): [Rgba, number, boolean] =>
     unknown
       ? [fadeColor(base, dashedAlpha), dashedWidth, true]
-      : [fadeColor(base, 0.25 + 0.75 * value), width(value), false];
+      : [fadeColor(hot(value), LOAD_ALPHA + (1 - LOAD_ALPHA) * value), width(value), false];
 
   const ribbons = curveBytes(c.ribbons, (out, i, id) => {
     if (traffic === null) return setCurve(out, i, fadeColor(global, 0.85));
@@ -185,7 +192,7 @@ export function paint(geometry: Geometry, input: PaintInput): Painted {
     if (traffic?.nodeValue == null || traffic.nodeKnown === null) return setCurve(out, i, cable);
     const v = traffic.nodeValue[n];
     if (traffic.nodeKnown[n] === 0) return setCurve(out, i, fadeColor(cable, 0.5), 0.9, true);
-    setCurve(out, i, fadeColor(cable, 0.35 + 0.65 * v), (0.8 + 2.2 * v) / 1.1);
+    setCurve(out, i, fadeColor(hot(v), LOAD_ALPHA + (1 - LOAD_ALPHA) * v), (0.8 + 2.2 * v) / 1.1);
   });
 
   const solidRects = (layer: Layer) =>

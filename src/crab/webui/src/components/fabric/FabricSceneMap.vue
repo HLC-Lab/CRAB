@@ -52,6 +52,7 @@ import { internalsWeight, levelOf, type InternalsMode } from "@/lib/fabricSceneL
 import { overviewOf, overviewPoint, sameOverview, type Overview } from "@/lib/fabricOverview";
 import { Fallback2d } from "@/lib/gl/fallback2d";
 import { GlPainter } from "@/lib/gl/painter";
+import { glCanvasElement, takeWarmPainter } from "@/lib/gl/warm";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { NodeSelection } from "@/lib/selection";
 import type { TrafficSource } from "@/lib/trafficMeasured";
@@ -94,7 +95,7 @@ const emit = defineEmits<{
 
 const root = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
-const glCanvas = ref<HTMLCanvasElement | null>(null);
+const glHost = ref<HTMLElement | null>(null);
 const ghost = ref<HTMLCanvasElement | null>(null);
 const overview = shallowRef<Overview | null>(null);
 const hoverTarget = shallowRef<SceneTarget | null>(null);
@@ -216,6 +217,7 @@ let height = 0;
 let origin = { x: 0, y: 0 };
 let frameId = 0;
 let painter: GlPainter | null = null;
+let glCanvas: HTMLCanvasElement | null = null;
 /** False while the WebGL context is lost or missing: the input canvas is drawn in 2D. */
 let useGl = false;
 let lostTimer: ReturnType<typeof setTimeout> | undefined;
@@ -258,10 +260,10 @@ function crossfade(): void {
   if (ctx === null) return;
   over.width = base.width;
   over.height = base.height;
-  if (useGl && painter !== null && lastGl !== null && glCanvas.value !== null) {
+  if (useGl && painter !== null && lastGl !== null && glCanvas !== null) {
     // A WebGL picture is gone once shown: drawn again, it can be copied in the same task.
     painter.draw(lastGl);
-    ctx.drawImage(glCanvas.value, 0, 0, over.width, over.height);
+    ctx.drawImage(glCanvas, 0, 0, over.width, over.height);
   }
   ctx.drawImage(base, 0, 0);
   over.animate([{ opacity: 1 }, { opacity: 0 }], { duration: CROSSFADE_MS, easing: "ease-out" });
@@ -559,17 +561,24 @@ function measure(): void {
 
 /**
  * The WebGL painter, when the browser has WebGL2. It starts after the first picture, drawn in 2D:
- * compiling its shaders holds the page for a moment, which opening the map must not wait for.
+ * compiling its shaders holds the page for a moment, which opening the map must not wait for. The
+ * page has usually made one ready while it waited for the cluster's answer.
  */
 function startGl(): void {
-  const el = glCanvas.value;
-  if (unmounted || el === null || painter !== null) return;
+  const host = glHost.value;
+  if (unmounted || host === null || painter !== null) return;
+  const warm = takeWarmPainter();
+  const el = warm?.canvas ?? glCanvasElement();
   let next: GlPainter;
   try {
-    next = new GlPainter(el);
+    next = warm?.painter ?? new GlPainter(el);
   } catch {
     return;
   }
+  glCanvas = el;
+  el.addEventListener("webglcontextlost", onContextLost);
+  el.addEventListener("webglcontextrestored", onContextRestored);
+  host.append(el);
   // One program per task: the 2D picture stays responsive while they compile.
   const step = () => {
     if (unmounted) return next.destroy();
@@ -807,8 +816,6 @@ const keyKinds = computed(() => {
 const tag = computed(() => networkTag(props.input.index));
 
 onMounted(() => {
-  glCanvas.value?.addEventListener("webglcontextlost", onContextLost);
-  glCanvas.value?.addEventListener("webglcontextrestored", onContextRestored);
   aimAt(canvas.value?.clientWidth ?? 0, canvas.value?.clientHeight ?? 0);
   build();
   measure();
@@ -842,8 +849,8 @@ onBeforeUnmount(() => {
   clearTimeout(glTimer);
   unmounted = true;
   window.removeEventListener("scroll", locate, { capture: true });
-  glCanvas.value?.removeEventListener("webglcontextlost", onContextLost);
-  glCanvas.value?.removeEventListener("webglcontextrestored", onContextRestored);
+  glCanvas?.removeEventListener("webglcontextlost", onContextLost);
+  glCanvas?.removeEventListener("webglcontextrestored", onContextRestored);
   partIntent.stop();
   controller?.dispose();
   resizeObserver?.disconnect();
@@ -969,7 +976,7 @@ defineExpose({
       :data-lit="litSwitches"
       :data-lit-kind="litKind"
     >
-      <canvas ref="glCanvas" class="fm-gl" aria-hidden="true"></canvas>
+      <div ref="glHost" class="fm-gl-host" aria-hidden="true"></div>
       <canvas
         ref="canvas"
         class="fm-canvas"
@@ -1071,7 +1078,8 @@ defineExpose({
   flex: 1 1 0;
   min-height: 0;
 }
-.fm-gl,
+.fm-gl-host,
+.fm-gl-host :deep(.fm-gl),
 .fm-canvas {
   position: absolute;
   inset: 0;
@@ -1079,7 +1087,7 @@ defineExpose({
   width: 100%;
   height: 100%;
 }
-.fm-gl {
+.fm-gl-host {
   pointer-events: none;
 }
 .fm-ghost {

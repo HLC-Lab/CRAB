@@ -27,6 +27,12 @@ export interface SceneTraffic {
   oldCableOfCable: Int32Array;
 }
 
+/** The colour of a loaded link: the same steps the key shows. */
+export function loadColor(colors: FabColors, value: number): string {
+  const last = colors.ramp.length - 1;
+  return colors.ramp[Math.max(0, Math.min(last, Math.floor(value * (last + 1))))];
+}
+
 /** The group id a switch stands for: its leaf, its island, or the core's root group. */
 function groupOfSwitch(scene: Scene, sw: number): string | null {
   const tier = scene.switches.tier[sw];

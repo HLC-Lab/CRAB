@@ -21,7 +21,12 @@ import type { SceneLit } from "@/lib/fabricSceneFocus";
 import { drawLabels } from "@/lib/fabricSceneLabels";
 import { drawInteriorText, drawInteriors } from "@/lib/fabricSceneNodeDraw";
 import type { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
-import { drawSceneJobMarks, jobColor, type SceneTraffic } from "@/lib/fabricSceneOverlays";
+import {
+  drawSceneJobMarks,
+  jobColor,
+  loadColor,
+  type SceneTraffic,
+} from "@/lib/fabricSceneOverlays";
 import {
   TILE_H,
   TILE_W,
@@ -576,7 +581,9 @@ function drawRibbons(f: Frame): void {
         any = true;
       }
       if (!any) continue;
-      ctx.strokeStyle = input.colors.global;
+      ctx.strokeStyle = dashedPass
+        ? input.colors.global
+        : loadColor(input.colors, (pass + 0.5) / BINS);
       if (dashedPass) {
         ctx.setLineDash([4 * hair, 3 * hair]);
         ctx.lineWidth = 0.7 * hair;
@@ -584,7 +591,7 @@ function drawRibbons(f: Frame): void {
       } else {
         const v = (pass + 0.5) / BINS;
         ctx.lineWidth = (0.9 + ribbonStroke(1) * 2 * v) * hair;
-        ctx.globalAlpha = f.wt.A * f.dim * (0.25 + 0.75 * v);
+        ctx.globalAlpha = f.wt.A * f.dim * (0.35 + 0.65 * v);
       }
       ctx.stroke();
       if (dashedPass) ctx.setLineDash([]);
@@ -716,7 +723,11 @@ function drawPairs(f: Frame, pass: LinkPass): void {
         if (group.length === 0) continue;
         ctx.beginPath();
         for (const i of group) curve(ctx, p.x1[i], p.y1[i], p.x2[i], p.y2[i], p.route[i]);
-        ctx.strokeStyle = lower ? colors.uplink : colors.global;
+        ctx.strokeStyle = !dashedPass
+          ? loadColor(colors, (bin + 0.5) / BINS)
+          : lower
+            ? colors.uplink
+            : colors.global;
         if (dashedPass) {
           ctx.setLineDash([4 * hair, 3 * hair]);
           ctx.lineWidth = 0.8 * hair;
@@ -726,7 +737,7 @@ function drawPairs(f: Frame, pass: LinkPass): void {
           let count = 0;
           for (const i of group) count = Math.max(count, scene.pairs.count[i]);
           ctx.lineWidth = pairStroke(count) * (0.55 + 1.1 * v) * hair;
-          ctx.globalAlpha = f.wt.B * f.dim * (0.25 + 0.75 * v);
+          ctx.globalAlpha = f.wt.B * f.dim * (0.35 + 0.65 * v);
         }
         ctx.stroke();
         if (dashedPass) ctx.setLineDash([]);
@@ -791,7 +802,11 @@ function drawCables(f: Frame, pass: LinkPass): void {
           any = true;
         }
         if (!any) continue;
-        ctx.strokeStyle = lower ? colors.uplink : colors.global;
+        ctx.strokeStyle = !dashedPass
+          ? loadColor(colors, (bin + 0.5) / BINS)
+          : lower
+            ? colors.uplink
+            : colors.global;
         if (dashedPass) {
           ctx.setLineDash([4 * hair, 3 * hair]);
           ctx.lineWidth = 0.8 * base;
@@ -799,7 +814,7 @@ function drawCables(f: Frame, pass: LinkPass): void {
         } else {
           const v = (bin + 0.5) / BINS;
           ctx.lineWidth = base * (0.6 + 1.8 * v);
-          ctx.globalAlpha = f.wt.C * f.dim * (0.25 + 0.75 * v);
+          ctx.globalAlpha = f.wt.C * f.dim * (0.35 + 0.65 * v);
         }
         ctx.stroke();
         if (dashedPass) ctx.setLineDash([]);
@@ -881,7 +896,7 @@ function drawNodeWires(f: Frame): void {
         any = true;
       }
       if (!any) continue;
-      ctx.strokeStyle = colors.cable;
+      ctx.strokeStyle = dashedPass ? colors.cable : loadColor(colors, (bin + 0.5) / BINS);
       if (dashedPass) {
         ctx.setLineDash([2.5 * hair, 2.5 * hair]);
         ctx.lineWidth = 1 * hair;

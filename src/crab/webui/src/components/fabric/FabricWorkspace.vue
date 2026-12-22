@@ -86,6 +86,7 @@ import {
   forecastNodes,
   type ForecastQuery,
 } from "@/lib/fabricForecast";
+import { dropWarmPainter, warmPainter } from "@/lib/gl/warm";
 import { pulseLine, pulseReason, pulseTitle } from "@/lib/fabricPulse";
 import { usageView } from "@/lib/jobUsage";
 import { prefersReducedMotion } from "@/lib/fabricMapCanvas";
@@ -858,6 +859,7 @@ function start(remote: string) {
 
 onMounted(() => {
   start(name.value);
+  warmPainter();
   syncPulse();
   syncQueue();
   syncTraffic();
@@ -865,6 +867,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  dropWarmPainter();
   if (!picker) window.removeEventListener("keydown", onKey);
   store.stopPolling();
   queue.stop();

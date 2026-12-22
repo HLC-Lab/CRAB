@@ -140,6 +140,33 @@ describe("paint", () => {
     expect(rects.leaves.bytes[9]).toBe(255);
   });
 
+  it("colours a loaded link with the steps the key shows", () => {
+    const n = layout.ribbons.length;
+    const some = { value: new Float32Array(n), dashed: new Uint8Array(n) };
+    some.value[0] = 1;
+    some.dashed[1] = 1;
+    const traffic = {
+      ribbonValue: some.value,
+      ribbonDashed: some.dashed,
+      pairValue: new Float32Array(scene.pairs.n),
+      pairDashed: new Uint8Array(scene.pairs.n),
+      cableValue: new Float32Array(scene.cables.n),
+      cableDashed: new Uint8Array(scene.cables.n),
+      nodeValue: null,
+      nodeKnown: null,
+    } as unknown as PaintInput["traffic"];
+    const bytes = paint(geometry, { ...base, traffic }).curves.ribbons;
+    const { ids } = geometry.curves.ribbons;
+    const rgb = (id: number) => {
+      const i = ids.indexOf(id);
+      return [...bytes.subarray(i * CURVE_BYTES, i * CURVE_BYTES + 3)];
+    };
+    const ramp = DEFAULT_COLORS.ramp.map((c) => parseColor(c).slice(0, 3));
+    expect(rgb(0)).toEqual(ramp[ramp.length - 1]);
+    expect(rgb(2)).toEqual(ramp[0]);
+    expect(rgb(1)).toEqual(parseColor(DEFAULT_COLORS.global).slice(0, 3));
+  });
+
   it("gives every idle band the same thin stroke in the traffic view", () => {
     const zeros = (n: number) => ({ value: new Float32Array(n), dashed: new Uint8Array(n) });
     const [ribbon, pair, cable] = [layout.ribbons.length, scene.pairs.n, scene.cables.n].map(zeros);

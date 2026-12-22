@@ -43,7 +43,7 @@ function fakeCtx(drawn: () => void = () => undefined) {
 
 const colors = new Proxy({} as Record<string, unknown>, {
   get: (_, name: string) =>
-    name === "states" || name === "jobs" || name === "palette"
+    name === "states" || name === "jobs" || name === "palette" || name === "ramp"
       ? Array(9).fill("#808080")
       : name === "mono" || name === "sans"
         ? "monospace"
