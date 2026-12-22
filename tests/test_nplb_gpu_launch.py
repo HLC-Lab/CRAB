@@ -32,7 +32,7 @@ from crab.wrappers.base import base
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "nplb"
 GPU_PRESET_FILE = EXAMPLES / "presets" / "nplb_h100_gpu.json"
 GPU_MPIRUN = "/root/crab/lab/ompi-cuda/bin/mpirun"
-PRESET_FLAGS = ["--allow-run-as-root", "--mca", "pml", "ucx", "--mca", "btl", "^openib"]
+PRESET_FLAGS = shlex.split("--allow-run-as-root --mca pml ucx --mca btl ^openib --mca plm ^slurm")
 BIN_DIR = "/root/crab/lab/blink-gpu/build-cuda/bin"
 HOME = "/root"
 
@@ -226,7 +226,7 @@ def test_the_ppn4_a2a_victim_line_is_exactly_this(tmp_path: Path) -> None:
         "--cpu-list 0,1,2,3 --bind-to cpu-list:ordered "
         "-x PATH -x LD_LIBRARY_PATH -x UCX_MAX_RNDV_RAILS -x UCX_IB_ROCE_REACHABILITY_MODE "
         "-x CUDA_DEVICE_ORDER --report-bindings "
-        "--allow-run-as-root --mca pml ucx --mca btl ^openib "
+        "--allow-run-as-root --mca pml ucx --mca btl ^openib --mca plm ^slurm "
         f"bash {launched.shim_path} {BIN_DIR}/alltoall_comm_only "
         "-msgsize 1024 -iter 1000 -warmup 100 -grty 1 -gpu"
     )

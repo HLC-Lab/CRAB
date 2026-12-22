@@ -93,7 +93,8 @@ def test_the_gpu_preset_is_the_base_with_another_mpirun() -> None:
     assert preset["sbatch"] == base["sbatch"] == ["--partition=h100_4nodes"]
     mpirun = preset["launchers"]["mpirun"]
     assert mpirun["dialect"] == base["launchers"]["mpirun"]["dialect"]
-    assert mpirun["flags"] == base["launchers"]["mpirun"]["flags"]
+    # The lab's mpirun starts its daemons with ssh: srun cannot start them on every node there.
+    assert mpirun["flags"] == [*base["launchers"]["mpirun"]["flags"], "--mca", "plm", "^slurm"]
 
 
 def test_the_gpu_preset_names_the_cuda_aware_mpirun_by_absolute_path() -> None:
@@ -109,9 +110,9 @@ def test_the_gpu_preset_puts_the_cuda_aware_libraries_first_on_the_library_path(
 def test_the_gpu_preset_builds_its_launch_line(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(dialect, "probe", lambda command: "openmpi4")
     launcher = launcher_for(resolve_launcher(_gpu_settings(), {}, None), {})
-    assert launch_line(launcher, Placement(("n1",), 1), "./app") == LAUNCH_LINE.replace(
-        "mpirun", GPU_MPIRUN, 1
-    )
+    expected = LAUNCH_LINE.replace("mpirun", GPU_MPIRUN, 1)
+    expected = expected.replace("^openib", "^openib --mca plm ^slurm")
+    assert launch_line(launcher, Placement(("n1",), 1), "./app") == expected
 
 
 def test_the_gpu_preset_forwards_the_library_path_to_the_ranks(
@@ -122,12 +123,12 @@ def test_the_gpu_preset_forwards_the_library_path_to_the_ranks(
     environ = {"LD_LIBRARY_PATH": "/usr/lib"}
     launcher = launcher_for(resolve_launcher(_gpu_settings(), {}, None), environ)
     line = launch_line(launcher, Placement(("n1",), 1), "./app")
-    assert line == LAUNCH_LINE.replace(
+    assert line == LAUNCH_LINE.replace("^openib", "^openib --mca plm ^slurm").replace(
         "mpirun -n 1 -H n1", f"{GPU_MPIRUN} -n 1 -H n1 -x LD_LIBRARY_PATH"
     )
 
 
-LAB_NODES = {"node110", "node114", "node115", "node116", "node117"}
+LAB_NODES = {"node110", "node111", "node114", "node115", "node116", "node117"}
 F0_PORTS = (
     "mlx5_0:1",
     "mlx5_2:1",

@@ -7,7 +7,12 @@
             "mpirun": {
                 "command": "/root/crab/lab/ompi-cuda/bin/mpirun",
                 "dialect": "openmpi4",
-                "flags": ["--allow-run-as-root", "--mca", "pml", "ucx", "--mca", "btl", "^openib"]
+                "flags": [
+                    "--allow-run-as-root",
+                    "--mca", "pml", "ucx",
+                    "--mca", "btl", "^openib",
+                    "--mca", "plm", "^slurm"
+                ]
             }
         },
         "sbatch": ["--partition=h100_4nodes"],
@@ -51,6 +56,7 @@
         },
         "switches": {
             "node110": "pod-L5L6",
+            "node111": "pod-L5L6",
             "node114": "pod-L1L2",
             "node115": "pod-L1L2",
             "node116": "pod-L3L4",
