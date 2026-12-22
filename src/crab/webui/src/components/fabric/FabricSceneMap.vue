@@ -34,7 +34,7 @@ import { describeSceneTarget } from "@/lib/fabricSceneCard";
 import { HoverIntent, SETTLE_NEXT_MS } from "@/lib/fabricHoverIntent";
 import type { Box } from "@/lib/fabricSceneHit";
 import { SceneController, type SelectionChange } from "@/lib/fabricSceneController";
-import { focusOfSelection, litOfTarget, type SceneLit } from "@/lib/fabricSceneFocus";
+import { focusOfSelection, litOfHover, litOfTarget, type SceneLit } from "@/lib/fabricSceneFocus";
 import { sameSceneTarget, targetKey, type SceneTarget } from "@/lib/fabricSceneHit";
 import { interiorCard, interiorHit } from "@/lib/fabricSceneNode";
 import { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
@@ -234,7 +234,8 @@ function litFor(role: string, target: SceneTarget): SceneLit {
   const key = targetKey(target);
   const memo = litMemo.get(role);
   if (memo !== undefined && memo.key === key) return memo.lit;
-  const lit = litOfTarget(b.scene, b.geo, props.input.index, target);
+  const of = role === "hover" ? litOfHover : litOfTarget;
+  const lit = of(b.scene, b.geo, props.input.index, target);
   litMemo.set(role, { key, lit });
   return lit;
 }
@@ -982,7 +983,7 @@ defineExpose({
 .fm-tag {
   position: absolute;
   left: 12px;
-  bottom: 10px;
+  top: 10px;
   margin: 0;
   padding: 3px 8px;
   font: var(--t-sm) var(--mono);

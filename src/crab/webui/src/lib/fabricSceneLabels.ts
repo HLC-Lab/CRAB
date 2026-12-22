@@ -3,6 +3,7 @@
 // wide, and a link label only for the hovered or pinned pair. `drawTop` is the hover outline, the
 // link label and the drag box: it follows the pointer, so it is never part of the cached bitmap.
 
+import { countOf } from "@/lib/plural";
 import { linkMiddle, linkPieces } from "@/lib/fabricSceneLink";
 import { UNKNOWN_BUCKET } from "@/lib/fabricIndex";
 import type { View } from "@/lib/fabricMapView";
@@ -58,7 +59,9 @@ function islandTitle(
   const parts = [name];
   if (kind?.name && !name.toLowerCase().includes(kind.name.toLowerCase())) parts.push(kind.name);
   const long =
-    spines > 0 ? `${parts.join(" · ")} · ${spines} spines · ${leaves} leaves` : parts.join(" · ");
+    spines > 0
+      ? [...parts, countOf(spines, "spine"), countOf(leaves, "leaf", "leaves")].join(" · ")
+      : parts.join(" · ");
   const fits = (t: string, room: number) => ctx.measureText(t).width <= room;
   if (fits(long, inner)) return long;
   const compact = name.replace(/ (island|cell|group)(?= )/i, "");
@@ -135,6 +138,8 @@ export function drawLabels(
   // Core group titles.
   font(ctx, input, 11);
   ctx.fillStyle = colors.text3;
+  /** Where each core title ends and its baseline, so a switch name does not land on it. */
+  const titles: { x0: number; x1: number; y: number }[] = [];
   for (const b of layout.coreBoxes) {
     const sx = toX(b.x);
     const sy = toY(b.y);
@@ -142,6 +147,8 @@ export function drawLabels(
     const text = b.label + (scene.coreWidth > 1 ? ` · ${scene.coreWidth} switches` : "");
     halo(ctx, colors.bg, text, Math.max(4, sx + 6), sy - 8);
     ctx.fillText(text, Math.max(4, sx + 6), sy - 8);
+    const x0 = Math.max(4, sx + 6);
+    titles.push({ x0, x1: x0 + ctx.measureText(text).width, y: sy - 8 });
   }
 
   // Island titles, in the visible part of the frame. The long form stays inside its frame; a short
@@ -219,7 +226,11 @@ export function drawLabels(
               ? `spine ${scene.switches.index[s] + 1}`
               : scene.labelOf(s);
       if (label === "" || ctx.measureText(label).width > wpx + 24) continue;
-      ctx.fillText(label, Math.max(2, sx + 2), sy - Math.max(7, sw.h[s] * k * 0.3 + 7));
+      const x = Math.max(2, sx + 2);
+      const y = sy - Math.max(7, sw.h[s] * k * 0.3 + 7);
+      const right = x + ctx.measureText(label).width;
+      if (titles.some((t) => Math.abs(t.y - y) < 12 && x < t.x1 + 6 && right > t.x0 - 6)) continue;
+      ctx.fillText(label, x, y);
     }
   }
 

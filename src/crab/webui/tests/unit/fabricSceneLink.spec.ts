@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { buildFabricIndex } from "@/lib/fabricIndex";
 import { layoutInputOf } from "@/lib/fabricMapCard";
+import { litOfHover } from "@/lib/fabricSceneFocus";
 import { gutterX, linkPieces, type Cubic, type Route } from "@/lib/fabricSceneLink";
 import { buildSceneBundle, type SceneBundle } from "@/lib/fabricSceneUse";
 import { deptFabric, fixtureFabric } from "./sceneHelpers";
@@ -133,5 +134,29 @@ describe("the gutter of a row", () => {
   it("goes beside the row when that is nearer", () => {
     expect(gutterX(above, -40, 0, 1, 30)).toBeLessThan(0);
     expect(gutterX(above, 300, 0, 1, 30)).toBeGreaterThan(230);
+  });
+});
+
+describe("what a hover on a group lights", () => {
+  const fabric = fixtureFabric("cells23");
+  const index = buildFabricIndex(fabric);
+  const b = buildSceneBundle(layoutInputOf(fabric, index))!;
+  const island = b.scene.islands[0];
+  const leaf = b.scene.leaves[island.leaves[0]];
+  const hover = (target: Parameters<typeof litOfHover>[3]) =>
+    litOfHover(b.scene, b.geo, index, target);
+  const count = (a: Uint8Array) => a.reduce((n, v) => n + v, 0);
+
+  it("is the uplinks of a leaf block, nothing inside it", () => {
+    const lit = hover({ kind: "leaf", group: leaf.group });
+    expect(count(lit.cable)).toBe(b.scene.switches.up[leaf.switchId]);
+    expect([count(lit.node), count(lit.lane)]).toEqual([0, 0]);
+  });
+
+  it("is the uplinks of an island's spines", () => {
+    const lit = hover({ kind: "group", group: island.group });
+    const up = island.spines.reduce((n, s) => n + b.scene.switches.up[s], 0);
+    expect(count(lit.cable)).toBe(up);
+    expect(count(lit.node)).toBe(0);
   });
 });

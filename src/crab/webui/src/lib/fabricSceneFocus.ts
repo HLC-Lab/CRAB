@@ -64,6 +64,21 @@ function lightUp(scene: Scene, geo: SceneGeo, lit: SceneLit, from: number): void
   }
 }
 
+/** Light the cables that leave a switch upwards, one level and no further. */
+function lightUplinks(scene: Scene, geo: SceneGeo, lit: SceneLit, s: number): void {
+  const { adj, cables } = scene;
+  const groups = Math.max(1, scene.coreGroups);
+  for (let j = adj.upStart[s]; j < adj.upStart[s + 1]; j++) {
+    const c = adj.upList[j];
+    lit.cable[c] = 1;
+    lit.pair[cables.pair[c]] = 1;
+    if (cables.group[c] >= 0) {
+      const r = geo.ribbonAt[cables.island[c] * groups + cables.group[c]];
+      if (r >= 0) lit.ribbon[r] = 1;
+    }
+  }
+}
+
 /** Light the cables that end on the switch from below, and the switches at their lower ends. */
 function lightChildren(scene: Scene, lit: SceneLit, s: number): void {
   const { adj, cables } = scene;
@@ -147,6 +162,38 @@ export function litOfTarget(
     }
   }
   void index;
+  return lit;
+}
+
+/**
+ * What a hover lights. A node, a switch or a link previews its whole path; a leaf block or an island
+ * only its uplinks, so passing over a group does not set every link inside it alight.
+ */
+export function litOfHover(
+  scene: Scene,
+  geo: SceneGeo,
+  index: FabricIndex,
+  target: SceneTarget,
+): SceneLit {
+  if (target.kind !== "leaf" && target.kind !== "group")
+    return litOfTarget(scene, geo, index, target);
+  const lit = blank(scene, geo, targetKey(target));
+  const up = (s: number) => {
+    if (s >= 0) lightUplinks(scene, geo, lit, s);
+  };
+  if (target.kind === "leaf") {
+    const leaf = geo.leafOfGroup[target.group];
+    if (leaf >= 0) up(scene.leaves[leaf].switchId);
+    return lit;
+  }
+  const at = geo.islandOfGroup[target.group];
+  const root = at < 0 && scene.index.roots[0] === target.group;
+  for (const island of root ? scene.islands : scene.islands.slice(at, at + 1)) {
+    if (at < 0 && !root) break;
+    const spines = island.spines.filter((s) => s !== undefined);
+    if (spines.length > 0) spines.forEach(up);
+    else for (const li of island.leaves) up(scene.leaves[li].switchId);
+  }
   return lit;
 }
 
