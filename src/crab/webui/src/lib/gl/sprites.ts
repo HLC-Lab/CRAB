@@ -8,7 +8,7 @@ export const SPRITE_PAD = 4;
 /** Textures kept at most, in device pixels. */
 const BUDGET = 16_000_000;
 /** New drawings stop for this frame after this long; the rest follow in the next frames. */
-const FRAME_MS = 4;
+const FRAME_MS = 2.5;
 
 export interface Sprite {
   texture: WebGLTexture;

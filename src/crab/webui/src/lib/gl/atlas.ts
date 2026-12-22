@@ -6,8 +6,13 @@ import { spriteKey, type LabelItem } from "@/lib/gl/labelSet";
 
 const SIZE = 2048;
 const PAD = 3;
-/** New strings rasterised in one frame at most: a zoom step's names follow over a few frames. */
-const PER_FRAME = 120;
+/**
+ * New strings are rasterised for about this long in one frame: the names of a zoom step follow over
+ * the next frames instead of holding one.
+ */
+const FRAME_MS = 3;
+/** The height of the staging canvas, in device px: what one upload holds at most. */
+const STRIP = 512;
 
 export interface Sprite {
   /** Texture coordinates. */
@@ -70,7 +75,7 @@ export class Atlas {
     for (const item of items)
       if (!this.sprites.has(spriteKey(item))) fresh.set(spriteKey(item), item);
     if (fresh.size === 0) return false;
-    const left = fresh.size > PER_FRAME;
+    const start = performance.now();
     const d = this.dpr;
     const ctx = this.staging.getContext("2d")!;
     const placed: { key: string; item: LabelItem; x: number; y: number; w: number; h: number }[] =
@@ -78,35 +83,29 @@ export class Atlas {
     let x = 0;
     let y = 0;
     let row = 0;
-    for (const [key, item] of [...fresh].slice(0, PER_FRAME)) {
+    // Sizing the canvas clears it.
+    this.staging.width = SIZE;
+    this.staging.height = STRIP;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    for (const [key, item] of fresh) {
       ctx.font = item.font;
       const size = parseFloat(item.font);
       const text = Math.min(ctx.measureText(item.text).width, item.maxWidth ?? Infinity);
       const w = Math.min(SIZE, Math.ceil((text + 2 * PAD) * d));
       const h = Math.ceil((size * 1.5 + 2 * PAD) * d);
       if (x + w > SIZE) {
+        // The clock is read at the end of a row only: half empty rows would fill the atlas.
+        if (y + row + h > STRIP || performance.now() - start >= FRAME_MS) break;
         x = 0;
         y += row;
         row = 0;
       }
-      placed.push({ key, item, x, y, w, h });
+      const p = { key, x, y, w, h };
+      placed.push({ ...p, item });
       x += w;
       row = Math.max(row, h);
-    }
-    const height = y + row;
-    if (this.nextY + height > SIZE) {
-      if (retried) return false;
-      this.reset(d);
-      return this.add(items, true);
-    }
-    this.staging.width = SIZE;
-    this.staging.height = height;
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "left";
-    for (const p of placed) {
-      const { item } = p;
       ctx.setTransform(d, 0, 0, d, p.x, p.y);
-      ctx.font = item.font;
       const tx = PAD;
       const ty = p.h / d / 2;
       if (item.pill !== undefined) {
@@ -131,6 +130,15 @@ export class Atlas {
       }
       ctx.fillStyle = item.color;
       ctx.fillText(item.text, tx, ty, item.maxWidth);
+    }
+    const height = Math.min(STRIP, y + row);
+    if (this.nextY + height > SIZE) {
+      if (retried) return false;
+      this.reset(d);
+      return this.add(items, true);
+    }
+    for (const p of placed) {
+      const { item } = p;
       const top = this.nextY + p.y;
       const w = p.w / d;
       const h = p.h / d;
@@ -145,9 +153,19 @@ export class Atlas {
     const { gl } = this;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, this.nextY, gl.RGBA, gl.UNSIGNED_BYTE, this.staging);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      this.nextY,
+      SIZE,
+      height,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      this.staging,
+    );
     this.nextY += height;
-    return left;
+    return placed.length < fresh.size;
   }
 
   free(): void {
