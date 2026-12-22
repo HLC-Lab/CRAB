@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Show or set SR, AR and NPLB for the final tests: the NICs of the nodes and the switches Leaf1 to Leaf6.
 
-    examples/nplb/state.py                          show the state now, also of the spines; changes nothing
+    examples/nplb/state.py                          show the state now; changes nothing
     examples/nplb/state.py sr-on_ar-off_nplb-on     set that state, read it back, print the crab run line
     examples/nplb/state.py --only Leaf1 STATE       set only that switch and show the whole session
 
@@ -10,8 +10,9 @@ It asks for the switch password the first time and keeps it in <checkout>/local/
 changed: SR and the NIC's AR bit with sr_set.sh and ar_set.sh, NPLB and the switch's AR with the
 commands of the lab sheet. Leaf1 goes first; the other switches follow only when Leaf1 reads back right.
 It refuses to change anything while a Slurm job runs. A switch that asks a question gets no answer: the
-session is closed, which drops what was not committed. NPLB set per port without the general `mode2
-enable` shows as `ports`, and is not changed: these commands are for the general setting. Every session is saved in
+session is closed, which drops what was not committed. NPLB is either general (`mode2 enable`, as in the
+lab sheet) or set on every port to a node (`nplb-er mode2 enable`): the ports seen with it are kept in
+<checkout>/local/nplb-work/nplb_ports.json, so that it can be turned on again on the same ones. Every session is saved in
 <checkout>/local/nplb-work/switch_log. Exit 0 when the state is the one asked for (or the same
 everywhere), 1 otherwise, 2 for bad usage.
 Env: NODES and SBATCH_PARTITION (set by lab_setup.sh), SWITCH_USER (default huawei), SWITCH_SSH
@@ -21,20 +22,22 @@ Env: NODES and SBATCH_PARTITION (set by lab_setup.sh), SWITCH_USER (default huaw
 from __future__ import annotations
 
 import getpass
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import time
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 WORK = HERE.parents[1] / "local" / "nplb-work"
 LOGS = WORK / "switch_log"
 PASSWORD = WORK / "switch_password"
+PORTS = WORK / "nplb_ports.json"
 SWITCHES = {
     "Leaf1": "80.3.149.77",
     "Leaf2": "80.3.149.78",
@@ -42,11 +45,8 @@ SWITCHES = {
     "Leaf4": "80.3.149.176",
     "Leaf5": "80.3.149.204",
     "Leaf6": "80.3.149.205",
-    "Spine1": "80.3.149.79",
-    "Spine2": "80.3.149.80",
 }
-LEAVES = [name for name in SWITCHES if name.startswith("Leaf")]
-PROMPT = re.compile(r"(?:<[^<>\n]+>|\[[*~]?[^\[\]\n]+\])\s*$")
+LOGIN = re.compile(r"<([^<>\n]+)>\s*$")
 QUESTION = re.compile(r"\[Y[^\]\n]*N[^\]\n]*\]\s*:?\s*$", re.IGNORECASE)
 MATCH_ID = "id 1001 match nplb-er mode2 qos-local-id 13"
 SET = {
@@ -94,7 +94,28 @@ SET = {
         "return",
     ),
 }
-READ = ("mode2", "adaptive-orchestrator", "rail-group")
+RAIL = "load-balance ecmp rail-group enable"
+PER_PORT = "nplb-er mode2 enable"
+
+
+def commands_for(key: str, value: str, ports: list[str], has_id: bool) -> list[str]:
+    """The lines to type; with `ports`, NPLB is set on those instead of the general way."""
+    if key != "nplb" or not ports:
+        return list(SET[key, value])
+    undo = "" if value == "on" else "undo "
+    each = [line for port in ports for line in (f"interface {port}", undo + PER_PORT, "quit")]
+    heal = [
+        "packet event monitor",
+        "packet-loss self-heal",
+        undo + MATCH_ID,
+        "commit",
+        "quit",
+        "quit",
+    ]
+    heal = heal if has_id else []
+    if value == "on":
+        return ["system-view", f"undo {RAIL}", "commit", *each, "commit", *heal, "return"]
+    return ["system-view", *heal, *each, "commit", RAIL, "commit", "return"]
 
 
 class SwitchError(Exception):
@@ -134,14 +155,14 @@ def session(name: str, commands: list[str], password: str, askpass: str) -> list
         def text() -> str:
             return log.read_bytes().decode(errors="replace").replace("\r", "")
 
-        def wait(start: int, what: str) -> str:
+        def wait(start: int, what: str, prompt: re.Pattern[str]) -> str:
             """The output from `start` on, once it ends with a prompt."""
             end = time.monotonic() + limit
             while time.monotonic() < end:
                 new = text()[start:]
                 if QUESTION.search(new):
                     raise SwitchError(f"{what}: the switch asks: {new.strip().splitlines()[-1]}")
-                if PROMPT.search(new):
+                if prompt.search(new):
                     return new
                 if process.poll() is not None:
                     last = (new.strip().splitlines() or ["no output"])[-1]
@@ -150,13 +171,14 @@ def session(name: str, commands: list[str], password: str, askpass: str) -> list
             raise SwitchError(f"{what}: no prompt after {limit:.0f} s")
 
         try:
-            wait(0, "login")
+            name = re.escape(LOGIN.search(wait(0, "login", LOGIN))[1])  # type: ignore[index]
+            prompt = re.compile(rf"(?:<{name}>|\[[*~]?{name}[^\[\]\n]*\])\s*$")
             answers = []
             for command in ("screen-length 0 temporary", *commands):
                 start = len(text())
                 process.stdin.write(f"{command}\n".encode())
                 process.stdin.flush()
-                answers.append(wait(start, command))
+                answers.append(wait(start, command, prompt))
             process.stdin.write(b"quit\n")
             process.stdin.flush()
         except BrokenPipeError as error:
@@ -174,27 +196,29 @@ def session(name: str, commands: list[str], password: str, askpass: str) -> list
     return answers[1:]
 
 
-def parse(answers: list[str]) -> dict[str, str]:
-    """NPLB, AR and rail-group of one switch from the answers to the three `include` commands."""
-    lines = [
-        [line.strip() for line in answer.splitlines()[1:] if not PROMPT.fullmatch(line.strip())]
-        for answer in answers
-    ]
-    parts = ("mode2 enable" in lines[0], any(line.startswith("id 1001 ") for line in lines[0]))
-    found = Counter(
-        line
-        for answer in lines
-        for line in answer
-        if any(word in line for word in READ) and "include" not in line
-    )
-    per_port = "nplb-er mode2 enable" in lines[0]
-    general = "on" if all(parts) else "partial" if any(parts) else "off"
-    adaptive = "load-balance adaptive-orchestrator enable" in lines[1]
+def parse(config: str, known: dict[str, Any]) -> dict[str, Any]:
+    """NPLB, AR and rail-group of one switch; `known` holds its ports with NPLB and is added to."""
+    lines, ports, port = set(), [], ""
+    for raw in config.splitlines():
+        line = raw.strip()
+        lines.add(line)
+        if raw.startswith("interface "):
+            port = line.split(maxsplit=1)[1]
+        elif not raw.startswith(" "):
+            port = ""
+        elif line == PER_PORT:
+            ports.append(port)
+    if ports:
+        known["ports"] = list(dict.fromkeys([*known.get("ports", []), *ports]))
+        known["id"] = known.get("id", False) or MATCH_ID in lines
+    parts = ["mode2 enable" in lines, MATCH_ID in lines]
+    if known.get("ports"):
+        parts = [name in ports for name in known["ports"]]
     return {
-        "nplb": "ports" if per_port and not parts[0] else general,
-        "ar": "on" if adaptive else "off",
-        "rail-group": "on" if "load-balance ecmp rail-group enable" in lines[2] else "off",
-        "lines": "; ".join(f"{count}x {line}" for line, count in sorted(found.items())),
+        "nplb": "on" if all(parts) else "partial" if any(parts) else "off",
+        "ar": "on" if "load-balance adaptive-orchestrator enable" in lines else "off",
+        "rail-group": "on" if RAIL in lines else "off",
+        "ports": f"{len(ports)} ports" if known.get("ports") else "general",
     }
 
 
@@ -225,6 +249,7 @@ class Lab:
         self.hosts, self.switches = hosts, switches
         self.login = (password, askpass)
         self.errors: dict[str, str] = {}
+        self.known: dict[str, Any] = json.loads(PORTS.read_text()) if PORTS.is_file() else {}
 
     def switch(self, name: str, commands: list[str]) -> list[str]:
         """The answers; an empty list, and the reason in `errors`, when the session stopped."""
@@ -234,20 +259,24 @@ class Lab:
             self.errors[name] = str(error)
             return []
 
-    def read_switches(self, names: list[str]) -> dict[str, dict[str, str]]:
-        commands = [f"display current-configuration | include {word}" for word in READ]
+    def read_switches(self, names: list[str]) -> dict[str, dict[str, Any]]:
+        commands = ["display current-configuration"]
         with ThreadPoolExecutor(max(1, len(names))) as pool:
             answers = list(pool.map(lambda name: self.switch(name, commands), names))
-        unknown = dict.fromkeys(("nplb", "ar", "rail-group", "lines"), "?")
-        return {
-            name: parse(answer) if answer else unknown
+        unknown = dict.fromkeys(("nplb", "ar", "rail-group", "ports"), "?")
+        states = {
+            name: parse(answer[0], self.known.setdefault(name, {})) if answer else unknown
             for name, answer in zip(names, answers, strict=True)
         }
+        PORTS.write_text(json.dumps(self.known, indent=1))
+        return states
 
     def set_switch(self, name: str, now: dict[str, str], want: dict[str, str]) -> str:
         """Type the blocks that are needed; the whole session as text."""
         blocks = [key for key in ("nplb", "ar") if now[key] != want[key]]
-        commands = [line for key in blocks for line in SET[key, want[key]]]
+        known = self.known.get(name, {})
+        ports, has_id = known.get("ports", []), known.get("id", False)
+        commands = [c for key in blocks for c in commands_for(key, want[key], ports, has_id)]
         answers = self.switch(name, commands)
         for command, answer in zip(commands, answers, strict=False):
             for line in answer.splitlines():
@@ -257,18 +286,18 @@ class Lab:
 
 
 def show(
-    nics: dict[str, str] | None, switches: dict[str, dict[str, str]], errors: dict[str, str]
+    nics: dict[str, str] | None, switches: dict[str, dict[str, Any]], errors: dict[str, str]
 ) -> None:
     if nics is not None:
         print(f"NICs    SR {nics['sr']:<8} AR {nics['ar']:<8} ({nics['ports']} ports)")
     for name, state in switches.items():
         reason = f"  {errors[name]}" if name in errors else ""
         print(
-            f"{name:<7} NPLB {state['nplb']:<8}AR {state['ar']:<8} rail-group {state['rail-group']}{reason}"
+            f"{name:<7} NPLB {state['nplb']:<8}AR {state['ar']:<8} rail-group {state['rail-group']:<4}({state['ports']}){reason}"
         )
 
 
-def label(nics: dict[str, str], switches: dict[str, dict[str, str]]) -> str | None:
+def label(nics: dict[str, str], switches: dict[str, dict[str, Any]]) -> str | None:
     """The state name when everything agrees; AR counts as one switch for the NICs and the leaves."""
     nplb = {state["nplb"] for state in switches.values()}
     adaptive = {state["ar"] for state in switches.values()} | {nics["ar"]}
@@ -297,17 +326,6 @@ def run(lab: Lab, want: dict[str, str] | None, only: bool) -> int:
     if lab.errors:
         show(nics, switches, lab.errors)
         print("VERDICT: FAIL, a switch could not be read; nothing was changed")
-        return 1
-    if want is None:  # the lines behind the summary, equal switches together
-        for lines in dict.fromkeys(state["lines"] for state in switches.values()):
-            names = [name for name, state in switches.items() if state["lines"] == lines]
-            print(f"{' '.join(names)}: {lines or 'none of the settings'}")
-        switches = {name: state for name, state in switches.items() if name in LEAVES}
-    elif any(state["nplb"] == "ports" for state in switches.values()):
-        show(nics, switches, lab.errors)
-        print(
-            "VERDICT: FAIL, NPLB is set per port, which this script cannot change; nothing was changed"
-        )
         return 1
     if want is not None:
         if nics is not None:
@@ -363,12 +381,12 @@ def main(argv: list[str]) -> int:
         return 0
     only = argv[:1] == ["--only"]
     words = argv[2:] if only else argv
-    switches = argv[1:2] if only else LEAVES if words else list(SWITCHES)
+    switches = argv[1:2] if only else list(SWITCHES)
     match = re.fullmatch(r"sr-(on|off)_ar-(on|off)_nplb-(on|off)", words[0]) if words else None
     if (
         len(words) > 1
         or (words and match is None)
-        or not set(switches) <= set(LEAVES if only else SWITCHES)
+        or not set(switches) <= set(SWITCHES)
         or not switches
     ):
         print("usage: state.py [--only LeafN] [sr-on|off_ar-on|off_nplb-on|off]", file=sys.stderr)

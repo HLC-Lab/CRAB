@@ -51,8 +51,13 @@ for line in sys.stdin:
             print("Warning: this may break things. Continue? [Y/N]:", end="", flush=True); continue
         live = list(new); file.write_text("\\n".join(live))
     elif line.startswith("display"):
-        print("\\n".join(" " + text for text in live if line.split("include ")[1] in text))
+        print("\\n".join(text if "/" not in text else "interface " + text.split("/", 1)[0] + "/1\\n " + text.split("/", 1)[1] + "\\n#" for text in live))
     elif line in ("packet event monitor", "packet-loss self-heal"): view.append(line)
+    elif line.startswith("interface "): view.append(line)
+    elif view[-1:] and view[-1].startswith("interface ") and "nplb-er" in line:
+        text = view[-1].split()[1].split("/")[0] + "/nplb-er mode2 enable"
+        if line.startswith("undo "): new.remove(text)
+        else: new.append(text)
     elif line.startswith("undo "):
         if line[5:] in new: new.remove(line[5:])
         else: print("Error: The configuration does not exist.")
@@ -86,7 +91,7 @@ def world(tmp_path: Path) -> Path:
     for command in commands.iterdir():
         command.chmod(0o755)
     (tmp_path / "nic").write_text("1 0\n")
-    for end in (77, 78, 75, 176, 204, 205, 79, 80):
+    for end in (77, 78, 75, 176, 204, 205):
         (tmp_path / f"80.3.149.{end}").write_text(RAIL)
     return tmp_path
 
@@ -115,7 +120,7 @@ def test_it_shows_the_state_and_the_run_that_fits(world: Path) -> None:
     done = run(world)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "NICs    SR on       AR off      (3 ports)" in done.stdout
-    assert "Leaf4   NPLB off     AR off      rail-group on" in done.stdout
+    assert "Leaf4   NPLB off     AR off      rail-group on  (general)" in done.stdout
     assert "crab run -p nplb_h100_gpu examples/nplb/final/sr-on_ar-off_nplb-off.json" in done.stdout
     typed = (world / "typed").read_text()
     assert "system-view" not in typed and "commit" not in typed
@@ -183,17 +188,18 @@ def test_the_password_is_asked_once_and_kept_private(world: Path) -> None:
     assert done.returncode == 0 and "switch password" not in done.stdout + done.stderr
 
 
-def test_nplb_per_port_is_shown_and_never_changed(world: Path) -> None:
+def test_nplb_per_port_goes_off_and_comes_back_on_the_same_ports(world: Path) -> None:
+    ports = [f"400GE{n}/nplb-er mode2 enable" for n in range(1, 9)]
     for end in (77, 78, 75, 176, 204, 205):
-        (world / f"80.3.149.{end}").write_text("nplb-er mode2 enable\n" * 8)
+        (world / f"80.3.149.{end}").write_text("\n".join([*ports, NPLB_ON[2]]))
     done = run(world)
-    assert "Leaf1 Leaf2 Leaf3 Leaf4 Leaf5 Leaf6: 8x nplb-er mode2 enable" in done.stdout
-    assert f"Spine1 Spine2: 1x {RAIL}" in done.stdout
-    assert "Leaf1   NPLB ports" in done.stdout and done.returncode == 1
-    done = run(world, "sr-off_ar-off_nplb-off")
-    assert done.returncode == 1 and "nothing was changed" in done.stdout
-    assert "system-view" not in (world / "typed").read_text()
-    assert (world / "nic").read_text() == "1 0\n"
+    assert "Leaf1   NPLB on      AR off      rail-group off (8 ports)" in done.stdout
+    done = run(world, "sr-on_ar-off_nplb-off")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert config(world, 205) == [RAIL]
+    done = run(world, "sr-on_ar-off_nplb-on")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert config(world, 78) == sorted([*ports, NPLB_ON[2]])
 
 
 def test_the_password_is_not_in_the_output_or_the_logs(world: Path) -> None:
