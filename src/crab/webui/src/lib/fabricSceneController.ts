@@ -27,6 +27,7 @@ import {
   type PointerSample,
   type Velocity,
 } from "@/lib/fabricGlide";
+import { centredOn } from "@/lib/fabricOverview";
 import { clampCamera, CAMERA_MAX_K } from "@/lib/fabricSceneCamera";
 import { flightMs, flightTarget, flightView } from "@/lib/fabricSceneFlight";
 import { groupRect } from "@/lib/fabricSceneGeo";
@@ -268,6 +269,16 @@ export class SceneController {
   }
 
   // Moving the view
+
+  /** Put a point of the world in the middle of the stage: the overview's drag. */
+  centerOn(wx: number, wy: number): void {
+    this.animation = null;
+    this.still();
+    this.fitted = false;
+    this.atNode = false;
+    this.view = this.clamp(centredOn(this.view, wx, wy, this.width, this.height));
+    this.moved();
+  }
 
   private goTo(target: View, animate: boolean, flight = false): void {
     this.fitted = false;

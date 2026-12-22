@@ -49,6 +49,7 @@ import {
 } from "@/lib/fabricSceneUse";
 import { DEFAULT_ASPECT, TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
 import { internalsWeight, levelOf, type InternalsMode } from "@/lib/fabricSceneLod";
+import { overviewOf, overviewPoint, type Overview } from "@/lib/fabricOverview";
 import { Fallback2d } from "@/lib/gl/fallback2d";
 import { GlPainter } from "@/lib/gl/painter";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
@@ -95,6 +96,7 @@ const root = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const glCanvas = ref<HTMLCanvasElement | null>(null);
 const ghost = ref<HTMLCanvasElement | null>(null);
+const overview = shallowRef<Overview | null>(null);
 const hoverTarget = shallowRef<SceneTarget | null>(null);
 const hoverPart = shallowRef<{ node: number; id: string } | null>(null);
 const pointer = ref({ x: 0, y: 0 });
@@ -226,6 +228,22 @@ const fallback = new Fallback2d(scheduler);
 let resizeObserver: ResizeObserver | null = null;
 let themeObserver: MutationObserver | null = null;
 
+/** A press or drag on the overview moves the camera there. */
+function onOverview(event: PointerEvent): void {
+  const el = event.currentTarget as SVGSVGElement;
+  if (event.type === "pointerdown") el.setPointerCapture(event.pointerId);
+  else if ((event.buttons & 1) === 0) return;
+  const box = el.getBoundingClientRect();
+  const b = bundle.value;
+  if (b === null || box.width === 0) return;
+  const at = overviewPoint(
+    b.layout,
+    (event.clientX - box.left) / box.width,
+    (event.clientY - box.top) / box.height,
+  );
+  controller?.centerOn(at.x, at.y);
+}
+
 /** What the last WebGL frame was drawn from: it redraws the picture as it was, see `crossfade`. */
 let lastGl: Parameters<GlPainter["draw"]>[0] | null = null;
 const CROSSFADE_MS = 250;
@@ -352,6 +370,7 @@ function paint(now = performance.now()): boolean {
   const ctl = controller;
   const b = bundle.value;
   if (el === null || ctl === null || width === 0 || b === null) return false;
+  overview.value = overviewOf(b.layout, ctl.view, ctl.fitTarget().k, width, height);
   opened.value = internalsWeight(TILE_W * ctl.view.k, ctl.width, ctl.height, internals.value) > 0.5;
   readTheme();
   const lit = litNow(ctl);
@@ -968,6 +987,35 @@ defineExpose({
         </button>
       </div>
 
+      <svg
+        v-if="overview"
+        class="fm-overview"
+        data-testid="map-overview"
+        aria-hidden="true"
+        preserveAspectRatio="none"
+        :width="overview.width"
+        :height="overview.height"
+        :viewBox="overview.viewBox"
+        @pointerdown.prevent="onOverview"
+        @pointermove="onOverview"
+      >
+        <rect
+          v-for="(box, i) in overview.boxes"
+          :key="i"
+          class="fm-ov-box"
+          :x="box.x"
+          :y="box.y"
+          :width="box.w"
+          :height="box.h"
+        />
+        <rect
+          class="fm-ov-window"
+          :x="overview.window.x"
+          :y="overview.window.y"
+          :width="overview.window.w"
+          :height="overview.window.h"
+        />
+      </svg>
       <p v-if="tag" class="fm-tag" data-testid="network-tag">{{ tag }}</p>
 
       <FabricHoverCard :card="card" :box="hoverBox" :stage="size" />
@@ -1080,6 +1128,33 @@ defineExpose({
   border: 1px solid var(--border);
   border-radius: 4px;
   pointer-events: none;
+}
+.fm-overview {
+  position: absolute;
+  top: 46px;
+  right: 10px;
+  box-sizing: content-box;
+  padding: 4px;
+  background: var(--bg1);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: move;
+  touch-action: none;
+}
+.fm-ov-box {
+  fill: var(--bg2);
+  stroke: var(--border2);
+  vector-effect: non-scaling-stroke;
+}
+.fm-ov-window {
+  fill: color-mix(in srgb, var(--text) 8%, transparent);
+  stroke: var(--text);
+  vector-effect: non-scaling-stroke;
+}
+@media (max-width: 600px) {
+  .fm-overview {
+    display: none;
+  }
 }
 .fm-sr {
   position: absolute;
