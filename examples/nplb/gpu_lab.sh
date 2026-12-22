@@ -15,10 +15,17 @@
 #                                               --use_cuda), the ratios, the per-port counters and a
 #                                               verdict; inside an allocation of 2 nodes, or it asks
 #                                               salloc for one (details: gpu_lab_dual.sh)
+#   examples/nplb/gpu_lab.sh report [FOLDER]    one screen on one run of the GPU suites (default:
+#                                               the newest run folder): verdict, times and slowdown
+#                                               per size and ppn, first error line of the failed
+#                                               apps, NIC counters since a snapshot taken before the
+#                                               run (`nplb diag counters snapshot`); it only reads
 #   examples/nplb/gpu_lab.sh show STEP          print the full log of the last run of STEP
 #   examples/nplb/gpu_lab.sh -h                 this text
 # Steps still to come (they print "not available yet" and exit 2): pin, all.
 # With no HOST, the nodes of $PARTITION (sinfo). `status` never stops early: it is a dashboard.
+# `report` exits 0 when the run is complete with no failed app, 1 for FAIL or NOT complete and 2
+# for a folder it cannot read; the final tests are read by results.py instead.
 # `smoke` submits one real job (the only thing besides read-only checks that this script starts),
 # stops before the submit when the preset or the smoke config is not usable, never cancels the job
 # (on a timeout it prints how to look at it and how to cancel it yourself) and never touches a node
@@ -41,9 +48,10 @@
 #      default 120; a cluster without accounting reports such a job as UNKNOWN, so `smoke` reads
 #      the end of slurm_output.log, `scontrol show job` when it answers, and metadata.csv),
 #      PYTHON (reads JSON, logs and CSVs;
-#      default <checkout>/.venv/bin/python when it is executable, else python3). `dual-port` also
-#      reads SALLOC, GPU_LAB_ALLOC, ALLOC_TIMEOUT, STEP_TIMEOUT, SIZE, DUR, DUAL_ITER, DUAL_WARMUP,
-#      RAW_SETTLE, LAB, BLINK and CUDA_LIB: gpu_lab_dual.sh lists them.
+#      default <checkout>/.venv/bin/python when it is executable, else python3), DATA_ROOT (where
+#      `report` looks for the newest run folder; default <checkout>/data/nplb_h100_gpu).
+#      `dual-port` also reads SALLOC, GPU_LAB_ALLOC, ALLOC_TIMEOUT, STEP_TIMEOUT, SIZE, DUR,
+#      DUAL_ITER, DUAL_WARMUP, RAW_SETTLE, LAB, BLINK and CUDA_LIB: gpu_lab_dual.sh lists them.
 set -uo pipefail
 
 usage() { sed -n '2,/^[^#]/{/^#/p}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
@@ -63,7 +71,7 @@ readonly SCREEN_COLS=100
 readonly HOST_COLS=24 # a host name is cut to this width in the grid and below it
 readonly DETAIL_LINES=12
 readonly PRESET=nplb_h100_gpu
-STEPS="status smoke dual-port pin"
+STEPS="status smoke dual-port report pin"
 
 RUN_DIR=
 LOG=
@@ -462,6 +470,77 @@ source "$HERE/gpu_lab_run.sh"
 # shellcheck source=gpu_lab_dual.sh
 source "$HERE/gpu_lab_dual.sh"
 
+# ---- report ----------------------------------------------------------------------------------
+
+# newest_run ROOT: the run folder under ROOT whose config.json is the newest, empty without one.
+newest_run() {
+    local file newest=
+    for file in "$1"/*/config.json; do
+        [[ -f $file ]] || continue
+        [[ -z $newest || $file -nt $newest ]] && newest=$file
+    done
+    echo "${newest%/config.json}"
+}
+
+# report_counters FOLDER OUT: the diff of the NIC counters since the snapshot of
+# `nplb diag counters snapshot`, into OUT and into the log. Returns 1 without a snapshot that was
+# taken before the run of FOLDER started (its config.json is written then).
+report_counters() {
+    local snapshot=$WORK/counters_snapshot.txt diff taken
+    [[ -f $snapshot && $snapshot -ot $1/config.json ]] || return 1
+    log_section "gpu_preflight.sh counters diff $snapshot"
+    # No PARTITION: the nodes are the ones of the snapshot.
+    diff=$(PARTITION='' bash "$GPU_PREFLIGHT" counters diff "$snapshot" 2>&1)
+    log "$diff"
+    taken=$(date -r "$snapshot" '+%F %H:%M')
+    printf 'snapshot: %s\n%s\n' "$taken" "$diff" >"$2"
+}
+
+cmd_report() {
+    local folder data_root=${DATA_ROOT:-$CHECKOUT/data/nplb_h100_gpu} out err rc line
+    local args=()
+    if (($# > 1)); then
+        echo "gpu_lab: report takes at most one FOLDER" >&2
+        return 2
+    fi
+    if ! command -v "$PYTHON" >/dev/null; then
+        echo "gpu_lab: no python to read the results: $PYTHON (set PYTHON)" >&2
+        return 2
+    fi
+    if (($#)); then
+        folder=${1%/}
+    else
+        folder=$(newest_run "$data_root")
+        if [[ -z $folder ]]; then
+            echo "gpu_lab: no run under $(short "$data_root") yet" >&2
+            return 2
+        fi
+    fi
+    if [[ ! -f $folder/config.json ]]; then
+        echo "gpu_lab: $folder is not a run folder (no config.json)" >&2
+        return 2
+    fi
+    start_run report
+    report_counters "$folder" "$RUN_DIR/report.counters" && args=(--counters "$RUN_DIR/report.counters")
+    log_section "gpu_report.py $folder"
+    out=$("$PYTHON" -I "$HERE/gpu_report.py" --log "$LOG" "${args[@]}" "$folder" 2>"$RUN_DIR/report.err")
+    rc=$?
+    err=$(<"$RUN_DIR/report.err")
+    log "$err"
+    rm -f "$RUN_DIR/report.err"
+    if [[ -z $out ]]; then
+        line=$(last_line "$err")
+        echo "${line:-gpu_lab: gpu_report.py exited $rc with no output}" >&2
+        return 2
+    fi
+    log_section screen
+    log "$out"
+    while IFS= read -r line; do say "$line"; done <<<"$out"
+    say "full detail: gpu_lab.sh show report  (gpu_lab/${RUN_DIR##*/}/report.log)"
+    fit_screen report 1
+    return "$rc"
+}
+
 # ---- dispatch --------------------------------------------------------------------------------
 
 case ${1:-} in
@@ -486,6 +565,11 @@ case ${1:-} in
     smoke)
         shift
         cmd_smoke "$@"
+        exit $?
+        ;;
+    report)
+        shift
+        cmd_report "$@"
         exit $?
         ;;
     dual-port)
