@@ -246,7 +246,7 @@ describe("hit test", () => {
     expect(card.subtitle).toBe("spine switch");
     expect(card.rows.some((r) => r.label === "wiring" && /derived/.test(r.value))).toBe(true);
     const pair = sceneCard(scene, phys.geo, { kind: "pair", pair: 0, cable: 0 });
-    expect(pair.rows.map((r) => r.label)).toEqual(["from", "to", "links", "ports", "wiring"]);
+    expect(pair.rows.map((r) => r.label)).toEqual(["from", "to", "ports", "wiring"]);
   });
 });
 

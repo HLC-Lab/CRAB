@@ -13,7 +13,6 @@ import { LitChannels } from "@/lib/gl/channels";
 import { parseColor } from "@/lib/gl/color";
 import { buildGeometry, CURVE_FLOATS, densityAlpha, RECT_FLOATS } from "@/lib/gl/geometry";
 import { Fade, FADE_IN_MS, FADE_OUT_MS, frozen, litBytes } from "@/lib/gl/highlight";
-import { InputQueue } from "@/lib/gl/inputQueue";
 import {
   labelRecorder,
   labelsHold,
@@ -193,22 +192,6 @@ describe("uploads", () => {
     expect(stale.changed("paint", [states, 2])).toBe(true);
     stale.clear();
     expect(stale.changed("paint", [states, 2])).toBe(true);
-  });
-});
-
-describe("the input queue", () => {
-  const p = (x: number) => ({ x, y: 0, id: 1, button: 0, shift: false, alt: false, ctrl: false });
-
-  it("keeps the latest move and sums the scroll", () => {
-    const queue = new InputQueue();
-    queue.pointerMove(p(1));
-    queue.pointerMove(p(2));
-    queue.wheel(p(3), 40, 0);
-    queue.wheel(p(4), 2, 1);
-    const { move, wheel } = queue.take();
-    expect(move?.x).toBe(2);
-    expect(wheel).toEqual({ p: p(4), pixels: 72 });
-    expect(queue.empty).toBe(true);
   });
 });
 

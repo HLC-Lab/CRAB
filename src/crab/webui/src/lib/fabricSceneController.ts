@@ -21,10 +21,20 @@ import {
 import { clampCamera, CAMERA_MAX_K } from "@/lib/fabricSceneCamera";
 import { flightMs, flightTarget, flightView } from "@/lib/fabricSceneFlight";
 import { groupRect } from "@/lib/fabricSceneGeo";
+import { BROWSER_TIMERS, type Timers } from "@/lib/fabricSceneCache";
+import {
+  HoverIntent,
+  SETTLE_FRESH_MS,
+  SETTLE_LINK_MS,
+  SETTLE_NEXT_MS,
+} from "@/lib/fabricHoverIntent";
 import {
   hitScene,
   nodesInRect,
   sameSceneTarget,
+  targetBox,
+  type Box,
+  type HitOptions,
   type SceneRig,
   type SceneTarget,
 } from "@/lib/fabricSceneHit";
@@ -38,6 +48,8 @@ const ANIMATION_MS = 200;
 const ZOOM_STEP = 1.5;
 const PAN_STEP = 60;
 const CLICK_SLOP = 4;
+/** The camera counts as at rest this long after the last wheel notch or key step. */
+export const REST_MS = 150;
 /** A tile is never fitted wider than this many css px. */
 export { FIT_TILE_PX };
 
@@ -75,7 +87,8 @@ interface Animation {
 
 export class SceneController {
   view: View = { x: 0, y: 0, k: 1 };
-  hover: SceneTarget | null = null;
+  /** Where the hovered target is on the stage: taken when it settled and when the camera rested. */
+  hoverBox: Box | null = null;
   box: { x0: number; y0: number; x1: number; y1: number } | null = null;
   width = 0;
   height = 0;
@@ -88,6 +101,10 @@ export class SceneController {
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private animation: Animation | null = null;
   private last: { x: number; y: number } | null = null;
+  /** The pointer moved and has not been hit-tested yet. */
+  private stale = false;
+  private resting: unknown = null;
+  private readonly intent: HoverIntent<SceneTarget>;
   /** The node (index into the fabric's hosts) the camera flew to, until Back or `forgetFlight`. */
   private opened: number | null = null;
   /** The camera the first flight to a node started from: where Back goes. */
@@ -101,7 +118,36 @@ export class SceneController {
     public selection: NodeSelection | null,
     private readonly listener: SceneListener,
     private readonly reducedMotion: () => boolean,
-  ) {}
+    private readonly timers: Timers = BROWSER_TIMERS,
+  ) {
+    this.intent = new HoverIntent<SceneTarget>(
+      {
+        same: sameSceneTarget,
+        thin: (target) => target.kind === "pair",
+        // Tiles and switches sit side by side; links cross.
+        settle: (a, b) =>
+          a.kind !== b.kind ? SETTLE_FRESH_MS : a.kind === "pair" ? SETTLE_LINK_MS : SETTLE_NEXT_MS,
+        change: (target) => this.showHover(target),
+      },
+      timers,
+    );
+  }
+
+  /** What the page lights and describes: the settled target, not the one under the pointer. */
+  get hover(): SceneTarget | null {
+    return this.intent.shown;
+  }
+
+  /** The camera is moving or has only just stopped: the hover stays as it is. */
+  get moving(): boolean {
+    return this.resting !== null || this.animation !== null || this.drag?.moved === true;
+  }
+
+  dispose(): void {
+    this.intent.stop();
+    if (this.resting !== null) this.timers.clear(this.resting);
+    this.resting = null;
+  }
 
   /** The pinned target, or null once the selection moved on. */
   get pinned(): SceneTarget | null {
@@ -147,6 +193,7 @@ export class SceneController {
     } else {
       this.view = this.clamp({ ...this.view, x: this.view.x + dx, y: this.view.y + dy });
     }
+    if (!first) this.disturb();
     this.listener.invalidate();
   }
 
@@ -192,13 +239,14 @@ export class SceneController {
     }
     const ms = flight ? flightMs(this.view, to) : ANIMATION_MS;
     this.animation = { from: { ...this.view }, to, start: -1, ms, flight };
+    this.intent.hold();
     this.listener.gesture();
     this.listener.invalidate();
   }
 
-  /** The camera moved: the bitmap path draws it, and the hover follows. */
+  /** The camera moved: the bitmap path draws it, and the hover waits for it to rest. */
   private moved(): void {
-    this.refreshHover();
+    this.disturb();
     this.listener.gesture();
     this.listener.invalidate();
   }
@@ -212,7 +260,9 @@ export class SceneController {
       this.view = a.to;
       this.animation = null;
       this.atNode = a.flight && this.opened !== null;
-      this.moved();
+      this.rest();
+      this.listener.gesture();
+      this.listener.invalidate();
       return false;
     }
     const e = easeInOut(Math.max(0, t));
@@ -315,25 +365,64 @@ export class SceneController {
 
   // Looking
 
-  private pick(px: number, py: number): SceneTarget | null {
-    return hitScene(this.rig, this.view, px, py);
+  private pick(px: number, py: number, options?: HitOptions): SceneTarget | null {
+    return hitScene(this.rig, this.view, px, py, this.tileWidth, options);
   }
 
-  private setHover(target: SceneTarget | null): void {
-    if (sameSceneTarget(this.hover, target)) return;
-    this.hover = target;
+  private showHover(target: SceneTarget | null): void {
+    this.anchorHover(target);
     this.listener.hover(target);
     this.highlight();
+  }
+
+  private anchorHover(target: SceneTarget | null): void {
+    const at = this.last;
+    if (target === null) this.hoverBox = null;
+    else if (at !== null) this.hoverBox = targetBox(this.rig, this.view, target, at.x, at.y);
+  }
+
+  /** Hit-test the last pointer position, if it has not been: at most once a frame. */
+  flushPointer(): void {
+    if (!this.stale || this.moving || this.pinch !== null) return;
+    this.stale = false;
+    const at = this.last;
+    if (at === null) return;
+    const keep = this.intent.wanted ?? this.intent.shown;
+    this.intent.offer(this.pick(at.x, at.y, { keep, hover: true }), at);
+  }
+
+  /** The camera moved by steps: hold the hover until no step has come for `REST_MS`. */
+  private disturb(): void {
+    this.intent.hold();
+    if (this.resting !== null) this.timers.clear(this.resting);
+    this.resting = this.timers.set(() => {
+      this.resting = null;
+      this.rest();
+    }, REST_MS);
+  }
+
+  /** The camera is still again: work out once what is under the pointer. */
+  private rest(): void {
+    if (this.moving) return;
+    this.intent.release();
+    const shown = this.intent.shown;
+    if (this.last === null) {
+      this.intent.offer(null);
+      return;
+    }
+    this.stale = true;
+    this.flushPointer();
+    // The same target sits somewhere else now: say so, once.
+    if (shown !== null && sameSceneTarget(this.intent.wanted, shown)) {
+      this.anchorHover(shown);
+      this.listener.hover(shown);
+    }
   }
 
   /** Only the lit path changed: ask for the highlight, not the whole picture. */
   private highlight(): void {
     if (this.listener.highlight) this.listener.highlight();
     else this.listener.invalidate();
-  }
-
-  private refreshHover(): void {
-    if (this.last && !this.drag) this.setHover(this.pick(this.last.x, this.last.y));
   }
 
   // Pointer input
@@ -360,6 +449,7 @@ export class SceneController {
     this.last = { x: p.x, y: p.y };
     if (this.pointers.has(p.id)) this.pointers.set(p.id, { x: p.x, y: p.y });
     if (this.pinch && this.pointers.size === 2) {
+      this.intent.hold();
       const [a, b] = [...this.pointers.values()];
       const distance = this.pinchDistance();
       this.view = this.clamp(
@@ -377,11 +467,12 @@ export class SceneController {
     }
     const drag = this.drag;
     if (drag === null) {
-      this.setHover(this.pick(p.x, p.y));
+      this.stale = true;
       return;
     }
     if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) < CLICK_SLOP) return;
     drag.moved = true;
+    this.intent.hold();
     if (drag.box) {
       this.box = { x0: drag.sx, y0: drag.sy, x1: p.x, y1: p.y };
       this.listener.invalidate();
@@ -403,6 +494,7 @@ export class SceneController {
     if (this.pinch) {
       if (this.pointers.size < 2) this.pinch = null;
       this.drag = null;
+      if (this.pinch === null) this.rest();
       return;
     }
     const drag = this.drag;
@@ -411,6 +503,8 @@ export class SceneController {
     if (!drag.moved) this.click(p);
     else if (drag.box && this.box) this.boxSelect(this.box, p);
     this.box = null;
+    this.last = { x: p.x, y: p.y };
+    this.rest();
     this.listener.invalidate();
   }
 
@@ -419,12 +513,13 @@ export class SceneController {
     this.pinch = null;
     this.drag = null;
     this.box = null;
+    this.rest();
     this.listener.invalidate();
   }
 
   pointerLeave(): void {
     this.last = null;
-    this.setHover(null);
+    this.intent.offer(null);
   }
 
   wheel(p: PointerInput, deltaY: number, deltaMode: number): void {
@@ -588,7 +683,7 @@ export class SceneController {
         this.drag = null;
         this.box = null;
         this.pin = null;
-        this.setHover(null);
+        this.intent.reset();
         this.clearSelection();
         this.listener.invalidate();
         return true;

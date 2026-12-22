@@ -8,7 +8,7 @@ import type { View } from "@/lib/fabricMapView";
 import { rootGroup, type SceneGeo } from "@/lib/fabricSceneGeo";
 import { queryCablesCrossing } from "@/lib/fabricSceneGrid";
 import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
-import { T_B } from "@/lib/fabricSceneLod";
+import { T_B, T_C } from "@/lib/fabricSceneLod";
 import { TIER_LEAF, type Scene } from "@/lib/fabricSceneModel";
 
 /** A hit on a spine or a core switch (a leaf's bar is a `leaf` hit). */
@@ -26,8 +26,32 @@ export interface PairHit {
 
 export type SceneTarget = Hit | SwitchHit | PairHit;
 
-/** How near, in css px, the pointer must be to a cable or a thin switch bar. */
+/** How near, in css px, the pointer must be to a thin switch bar. */
 export const SLOP_PX = 4;
+/** A cable or bundle is caught from this close, and let go only this far (css px). */
+export const LINK_CATCH_PX = 5;
+export const LINK_RELEASE_PX = 10;
+/** Among crossing links the held one wins unless another is this much nearer (css px). */
+export const LINK_SWITCH_PX = 4;
+/** A held tile or switch keeps the pointer this far past its edge (css px). */
+const STICK_PX = 3;
+/** With more switch pairs than this, a single one is not aimed at while the pairs are thin. */
+const MANY_PAIRS = 500;
+
+/** A rectangle in css px of the stage. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface HitOptions {
+  /** The target the pointer is already on: it keeps the pointer until another is clearly nearer. */
+  keep?: SceneTarget | null;
+  /** A hover, not a click: far out it does not pick one wire among thousands. */
+  hover?: boolean;
+}
 
 export interface SceneRig {
   scene: Scene;
@@ -118,6 +142,7 @@ export function hitScene(
   px: number,
   py: number,
   tileWidth = TILE_W * view.k,
+  { keep = null, hover = false }: HitOptions = {},
 ): SceneTarget | null {
   const { scene, layout, geo } = rig;
   const x = (px - view.x) / view.k;
@@ -125,18 +150,21 @@ export function hitScene(
   const tol = SLOP_PX / view.k;
 
   // Switch bars first: they are thin, and a tile or frame under them must not steal the hover.
-  const swIds = geo.grids.switches.query(x - tol, y - tol, x + tol, y + tol, []);
+  const stick = STICK_PX / view.k;
+  const reach = tol + stick;
+  const swIds = geo.grids.switches.query(x - reach, y - reach, x + reach, y + reach, []);
   const minH = 2 / view.k;
   let bestSw = -1;
   let bestD = Infinity;
   const { sw } = layout;
+  const held = keep?.kind === "switch" ? keep.sw : -1;
   for (const s of swIds) {
     const h = Math.max(sw.h[s], minH);
     const dx = Math.max(sw.x[s] - x, 0, x - (sw.x[s] + sw.w[s]));
     const cy = sw.y[s] + sw.h[s] / 2;
     const dy = Math.max(cy - h / 2 - y, 0, y - (cy + h / 2));
-    const d = dx * dx + dy * dy;
-    if (d <= tol * tol && d < bestD) {
+    const d = Math.max(0, Math.hypot(dx, dy) - (s === held ? stick : 0));
+    if (d <= tol && d < bestD) {
       bestD = d;
       bestSw = s;
     }
@@ -162,7 +190,18 @@ export function hitScene(
     }
   }
 
-  const cable = hitPair(rig, view, x, y, tol, tileWidth);
+  // The gutter around a held tile is still that tile.
+  if (keep?.kind === "node" && tileWidth >= 6) {
+    const n = geo.nodeOfHost[keep.node];
+    if (n >= 0) {
+      const t = tileRect(layout, n);
+      const inX = x >= t.x - stick && x <= t.x + t.w + stick;
+      if (inX && y >= t.y - stick && y <= t.y + t.h + stick) return keep;
+    }
+  }
+
+  const thin = tileWidth < T_B || (tileWidth < T_C && scene.pairs.n > MANY_PAIRS);
+  const cable = hover && thin ? null : hitPair(rig, view, x, y, tileWidth, keep);
   if (cable !== null) return cable;
 
   // Leaf block in the gutters between the tiles.
@@ -190,56 +229,144 @@ export function hitScene(
   return null;
 }
 
+/** The curve of a cable, or of the bundle of a pair of switches, in world units. */
+function curveOf(rig: SceneRig, target: PairHit): [number, number, number, number] {
+  const c = target.cable !== undefined ? rig.layout.cables : rig.geo.pair;
+  const i = target.cable ?? target.pair;
+  return [c.x1[i], c.y1[i], c.x2[i], c.y2[i]];
+}
+
+/** The nearest link, with the held one kept until it is let go or clearly beaten. */
 function hitPair(
   rig: SceneRig,
   view: View,
   x: number,
   y: number,
-  tol: number,
   tileWidth: number,
+  keep: SceneTarget | null,
 ): PairHit | null {
   const { scene, layout, geo } = rig;
-  const tol2 = tol * tol;
-  if (tileWidth >= 13) {
-    // Cables are drawn one by one: the nearest one.
-    const ids = queryCablesCrossing(
-      geo.grids.cables,
-      layout,
-      x - tol,
-      y - tol,
-      x + tol,
-      y + tol,
-      [],
-    );
-    let best = -1;
-    let bestD = Infinity;
-    const c = layout.cables;
-    for (const i of ids) {
-      const d = curveDistance2(x, y, c.x1[i], c.y1[i], c.x2[i], c.y2[i]);
-      if (d <= tol2 && d < bestD) {
-        bestD = d;
-        best = i;
-      }
-    }
-    return best < 0 ? null : { kind: "pair", pair: scene.cables.pair[best], cable: best };
-  }
-  if (tileWidth < T_B * 0.6) return null;
-  // Bundles: one curve per pair of switches.
-  const p = geo.pair;
-  let best = -1;
+  // Cables are drawn one by one from here; below, one curve per pair of switches.
+  const single = tileWidth >= T_C;
+  if (!single && tileWidth < T_B * 0.6) return null;
+  const tol = LINK_CATCH_PX / view.k;
+  const distance = (t: PairHit) => Math.sqrt(curveDistance2(x, y, ...curveOf(rig, t)));
+  let best: PairHit | null = null;
   let bestD = Infinity;
-  for (let i = 0; i < scene.pairs.n; i++) {
-    const lo = Math.min(p.x1[i], p.x2[i]) - tol;
-    const hi = Math.max(p.x1[i], p.x2[i]) + tol;
-    if (x < lo || x > hi || y < p.y2[i] - tol || y > p.y1[i] + tol) continue;
-    const d = curveDistance2(x, y, p.x1[i], p.y1[i], p.x2[i], p.y2[i]);
-    if (d <= tol2 && d < bestD) {
+  const consider = (t: PairHit) => {
+    const d = distance(t);
+    if (d <= tol && d < bestD) {
       bestD = d;
-      best = i;
+      best = t;
+    }
+  };
+  if (single) {
+    const box = [x - tol, y - tol, x + tol, y + tol] as const;
+    for (const i of queryCablesCrossing(geo.grids.cables, layout, ...box, [])) {
+      consider({ kind: "pair", pair: scene.cables.pair[i], cable: i });
+    }
+  } else {
+    const p = geo.pair;
+    for (let i = 0; i < scene.pairs.n; i++) {
+      const lo = Math.min(p.x1[i], p.x2[i]) - tol;
+      const hi = Math.max(p.x1[i], p.x2[i]) + tol;
+      if (x < lo || x > hi || y < p.y2[i] - tol || y > p.y1[i] + tol) continue;
+      consider({ kind: "pair", pair: i });
     }
   }
-  void view;
-  return best < 0 ? null : { kind: "pair", pair: best };
+  // The held link counts only while it is what is drawn here (a cable near in, a bundle far out).
+  if (keep?.kind === "pair" && (keep.cable !== undefined) === single) {
+    const d = distance(keep);
+    const beaten = bestD <= d - LINK_SWITCH_PX / view.k;
+    if (d <= LINK_RELEASE_PX / view.k && !beaten) return keep;
+  }
+  return best;
+}
+
+/** The point of a curve nearest to a point, in world units. */
+function nearestOnCurve(
+  px: number,
+  py: number,
+  [x1, y1, x2, y2]: [number, number, number, number],
+): [number, number] {
+  const ym = (y1 + y2) / 2;
+  let best: [number, number] = [x1, y1];
+  let bestD = Infinity;
+  for (let s = 0; s <= 64; s++) {
+    const t = s / 64;
+    const u = 1 - t;
+    const x = (u * u * u + 3 * u * u * t) * x1 + (3 * u * t * t + t * t * t) * x2;
+    const y = u * u * u * y1 + 3 * u * t * (u + t) * ym + t * t * t * y2;
+    const d = (x - px) * (x - px) + (y - py) * (y - py);
+    if (d < bestD) {
+      bestD = d;
+      best = [x, y];
+    }
+  }
+  return best;
+}
+
+/**
+ * Where a target is on the stage, for what is placed beside it: its tile, bar or block, or for a
+ * link the point of it nearest to the pointer (`px`, `py`).
+ */
+export function targetBox(
+  rig: SceneRig,
+  view: View,
+  target: SceneTarget,
+  px: number,
+  py: number,
+): Box {
+  const { layout, geo, scene } = rig;
+  const at = (x0: number, y0: number, x1: number, y1: number): Box => ({
+    x: x0 * view.k + view.x,
+    y: y0 * view.k + view.y,
+    w: (x1 - x0) * view.k,
+    h: (y1 - y0) * view.k,
+  });
+  const point: Box = { x: px, y: py, w: 0, h: 0 };
+  switch (target.kind) {
+    case "node": {
+      const n = geo.nodeOfHost[target.node];
+      if (n < 0) return point;
+      const t = tileRect(layout, n);
+      return at(t.x, t.y, t.x + t.w, t.y + t.h);
+    }
+    case "switch": {
+      const { sw } = layout;
+      const s = target.sw;
+      return at(sw.x[s], sw.y[s], sw.x[s] + sw.w[s], sw.y[s] + sw.h[s]);
+    }
+    case "pair": {
+      const world = nearestOnCurve(
+        (px - view.x) / view.k,
+        (py - view.y) / view.k,
+        curveOf(rig, target),
+      );
+      return at(...world, ...world);
+    }
+    case "leaf": {
+      const l = geo.leafOfGroup[target.group];
+      if (l < 0) return point;
+      const b = geo.leafBox[l];
+      return at(b.x0, b.y0, b.x1, b.y1);
+    }
+    default: {
+      const island = geo.islandOfGroup[target.group];
+      if (island >= 0) {
+        const r = geo.islandRect[island];
+        return at(r.x0, r.y0, r.x1, r.y1);
+      }
+      const core = target.group === rootGroup(scene) ? layout.coreBoxes : [];
+      if (core.length === 0) return point;
+      return at(
+        Math.min(...core.map((c) => c.x)),
+        Math.min(...core.map((c) => c.y)),
+        Math.max(...core.map((c) => c.x + c.w)),
+        Math.max(...core.map((c) => c.y + c.h)),
+      );
+    }
+  }
 }
 
 /** Host indices (into `FabricIndex.hosts`) of the nodes whose tiles meet a world rectangle. */

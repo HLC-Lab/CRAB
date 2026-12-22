@@ -31,6 +31,8 @@ import { networkTag, rateText } from "@/lib/fabricPhysical";
 import { hardwareTitle } from "@/lib/fabricSceneGroups";
 import { BROWSER_TIMERS, FrameScheduler } from "@/lib/fabricSceneCache";
 import { describeSceneTarget } from "@/lib/fabricSceneCard";
+import { HoverIntent, SETTLE_NEXT_MS } from "@/lib/fabricHoverIntent";
+import type { Box } from "@/lib/fabricSceneHit";
 import { SceneController, type SelectionChange } from "@/lib/fabricSceneController";
 import { focusOfSelection, litOfTarget, type SceneLit } from "@/lib/fabricSceneFocus";
 import { sameSceneTarget, targetKey, type SceneTarget } from "@/lib/fabricSceneHit";
@@ -42,7 +44,6 @@ import { buildSceneBundle, sceneZoomPath, type SceneBundle } from "@/lib/fabricS
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
 import { levelOf } from "@/lib/fabricSceneLod";
 import { Fallback2d } from "@/lib/gl/fallback2d";
-import { InputQueue } from "@/lib/gl/inputQueue";
 import { GlPainter } from "@/lib/gl/painter";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { NodeSelection } from "@/lib/selection";
@@ -90,6 +91,21 @@ const glCanvas = ref<HTMLCanvasElement | null>(null);
 const hoverTarget = shallowRef<SceneTarget | null>(null);
 const hoverPart = shallowRef<{ node: number; id: string } | null>(null);
 const pointer = ref({ x: 0, y: 0 });
+const hoverBox = shallowRef<Box | null>(null);
+/** A part of a node settles like any other target. */
+const partIntent = new HoverIntent<{ node: number; id: string }>(
+  {
+    same: (a, b) => a?.node === b?.node && a?.id === b?.id,
+    thin: () => false,
+    settle: () => SETTLE_NEXT_MS,
+    change(part) {
+      hoverPart.value = part;
+      scheduler.invalidate();
+      request();
+    },
+  },
+  BROWSER_TIMERS,
+);
 const size = ref({ w: 0, h: 0 });
 const tick = ref(0);
 const announcement = ref("");
@@ -187,7 +203,6 @@ let lostTimer: ReturnType<typeof setTimeout> | undefined;
 let overlayDrawn = false;
 const scheduler = new FrameScheduler(() => request(), BROWSER_TIMERS);
 const fallback = new Fallback2d(scheduler);
-const queue = new InputQueue();
 let resizeObserver: ResizeObserver | null = null;
 let themeObserver: MutationObserver | null = null;
 
@@ -196,22 +211,10 @@ function request(): void {
   frameId = requestAnimationFrame((now) => frame(now));
 }
 
-/** Apply the pointer and wheel events that arrived since the last frame: one hit test per frame. */
-function flushInput(): void {
-  const ctl = controller;
-  if (ctl === null || queue.empty) return;
-  const { move, wheel } = queue.take();
-  // A wheel picks at its own point, so a hover move before it would be a second hit test.
-  if (move !== null && (wheel === null || move.button === 0)) ctl.pointerMove(move);
-  if (wheel !== null) ctl.wheel(wheel.p, wheel.pixels, 0);
-  const last = wheel?.p ?? move!;
-  pointer.value = { x: last.x, y: last.y };
-  refreshHoverPart();
-}
-
 function frame(now: number): void {
   frameId = 0;
-  flushInput();
+  controller?.flushPointer();
+  refreshHoverPart();
   const more = controller !== null && controller.step(now);
   const fading = paint(now);
   if (more || fading) request();
@@ -412,6 +415,8 @@ function build(): void {
       request();
     },
   });
+  controller?.dispose();
+  partIntent.reset();
   controller = new SceneController(
     { scene: b.scene, layout: b.layout, geo: b.geo },
     props.input.index,
@@ -433,6 +438,8 @@ function build(): void {
       },
       hover(target) {
         hoverTarget.value = target;
+        hoverBox.value = controller?.hoverBox ?? hoverBox.value;
+        refreshHoverPart();
         emit(
           "hover",
           target !== null &&
@@ -448,7 +455,6 @@ function build(): void {
   hoverTarget.value = null;
   hoverPart.value = null;
   litMemo.clear();
-  queue.take();
   painter?.setBundle(b);
   fallback.reset();
   if (width > 0) controller.setSize(width, height);
@@ -554,6 +560,7 @@ function wantKindsInView(ctl: SceneController): void {
 function refreshHoverPart(): void {
   const ctl = controller;
   const b = bundle.value;
+  if (ctl?.moving) return;
   let next: { node: number; id: string } | null = null;
   const target = ctl?.hover ?? null;
   if (
@@ -576,11 +583,7 @@ function refreshHoverPart(): void {
       }
     }
   }
-  const old = hoverPart.value;
-  if ((old?.node ?? -1) === (next?.node ?? -1) && (old?.id ?? "") === (next?.id ?? "")) return;
-  hoverPart.value = next;
-  scheduler.invalidate();
-  request();
+  partIntent.offer(next);
 }
 
 function pointerOf(event: PointerEvent | MouseEvent) {
@@ -596,41 +599,33 @@ function pointerOf(event: PointerEvent | MouseEvent) {
 }
 
 function onPointerDown(event: PointerEvent) {
-  flushInput();
   canvas.value?.focus({ preventScroll: true });
   canvas.value?.setPointerCapture?.(event.pointerId);
   controller?.pointerDown(pointerOf(event));
 }
 function onPointerMove(event: PointerEvent) {
   const p = pointerOf(event);
-  // A move carries no button of its own: 0 says a drag is on, so it is applied beside a wheel.
-  queue.pointerMove({ ...p, button: event.buttons === 0 ? -1 : 0 });
+  pointer.value = { x: p.x, y: p.y };
+  controller?.pointerMove(p);
   request();
 }
 function onPointerUp(event: PointerEvent) {
-  flushInput();
   controller?.pointerUp(pointerOf(event));
 }
 function onPointerCancel(event: PointerEvent) {
-  flushInput();
   controller?.pointerCancel(pointerOf(event));
 }
 function onWheel(event: WheelEvent) {
   event.preventDefault();
-  queue.wheel(pointerOf(event), event.deltaY, event.deltaMode);
-  request();
+  const p = pointerOf(event);
+  pointer.value = { x: p.x, y: p.y };
+  controller?.wheel(p, event.deltaY, event.deltaMode);
 }
 function onLeave() {
-  flushInput();
   controller?.pointerLeave();
-  if (hoverPart.value !== null) {
-    hoverPart.value = null;
-    scheduler.invalidate();
-    request();
-  }
+  partIntent.offer(null);
 }
 function onDoubleClick(event: MouseEvent) {
-  flushInput();
   controller?.doubleClick(pointerOf(event));
 }
 function zoomBy(factor: number) {
@@ -648,7 +643,6 @@ function zoomToGroup(group: number) {
   controller?.zoomToGroup(group);
 }
 function onKeyDown(event: KeyboardEvent) {
-  flushInput();
   const used = controller?.key({
     key: event.key,
     ctrl: event.ctrlKey || event.metaKey,
@@ -664,7 +658,7 @@ const card = computed(() => {
   const b = bundle.value;
   if (b === null) return null;
   const part = hoverPart.value;
-  if (part !== null && interiors !== null) {
+  if (part !== null && interiors !== null && target?.kind === "node" && target.node === part.node) {
     const n = b.geo.nodeOfHost[part.node];
     if (n >= 0) {
       const interior = interiors.interiorOf(n);
@@ -684,17 +678,6 @@ const card = computed(() => {
     props.pairExtra && target.kind === "pair" ? props.pairExtra(target.pair, target.cable) : [];
   const all = [...extra, ...pair];
   return all.length > 0 ? { ...base, rows: [...all, ...base.rows] } : base;
-});
-
-const cardPos = computed(() => {
-  const { x, y } = pointer.value;
-  const left = x + 16 + 300 > size.value.w ? Math.max(4, x - 16 - 300) : x + 16;
-  // The card's height is estimated from its rows (a long value wraps onto a second line).
-  const rows = card.value?.rows ?? [];
-  const lines = rows.reduce((n, r) => n + (r.value.length > 26 ? 2 : 1), 0);
-  const h = 50 + lines * 18 + (card.value?.hosts ? 20 : 0);
-  const top = Math.max(4, Math.min(y + 16, size.value.h - h - 4));
-  return { left, top };
 });
 
 const totals = computed(() =>
@@ -746,6 +729,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("scroll", locate, { capture: true });
   glCanvas.value?.removeEventListener("webglcontextlost", onContextLost);
   glCanvas.value?.removeEventListener("webglcontextrestored", onContextRestored);
+  partIntent.stop();
+  controller?.dispose();
   resizeObserver?.disconnect();
   themeObserver?.disconnect();
   painter?.destroy();
@@ -880,7 +865,7 @@ defineExpose({
 
       <p v-if="tag" class="fm-tag" data-testid="network-tag">{{ tag }}</p>
 
-      <FabricHoverCard v-if="card" :card="card" :left="cardPos.left" :top="cardPos.top" />
+      <FabricHoverCard :card="card" :box="hoverBox" :stage="size" />
     </div>
 
     <FabricKey

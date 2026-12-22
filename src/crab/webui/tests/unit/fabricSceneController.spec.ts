@@ -16,6 +16,7 @@ import type { SceneTarget } from "@/lib/fabricSceneHit";
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
 import { buildSceneBundle, type SceneBundle } from "@/lib/fabricSceneUse";
 import { NodeSelection } from "@/lib/selection";
+import { fakeClock, type FakeClock } from "./fakeClock";
 import { fixtureFabric } from "./sceneHelpers";
 
 interface Rig {
@@ -27,6 +28,7 @@ interface Rig {
   hovers: (SceneTarget | null)[];
   opened: number[];
   gestures: () => number;
+  clock: FakeClock;
 }
 
 function rig(name: string, width = 1440, height = 900, reduced = true): Rig {
@@ -38,6 +40,7 @@ function rig(name: string, width = 1440, height = 900, reduced = true): Rig {
   const hovers: (SceneTarget | null)[] = [];
   const opened: number[] = [];
   let gestures = 0;
+  const clock = fakeClock();
   const listener: SceneListener = {
     invalidate: () => undefined,
     gesture: () => (gestures += 1),
@@ -51,12 +54,21 @@ function rig(name: string, width = 1440, height = 900, reduced = true): Rig {
     selection,
     listener,
     () => reduced,
+    clock,
   );
   ctl.setSize(width, height);
-  return { index, bundle, selection, ctl, changes, hovers, opened, gestures: () => gestures };
+  const g = () => gestures;
+  return { index, bundle, selection, ctl, changes, hovers, opened, gestures: g, clock };
 }
 
 const NO_KEYS = { shift: false, alt: false, ctrl: false };
+
+/** Move the pointer and let the target under it settle, as a frame and a pause would. */
+function hoverAt(r: Rig, x: number, y: number) {
+  r.ctl.pointerMove({ x, y, id: 1, button: 0, ...NO_KEYS });
+  r.ctl.flushPointer();
+  r.clock.advance(200);
+}
 
 function click(r: Rig, x: number, y: number, keys = NO_KEYS) {
   r.ctl.pointerDown({ x, y, id: 1, button: 0, ...keys });
@@ -135,7 +147,7 @@ describe("selecting on physical7k", () => {
     const r = rig("physical7k");
     const [x, y] = frameCorner(r, 0);
     click(r, x, y);
-    r.ctl.pointerMove({ x, y, id: 1, button: 0, ...NO_KEYS });
+    hoverAt(r, x, y);
     expect(r.ctl.hover).not.toBeNull();
     expect(r.ctl.key({ key: "Escape", ...NO_KEYS })).toBe(true);
     expect(r.ctl.hover).toBeNull();
@@ -198,9 +210,10 @@ describe("hover and opening nodes", () => {
   it("reports the node under the pointer with its host index", () => {
     const r = rig("physical7k");
     const [x, y] = zoomOnNode(r, 100, 60);
-    r.ctl.pointerMove({ x, y, id: 1, button: 0, ...NO_KEYS });
+    hoverAt(r, x, y);
     expect(r.ctl.hover).toEqual({ kind: "node", node: r.bundle.scene.nodes.host[100] });
     r.ctl.pointerLeave();
+    r.clock.advance(200);
     expect(r.ctl.hover).toBeNull();
   });
 
@@ -218,7 +231,7 @@ describe("hover and opening nodes", () => {
   it("zooming in on a hovered node past a 160 px tile shows the interior and does not open it", () => {
     const r = rig("physical7k");
     const [x, y] = zoomOnNode(r, 150, 150);
-    r.ctl.pointerMove({ x, y, id: 1, button: 0, ...NO_KEYS });
+    hoverAt(r, x, y);
     r.ctl.wheel({ x, y, id: 1, button: 0, ...NO_KEYS }, -120, 0);
     expect(r.ctl.tileWidth).toBeGreaterThan(160);
     expect(r.opened).toHaveLength(0);

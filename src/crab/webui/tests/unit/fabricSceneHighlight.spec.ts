@@ -3,6 +3,7 @@
  * the highlight (a veil over the picture and the lit path on top of it) is drawn. The full crisp
  * picture is drawn again after a pan or a zoom settles.
  */
+import { fakeClock } from "./fakeClock";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_COLORS } from "@/lib/fabricDrawColors";
 import { buildFabricIndex } from "@/lib/fabricIndex";
@@ -148,6 +149,7 @@ describe("drawing only the highlight", () => {
 
 describe("the controller asks for the highlight on a hover", () => {
   it("a hover change is a highlight, not an invalidate; a pan is a gesture", () => {
+    const clock = fakeClock();
     const { index, bundle } = rigOf();
     const calls = { invalidate: 0, highlight: 0, gesture: 0 };
     const listener: SceneListener = {
@@ -164,6 +166,7 @@ describe("the controller asks for the highlight on a hover", () => {
       new NodeSelection(index.hosts.length),
       listener,
       () => true,
+      clock,
     );
     ctl.setSize(1440, 900);
     const { layout } = bundle;
@@ -176,15 +179,19 @@ describe("the controller asks for the highlight on a hover", () => {
     };
     const before = { ...calls };
     ctl.pointerMove({ x: 720, y: 450, id: 1, button: 0, shift: false, alt: false, ctrl: false });
+    ctl.flushPointer();
+    clock.advance(200);
     expect(ctl.hover?.kind).toBe("node");
     expect(calls.highlight).toBe(before.highlight + 1);
     expect(calls.invalidate).toBe(before.invalidate);
     ctl.pointerLeave();
+    clock.advance(200);
     expect(calls.highlight).toBe(before.highlight + 2);
     expect(calls.invalidate).toBe(before.invalidate);
   });
 
   it("a listener with no highlight method gets an invalidate, as before", () => {
+    const clock = fakeClock();
     const { index, bundle } = rigOf();
     let invalidated = 0;
     const listener: SceneListener = {
@@ -200,6 +207,7 @@ describe("the controller asks for the highlight on a hover", () => {
       null,
       listener,
       () => true,
+      clock,
     );
     ctl.setSize(1440, 900);
     const before = invalidated;
@@ -211,6 +219,8 @@ describe("the controller asks for the highlight on a hover", () => {
       y: 450 - (layout.nodes.y[100] + TILE_H / 2) * k,
     };
     ctl.pointerMove({ x: 720, y: 450, id: 1, button: 0, shift: false, alt: false, ctrl: false });
+    ctl.flushPointer();
+    clock.advance(200);
     expect(invalidated).toBeGreaterThan(before);
   });
 });

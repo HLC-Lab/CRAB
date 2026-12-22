@@ -179,7 +179,7 @@ test("Traffic mode draws load on the scene map and names it in a hovered bundle'
         box.x + box.width * (0.06 + col * 0.035),
         box.y + box.height * (0.14 + row * 0.03),
       );
-      await page.waitForTimeout(25);
+      await page.waitForTimeout(130);
       const text = (await card.count()) > 0 ? ((await card.textContent()) ?? "") : "";
       found = /traffic/.test(text) && /% · estimated/.test(text);
     }
@@ -218,7 +218,7 @@ test("a click on a spine pins its path to the core, and Esc clears it", async ({
   for (let y = box.y + 63; y < box.y + 83 && !found; y += 4) {
     for (let x = box.x + 160; x < box.x + box.width - 60 && !found; x += 10) {
       await page.mouse.move(x, y);
-      await page.waitForTimeout(40);
+      await page.waitForTimeout(130);
       const card = page.getByTestId("fabric-card");
       found = (await card.count()) > 0 && /spine switch/.test((await card.textContent()) ?? "");
       if (found) await page.mouse.click(x, y);
@@ -329,7 +329,7 @@ test("wheel from fit to a leaf and into a node shows the interior with no naviga
       const x = box.x + box.width * (0.16 + c * 0.04);
       const y = box.y + box.height * (0.2 + r * 0.05);
       await page.mouse.move(x, y);
-      await page.waitForTimeout(35);
+      await page.waitForTimeout(220);
       const card = page.getByTestId("fabric-card");
       if ((await card.count()) > 0 && /node\d+/.test((await card.textContent()) ?? "")) {
         found = { x, y };
@@ -419,7 +419,7 @@ test("opening a node flies the camera, docks the panel, and Esc flies back; hove
       const x = canvasBox.x + canvasBox.width * (0.12 + c * 0.04);
       const y = canvasBox.y + canvasBox.height * (0.12 + r * 0.05);
       await page.mouse.move(x, y);
-      await page.waitForTimeout(30);
+      await page.waitForTimeout(130);
       const card = page.getByTestId("fabric-card");
       const text = (await card.count()) > 0 ? ((await card.textContent()) ?? "") : "";
       // The card of a GPU itself: a NIC card names the GPU behind its switch too.
@@ -503,7 +503,7 @@ test("hovering the switch of a department cluster says it is described, not meas
   let text = "";
   for (let r = 0; r < 40 && !/not measured/.test(text); r++) {
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * (0.15 + r * 0.01));
-    await page.waitForTimeout(30);
+    await page.waitForTimeout(130);
     const card = page.getByTestId("fabric-card");
     text = (await card.count()) > 0 ? ((await card.textContent()) ?? "") : "";
   }

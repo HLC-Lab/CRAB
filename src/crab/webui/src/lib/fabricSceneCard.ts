@@ -91,8 +91,11 @@ export function describeSceneTarget(
 ): HoverCard {
   const { index } = scene;
   switch (target.kind) {
-    case "node":
-      return describeNode(index, states, selection, target.node, null);
+    case "node": {
+      // The line under the name says what it is; its state has a row of its own, with a swatch.
+      const card = describeNode(index, states, selection, target.node, null);
+      return { ...card, subtitle: "node" };
+    }
     case "leaf":
       return describeGroupCard(scene, states, selection, target.group, true);
     case "group":
@@ -128,7 +131,6 @@ export function describeSceneTarget(
       const rows: CardRow[] = [
         { label: "from", value: switchName(scene, a) },
         { label: "to", value: switchName(scene, b) },
-        { label: "links", value: String(count) },
       ];
       if (target.cable !== undefined) {
         rows.push({
