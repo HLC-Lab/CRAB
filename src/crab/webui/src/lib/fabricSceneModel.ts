@@ -16,6 +16,8 @@
 
 import type { Fabric, FabricPhysicalKind } from "@/api/types";
 import type { FabricIndex } from "@/lib/fabricIndex";
+import { hardwareClasses, type HardwareClasses } from "@/lib/fabricSceneGroups";
+import { BLOCK_GAP, PITCH_X, PITCH_Y } from "@/lib/fabricSceneLayout";
 
 export const TIER_LEAF = 0;
 export const TIER_SPINE = 1;
@@ -47,6 +49,21 @@ export interface SceneIsland {
   leaves: number[];
 }
 
+/** Nodes of one leaf with the same hardware class, drawn as one labelled block. */
+export interface SceneBlock {
+  index: number;
+  leaf: number;
+  /** Index into `Scene.hardware.classes`. */
+  cls: number;
+  /** The block's nodes are `[nodeStart, nodeEnd)` in `Scene.nodes`. */
+  nodeStart: number;
+  nodeEnd: number;
+  /** The block's first column in the leaf's grid, and its own columns and rows. */
+  colStart: number;
+  cols: number;
+  rows: number;
+}
+
 export interface SceneLeaf {
   index: number;
   group: number;
@@ -62,6 +79,8 @@ export interface SceneLeaf {
   rows: number;
   /** Documented uplinks of the leaf's kind (0 when unknown). */
   up: number;
+  /** The hardware blocks of a small cluster's leaf whose nodes differ; empty for one plain grid. */
+  blocks: SceneBlock[];
 }
 
 export interface Scene {
@@ -77,6 +96,10 @@ export interface Scene {
   hasLeafSwitch: boolean;
   /** False when the tree is deeper than core, islands and leaves: the caller keeps the old map. */
   supported: boolean;
+  /** Some leaf is drawn as hardware blocks. */
+  grouped: boolean;
+  /** The hardware classes of a small cluster's nodes, or null for a large one. */
+  hardware: HardwareClasses | null;
   coreGroups: number;
   /** Core switches of one group. */
   coreWidth: number;
@@ -103,6 +126,8 @@ export interface Scene {
     leaf: Int32Array;
     col: Int32Array;
     row: Int32Array;
+    /** Index into its leaf's `blocks`, 0 for a leaf with none. */
+    block: Int32Array;
     /** Index into `FabricIndex.hosts`. */
     host: Int32Array;
   };
@@ -164,6 +189,37 @@ export function leafGrid(n: number, rowsMax: number): { cols: number; rows: numb
   return { cols, rows: Math.max(1, Math.ceil(n / cols)) };
 }
 
+/** World height around a leaf's node rows: the bar, the trunk, the frame and the block titles. */
+const BLOCK_CHROME = 36;
+/** The width over height a leaf's blocks aim for: a wide stage. */
+const BLOCK_ASPECT = 2;
+
+/**
+ * Rows of the node grids of one leaf's blocks (`counts` nodes each): the arrangement, of 2 to 8
+ * rows, whose width over height is nearest to a wide stage, so the map fills it.
+ */
+export function blockRows(counts: number[]): number {
+  let best = ROWS_SMALL;
+  let bestScore = Infinity;
+  for (let r = 2; r <= 8; r++) {
+    let cols = 0;
+    let used = 1;
+    for (const n of counts) {
+      const g = leafGrid(n, r);
+      cols += g.cols;
+      used = Math.max(used, g.rows);
+    }
+    const w = cols * PITCH_X + (counts.length - 1) * BLOCK_GAP;
+    const h = BLOCK_CHROME + used * PITCH_Y;
+    const score = Math.abs(Math.log(w / h / BLOCK_ASPECT));
+    if (score < bestScore - 1e-9) {
+      bestScore = score;
+      best = r;
+    }
+  }
+  return best;
+}
+
 const EMPTY_KIND: FabricPhysicalKind = { name: "", level: 0 };
 
 export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
@@ -205,11 +261,22 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     }
   }
   const hasMid = islandGroups.some((g) => groups[g].level > 0);
+  // A flat cluster whose preset describes its switch (links to the nodes, or a switch count) draws
+  // that one switch; without the description it stays without one.
   const leafSwitchWanted =
     !flat &&
     (hasCore ||
       hasMid ||
-      groups.some((g, i) => g.level === 0 && (g.parent !== -1 || kindOf(i).up_links != null)));
+      groups.some(
+        (g, i) =>
+          g.level === 0 &&
+          (g.parent !== -1 ||
+            kindOf(i).up_links != null ||
+            kindOf(i).node_links != null ||
+            kindOf(i).switches != null),
+      ));
+  const hardware = small ? hardwareClasses(index) : null;
+  let grouped = false;
 
   const rootKind = root >= 0 ? kindOf(root) : EMPTY_KIND;
   const coreSwitches = hasCore ? Math.max(1, rootKind.switches ?? 1) : 0;
@@ -257,6 +324,27 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
   const coreAt = (g: number, c: number) =>
     coreIds[g * coreWidth + (((c % coreWidth) + coreWidth) % coreWidth)];
 
+  // The hosts of a leaf by hardware class, in display order, or null when they are all one class.
+  const hostsOfLeaf = new Map<number, number[]>();
+  const planBlocks = (
+    lg: number,
+    hw: HardwareClasses,
+  ): Array<{ cls: number; hosts: number[] }> | null => {
+    const byClass = new Map<number, number[]>();
+    for (const [start, end] of groups[lg].ranges) {
+      for (let h = start; h < end; h++) {
+        const c = hw.classOfHost[h];
+        const list = byClass.get(c);
+        if (list) list.push(h);
+        else byClass.set(c, [h]);
+      }
+    }
+    if (byClass.size < 2) return null;
+    return [...byClass.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([cls, hosts]) => ({ cls, hosts }));
+  };
+
   const islands: SceneIsland[] = [];
   const leaves: SceneLeaf[] = [];
   let nodeCount = 0;
@@ -288,7 +376,34 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     }
     for (const lg of leavesOf(gi)) {
       const lk = kindOf(lg);
-      const grid = leafGrid(groups[lg].count, rowsMax);
+      let grid = leafGrid(groups[lg].count, rowsMax);
+      // A small cluster's leaf whose nodes differ in hardware: its hosts by class, one block each.
+      const plan = hardware !== null ? planBlocks(lg, hardware) : null;
+      const blocks: SceneBlock[] = [];
+      if (plan !== null) {
+        const rows = blockRows(plan.map((p) => p.hosts.length));
+        let at = nodeCount;
+        let col = 0;
+        let maxRows = 1;
+        plan.forEach((p, b) => {
+          const g = leafGrid(p.hosts.length, rows);
+          blocks.push({
+            index: b,
+            leaf: leaves.length,
+            cls: p.cls,
+            nodeStart: at,
+            nodeEnd: at + p.hosts.length,
+            colStart: col,
+            cols: g.cols,
+            rows: g.rows,
+          });
+          at += p.hosts.length;
+          col += g.cols;
+          maxRows = Math.max(maxRows, g.rows);
+        });
+        grid = { cols: col, rows: maxRows };
+        grouped = true;
+      }
       const leaf: SceneLeaf = {
         index: leaves.length,
         group: lg,
@@ -301,7 +416,13 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
         cols: grid.cols,
         rows: grid.rows,
         up: lk.up_links?.count ?? 0,
+        blocks,
       };
+      if (plan !== null)
+        hostsOfLeaf.set(
+          leaf.index,
+          plan.flatMap((p) => p.hosts),
+        );
       nodeCount += groups[lg].count;
       if (leafSwitchWanted)
         leaf.switchId = addSwitch(TIER_LEAF, idx, -1, 0, leaf.kind, groups[lg].id);
@@ -318,9 +439,25 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     leaf: new Int32Array(nodeCount),
     col: new Int32Array(nodeCount),
     row: new Int32Array(nodeCount),
+    block: new Int32Array(nodeCount),
     host: new Int32Array(nodeCount),
   };
   for (const leaf of leaves) {
+    const placed = hostsOfLeaf.get(leaf.index);
+    if (placed !== undefined) {
+      // Hardware blocks: column-major inside each block, columns counted across the leaf.
+      for (const block of leaf.blocks) {
+        for (let i = block.nodeStart; i < block.nodeEnd; i++) {
+          const k = i - block.nodeStart;
+          nodes.leaf[i] = leaf.index;
+          nodes.col[i] = block.colStart + Math.floor(k / block.rows);
+          nodes.row[i] = k % block.rows;
+          nodes.block[i] = block.index;
+          nodes.host[i] = placed[i - leaf.nodeStart];
+        }
+      }
+      continue;
+    }
     let i = leaf.nodeStart;
     for (const [start, end] of groups[leaf.group].ranges) {
       for (let h = start; h < end; h++, i++) {
@@ -539,6 +676,8 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     hasMid,
     hasLeafSwitch: leafSwitchWanted,
     supported,
+    grouped,
+    hardware: grouped ? hardware : null,
     coreGroups,
     coreWidth,
     coreIds,

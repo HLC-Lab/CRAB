@@ -13,7 +13,6 @@ import { groupLabel } from "@/lib/fabricNames";
 import { buildGeo, type SceneGeo } from "@/lib/fabricSceneGeo";
 import { layoutFor, type SceneLayout } from "@/lib/fabricSceneLayout";
 import { buildScene, type Scene } from "@/lib/fabricSceneModel";
-import { FIT_TILE_PX } from "@/lib/fabricSceneController";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import { DEFAULT_MARGIN, TOOLS_INSET, fitRect, fitView } from "@/lib/fabricMapView";
 import { TILE_W } from "@/lib/fabricSceneLayout";
@@ -58,7 +57,7 @@ export function sceneZoomPath(
     width,
     height,
     DEFAULT_MARGIN,
-    FIT_TILE_PX / TILE_W,
+    layout.metrics.fitTilePx / TILE_W,
     Math.max(TOOLS_INSET, DEFAULT_MARGIN),
   ).k;
   if (view.k < 1.8 * fit) return [];

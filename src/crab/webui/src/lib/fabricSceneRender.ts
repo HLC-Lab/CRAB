@@ -10,6 +10,7 @@
 
 import type { FabColors, Overlay } from "@/lib/fabricDrawColors";
 import { glyphPath } from "@/lib/fabricDrawNodes";
+import { drawCards } from "@/lib/fabricSceneCards";
 import { BUCKET_COUNT, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { View } from "@/lib/fabricMapView";
 import type { SceneGeo } from "@/lib/fabricSceneGeo";
@@ -19,7 +20,7 @@ import { drawLabels } from "@/lib/fabricSceneLabels";
 import { drawInteriorText, drawInteriors } from "@/lib/fabricSceneNodeDraw";
 import type { NodeInteriors } from "@/lib/fabricSceneNodeKinds";
 import { drawSceneJobMarks, jobColor, type SceneTraffic } from "@/lib/fabricSceneOverlays";
-import { TILE_H, TILE_W, type SceneLayout } from "@/lib/fabricSceneLayout";
+import { TILE_H, TILE_W, type SceneBlockBox, type SceneLayout } from "@/lib/fabricSceneLayout";
 import {
   lodWeights,
   pairStroke,
@@ -226,6 +227,20 @@ export function drawScene(
   drawSwitches(f);
   const nTiles = collectTiles(f);
   drawTiles(f, nTiles);
+  if (input.scene.small && f.wt.D > 0.01 && nTiles > 0) {
+    // A small cluster's tiles are cards from level D; the interior comes in over them at level E.
+    screenTransform(f);
+    drawCards({
+      ctx,
+      input,
+      view,
+      wt: f.wt,
+      dim: f.dim * f.nodeDim,
+      tileIds,
+      tileCount: nTiles,
+    });
+    worldTransform(f);
+  }
   if (input.interiors != null && f.wt.E1 > 0.01) {
     drawInteriors({
       ctx,
@@ -433,6 +448,14 @@ function drawFrames(f: Frame): void {
   for (const b of layout.coreBoxes) rect(b.x, b.y, b.w, b.h);
   ctx.fill();
   ctx.stroke();
+  // The hardware blocks of a small cluster: a frame each, with the tiles on it.
+  if (layout.blocks.length > 0 && f.wt.lane > 0.01) {
+    ctx.globalAlpha = f.wt.lane * (f.dim === 1 ? 1 : 0.6);
+    ctx.beginPath();
+    for (const b of layout.blocks) rect(b.x, b.y, b.w, b.h);
+    ctx.fill();
+    ctx.stroke();
+  }
 }
 
 /** The block of a leaf's tiles: strong far out, a faint backing while the tiles are small. */
@@ -765,6 +788,7 @@ function drawNodeWires(f: Frame): void {
     ctx.lineTo(lanes.x[q], lanes.y2[q]);
   }
   ctx.stroke();
+  drawTrunks(f);
   if (f.wt.stub < 0.01) return;
   const w = layout.nodeWires;
   ctx.globalAlpha = f.wt.stub * f.dim;
@@ -776,7 +800,7 @@ function drawNodeWires(f: Frame): void {
   for (const s of switchIds) {
     if (scene.switches.tier[s] !== 0) continue;
     const leaf = scene.leaves.find((l) => l.switchId === s);
-    if (!leaf) continue;
+    if (!leaf || leaf.blocks.length > 0) continue;
     for (let k = geo.leafCable[leaf.index]; k < geo.leafCable[leaf.index + 1]; k++) {
       ctx.moveTo(w.sx[k], w.sy[k]);
       ctx.bezierCurveTo(w.sx[k], w.sy[k] + 7, w.gx[k], w.sy[k] + 1, w.gx[k], w.sy[k] + 8);
@@ -827,6 +851,39 @@ function drawNodeWires(f: Frame): void {
     }
     ctx.globalAlpha = 1;
   }
+}
+
+/** The trunk from a leaf bar to the bus of each hardware block, and the bus the lanes hang from. */
+function trunkPath(ctx: CanvasRenderingContext2D, b: SceneBlockBox): void {
+  ctx.moveTo(b.trunkX, b.trunkY1);
+  ctx.lineTo(b.trunkX, b.trunkY2);
+}
+
+function busPath(ctx: CanvasRenderingContext2D, b: SceneBlockBox): void {
+  if (b.busX2 > b.busX1) {
+    ctx.moveTo(b.busX1, b.busY);
+    ctx.lineTo(b.busX2, b.busY);
+  }
+}
+
+function drawTrunks(f: Frame): void {
+  const { ctx, input, hair } = f;
+  const { layout, colors } = input;
+  if (layout.blocks.length === 0) return;
+  const visible = layout.blocks.filter((b) => meets(f, b.busX1, b.trunkY1, b.busX2, b.busY));
+  if (visible.length === 0) return;
+  ctx.globalAlpha = f.wt.lane * f.dim;
+  ctx.strokeStyle = colors.cable;
+  ctx.lineWidth = 1.2 * hair;
+  ctx.beginPath();
+  for (const b of visible) busPath(ctx, b);
+  ctx.stroke();
+  // The trunk is the bundle: stronger than a lane.
+  ctx.strokeStyle = colors.uplink;
+  ctx.lineWidth = 2.4 * hair;
+  ctx.beginPath();
+  for (const b of visible) trunkPath(ctx, b);
+  ctx.stroke();
 }
 
 /** Switch glyphs by tier; a bar is at least 2 css px high, so it shows at machine zoom. */
@@ -900,7 +957,9 @@ function drawTiles(f: Frame, count: number): void {
   const { layout, colors, overlay } = input;
   const light = input.jobLit ?? null;
   const minSide = hair;
-  const base = f.wt.tile * f.dim * f.nodeDim;
+  // In a small cluster the solid tile gives way to the card as level D comes in.
+  const solid = input.scene.small ? 1 - f.wt.D : 1;
+  const base = f.wt.tile * f.dim * f.nodeDim * solid;
   if (overlay != null) {
     // Jobs: nodes of a job take the job colour, the rest step back; a highlighted job dims the rest.
     const plain: number[] = [];
@@ -986,8 +1045,8 @@ function drawTiles(f: Frame, count: number): void {
       ctx.fill();
     }
   }
-  if (f.wt.tileEdge > 0.01) {
-    ctx.globalAlpha = f.wt.tileEdge * f.dim * f.nodeDim * (overlay ? 0.6 : 1);
+  if (f.wt.tileEdge * solid > 0.01) {
+    ctx.globalAlpha = f.wt.tileEdge * solid * f.dim * f.nodeDim * (overlay ? 0.6 : 1);
     ctx.strokeStyle = colors.bg;
     ctx.lineWidth = hair;
     ctx.beginPath();
@@ -1050,6 +1109,8 @@ function drawSelection(f: Frame, count: number): void {
 /** The state glyph inside a tile that is wide enough to show it (level D). */
 function drawGlyphs(f: Frame, count: number): void {
   if (f.wt.stateGlyph < 0.02 || count === 0 || count > 4000) return;
+  // A small cluster's cards carry their own glyph (`fabricSceneCards.ts`).
+  if (f.input.scene.small) return;
   const { ctx, input } = f;
   const { layout, colors } = input;
   const r = Math.min(8, Math.max(1.6, f.tw * 0.13)) / f.k;
@@ -1127,6 +1188,21 @@ function drawLit(f: Frame, count: number): void {
       if (geo.lanes.x[q] < f.x0 || geo.lanes.x[q] > f.x1) continue;
       ctx.moveTo(geo.lanes.x[q], geo.lanes.y1[q] + 4);
       ctx.lineTo(geo.lanes.x[q], geo.lanes.y2[q]);
+    }
+    ctx.stroke();
+  }
+  if (f.wt.lane > 0.01 && layout.blocks.length > 0) {
+    // The trunk and bus of every block that holds a lit node.
+    const hot = new Set<number>();
+    for (let n = 0; n < scene.nodes.n; n++) {
+      if (lit.node[n]) hot.add(scene.nodes.leaf[n] * 10007 + scene.nodes.block[n]);
+    }
+    ctx.globalAlpha = f.wt.lane;
+    ctx.beginPath();
+    for (const b of layout.blocks) {
+      if (!hot.has(b.leaf * 10007 + b.block)) continue;
+      trunkPath(ctx, b);
+      busPath(ctx, b);
     }
     ctx.stroke();
   }

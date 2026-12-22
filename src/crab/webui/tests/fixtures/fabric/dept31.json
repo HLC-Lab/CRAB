@@ -17,7 +17,8 @@
         "level": 0,
         "parent": null,
         "hosts": "node[001-031]",
-        "count": 31
+        "count": 31,
+        "physical": 0
       }
     ],
     "profiles": [
@@ -93,6 +94,18 @@
     "notes": ["The scheduler printed no switch tree."],
     "links": [],
     "coords": null,
-    "hash": "0000000000000000"
+    "hash": "0000000000000000",
+    "physical": {
+      "source": "Cluster documentation and a port count; the single switch is inferred (31 nodes, a front end and storage fit a 36-port EDR switch), not discovered",
+      "kinds": [
+        {
+          "name": "node switch",
+          "level": 0,
+          "switches": 1,
+          "model": "36-port EDR switch (inferred)",
+          "node_links": { "count": 1, "gbps": 100, "note": "one InfiniBand EDR port per node" }
+        }
+      ]
+    }
   }
 }

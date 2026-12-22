@@ -28,7 +28,7 @@ import {
   type SceneRig,
   type SceneTarget,
 } from "@/lib/fabricSceneHit";
-import { TILE_W, TILE_H } from "@/lib/fabricSceneLayout";
+import { FIT_TILE_PX, TILE_W, TILE_H } from "@/lib/fabricSceneLayout";
 import { TIER_LEAF } from "@/lib/fabricSceneModel";
 import { NodeSelection, type IndexRange } from "@/lib/selection";
 
@@ -39,7 +39,7 @@ const ZOOM_STEP = 1.5;
 const PAN_STEP = 60;
 const CLICK_SLOP = 4;
 /** A tile is never fitted wider than this many css px. */
-export const FIT_TILE_PX = 150;
+export { FIT_TILE_PX };
 
 export interface SceneListener {
   /** Draw again: the pin, a selection or a drag box changed. */
@@ -171,7 +171,7 @@ export class SceneController {
       this.width,
       this.height,
       DEFAULT_MARGIN,
-      FIT_TILE_PX / TILE_W,
+      this.rig.layout.metrics.fitTilePx / TILE_W,
       Math.max(TOOLS_INSET, DEFAULT_MARGIN),
     );
     return { k: v.k, x: v.x - b.x0 * v.k, y: v.y - b.y0 * v.k };

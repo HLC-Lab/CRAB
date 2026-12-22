@@ -28,7 +28,12 @@ const REMOTE = {
 async function open(
   page: Page,
   name = "physical7k.json",
-  opts: { query?: string; queue?: Record<string, unknown> } = {},
+  opts: {
+    query?: string;
+    queue?: Record<string, unknown>;
+    /** The answer to serve instead of the fixture. */
+    answer?: Record<string, unknown>;
+  } = {},
 ): Promise<void> {
   await page.route(/\/api\/health$/, (route) =>
     route.fulfill({ json: { status: "ok", crab_version: "1.8.0", api_schema: 2 } }),
@@ -36,7 +41,11 @@ async function open(
   await page.route(/\/api\/remotes$/, (route) => route.fulfill({ json: [REMOTE] }));
   await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) =>
     route.fulfill({
-      json: { ...fixture(name), cached_at: "2026-01-01T00:00:00Z", from_cache: false },
+      json: {
+        ...(opts.answer ?? fixture(name)),
+        cached_at: "2026-01-01T00:00:00Z",
+        from_cache: false,
+      },
     }),
   );
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/state$/, (route) =>
@@ -431,16 +440,160 @@ test("opening a node flies the camera, docks the panel, and Esc flies back; hove
   expect(Math.abs(backTile - leafTile)).toBeLessThan(leafTile * 0.35 + 4);
 });
 
-test("a flat department cluster draws its 31 nodes, readable at fit", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page, "dept31.json");
+const DEPT_BLOCKS = [
+  "2× Quadro RTX 6000 · 64 cores · 256 GB · 7 nodes",
+  "1× Quadro RTX 6000 · 64 cores · 256 GB · 1 node",
+  "64 cores · 1 TB · 4 nodes",
+  "64 cores · 256 GB · 15 nodes",
+  "32 cores · 256 GB · 4 nodes",
+];
+
+async function deptState(page: Page): Promise<void> {
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/state$/, (route) =>
     route.fulfill({ json: fixture("dept31.state.json") }),
   );
+}
+
+for (const [width, height] of [
+  [1440, 900],
+  [1024, 700],
+] as const) {
+  test(`a flat department cluster at ${width}x${height}: its switch, hardware blocks and cards`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, "dept31.json");
+    await deptState(page);
+    await page.reload();
+    await expect(stage(page)).toBeVisible();
+    // A tile is a card at fit: wide enough to read, not so wide that the interior replaces it.
+    const fitted = await tileWidth(page);
+    expect(fitted).toBeGreaterThan(55);
+    expect(fitted).toBeLessThan(100);
+    // The described switch and one block per hardware class, GPU nodes first.
+    const line = page.getByTestId("scene-switch");
+    await expect(line).toContainText("31 ports");
+    await expect(line).toContainText("100 Gb/s");
+    await expect(line).toContainText("not measured");
+    await expect(page.getByTestId("scene-blocks").getByRole("listitem")).toHaveText(DEPT_BLOCKS);
+    await page.waitForTimeout(700);
+    if (process.env.CRAB_SHOTS) {
+      await page.screenshot({ path: `${process.env.CRAB_SHOTS}/Q7-fit-${width}.png` });
+      if (width === 1440) {
+        await page.evaluate(() => document.documentElement.classList.add("light"));
+        await page.waitForTimeout(600);
+        await page.screenshot({ path: `${process.env.CRAB_SHOTS}/Q7-fit-light.png` });
+        await page.evaluate(() => document.documentElement.classList.remove("light"));
+      }
+    }
+  });
+}
+
+test("hovering the switch of a department cluster says it is described, not measured", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "dept31.json");
+  await deptState(page);
   await page.reload();
   await expect(stage(page)).toBeVisible();
-  expect(await tileWidth(page)).toBeGreaterThan(20);
   await page.waitForTimeout(700);
-  if (process.env.CRAB_SHOTS)
-    await page.screenshot({ path: `${process.env.CRAB_SHOTS}/di-fit.png` });
+  const box = (await page.locator("canvas.fm-canvas").boundingBox())!;
+  let text = "";
+  for (let r = 0; r < 40 && !/not measured/.test(text); r++) {
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * (0.15 + r * 0.01));
+    await page.waitForTimeout(30);
+    const card = page.getByTestId("fabric-card");
+    text = (await card.count()) > 0 ? ((await card.textContent()) ?? "") : "";
+  }
+  expect(text).toMatch(/not measured/);
+  expect(text).toMatch(/100 Gb\/s/);
+});
+
+test("a flat cluster without a described switch draws no switch, only its hardware blocks", async ({
+  page,
+}) => {
+  const answer = fixture("dept31.json") as { fabric: Record<string, unknown> };
+  delete answer.fabric.physical;
+  for (const group of answer.fabric.groups as Array<Record<string, unknown>>) {
+    delete group.physical;
+  }
+  await open(page, "dept31.json", { answer });
+  await deptState(page);
+  await page.reload();
+  await expect(stage(page)).toBeVisible();
+  await expect(page.getByTestId("scene-switch")).toHaveCount(0);
+  await expect(page.getByTestId("scene-blocks").getByRole("listitem")).toHaveText(DEPT_BLOCKS);
+});
+
+test("a department cluster zooms from a group to the inside of a node", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "dept31.json");
+  await deptState(page);
+  await page.reload();
+  await expect(stage(page)).toBeVisible();
+  await page.waitForTimeout(700);
+  const box = (await page.locator("canvas.fm-canvas").boundingBox())!;
+  const before = await tileWidth(page);
+  // Wheel in over the big block: one group fills the stage.
+  await page.mouse.move(box.x + box.width * 0.66, box.y + box.height * 0.55);
+  await page.mouse.wheel(0, -240);
+  await page.waitForTimeout(500);
+  await page.mouse.move(box.x + 6, box.y + box.height - 6);
+  await page.waitForTimeout(300);
+  if (process.env.CRAB_SHOTS) {
+    await page.screenshot({ path: `${process.env.CRAB_SHOTS}/Q7-group.png` });
+  }
+  await page.mouse.move(box.x + box.width * 0.66, box.y + box.height * 0.55);
+  for (let i = 0; i < 14 && (await level(page)) !== "E"; i++) {
+    await page.mouse.wheel(0, -240);
+    await page.waitForTimeout(120);
+  }
+  await page.waitForTimeout(500);
+  expect(await level(page)).toBe("E");
+  expect(await tileWidth(page)).toBeGreaterThan(before * 1.2);
+  if (process.env.CRAB_SHOTS) {
+    await page.screenshot({ path: `${process.env.CRAB_SHOTS}/Q7-interior.png` });
+  }
+});
+
+test("a department cluster keeps its cards under the Jobs view", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const job = (id: string, nodes: string, count: number) => ({
+    id,
+    user: "alice",
+    name: `crab_${id}`,
+    state: "RUNNING",
+    slurm_state: "RUNNING",
+    nodes,
+    node_count: count,
+    elapsed: "0:10:00",
+    limit: "1:00:00",
+    left: "0:50:00",
+    reason: "None",
+    start: "2026-12-21T09:00:00+01:00",
+    expected_nodes: "",
+    partition: "batch",
+    mine: true,
+    crab: true,
+  });
+  const queue = {
+    schema: 2,
+    queue_version: 1,
+    generated_at: "2026-12-21T08:00:00Z",
+    user: "alice",
+    visibility: "all",
+    running: [job("5001", "node[004-006,011-014]", 7), job("5002", "node[001-003,008]", 4)],
+    pending: [],
+    counts: { running: 2, pending: 0 },
+  };
+  await open(page, "dept31.json", { query: "?mode=jobs", queue });
+  await deptState(page);
+  await page.reload();
+  await expect(stage(page)).toHaveAttribute("data-mode", "jobs");
+  await page.waitForTimeout(700);
+  await expect(page.getByTestId("scene-blocks").getByRole("listitem")).toHaveText(DEPT_BLOCKS);
+  if (process.env.CRAB_SHOTS) {
+    await page.screenshot({ path: `${process.env.CRAB_SHOTS}/Q7-jobs.png` });
+  }
 });

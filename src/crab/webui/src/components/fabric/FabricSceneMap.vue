@@ -28,7 +28,8 @@ import { prefersReducedMotion } from "@/lib/fabricMapCanvas";
 import type { CardRow } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import type { ZoomBox } from "@/lib/fabricNodeZoom";
-import { networkTag } from "@/lib/fabricPhysical";
+import { networkTag, rateText } from "@/lib/fabricPhysical";
+import { hardwareTitle } from "@/lib/fabricSceneGroups";
 import {
   BROWSER_TIMERS,
   FrameScheduler,
@@ -151,6 +152,29 @@ const summary = computed(() => {
     parts.push(`${n} ${props.partial === true ? "unknown" : "idle"}`);
   }
   return parts.join(", ");
+});
+
+/**
+ * The words the canvas draws for a small cluster, as text for readers of the page and the tests: the
+ * titles of its hardware blocks, and the switch its preset describes.
+ */
+const blockTitles = computed<string[]>(() => {
+  const b = bundle.value;
+  if (b === null || b.scene.hardware === null) return [];
+  const hw = b.scene.hardware;
+  return b.scene.leaves.flatMap((leaf) =>
+    leaf.blocks.map((block) =>
+      hardwareTitle(hw.classes[block.cls], block.nodeEnd - block.nodeStart),
+    ),
+  );
+});
+const switchLine = computed(() => {
+  const b = bundle.value;
+  if (b === null || b.scene.hasCore || b.scene.hasMid) return "";
+  const leaf = b.scene.leaves.find((l) => l.switchId >= 0);
+  const links = leaf ? b.scene.index.physical?.kinds[leaf.kind]?.node_links : undefined;
+  if (!leaf || !links) return "";
+  return `switch, ${b.scene.switches.dn[leaf.switchId]} ports, ${rateText(links.gbps)} per node, described by the preset and not measured`;
 });
 
 let controller: SceneController | null = null;
@@ -809,6 +833,10 @@ defineExpose({
     />
 
     <div class="fm-sr" aria-live="polite">{{ announcement }}</div>
+    <p v-if="switchLine" class="fm-sr" data-testid="scene-switch">{{ switchLine }}</p>
+    <ul v-if="blockTitles.length > 0" class="fm-sr" data-testid="scene-blocks">
+      <li v-for="title in blockTitles" :key="title">{{ title }}</li>
+    </ul>
   </div>
 </template>
 

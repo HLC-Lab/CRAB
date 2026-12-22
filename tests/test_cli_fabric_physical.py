@@ -23,9 +23,11 @@ import pytest
 from crab.cli import contract
 from crab.core.allocation import node_detail
 from crab.core.allocation.fabric import (
+    NodeProfile,
     fabric_from_facts,
     fabric_from_json,
     fabric_to_json,
+    flat_fabric,
     with_physical,
 )
 from crab.core.allocation.node_detail import save_probe
@@ -191,6 +193,34 @@ def test_a_local_preset_can_describe_its_flat_group() -> None:
         fabric = contract.gather_fabric(preset="lab")["fabric"]
     assert fabric["physical"]["kinds"][0]["name"] == "box"
     assert [g["physical"] for g in fabric["groups"]] == [0]
+
+
+def test_a_slurm_flat_cluster_can_describe_one_switch_over_its_group() -> None:
+    profile = NodeProfile("p0", "node[001-031]", 64, 257566, 0, None, (), ("batch",), "sinfo")
+    flat = flat_fabric([], [profile], ["The scheduler printed no switch tree."])
+    parsed = fabric_physical.parse_fabric_physical(
+        {
+            "source": "Cluster documentation; one switch is inferred from the port count",
+            "kinds": [
+                {
+                    "name": "node switch",
+                    "level": 0,
+                    "switches": 1,
+                    "model": "36-port EDR switch (inferred)",
+                    "node_links": {"count": 1, "gbps": 100},
+                }
+            ],
+        },
+        "preset 'lab'",
+    )
+
+    answer = fabric_to_json(with_physical(flat, parsed))
+
+    assert answer["layout_hint"] == "flat"
+    assert [group["physical"] for group in answer["groups"]] == [0]
+    kind = answer["physical"]["kinds"][0]
+    assert (kind["switches"], kind["node_links"]) == (1, {"count": 1, "gbps": 100})
+    assert "physical" not in fabric_to_json(flat)
 
 
 # Node detail -------------------------------------------------------------------------------

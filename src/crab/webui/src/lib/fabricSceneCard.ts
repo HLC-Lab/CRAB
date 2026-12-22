@@ -47,16 +47,25 @@ function describeGroupCard(
     if (g.parent !== -1) rows.push({ label: "in", value: groupTitle(index, g.parent, null) });
   }
   rows.push(...kindRows(index, group));
+  // A switch that stands alone over a flat cluster is the preset's word, not something read.
+  if (leaf && g.parent === -1 && index.physical != null && index.physical.kindOf[group] >= 0) {
+    rows.push({ label: "switch", value: "described, not measured" });
+  }
   rows.push(...countRows(index, states, group));
   rows.push(...selectedRow(selection, g.ranges, g.count));
-  const title = groupTitle(index, group, null);
+  // The one switch over a flat cluster is "the switch", not the group's name ("all").
+  const alone =
+    leaf && sceneLeaf !== undefined && sceneLeaf.switchId >= 0 && !scene.hasCore && !scene.hasMid;
+  const title = alone ? "switch" : groupTitle(index, group, null);
   return {
     kind: leaf ? "leaf" : "group",
     title,
-    titleId: title !== g.id ? g.id : "",
-    subtitle: leaf
-      ? "leaf switch"
-      : `${levelNoun(index, g.level, null)}, ${countOf(g.count, "node")}`,
+    titleId: alone ? "" : title !== g.id ? g.id : "",
+    subtitle: alone
+      ? `over ${countOf(g.count, "node")}`
+      : leaf
+        ? "leaf switch"
+        : `${levelNoun(index, g.level, null)}, ${countOf(g.count, "node")}`,
     rows,
     hosts: hostsOf(index, g.ranges, g.count),
   };

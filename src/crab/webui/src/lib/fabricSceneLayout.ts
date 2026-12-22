@@ -8,6 +8,9 @@
 
 import type { Scene } from "@/lib/fabricSceneModel";
 
+/** A tile is never fitted wider than this many css px (the controller and the zoom path share it). */
+export const FIT_TILE_PX = 150;
+
 export const TILE_W = 16;
 export const TILE_H = 10;
 export const PITCH_X = 22;
@@ -17,6 +20,14 @@ export const GUTTER = 3;
 export const SWITCH_H = 4.5;
 /** A spine is drawn as a bar at least this wide, so it reads as a glyph at any island width. */
 export const SPINE_MIN_W = 6;
+
+/** Gap between the hardware blocks of one leaf, and room above the tiles for the trunk and the bus. */
+export const BLOCK_GAP = 7;
+export const BLOCK_TOP = 8;
+/** World room under the blocks that their screen-space titles take up. */
+const BLOCK_LABEL_ROOM = 12;
+/** A tile is fitted at most this wide when the map is hardware blocks (cards need room, not blow-up). */
+export const FIT_TILE_PX_GROUPED = 92;
 
 const LEAF_GAP = 10;
 const ISLAND_PAD = 14;
@@ -54,6 +65,25 @@ export interface SceneCoreBox {
   label: string;
 }
 
+/**
+ * One hardware block of a leaf: its frame, the trunk that comes down from the leaf bar to the bus
+ * (`busX1..busX2` at `busY`), from which a lane runs down each column of tiles.
+ */
+export interface SceneBlockBox {
+  leaf: number;
+  block: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  trunkX: number;
+  trunkY1: number;
+  trunkY2: number;
+  busX1: number;
+  busX2: number;
+  busY: number;
+}
+
 export interface SceneRibbon {
   island: number;
   group: number;
@@ -87,8 +117,10 @@ export interface SceneLayout {
   /** Island frames: only when there is a core band or more than one island. */
   frames: SceneFrame[];
   coreBoxes: SceneCoreBox[];
+  /** Hardware blocks of small clusters, leaf by leaf; empty for a plain map. */
+  blocks: SceneBlockBox[];
   ribbons: SceneRibbon[];
-  metrics: { width: number; gapTop: number; rowStep: number };
+  metrics: { width: number; gapTop: number; rowStep: number; fitTilePx: number };
 }
 
 export type LayoutFn = (scene: Scene) => SceneLayout;
@@ -117,7 +149,7 @@ export function layoutTiers(scene: Scene): SceneLayout {
     const leafWidths = island.leaves.map((li) => {
       const leaf = leaves[li];
       const count = leaf.nodeEnd - leaf.nodeStart;
-      const nodes = leaf.cols * PITCH_X;
+      const nodes = leaf.cols * PITCH_X + Math.max(0, leaf.blocks.length - 1) * BLOCK_GAP;
       return Math.max(nodes, 0.6 * Math.max(leaf.up, count) * (count > 40 ? 0.5 : 1));
     });
     let width = leafWidths.reduce((s, w) => s + w + LEAF_GAP, -LEAF_GAP) + 2 * ISLAND_PAD;
@@ -166,8 +198,10 @@ export function layoutTiers(scene: Scene): SceneLayout {
   const yMid0 = hasCore ? yCore + SWITCH_H + gapTop : 0;
   const yLeaf0 = hasMid ? yMid0 + SWITCH_H + widestGap : yMid0;
   const yNodes0 = scene.hasLeafSwitch ? yLeaf0 + SWITCH_H + LEAF_TO_TILES : yLeaf0;
+  // Hardware blocks start their tiles lower: the trunk comes down to a bus above the first row.
+  const yTiles0 = scene.grouped ? yNodes0 + BLOCK_TOP : yNodes0;
   const rowsMaxAll = Math.max(1, ...plans.map((p) => p.rowsMax));
-  const rowH = yNodes0 - yMid0 + rowsMaxAll * PITCH_Y + 6 + 40;
+  const rowH = yTiles0 - yMid0 + rowsMaxAll * PITCH_Y + 6 + 40;
   const rowStep = rowH + (hasCore ? clamp(0.04 * width, 60, 240) : 0);
 
   // ---- the core band
@@ -211,6 +245,18 @@ export function layoutTiers(scene: Scene): SceneLayout {
   };
   const nodeCableOf = new Int32Array(scene.nodes.n).fill(-1);
   for (let k = 0; k < scene.nodeCables.n; k++) nodeCableOf[scene.nodeCables.node[k]] = k;
+  const blockBoxes: SceneBlockBox[] = [];
+  /** Where the lane of a node's column sits and where it starts (the bus of a block, or the bar). */
+  const laneX = (n: number) => {
+    const leaf = scene.nodes.leaf[n];
+    return (
+      leafBx[leaf] +
+      scene.nodes.col[n] * PITCH_X +
+      scene.nodes.block[n] * BLOCK_GAP +
+      GUTTER / 2 +
+      1
+    );
+  };
 
   for (let r = 0; r < rowCount; r++) {
     const row = plans.slice(r * perRow, (r + 1) * perRow);
@@ -244,13 +290,37 @@ export function layoutTiers(scene: Scene): SceneLayout {
           sy[leaf.switchId] = y0 + yLeaf0;
           sw[leaf.switchId] = lw;
         }
-        const bx = lx + (lw - leaf.cols * PITCH_X) / 2;
+        const content = leaf.cols * PITCH_X + Math.max(0, leaf.blocks.length - 1) * BLOCK_GAP;
+        const bx = lx + (lw - content) / 2;
         leafBx[li] = bx;
-        const by = y0 + yNodes0;
+        const by = y0 + yTiles0;
         for (let n = leaf.nodeStart; n < leaf.nodeEnd; n++) {
           const col = scene.nodes.col[n];
-          nodeX[n] = bx + col * PITCH_X + GUTTER + 3;
+          nodeX[n] = bx + col * PITCH_X + scene.nodes.block[n] * BLOCK_GAP + GUTTER + 3;
           nodeY[n] = by + scene.nodes.row[n] * PITCH_Y;
+        }
+        // Hardware blocks: one frame each, as tall as its own rows, a bus above the tiles
+        // and a trunk from the leaf bar down to the middle of the bus.
+        for (const block of leaf.blocks) {
+          const x0 = bx + block.colStart * PITCH_X + block.index * BLOCK_GAP;
+          const frameTop = y0 + yNodes0 + 0.5;
+          const busY = y0 + yNodes0 + 3.5;
+          const laneFirst = x0 + GUTTER / 2 + 1;
+          const laneLast = laneFirst + (block.cols - 1) * PITCH_X;
+          blockBoxes.push({
+            leaf: li,
+            block: block.index,
+            x: x0 - 0.5,
+            y: frameTop,
+            w: block.cols * PITCH_X + 1.5,
+            h: by + (block.rows - 1) * PITCH_Y + TILE_H + 2 - frameTop,
+            trunkX: (laneFirst + laneLast) / 2,
+            trunkY1: y0 + yLeaf0 + SWITCH_H,
+            trunkY2: busY,
+            busX1: laneFirst,
+            busX2: laneLast,
+            busY,
+          });
         }
         lx += lw + LEAF_GAP;
       });
@@ -287,9 +357,17 @@ export function layoutTiers(scene: Scene): SceneLayout {
     const n = scene.nodeCables.node[k];
     wires.sx[k] = slotX(s, scene.nodeCables.slot[k], switches.dn[s]);
     wires.sy[k] = sy[s] + sh[s];
-    wires.gx[k] = leafBx[scene.nodes.leaf[n]] + scene.nodes.col[n] * PITCH_X + GUTTER / 2 + 1;
+    wires.gx[k] = laneX(n);
     wires.tx[k] = nodeX[n];
     wires.ty[k] = nodeY[n] + TILE_H / 2;
+    if (scene.leaves[scene.nodes.leaf[n]].blocks.length > 0) {
+      // A block's lane hangs from its bus (the lane is drawn from `sy + 4`): no curve off the bar.
+      const box = blockBoxes.find(
+        (b) => b.leaf === scene.nodes.leaf[n] && b.block === scene.nodes.block[n],
+      )!;
+      wires.sx[k] = wires.gx[k];
+      wires.sy[k] = box.busY - 4;
+    }
   }
 
   // ---- frames: only with a core band or several islands
@@ -334,6 +412,7 @@ export function layoutTiers(scene: Scene): SceneLayout {
   for (let n = 0; n < scene.nodes.n; n++) grow(nodeX[n], nodeY[n], TILE_W, TILE_H);
   for (const f of frames) grow(f.x, f.y, f.w, f.h);
   for (const b of coreBoxes) grow(b.x, b.y, b.w, b.h);
+  for (const b of blockBoxes) grow(b.x, b.y, b.w, b.h + BLOCK_LABEL_ROOM);
   if (!Number.isFinite(x0)) {
     x0 = 0;
     y0b = 0;
@@ -350,8 +429,14 @@ export function layoutTiers(scene: Scene): SceneLayout {
     nodeWires: wires,
     frames,
     coreBoxes,
+    blocks: blockBoxes,
     ribbons,
-    metrics: { width, gapTop, rowStep },
+    metrics: {
+      width,
+      gapTop,
+      rowStep,
+      fitTilePx: scene.grouped ? FIT_TILE_PX_GROUPED : FIT_TILE_PX,
+    },
   };
 }
 

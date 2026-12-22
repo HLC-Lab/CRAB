@@ -46,6 +46,19 @@ A cluster with no cells, such as a lab of a few nodes, shows its nodes straight 
 zoom, drag to pan, and double-click a cell or a leaf to zoom to it. **+**, **−** and **Fit** in the
 corner zoom in, zoom out and show the whole map again.
 
+A cluster of up to 160 nodes is drawn as cards, and its nodes are grouped by hardware. Under one
+leaf switch (or in a flat cluster) the nodes with the same GPUs, cores and memory form one labelled
+block, such as "2× Quadro RTX 6000 · 64 cores · 256 GB · 7 nodes", with the GPU nodes first, then
+the nodes with the most memory, then the rest. Memory that differs by a few MB is one size. A thick
+trunk runs from the switch bar to each block, and a thin cable from there to every node. A card
+shows the node name, its state as a stripe on its left edge with a glyph and the word, a box for each
+GPU, and the cores and memory as bars against the largest node. Zooming in on a card brings in the
+inside of the node. A cluster of one hardware kind is drawn as one grid, without blocks.
+
+A flat cluster has no switch on the map unless its preset describes one with
+[`fabric_physical`](../reference/presets.md#flat-cluster-with-one-switch): the switch is then drawn
+with its port count and rate, and its card says the switch is described, not measured.
+
 The layout follows the cluster's shape, as the preset declares it (see
 [`fabric_hint`](../reference/cli.md#declared-layout)):
 

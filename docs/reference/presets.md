@@ -293,6 +293,30 @@ documented facts. A key that is not in the table, a value of the wrong type, `no
 `topology` on a level other than 0, or two kinds with the same name is refused when the preset loads, with a
 message that names the kind. See [`crab fabric`](cli.md#crab-fabric) for where the facts appear.
 
+### Flat cluster with one switch
+
+A cluster where Slurm prints no switch tree is one flat group at level 0. A kind of level 0 with no
+selectors describes it, so a preset can say that one switch serves all the nodes:
+
+```json
+"fabric_physical": {
+  "source": "Cluster documentation; the single switch is inferred from the port count",
+  "kinds": [
+    {
+      "name": "node switch",
+      "level": 0,
+      "switches": 1,
+      "model": "36-port EDR switch (inferred)",
+      "node_links": { "count": 1, "gbps": 100, "note": "one InfiniBand port per node" }
+    }
+  ]
+}
+```
+
+Here `switches: 1` and `node_links` make the map draw one switch with a cable to each node, and
+`source` is shown with the switch. Say in `source` what is inferred and what is read from
+documentation. Without a `fabric_physical` the flat cluster is drawn without a switch.
+
 ## The srun launcher
 
 `<ranks>` is the app's `ppn` times the number of hosts. `<flags>` are the preset's

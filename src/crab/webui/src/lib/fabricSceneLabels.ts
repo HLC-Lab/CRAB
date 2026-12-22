@@ -10,7 +10,9 @@ import type { SceneDrawInput } from "@/lib/fabricSceneRender";
 import type { SceneTarget } from "@/lib/fabricSceneHit";
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
 import { T_B, type LodWeights } from "@/lib/fabricSceneLod";
-import { TIER_CORE, TIER_SPINE } from "@/lib/fabricSceneModel";
+import { hardwareParts } from "@/lib/fabricSceneGroups";
+import { rateText } from "@/lib/fabricPhysical";
+import { TIER_CORE, TIER_SPINE, type Scene } from "@/lib/fabricSceneModel";
 
 function font(ctx: CanvasRenderingContext2D, input: SceneDrawInput, size: number): void {
   ctx.font = `${size}px ${input.colors.mono}`;
@@ -62,6 +64,52 @@ function islandTitle(
   return (
     [parts.join(" · "), name, compact, String(isl.index + 1)].find((t) => fits(t, outer)) ?? null
   );
+}
+
+/** The parts of a title packed into lines of at most `room` px; a part longer than a line is cut at words. */
+export function wrapParts(
+  ctx: CanvasRenderingContext2D,
+  parts: string[],
+  room: number,
+  maxLines: number,
+): string[] {
+  const lines: string[] = [];
+  let line = "";
+  const push = (text: string) => {
+    if (line === "") line = text;
+    else if (ctx.measureText(`${line} · ${text}`).width <= room) line = `${line} · ${text}`;
+    else {
+      lines.push(line);
+      line = text;
+    }
+  };
+  for (const part of parts) {
+    if (ctx.measureText(part).width <= room) {
+      push(part);
+      continue;
+    }
+    for (const word of part.split(" ")) {
+      if (line !== "" && ctx.measureText(`${line} ${word}`).width <= room) {
+        line = `${line} ${word}`;
+      } else {
+        if (line !== "") lines.push(line);
+        line = word;
+      }
+    }
+  }
+  if (line !== "") lines.push(line);
+  return lines.slice(0, maxLines);
+}
+
+/** The label of a leaf switch that stands alone (a flat cluster's described switch), longest first. */
+function aloneSwitchLabels(scene: Scene, s: number): string[] | null {
+  const leaf = scene.leaves.find((l) => l.switchId === s);
+  if (leaf === undefined || scene.hasCore || scene.hasMid) return null;
+  const links = scene.index.physical?.kinds[leaf.kind]?.node_links;
+  if (!links) return null;
+  const ports = scene.switches.dn[s];
+  const rate = rateText(links.gbps);
+  return [`switch · ${ports} ports · ${rate}`, `switch · ${rate}`, "switch"];
 }
 
 export function drawLabels(
@@ -122,6 +170,32 @@ export function drawLabels(
     ctx.fillText(title, x0, by);
   });
 
+  // Hardware block titles, under each frame: GPUs, cores, memory and the node count.
+  if (layout.blocks.length > 0 && scene.hardware !== null && wt.lane > 0.05) {
+    font(ctx, input, 10.5);
+    ctx.globalAlpha = wt.lane;
+    for (const box of layout.blocks) {
+      const sx = toX(box.x);
+      const wpx = box.w * k;
+      const by = toY(box.y + box.h);
+      if (wpx < 40 || sx > width || sx + wpx < 0 || by < -20 || by > height) continue;
+      const block = scene.leaves[box.leaf].blocks[box.block];
+      const parts = hardwareParts(
+        scene.hardware.classes[block.cls],
+        block.nodeEnd - block.nodeStart,
+      );
+      const lines = wrapParts(ctx, parts, Math.max(wpx, 104), 3);
+      lines.forEach((text, i) => {
+        const ty = by + 9 + i * 12.5;
+        if (ty > height - 4) return;
+        ctx.fillStyle = i === 0 ? colors.text : colors.text2;
+        halo(ctx, colors.bg, text, sx, ty);
+        ctx.fillText(text, sx, ty);
+      });
+    }
+    ctx.globalAlpha = 1;
+  }
+
   // Switch labels from level B, where the bar is wide enough to carry its name.
   if (wt.B + wt.C + wt.D > 0.5) {
     font(ctx, input, 10);
@@ -134,28 +208,35 @@ export function drawLabels(
       const sy = toY(sw.y[s]);
       if (sx > width || sx + wpx < 0 || sy < -10 || sy > height + 10) continue;
       const tier = scene.switches.tier[s];
+      const alone = tier === 0 ? aloneSwitchLabels(scene, s) : null;
       const label =
-        tier === TIER_CORE
-          ? scene.labelOf(s)
-          : tier === TIER_SPINE
-            ? `spine ${scene.switches.index[s] + 1}`
-            : scene.labelOf(s);
-      if (ctx.measureText(label).width > wpx + 24) continue;
+        alone !== null
+          ? (alone.find((t) => ctx.measureText(t).width <= wpx + 24) ?? "")
+          : tier === TIER_CORE
+            ? scene.labelOf(s)
+            : tier === TIER_SPINE
+              ? `spine ${scene.switches.index[s] + 1}`
+              : scene.labelOf(s);
+      if (label === "" || ctx.measureText(label).width > wpx + 24) continue;
       ctx.fillText(label, Math.max(2, sx + 2), sy - Math.max(7, sw.h[s] * k * 0.3 + 7));
     }
   }
 
   // Node names over big tiles.
-  if (wt.name > 0.02 && tileCount > 0 && tileCount < 1200) {
+  // In a small cluster the card carries the name until the interior is well in.
+  const nameWeight = scene.small
+    ? wt.name * Math.max(0, Math.min(1, (wt.E1 - 0.4) / 0.6))
+    : wt.name;
+  if (nameWeight > 0.02 && tileCount > 0 && tileCount < 1200) {
     const size = Math.min(12, Math.max(9, k * 0.55));
     font(ctx, input, size);
-    ctx.globalAlpha = wt.name;
+    ctx.globalAlpha = nameWeight;
     ctx.textAlign = "center";
     for (let i = 0; i < tileCount; i++) {
       const n = tileIds[i];
       const host = scene.nodes.host[n];
       const code = input.states === null ? UNKNOWN_BUCKET : input.states.codes[host];
-      ctx.fillStyle = code === UNKNOWN_BUCKET ? colors.text : colors.ink;
+      ctx.fillStyle = code === UNKNOWN_BUCKET || scene.small ? colors.text : colors.ink;
       const cx = toX(layout.nodes.x[n] + TILE_W / 2);
       const cy = toY(layout.nodes.y[n] + TILE_H) - size * 0.9;
       ctx.fillText(scene.hostOf(n), cx, cy);

@@ -18,6 +18,8 @@ interface KindState {
   /** Set once a request for the kind was made: the kind is never asked for twice. */
   asked: boolean;
   hidden: boolean;
+  /** Nodes sharing one network card, from the preset's kind of the leaf. */
+  sharedBy: number | null;
 }
 
 export interface NodeInteriorsOptions {
@@ -62,12 +64,17 @@ export class NodeInteriors {
       const leafIdx = scene.nodes.leaf[node];
       const leaf = leafIdx >= 0 ? scene.leaves[leafIdx] : undefined;
       const physical = scene.index.physical;
-      if (physical != null && leaf !== undefined && leaf.kind >= 0) {
-        const kind = physical.kinds[leaf.kind];
+      const kind =
+        physical != null && leaf !== undefined && leaf.kind >= 0
+          ? physical.kinds[leaf.kind]
+          : undefined;
+      // A kind that documents the topology of its nodes shares one interior; a kind that only
+      // names the switch (a flat cluster with its description) leaves the nodes to their profiles.
+      if (kind?.topology != null && leaf !== undefined) {
         return {
           key: `k${leaf.kind}`,
           kind: leaf.kind,
-          sharedBy: kind?.node_links?.shared_by ?? null,
+          sharedBy: kind.node_links?.shared_by ?? null,
         };
       }
       const host = scene.nodes.host[node];
@@ -75,7 +82,7 @@ export class NodeInteriors {
       return {
         key: profile === NO_PROFILE ? `n${node}` : `p${profile}`,
         kind: -1,
-        sharedBy: null,
+        sharedBy: kind?.node_links?.shared_by ?? null,
       };
     };
   }
@@ -84,7 +91,7 @@ export class NodeInteriors {
     const { key, kind, sharedBy } = this.kindOfNode(node);
     let state = this.states.get(key);
     if (state !== undefined) return state;
-    state = { status: "unknown", interior: null, asked: false, hidden: false };
+    state = { status: "unknown", interior: null, asked: false, hidden: false, sharedBy };
     const physical = this.opts.scene.index.physical;
     const k = kind >= 0 && physical != null ? physical.kinds[kind] : undefined;
     if (k?.topology != null) {
@@ -151,10 +158,9 @@ export class NodeInteriors {
     const documented = answer.probe == null && answer.sources?.probe === "documented";
     if (documented) {
       if (state.interior === null) {
-        const { sharedBy } = this.kindOfNodeOfKey(key);
         try {
           state.interior = buildInterior(modelOf(answer, { hosts: this.opts.scene.index.hosts }), {
-            sharedBy,
+            sharedBy: state.sharedBy,
           });
         } catch {
           state.interior = null;
@@ -164,23 +170,13 @@ export class NodeInteriors {
       state.status = "documented";
       return;
     }
-    const { sharedBy } = this.kindOfNodeOfKey(key);
     try {
       const model = modelOf(answer, { hosts: this.opts.scene.index.hosts });
-      state.interior = buildInterior(model, { sharedBy });
+      state.interior = buildInterior(model, { sharedBy: state.sharedBy });
       state.status = "probed";
       this.opts.onChange();
     } catch {
       // Keep whatever the documented interior was.
     }
-  }
-
-  /** Shared-by of the kind behind a state key (for answers that arrive after a lazy build). */
-  private kindOfNodeOfKey(key: string): { sharedBy: number | null } {
-    if (!key.startsWith("k")) return { sharedBy: null };
-    const i = Number(key.slice(1));
-    const physical = this.opts.scene.index.physical;
-    const kind = physical != null ? physical.kinds[i] : undefined;
-    return { sharedBy: kind?.node_links?.shared_by ?? null };
   }
 }
