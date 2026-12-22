@@ -31,12 +31,18 @@ shift
 case $1 in
     test) [[ -e $WORLD/$HOST.mounted ]] ;;
     mount) echo "$HOST $*" >>"$WORLD/log"
-        [[ -e $WORLD/$HOST.refuse ]] && { echo "mount.nfs: access denied by server" >&2; exit 32; }
+        [[ -e $WORLD/$HOST.refuse && ! -e $WORLD/$HOST.exported ]] && { echo "mount.nfs: access denied by server" >&2; exit 32; }
         touch "$WORLD/$HOST.mounted" ;;
     *mpirun) printf 'started on a\\nstarted on b\\n' ;;
     .venv/bin/crab) [[ -e $WORLD/$HOST.badport ]] && { echo "port mlx5_2:1 is down"; exit 1; }; exit 0 ;;
     *) [[ -e $WORLD/$HOST.mounted ]] ;;
 esac
+"""
+# exportfs -o OPTIONS HOST:PATH, refused when <world>/noexport exists.
+FAKE_EXPORTFS = """#!/usr/bin/env bash
+echo "exportfs $*" >>"$WORLD/log"
+[[ -e $WORLD/noexport ]] && { echo "exportfs: Failed to resolve" >&2; exit 1; }
+touch "$WORLD/${3%%:*}.exported"
 """
 QUIET = "#!/usr/bin/env bash\nexit 0\n"
 GRID = '#!/usr/bin/env bash\necho "VERDICT: OK"\n'
@@ -56,6 +62,7 @@ def world(tmp_path: Path) -> Path:
     fakes = {
         tmp_path / "bin" / "ssh": FAKE_SSH,
         tmp_path / "bin" / "timeout": FAKE_TIMEOUT,
+        tmp_path / "bin" / "exportfs": FAKE_EXPORTFS,
         scripts / "node_tools.sh": GRID,
         tmp_path / "share" / "checkout" / ".venv" / "bin" / "python": QUIET,
         **{tmp_path / "bin" / n: QUIET for n in ("findmnt", "umount", "nvidia-smi", "squeue")},
@@ -97,13 +104,22 @@ def test_mount_touches_only_the_nodes_that_miss_the_folder(world: Path) -> None:
 
 
 def test_mount_names_the_node_and_the_reason_when_it_fails(world: Path) -> None:
-    (world / "a.refuse").touch()
-    (world / "b.down").touch()
+    for name in ("a.refuse", "noexport", "b.down"):
+        (world / name).touch()
     done = run(world, "mount.sh", "a", "b")
     assert done.returncode == 1
     first, second = done.stdout.splitlines()
-    assert first.startswith("a FAIL cannot mount head:") and first.endswith("denied by server")
+    assert first.startswith("a FAIL cannot mount head:") and first.endswith("Failed to resolve")
     assert second == "b FAIL ssh: ssh: connect to host b: No route to host"
+
+
+def test_mount_shares_the_folder_with_a_node_that_is_refused(world: Path) -> None:
+    (world / "a.refuse").touch()
+    done = run(world, "mount.sh", "a")
+    assert (done.returncode, done.stdout) == (0, "a OK   mounted now, after sharing it with a\n")
+    exports = [ln for ln in (world / "log").read_text().splitlines() if ln.startswith("exportfs")]
+    share = world / "share"
+    assert exports == [f"exportfs -o rw,sync,no_root_squash,no_subtree_check a:{share}"]
 
 
 @pytest.mark.parametrize("script", ["mount.sh", "check.sh"])

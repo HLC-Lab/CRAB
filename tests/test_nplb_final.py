@@ -32,7 +32,7 @@ _spec.loader.exec_module(make_final)
 FILES = sorted((NPLB / "final").glob("sr-*.json"))
 CHECK_FILE = NPLB / "final" / "check.json"
 VICTIM_PORTS = tuple(f"mlx5_{n}:1" for n in (0, 2, 4, 8, 10, 12, 14, 16))
-LAB = ["node110", "node114", "node116", "node117"]
+LAB = ["node110", "node111", "node114", "node116"]
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -110,7 +110,12 @@ def test_every_victim_runs_alone_then_steady_then_bursty_over_four_sizes() -> No
 @pytest.mark.parametrize(
     ("nodes", "victim", "aggressor"),
     [
-        (LAB, ["node110", "node116"], ["node114", "node117"]),
+        (LAB, ["node110", "node114"], ["node111", "node116"]),
+        (
+            ["node110", "node114", "node116", "node117"],
+            ["node110", "node116"],
+            ["node114", "node117"],
+        ),
         (["w1", "w2", "w3", "w4"], ["w1", "w3"], ["w2", "w4"]),
     ],
 )
