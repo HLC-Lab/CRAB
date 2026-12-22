@@ -3,7 +3,7 @@
 // selection, then the lit path, the job marks and the hover outline on top.
 
 import { TILE_W } from "@/lib/fabricSceneLayout";
-import { lodWeights, type LodWeights } from "@/lib/fabricSceneLod";
+import { lodWeights, type InternalsMode, type LodWeights, type Stage } from "@/lib/fabricSceneLod";
 import type { View } from "@/lib/fabricMapView";
 import { cameraOf, type CameraUniforms } from "@/lib/gl/camera";
 import type { Rgba } from "@/lib/gl/color";
@@ -27,6 +27,7 @@ export interface PassInput {
   view: View;
   width: number;
   height: number;
+  internals: InternalsMode;
   dpr: number;
   bg: Rgba;
   /** The colour of a hovered path and of a pinned or selected one. */
@@ -145,9 +146,9 @@ export class Pass {
   }
 }
 
-export function weightsOf(view: View): { tw: number; wt: LodWeights } {
+export function weightsOf(view: View, stage: Stage): { tw: number; wt: LodWeights } {
   const tw = TILE_W * view.k;
-  return { tw, wt: lodWeights(tw) };
+  return { tw, wt: lodWeights(tw, stage) };
 }
 
 /** The links of the map (and its frames and switches), behind the tiles. */
@@ -200,7 +201,7 @@ export function drawMap(
   glyphs: (pass: Pass) => void,
 ): void {
   const { gl, batches, width, height, dpr, bg } = input;
-  const { tw, wt } = weightsOf(input.view);
+  const { tw, wt } = weightsOf(input.view, input);
   const pass = new Pass(input);
   gl.viewport(0, 0, Math.round(width * dpr), Math.round(height * dpr));
   gl.clearColor(bg[0] / 255, bg[1] / 255, bg[2] / 255, 1);

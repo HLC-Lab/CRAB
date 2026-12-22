@@ -42,7 +42,7 @@ import { buildSceneTraffic, sceneNodeMask, type SceneTraffic } from "@/lib/fabri
 import type { SceneDrawInput } from "@/lib/fabricSceneRender";
 import { buildSceneBundle, sceneZoomPath, type SceneBundle } from "@/lib/fabricSceneUse";
 import { TILE_H, TILE_W } from "@/lib/fabricSceneLayout";
-import { levelOf } from "@/lib/fabricSceneLod";
+import { internalsWeight, levelOf, type InternalsMode } from "@/lib/fabricSceneLod";
 import { Fallback2d } from "@/lib/gl/fallback2d";
 import { GlPainter } from "@/lib/gl/painter";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
@@ -107,6 +107,8 @@ const partIntent = new HoverIntent<{ node: number; id: string }>(
   BROWSER_TIMERS,
 );
 const size = ref({ w: 0, h: 0 });
+/** The "Internals" switch: `on` shows what is inside each node from a smaller tile. */
+const internals = ref<InternalsMode>("auto");
 const tick = ref(0);
 const announcement = ref("");
 // What the picture shows, for the key and for the tests (`data-*` on the stage).
@@ -262,6 +264,7 @@ function drawInput(lit: SceneLit | null, color: string, withJobs: boolean): Scen
     lit,
     litColor: color,
     interiors,
+    internals: internals.value,
     hoverPart: hoverPart.value,
     overlay: props.overlay ?? null,
     jobLit: withJobs ? jobLit.value : null,
@@ -335,6 +338,7 @@ function paint(now = performance.now()): boolean {
       pinLit: lit.pin,
       hoverPart: hoverPart.value,
       interiors,
+      internals: internals.value,
     });
     paintOverlay(el, ctl.box);
   } else {
@@ -570,7 +574,8 @@ function refreshHoverPart(): void {
     target !== null &&
     target.kind === "node"
   ) {
-    if (TILE_W * ctl.view.k >= 100) {
+    const tw = TILE_W * ctl.view.k;
+    if (internalsWeight(tw, ctl.width, ctl.height, internals.value) > 0.5) {
       const n = b.geo.nodeOfHost[target.node];
       if (n >= 0) {
         const interior = interiors.interiorOf(n);
@@ -628,6 +633,12 @@ function onLeave() {
 function onDoubleClick(event: MouseEvent) {
   controller?.doubleClick(pointerOf(event));
 }
+function toggleInternals() {
+  internals.value = internals.value === "on" ? "auto" : "on";
+  fallback.drop();
+  scheduler.invalidate();
+  request();
+}
 function zoomBy(factor: number) {
   controller?.zoomBy(factor);
 }
@@ -643,6 +654,11 @@ function zoomToGroup(group: number) {
   controller?.zoomToGroup(group);
 }
 function onKeyDown(event: KeyboardEvent) {
+  if (event.key === "i" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    toggleInternals();
+    event.preventDefault();
+    return;
+  }
   const used = controller?.key({
     key: event.key,
     ctrl: event.ctrlKey || event.metaKey,
@@ -861,6 +877,14 @@ defineExpose({
           &minus;
         </button>
         <button type="button" title="Fit the whole map (0)" @click="fit">Fit</button>
+        <button
+          type="button"
+          :aria-pressed="internals === 'on'"
+          title="Show what is inside each node (i)"
+          @click="toggleInternals"
+        >
+          Internals
+        </button>
       </div>
 
       <p v-if="tag" class="fm-tag" data-testid="network-tag">{{ tag }}</p>
@@ -945,6 +969,11 @@ defineExpose({
 }
 .fm-tools button:last-child {
   border-right: 0;
+}
+.fm-tools button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--bg2);
+  box-shadow: inset 0 -2px 0 var(--fab-select);
 }
 .fm-tools button:hover {
   color: var(--text);

@@ -23,9 +23,10 @@ import { LabelLayer } from "@/lib/gl/labelLayer";
 import type { LabelItem } from "@/lib/gl/labelSet";
 import { outlineRects } from "@/lib/gl/outline";
 import { markRects, paint, selectionRects, setRect, RECT_BYTES, type Extra } from "@/lib/gl/paint";
+import type { InternalsMode } from "@/lib/fabricSceneLod";
 import { drawMap, weightsOf, type Batches, type Pass } from "@/lib/gl/scenePass";
 import * as glsl from "@/lib/gl/shaders";
-import { drawSketches } from "@/lib/gl/sketches";
+import { cardWeight, drawSketches } from "@/lib/gl/sketches";
 import { SpriteCache, SPRITE_PAD } from "@/lib/gl/sprites";
 import { Stale } from "@/lib/gl/uploads";
 
@@ -56,6 +57,8 @@ export interface Frame {
   pinLit: SceneLit | null;
   hoverPart: { node: number; id: string } | null;
   interiors: NodeInteriors | null;
+  /** The "Internals" switch. */
+  internals: InternalsMode;
 }
 
 interface Programs {
@@ -234,7 +237,7 @@ export class GlPainter {
       batches.marks.tiles = this.replace(batches.marks.tiles, marks.tiles);
       batches.marks.leaves = this.replace(batches.marks.leaves, marks.leaves);
     }
-    if (stale.changed("text", [f.states, f.stamp, f.colors])) this.labels.forget();
+    if (stale.changed("text", [f.states, f.stamp, f.colors, f.internals])) this.labels.forget();
     if (stale.changed("selection", [f.selection, f.selection?.version, f.colors])) {
       const rects = selectionRects(scene, layout, geo, f.colors, f.selection);
       const s = batches.selection;
@@ -285,6 +288,7 @@ export class GlPainter {
       litColor: f.colors.select,
       overlay: f.overlay,
       interiors: f.interiors,
+      internals: f.internals,
     };
   }
 
@@ -324,8 +328,8 @@ export class GlPainter {
   }
 
   private sketches(f: Frame, pin: number): void {
-    const { wt } = weightsOf(f.view);
-    if (wt.D <= 0.01 && wt.E1 <= 0.01) return;
+    const { wt } = weightsOf(f.view, f);
+    if (cardWeight(this.bundle!.scene.small, wt) <= 0.01 && wt.E1 <= 0.01) return;
     this.aim(this.programs.sprite, f);
     drawSketches({
       gl: this.gl,
@@ -355,24 +359,25 @@ export class GlPainter {
   }
 
   private glyphs(f: Frame, pass: Pass): void {
-    const { tw, wt } = weightsOf(f.view);
+    const { tw, wt } = weightsOf(f.view, f);
     const alpha = wt.stateGlyph * (f.traffic !== null ? 0.45 : 1);
     if (this.bundle!.scene.small || alpha < 0.02) return;
     const r = Math.round(Math.min(8, Math.max(1.6, tw * 0.13)) * 2) / 2;
     const stroke = Math.round(Math.max(1, tw * 0.05) * 2) / 2;
     const size = Math.ceil(2 * r + stroke + 2);
     // The strip is exactly 9 slots of `size`: the sprite's padding is taken back out of it.
-    const texture = this.sprites.get(
+    const strip = this.sprites.get(
       `g|${r}|${stroke}`,
       9 * size - 2 * SPRITE_PAD,
       size - 2 * SPRITE_PAD,
       f.dpr,
+      false,
       (ctx) => {
         ctx.translate(-SPRITE_PAD, -SPRITE_PAD);
         drawGlyphStrip(ctx, f.colors, size, r, stroke);
       },
     );
-    pass.glyphs(this.batches!.glyphs, alpha, size, texture);
+    if (strip !== null) pass.glyphs(this.batches!.glyphs, alpha, size, strip.texture);
   }
 
   /** Draw one frame. True while something still fades. */
@@ -382,6 +387,7 @@ export class GlPainter {
     const dt = Math.min(64, Math.max(0, f.now - this.lastNow));
     this.lastNow = f.now;
     this.update(f, batches);
+    this.sprites.begin();
     const pin = this.channels.pinMix(f.now);
     drawMap(
       {
@@ -391,6 +397,7 @@ export class GlPainter {
         view: f.view,
         width: f.width,
         height: f.height,
+        internals: f.internals,
         dpr: f.dpr,
         bg: parseColor(f.colors.bg),
         // Soft: the theme's accent, moved towards the text colour.
@@ -421,6 +428,6 @@ export class GlPainter {
       },
       this.programs.label,
     );
-    return labelling || this.channels.fading(f.now);
+    return labelling || this.sprites.pending || this.channels.fading(f.now);
   }
 }

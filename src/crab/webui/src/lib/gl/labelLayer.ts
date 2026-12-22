@@ -80,7 +80,11 @@ export class LabelLayer {
     this.recorded = recorded;
     const { ctx, items } = labelRecorder((text, font) => this.atlas.measure(text, font), recorded);
     const { view, width, height } = recorded;
-    const { wt } = weightsOf(view);
+    const { wt } = weightsOf(view, {
+      width: f.width,
+      height: f.height,
+      internals: f.input.internals,
+    });
     const tiles = wt.name > 0.02 ? f.nodesIn(view, width, height) : [];
     drawLabels(ctx, f.input, view, width, height, wt, tiles, tiles.length);
     this.shown = retarget(this.shown, items, f.still);

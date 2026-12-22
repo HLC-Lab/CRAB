@@ -1,7 +1,7 @@
 // The pure parts of the WebGL map (lib/gl): the instances built from a scene, camera precision,
 // label choice and fades, lit bytes and mixes, and what does and does not ask for an upload.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_COLORS } from "@/lib/fabricDrawColors";
 import { applyStates, buildFabricIndex } from "@/lib/fabricIndex";
 import { layoutInputOf } from "@/lib/fabricMapCard";
@@ -22,6 +22,7 @@ import {
   type LabelItem,
 } from "@/lib/gl/labelSet";
 import { markRects, paint, RECT_BYTES, selectionRects } from "@/lib/gl/paint";
+import { SpriteCache } from "@/lib/gl/sprites";
 import { Stale } from "@/lib/gl/uploads";
 import { NodeSelection } from "@/lib/selection";
 import { fixtureFabric } from "./sceneHelpers";
@@ -242,5 +243,38 @@ describe("labels", () => {
     expect(stepFades(shown, FADE_IN_MS / 2, FADE_IN_MS)).toBe(true);
     stepFades(shown, FADE_IN_MS, FADE_IN_MS);
     expect(shown.size).toBe(0);
+  });
+});
+
+describe("the sketch cache", () => {
+  it("draws within the frame's time, reuses any size on the move and redraws once still", () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const ctx = { setTransform: () => undefined };
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => ctx }) });
+    const gl = new Proxy({}, { get: () => () => ({}) }) as unknown as WebGL2RenderingContext;
+    const cache = new SpriteCache(gl);
+    let drawn = 0;
+    const get = (key: string, w: number, anySize: boolean) =>
+      cache.get(key, w, 10, 1, anySize, () => {
+        drawn += 1;
+        now += 10;
+      });
+
+    cache.begin();
+    expect(get("a", 100, false)?.w).toBe(100);
+    expect(get("b", 100, false)).toBeNull();
+    expect(cache.pending).toBe(true);
+
+    cache.begin();
+    expect(get("a", 200, true)?.w).toBe(100);
+    expect([drawn, cache.pending]).toEqual([1, false]);
+
+    cache.begin();
+    expect(get("a", 200, false)?.w).toBe(200);
+    expect(get("a", 300, false)?.w).toBe(200);
+    expect([drawn, cache.pending]).toEqual([2, true]);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 });

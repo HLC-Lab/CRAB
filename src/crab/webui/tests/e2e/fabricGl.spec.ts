@@ -133,6 +133,9 @@ test("WebGL draws the map and follows zoom, hover, selection and theme", async (
   await zoomTo(page, "D");
   await shot(page, "chromium-tiles-dark");
 
+  // The zoom left the pointer on the map: take it off, so the next picture has no hover.
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(600);
   const before = await picture(page);
   const box = (await stage(page).boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);

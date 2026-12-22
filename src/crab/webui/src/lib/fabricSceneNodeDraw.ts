@@ -28,6 +28,8 @@ export interface InteriorFrame {
   interiors: NodeInteriors | null;
   /** `on`: internals show as soon as a tile is wide enough; `auto` (default): when one fills. */
   internals?: InternalsMode;
+  /** The fade, when the caller applies it itself (a texture knows nothing of the stage). */
+  weight?: number;
   states?: AppliedStates | null;
   hoverPart?: { node: number; id: string } | null;
   tileIds: number[];
@@ -200,7 +202,7 @@ function drawCores(f: InteriorFrame, t: Tile, alpha: number, k: number): void {
 /** Draw the shapes of every visible node's interior in world units (the engine's transform). */
 export function drawInteriors(f: InteriorFrame): void {
   if (f.interiors === null || f.tileCount === 0) return;
-  const alpha = weightOf(f) * f.dim;
+  const alpha = (f.weight ?? weightOf(f)) * f.dim;
   if (alpha < 0.01) return;
   const tiles = visibleTiles(f);
   if (tiles.length === 0) return;
@@ -327,7 +329,7 @@ export function drawInteriorText(
   f: Omit<InteriorFrame, "ctx" | "wt"> & { wt: LodWeights; dpr: number },
 ): void {
   if (f.interiors === null || f.tileCount === 0) return;
-  const alpha = weightOf(f) * f.dim;
+  const alpha = (f.weight ?? weightOf(f)) * f.dim;
   if (alpha < 0.01) return;
   const { view, colors } = f;
   const k = view.k;
