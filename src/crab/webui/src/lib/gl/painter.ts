@@ -62,19 +62,21 @@ export interface Frame {
   internals: InternalsMode;
 }
 
-interface Programs {
-  rect: Program;
-  curve: Program;
-  glyph: Program;
-  sprite: Program;
-  label: Program;
-}
+const SOURCES = {
+  rect: [glsl.RECT_VS, glsl.RECT_FS],
+  curve: [glsl.CURVE_VS, glsl.CURVE_FS],
+  glyph: [glsl.GLYPH_VS, glsl.TEXTURE_FS],
+  sprite: [glsl.SPRITE_VS, glsl.TEXTURE_FS],
+  label: [glsl.LABEL_VS, glsl.TEXTURE_FS],
+} as const;
+
+type Programs = Record<keyof typeof SOURCES, Program>;
 
 export class GlPainter {
   private readonly gl: WebGL2RenderingContext;
-  private programs!: Programs;
+  private programs: Partial<Programs> = {};
   private sprites!: SpriteCache;
-  private labels!: LabelLayer;
+  private labels: LabelLayer | null = null;
   private batches: Batches | null = null;
   private geometry: Geometry | null = null;
   private bundle: SceneBundle | null = null;
@@ -97,25 +99,30 @@ export class GlPainter {
     });
     if (gl === null) throw new Error("no WebGL2");
     this.gl = gl;
-    this.setUp();
   }
 
-  private setUp(): void {
-    const { gl } = this;
-    this.programs = {
-      rect: new Program(gl, glsl.RECT_VS, glsl.RECT_FS),
-      curve: new Program(gl, glsl.CURVE_VS, glsl.CURVE_FS),
-      glyph: new Program(gl, glsl.GLYPH_VS, glsl.TEXTURE_FS),
-      sprite: new Program(gl, glsl.SPRITE_VS, glsl.TEXTURE_FS),
-      label: new Program(gl, glsl.LABEL_VS, glsl.TEXTURE_FS),
-    };
+  /**
+   * One step of the set-up, true once the painter can draw. Compiling a shader program holds the
+   * page, so a caller that has time spreads the programs over several tasks.
+   */
+  prepare(): boolean {
+    if (this.labels !== null) return true;
+    const { gl, programs } = this;
+    const name = (Object.keys(SOURCES) as (keyof Programs)[]).find((n) => !(n in programs));
+    if (name !== undefined) {
+      const [vertex, fragment] = SOURCES[name];
+      programs[name] = new Program(gl, vertex, fragment);
+      return false;
+    }
     this.sprites = new SpriteCache(gl);
     this.labels = new LabelLayer(gl);
-    this.labels.reset(this.dprSeen);
+    this.labels!.reset(this.dprSeen);
+    return true;
   }
 
   /** Build the static instances of a bundle; everything dynamic is written by the next frame. */
   setBundle(bundle: SceneBundle): void {
+    while (!this.prepare());
     this.freeBatches();
     this.bundle = bundle;
     const { scene, layout, geo } = bundle;
@@ -144,7 +151,7 @@ export class GlPainter {
       pairs: linkSpacing(scene, geo, scene.pairs.n),
     };
     this.stale.clear();
-    this.labels.forget();
+    this.labels!.forget();
   }
 
   /** After `webglcontextrestored`: every GPU object is made again. */
@@ -154,7 +161,9 @@ export class GlPainter {
     this.batches = null;
     this.channels.reset();
     this.themeSeen = null;
-    this.setUp();
+    this.programs = {};
+    this.labels = null;
+    while (!this.prepare());
     if (this.bundle) this.setBundle(this.bundle);
   }
 
@@ -165,14 +174,14 @@ export class GlPainter {
     if (this.canvas.height !== h) this.canvas.height = h;
     if (dpr !== this.dprSeen) {
       this.dprSeen = dpr;
-      this.labels.reset(dpr);
-      this.sprites.clear();
+      this.labels?.reset(dpr);
+      this.sprites?.clear();
     }
   }
 
   /** The node details changed: the sketches are drawn again. */
   forgetSketches(): void {
-    this.sprites.clear();
+    this.sprites?.clear();
   }
 
   private freeBatches(): void {
@@ -187,8 +196,8 @@ export class GlPainter {
 
   destroy(): void {
     this.freeBatches();
-    this.sprites.clear();
-    this.labels.free();
+    this.sprites?.clear();
+    this.labels?.free();
     for (const p of Object.values(this.programs)) this.gl.deleteProgram(p.handle);
   }
 
@@ -209,7 +218,7 @@ export class GlPainter {
     const { gl, stale } = this;
     if (this.themeSeen !== f.colors) {
       this.themeSeen = f.colors;
-      this.labels.reset(f.dpr);
+      this.labels!.reset(f.dpr);
       this.sprites.clear();
     }
     const input = {
@@ -240,7 +249,7 @@ export class GlPainter {
       batches.marks.tiles = this.replace(batches.marks.tiles, marks.tiles);
       batches.marks.leaves = this.replace(batches.marks.leaves, marks.leaves);
     }
-    if (stale.changed("text", [f.states, f.stamp, f.colors, f.internals])) this.labels.forget();
+    if (stale.changed("text", [f.states, f.stamp, f.colors, f.internals])) this.labels!.forget();
     if (stale.changed("selection", [f.selection, f.selection?.version, f.colors])) {
       const rects = selectionRects(scene, layout, geo, f.colors, f.selection);
       const s = batches.selection;
@@ -335,10 +344,10 @@ export class GlPainter {
   private sketches(f: Frame, pin: number): void {
     const { wt } = weightsOf(f.view, f);
     if (cardWeight(this.bundle!.scene.small, wt) <= 0.01 && wt.E1 <= 0.01) return;
-    this.aim(this.programs.sprite, f);
+    this.aim(this.programs.sprite!, f);
     drawSketches({
       gl: this.gl,
-      program: this.programs.sprite,
+      program: this.programs.sprite!,
       cache: this.sprites,
       input: this.drawInput(f),
       view: f.view,
@@ -396,14 +405,14 @@ export class GlPainter {
     this.warm = true;
     const blank = this.sprites.get("warm", 8, 8, 1, false, () => undefined);
     if (blank === null) return;
-    this.aim(this.programs.sprite, f);
+    this.aim(this.programs.sprite!, f);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindVertexArray(null);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, blank.texture);
-    gl.uniform4f(this.programs.sprite.at("uRect"), 0, 0, 1, 1);
-    gl.uniform1f(this.programs.sprite.at("uAlpha"), 0);
+    gl.uniform4f(this.programs.sprite!.at("uRect"), 0, 0, 1, 1);
+    gl.uniform1f(this.programs.sprite!.at("uAlpha"), 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -428,7 +437,7 @@ export class GlPainter {
     drawMap(
       {
         gl: this.gl,
-        programs: this.programs,
+        programs: this.programs as Programs,
         batches,
         view: f.view,
         width: f.width,
@@ -450,8 +459,8 @@ export class GlPainter {
       () => this.sketches(f, pin),
       (pass) => this.glyphs(f, pass),
     );
-    this.aim(this.programs.label, f);
-    const labelling = this.labels.draw(
+    this.aim(this.programs.label!, f);
+    const labelling = this.labels!.draw(
       {
         input: this.drawInput(f),
         view: f.view,
@@ -463,7 +472,7 @@ export class GlPainter {
         links: this.linkLabels(f),
         nodesIn: (view, width, height) => this.nodesIn(view, width, height),
       },
-      this.programs.label,
+      this.programs.label!,
     );
     return labelling || this.sprites.pending || this.channels.fading(f.now);
   }

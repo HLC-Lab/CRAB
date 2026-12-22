@@ -563,13 +563,30 @@ function measure(): void {
  */
 function startGl(): void {
   const el = glCanvas.value;
-  const b = bundle.value;
   if (unmounted || el === null || painter !== null) return;
+  let next: GlPainter;
   try {
-    painter = new GlPainter(el);
+    next = new GlPainter(el);
   } catch {
     return;
   }
+  // One program per task: the 2D picture stays responsive while they compile.
+  const step = () => {
+    if (unmounted) return next.destroy();
+    try {
+      if (!next.prepare()) glTimer = setTimeout(step, 0);
+      else useWebGl(next);
+    } catch {
+      next.destroy();
+    }
+  };
+  glTimer = setTimeout(step, 0);
+}
+
+/** Hand the picture over from the 2D canvas to the painter, which is ready to draw. */
+function useWebGl(ready: GlPainter): void {
+  painter = ready;
+  const b = bundle.value;
   if (b !== null) painter.setBundle(b);
   painter.resize(width, height, dpr);
   useGl = true;

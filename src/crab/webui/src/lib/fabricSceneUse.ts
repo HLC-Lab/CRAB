@@ -11,7 +11,7 @@ import type { LayoutInput } from "@/lib/fabricLayout";
 import type { View } from "@/lib/fabricMapView";
 import { groupLabel } from "@/lib/fabricNames";
 import { buildGeo, type SceneGeo } from "@/lib/fabricSceneGeo";
-import { layoutFor, type SceneLayout } from "@/lib/fabricSceneLayout";
+import { DEFAULT_ASPECT, layoutFor, type SceneLayout } from "@/lib/fabricSceneLayout";
 import { buildScene, type Scene } from "@/lib/fabricSceneModel";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import { DEFAULT_MARGIN, KEY_INSET, TOOLS_INSET, fitRect, fitView } from "@/lib/fabricMapView";
@@ -21,10 +21,12 @@ export interface SceneBundle {
   scene: Scene;
   layout: SceneLayout;
   geo: SceneGeo;
+  /** The stage shape the layout was made for. */
+  aspect: number;
 }
 
 /** The scene, its layout and geometry for a fabric, or null when the old map keeps drawing it. */
-export function buildSceneBundle(input: LayoutInput, aspect?: number): SceneBundle | null {
+export function buildSceneBundle(input: LayoutInput, aspect = DEFAULT_ASPECT): SceneBundle | null {
   const kind = input.hint;
   if (kind === undefined) return null;
   const strategy = layoutFor(kind);
@@ -32,7 +34,7 @@ export function buildSceneBundle(input: LayoutInput, aspect?: number): SceneBund
   const scene = buildScene({ layout_hint: kind } as Fabric, input.index);
   if (!scene.supported) return null;
   const layout = strategy(scene, aspect);
-  return { scene, layout, geo: buildGeo(scene, layout, input.index) };
+  return { scene, layout, geo: buildGeo(scene, layout, input.index), aspect };
 }
 
 /** The same scene laid out for a stage of another width over height. */
@@ -41,8 +43,10 @@ export function fitSceneBundle(
   bundle: SceneBundle,
   aspect: number,
 ): SceneBundle {
+  if (aspect === bundle.aspect) return bundle;
   const layout = layoutFor(bundle.scene.kind)!(bundle.scene, aspect);
-  return { scene: bundle.scene, layout, geo: buildGeo(bundle.scene, layout, input.index) };
+  const geo = buildGeo(bundle.scene, layout, input.index);
+  return { scene: bundle.scene, layout, geo, aspect };
 }
 
 /** Whether the scene map draws this fabric in this mode (all modes use it when it can lay it out). */
