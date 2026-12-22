@@ -41,10 +41,16 @@ How much you see depends on the zoom:
 | Whole machine | One tile for each cell (or each group, on a dragonfly). |
 | A cell | Its leaf switches and their uplinks. |
 | A leaf | The nodes, their ports and their cables. |
+| One node, filling almost half the height of the map | The inside of the node: its CPUs, memory, GPUs and network cards, and how they are wired. |
 
 A cluster with no cells, such as a lab of a few nodes, shows its nodes straight away. Scroll to
 zoom, drag to pan, and double-click a cell or a leaf to zoom to it. **+**, **−** and **Fit** in the
-corner zoom in, zoom out and show the whole map again.
+corner zoom in, zoom out and show the whole map again. **Internals**, next to them, shows the inside
+of the nodes from a smaller size on; press it again to go back. While you are zoomed in, a small
+overview in the corner shows which part of the machine you see; drag in it to move there.
+
+Every wire inside a node comes from the preset or a probe. Where the wiring is not known, the parts
+are drawn dashed and the drawing says so.
 
 A cluster of up to 160 nodes is drawn as cards, and its nodes are grouped by hardware. Under one
 leaf switch (or in a flat cluster) the nodes with the same GPUs, cores and memory form one labelled
@@ -266,6 +272,7 @@ screen readers each time a selection changes on it.
 | `+` or `=` | Zoom in. |
 | `-` | Zoom out. |
 | `0` | Fit the whole map. |
+| `i` | Turn **Internals** on or off. |
 | Arrow keys | Pan. |
 | Enter | Open the node view of the node under the pointer, else of the one selected node. |
 | Ctrl-Z, Ctrl-Y, Ctrl-Shift-Z | Undo and redo. |
