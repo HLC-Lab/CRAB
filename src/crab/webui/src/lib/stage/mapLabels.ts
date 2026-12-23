@@ -1,0 +1,234 @@
+// The words over the map: islands as the page's group list names them, core groups, switches, the
+// hardware blocks of a small cluster, and the names at the edge of the view for lit cables that
+// leave it.
+
+import { countOf } from "@/lib/plural";
+import { groupTitle } from "@/lib/fabricNames";
+import { hardwareParts } from "@/lib/fabricSceneGroups";
+import { rateText } from "@/lib/fabricPhysical";
+import { TIER_CORE, TIER_LEAF, TIER_SPINE, type Scene } from "@/lib/fabricSceneModel";
+import type { StageLabel, StageView } from "@/lib/stage/gl/types";
+import type { Lit, Rect, Rects, StageLayout } from "@/lib/stage/types";
+
+export interface Stage {
+  view: StageView;
+  width: number;
+  height: number;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+function onStage(r: Rects, i: number, { view }: Stage): Rect {
+  return {
+    x: r.x[i] * view.k + view.x,
+    y: r.y[i] * view.k + view.y,
+    w: r.w[i] * view.k,
+    h: r.h[i] * view.k,
+  };
+}
+
+const seen = (r: Rect, s: Stage) =>
+  r.x < s.width && r.x + r.w > 0 && r.y < s.height && r.y + r.h > 0;
+
+export function islandName(scene: Scene, i: number): string {
+  const island = scene.islands[i];
+  const group = island.short ? scene.leaves[island.leaves[0]].group : island.group;
+  return groupTitle(scene.index, group, null);
+}
+
+function nodesOfIsland(scene: Scene, i: number): number {
+  return scene.islands[i].leaves.reduce(
+    (sum, l) => sum + scene.leaves[l].nodeEnd - scene.leaves[l].nodeStart,
+    0,
+  );
+}
+
+/** "leaf 7.4", "CPU island 2, spine 7", "spine 3 of core group 2". */
+export function switchName(scene: Scene, sw: number): string {
+  const s = scene.switches;
+  if (s.tier[sw] === TIER_CORE) return scene.labelOf(sw);
+  if (s.tier[sw] === TIER_SPINE) {
+    const island = s.island[sw];
+    const name = `spine ${s.index[sw] + 1}`;
+    return island >= 0 ? `${islandName(scene, island)}, ${name}` : name;
+  }
+  const leaf = scene.leaves.find((l) => l.switchId === sw);
+  return leaf ? groupTitle(scene.index, leaf.group, null) || "switch" : scene.labelOf(sw);
+}
+
+/** The switch that stands alone over a flat cluster: what the preset says of it. */
+function aloneSwitch(scene: Scene): string | null {
+  if (scene.hasCore || scene.hasMid) return null;
+  const leaf = scene.leaves.find((l) => l.switchId >= 0);
+  const links = leaf && scene.index.physical?.kinds[leaf.kind]?.node_links;
+  if (!leaf || !links) return null;
+  return `switch · ${scene.switches.dn[leaf.switchId]} ports · ${rateText(links.gbps)}`;
+}
+
+export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): StageLabel[] {
+  const out: StageLabel[] = [];
+  const { view } = stage;
+  const { k } = view;
+  const size = (world: number) => clamp(world * k, 11, 26);
+  const add = (l: Partial<StageLabel> & Pick<StageLabel, "text" | "x" | "y" | "size">) =>
+    out.push({
+      align: "center",
+      baseline: "middle",
+      strong: false,
+      font: "ui",
+      tone: "text",
+      ...l,
+    });
+
+  scene.islands.forEach((island, i) => {
+    const r = onStage(layout.islands, i, stage);
+    if (!seen(r, stage) || r.w < 28) return;
+    const name = islandName(scene, i);
+    const count = countOf(nodesOfIsland(scene, i), "node");
+    const px = size(layout.tileH * 1.5);
+    const wide = `${name}  ${count}`.length * px * 0.55 <= r.w;
+    add({
+      text: wide ? `${name} · ${count}` : name,
+      x: layout.islands.x[i] + layout.islands.w[i] / 2,
+      y: layout.islands.y[i] + layout.islands.h[i],
+      dy: island.short ? px : -4,
+      baseline: "bottom",
+      size: px,
+      strong: true,
+      max: Math.max(r.w - 6, island.short ? 140 : 0),
+    });
+  });
+
+  const C = layout.cores;
+  for (let g = 0; g < C.n; g++) {
+    const r = onStage(C, g, stage);
+    if (!seen(r, stage) || r.h < 8) continue;
+    const px = size(layout.tileH * 0.8);
+    add({
+      text: `core group ${g + 1} · ${countOf(scene.coreWidth, "switch", "switches")}`,
+      x: C.x[g],
+      y: C.y[g] + C.h[g] / 2,
+      dx: clamp(-r.x, 0, r.w) + 8,
+      align: "left",
+      size: px,
+      tone: "soft",
+      plate: true,
+    });
+  }
+
+  const S = layout.switches;
+  const alone = aloneSwitch(scene);
+  for (let s = 0; s < S.n; s++) {
+    const r = onStage(S, s, stage);
+    if (r.h < 12 || r.w < 16 || !seen(r, stage)) continue;
+    const tier = scene.switches.tier[s];
+    const rail = tier === TIER_CORE && S.w[s] > layout.bounds.w * 0.9;
+    // A rail's name would sit on its group's: only when the rails are far enough apart.
+    if (rail && r.h < 16) continue;
+    let text = scene.labelOf(s);
+    if (tier === TIER_SPINE) {
+      const n = scene.switches.index[s] + 1;
+      text = r.w < 64 ? String(n) : `spine ${n}`;
+    } else if (tier === TIER_LEAF) {
+      text = alone ?? switchName(scene, s);
+    }
+    add({
+      text,
+      x: S.x[s] + S.w[s] / 2,
+      y: S.y[s] + S.h[s] / 2,
+      // A rail is named at the middle of what is in view.
+      dx: rail ? clamp(stage.width / 2 - r.x, 0, r.w) - r.w / 2 : 0,
+      size: Math.min(20, r.h * 0.55),
+      strong: true,
+      font: "mono",
+      max: rail ? undefined : r.w - 6,
+      plate: rail,
+      detail: true,
+    });
+  }
+
+  if (scene.hardware !== null) {
+    let at = 0;
+    for (const leaf of scene.leaves) {
+      for (const block of leaf.blocks) {
+        const r = onStage(layout.blocks, at, stage);
+        const i = at++;
+        if (!seen(r, stage) || r.w < 40) continue;
+        const parts = hardwareParts(
+          scene.hardware.classes[block.cls],
+          block.nodeEnd - block.nodeStart,
+        );
+        const lines = linesOf(parts, Math.max(r.w, 120) / 6.6);
+        lines.forEach((text, line) =>
+          add({
+            text,
+            x: layout.blocks.x[i],
+            y: layout.blocks.y[i] + layout.blocks.h[i],
+            dy: 4 + line * 15,
+            align: "left",
+            baseline: "top",
+            size: 11,
+            tone: line === 0 ? "text" : "soft",
+            max: Math.max(r.w, 120),
+          }),
+        );
+      }
+    }
+  }
+  return out;
+}
+
+/** The parts of a title packed into at most three lines of about `room` characters. */
+export function linesOf(parts: string[], room: number): string[] {
+  const lines: string[] = [];
+  for (const part of parts) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && last.length + part.length + 3 <= room) {
+      lines[lines.length - 1] = `${last} · ${part}`;
+    } else lines.push(part);
+  }
+  return lines.slice(0, 3);
+}
+
+/** A lit thing outside the view, named at the edge the way to it. */
+export interface EdgeLabel {
+  sw: number;
+  text: string;
+  /** Centre of the label, css px of the stage. */
+  x: number;
+  y: number;
+}
+
+const EDGE_PAD = { x: 96, y: 22 };
+const MAX_EDGE_LABELS = 6;
+
+export function edgeLabels(scene: Scene, layout: StageLayout, lit: Lit, stage: Stage): EdgeLabel[] {
+  if (!lit.any) return [];
+  const S = layout.switches;
+  const inside = new Int8Array(scene.switches.n).fill(-1);
+  const isIn = (s: number) => {
+    if (inside[s] < 0) inside[s] = seen(onStage(S, s, stage), stage) ? 1 : 0;
+    return inside[s] === 1;
+  };
+  const cables = new Map<number, number>();
+  const { a, b } = scene.cables;
+  for (let c = 0; c < scene.cables.n; c++) {
+    if (lit.cable[c] === 0) continue;
+    const lower = isIn(a[c]);
+    if (lower === isIn(b[c])) continue;
+    const far = lower ? b[c] : a[c];
+    cables.set(far, (cables.get(far) ?? 0) + 1);
+  }
+  const out: EdgeLabel[] = [];
+  const found = [...cables].sort((p, q) => q[1] - p[1] || p[0] - q[0]).slice(0, MAX_EDGE_LABELS);
+  for (const [sw, count] of found) {
+    const r = onStage(S, sw, stage);
+    const x = clamp(r.x + r.w / 2, EDGE_PAD.x, stage.width - EDGE_PAD.x);
+    let y = clamp(r.y + r.h / 2, EDGE_PAD.y, stage.height - EDGE_PAD.y);
+    // Two names at one place step apart, down from the top and up from the bottom.
+    const step = y < stage.height / 2 ? 26 : -26;
+    while (out.some((o) => Math.abs(o.x - x) < 180 && Math.abs(o.y - y) < 26)) y += step;
+    out.push({ sw, x, y, text: `${switchName(scene, sw)}, ${countOf(count, "cable")}` });
+  }
+  return out;
+}

@@ -27,6 +27,8 @@ withDefaults(
     panelAvailable?: boolean;
     /** The groups the map is zoomed into, outermost first; empty in the fit view. */
     path?: ZoomCrumb[];
+    /** The name under the pointer on the map. */
+    readout?: string;
     /** The whole machine's pulse: "2,852 running · 4,819 waiting · cycle 25 s"; empty shows nothing. */
     pulse?: string;
     /** The pulse's tooltip: each partition's totals. */
@@ -42,6 +44,7 @@ withDefaults(
     modes: () => [...FABRIC_MODES],
     panelAvailable: true,
     path: () => [],
+    readout: "",
     pulse: "",
     pulseTitle: "",
     notice: "",
@@ -98,6 +101,9 @@ const PANEL_TITLES: Record<FabricMode, string> = {
           {{ crumb.label }}
         </button>
       </template>
+      <span v-if="readout" class="fv-readout" data-testid="map-readout" aria-hidden="true">
+        {{ readout }}
+      </span>
       <!-- On a phone only the last crumb is shown, with a way back out one level. -->
       <button
         v-if="path.length > 0"
@@ -182,6 +188,15 @@ const PANEL_TITLES: Record<FabricMode, string> = {
 </template>
 
 <style scoped>
+.fv-readout {
+  min-width: 0;
+  margin-left: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--t-sm) var(--mono);
+  color: var(--text2);
+}
 .fv-top {
   display: flex;
   align-items: center;

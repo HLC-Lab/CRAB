@@ -8,7 +8,7 @@ import type { FabricIndex } from "@/lib/fabricIndex";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import { groupTitle } from "@/lib/fabricNames";
 import { buildNodeModel, formatKb, matrixView, type NodeJobInfo } from "@/lib/nodeLayout";
-import { publishNodeAnswer } from "@/lib/fabricSceneNodeKinds";
+import { publishNodeAnswer } from "@/lib/stage/nodeModels";
 import { countsOf, probeLine } from "@/lib/nodeText";
 import { factGroups } from "@/lib/nodeFacts";
 import { memoryShare, usageLine, type UsageView } from "@/lib/jobUsage";

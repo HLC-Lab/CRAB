@@ -1,4 +1,4 @@
-// The words of the scene map: the hover card of a target. Counts come from the index and the scene's
+// The words of the map: the hover card of a target. Counts come from the index and the scene's
 // port counts, never from the drawing. Every switch cable is derived from the preset's uplink totals,
 // and the card says so ("wiring derived"). A spine or a core switch has no group of its own, so its
 // card is built here; a node, a leaf and an island reuse the old map's rows.
@@ -16,9 +16,8 @@ import {
 } from "@/lib/fabricMapCard";
 import { kindRows } from "@/lib/fabricPhysical";
 import type { AppliedStates } from "@/lib/fabricIndex";
-import type { SceneTarget } from "@/lib/fabricSceneHit";
+import type { StageTarget } from "@/lib/stage/pick";
 import { TIER_CORE, TIER_LEAF, type Scene } from "@/lib/fabricSceneModel";
-import type { SceneGeo } from "@/lib/fabricSceneGeo";
 import type { NodeSelection } from "@/lib/selection";
 
 const DERIVED = "derived from uplinks";
@@ -82,12 +81,11 @@ function switchName(scene: Scene, sw: number): string {
 }
 
 /** What the card for a target says. */
-export function describeSceneTarget(
+export function describeTarget(
   scene: Scene,
-  geo: SceneGeo,
   states: AppliedStates | null,
   selection: NodeSelection | null,
-  target: SceneTarget,
+  target: StageTarget,
 ): HoverCard {
   const { index } = scene;
   switch (target.kind) {
@@ -123,24 +121,20 @@ export function describeSceneTarget(
         hosts: "",
       };
     }
-    default: {
-      const pair = target.pair;
-      const a = scene.pairs.a[pair];
-      const b = scene.pairs.b[pair];
-      const count = scene.pairs.count[pair];
+    case "cores": {
+      const first = scene.coreIds[target.of * scene.coreWidth];
       const rows: CardRow[] = [
-        { label: "from", value: switchName(scene, a) },
-        { label: "to", value: switchName(scene, b) },
+        { label: "switches", value: String(scene.coreWidth) },
+        { label: "ports of each", value: String(scene.switches.dn[first]) },
+        { label: "wiring", value: DERIVED },
       ];
-      if (target.cable !== undefined) {
-        rows.push({
-          label: "ports",
-          value: `up ${scene.cables.slotA[target.cable] + 1} → down ${scene.cables.slotB[target.cable] + 1}`,
-        });
-      }
-      rows.push({ label: "wiring", value: DERIVED });
-      void geo;
-      return { kind: "cable", title: "links", subtitle: countOf(count, "cable"), rows, hosts: "" };
+      return {
+        kind: "group",
+        title: `core group ${target.of + 1}`,
+        subtitle: "core switches",
+        rows,
+        hosts: "",
+      };
     }
   }
 }

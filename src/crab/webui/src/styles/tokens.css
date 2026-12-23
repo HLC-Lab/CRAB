@@ -58,6 +58,7 @@
   --fab-port: #c4cbef;
   --fab-frame-hot: #5a6395;
   --fab-select: #ff6b8a;
+  --fab-chosen: #ffd166;
   --fab-hover: #eceef6;
   --fab-mine: #f0a0b4;
   /* Cable load of the Traffic mode: one hue (orange), dim to bright, never red. */
@@ -143,6 +144,7 @@ html.light {
   --fab-port: #2b3050;
   --fab-frame-hot: #8a90b8;
   --fab-select: #a3162f;
+  --fab-chosen: #b35c00;
   --fab-hover: #0c0e1a;
   --fab-mine: #b03a58;
   --fab-load-0: #d9bb90;

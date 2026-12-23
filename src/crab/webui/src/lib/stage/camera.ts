@@ -1,4 +1,4 @@
-// The camera clamp of the scene map: a view `screen = world * k + (x, y)` (see `fabricMapView.ts`)
+// The camera clamp of the map: a view `screen = world * k + (x, y)` (see `fabricMapView.ts`)
 // whose middle never leaves the machine. Zoom is limited; everything drawn, the core switches and
 // the cables between the rows included, can be brought to the middle at any zoom. A zoom about a
 // point of the machine moves the middle towards that point, so the clamp never pulls it elsewhere.
@@ -19,7 +19,7 @@ export interface CameraLimits {
 }
 
 export const CAMERA_MIN_K = 1e-4;
-export const CAMERA_MAX_K = 140;
+export const CAMERA_MAX_K = 400;
 /** Float noise, in css px: a middle outside by less than this is not moved. */
 const EPS = 1e-6;
 

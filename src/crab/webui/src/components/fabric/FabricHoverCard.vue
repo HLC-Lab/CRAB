@@ -8,7 +8,7 @@ import { placeCard } from "@/lib/fabricCardPlace";
 import { STATE_GLYPHS } from "@/lib/fabricDraw";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import type { HoverCard } from "@/lib/fabricMapCard";
-import type { Box } from "@/lib/fabricSceneHit";
+import type { Rect as Box } from "@/lib/stage/types";
 
 const props = defineProps<{
   card: HoverCard | null;
@@ -42,38 +42,36 @@ function swatchStyle(code: number): Record<string, string> {
 </script>
 
 <template>
-  <Transition name="fc">
-    <div
-      v-if="card"
-      ref="element"
-      class="fab-card"
-      :style="{ left: `${placed?.left ?? left ?? 0}px`, top: `${placed?.top ?? top ?? 0}px` }"
-      data-testid="fabric-card"
-    >
-      <div class="fc-head">
-        <span class="fc-title">{{ card.title }}</span>
-        <span v-if="card.titleId" class="fc-id">{{ card.titleId }}</span>
-      </div>
-      <div v-if="card.subtitle" class="fc-sub">{{ card.subtitle }}</div>
-      <div
-        v-for="row in card.rows"
-        :key="`${row.label}|${row.value}`"
-        class="fc-row"
-        :class="{ wide: row.value.length > WIDE_VALUE, lone: !row.label }"
-      >
-        <span v-if="row.label" class="fc-label">
-          <i v-if="row.swatch !== undefined" class="fc-sw" :style="swatchStyle(row.swatch)">
-            <b aria-hidden="true">{{ STATE_GLYPHS[row.swatch] }}</b>
-          </i>
-          {{ row.label }}
-        </span>
-        <span class="fc-value"
-          >{{ row.value }}<span v-if="row.muted" class="fc-id">{{ ` ${row.muted}` }}</span></span
-        >
-      </div>
-      <div v-if="card.hosts" class="fc-hosts">{{ card.hosts }}</div>
+  <div
+    v-if="card"
+    ref="element"
+    class="fab-card"
+    :style="{ left: `${placed?.left ?? left ?? 0}px`, top: `${placed?.top ?? top ?? 0}px` }"
+    data-testid="fabric-card"
+  >
+    <div class="fc-head">
+      <span class="fc-title">{{ card.title }}</span>
+      <span v-if="card.titleId" class="fc-id">{{ card.titleId }}</span>
     </div>
-  </Transition>
+    <div v-if="card.subtitle" class="fc-sub">{{ card.subtitle }}</div>
+    <div
+      v-for="row in card.rows"
+      :key="`${row.label}|${row.value}`"
+      class="fc-row"
+      :class="{ wide: row.value.length > WIDE_VALUE, lone: !row.label }"
+    >
+      <span v-if="row.label" class="fc-label">
+        <i v-if="row.swatch !== undefined" class="fc-sw" :style="swatchStyle(row.swatch)">
+          <b aria-hidden="true">{{ STATE_GLYPHS[row.swatch] }}</b>
+        </i>
+        {{ row.label }}
+      </span>
+      <span class="fc-value"
+        >{{ row.value }}<span v-if="row.muted" class="fc-id">{{ ` ${row.muted}` }}</span></span
+      >
+    </div>
+    <div v-if="card.hosts" class="fc-hosts">{{ card.hosts }}</div>
+  </div>
 </template>
 
 <style scoped>
@@ -92,20 +90,6 @@ function swatchStyle(code: number): Record<string, string> {
   font-family: var(--mono);
   font-size: var(--t-sm);
   line-height: 1.5;
-}
-.fc-enter-active,
-.fc-leave-active {
-  transition: opacity 120ms ease;
-}
-.fc-enter-from,
-.fc-leave-to {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .fc-enter-active,
-  .fc-leave-active {
-    transition: none;
-  }
 }
 .fc-head {
   display: flex;

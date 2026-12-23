@@ -1,8 +1,8 @@
 // How the camera keeps moving after the input: the wheel and the zoom keys glide to their scale, a
 // released drag and the arrow keys coast to a stop. Frame-rate independent and pure.
 
-/** Time constant of the zoom glide: 95% of the way in 120 ms. */
-export const GLIDE_TAU = 40;
+/** Time constant of the zoom glide: two thirds of a notch shows in the first frame. */
+export const GLIDE_TAU = 14;
 /** Time constant of a coast: it travels `velocity * COAST_TAU` px in all. */
 export const COAST_TAU = 160;
 /** Below this speed (px per ms) a coast ends. */

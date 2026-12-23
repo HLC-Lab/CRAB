@@ -68,8 +68,8 @@ import {
 import type { CableLoad, Overlay } from "@/lib/fabricDraw";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
-import { buildSceneBundle, useSceneMap } from "@/lib/fabricSceneUse";
-import { sceneOldCableIndex } from "@/lib/fabricSceneOverlays";
+import { stageScene } from "@/lib/stage/use";
+import type { FaceJob } from "@/lib/stage/face";
 import { levelCrumbs } from "@/lib/fabricNodeLevel";
 import {
   FLY_MS,
@@ -86,7 +86,7 @@ import {
   forecastNodes,
   type ForecastQuery,
 } from "@/lib/fabricForecast";
-import { dropWarmPainter, warmPainter } from "@/lib/gl/warm";
+import { dropWarmPainter, warmPainter } from "@/lib/stage/warm";
 import { pulseLine, pulseReason, pulseTitle } from "@/lib/fabricPulse";
 import { usageView } from "@/lib/jobUsage";
 import { prefersReducedMotion } from "@/lib/fabricMapCanvas";
@@ -172,13 +172,12 @@ const layout = computed<FabricLayout | null>(() =>
   input.value ? markRaw(layoutFabric(input.value)) : null,
 );
 
-// The scene map draws the trees it can lay out; the old map keeps every other kind. Jobs and Traffic
-// stay on the old map until the scene map draws their overlays (plan 162 step Q6).
-const sceneBundle = computed(() => {
-  const built = input.value ? buildSceneBundle(input.value) : null;
+// The scene map draws the trees it can lay out; the old map keeps every other kind.
+const scene = computed(() => {
+  const built = input.value ? stageScene(input.value) : null;
   return built === null ? null : markRaw(built);
 });
-const sceneMap = computed(() => useSceneMap(sceneBundle.value, mode.value));
+const sceneMap = computed(() => scene.value !== null);
 const dockedNode = computed(() => nodeHost.value !== null && sceneMap.value);
 // A link to a node opens the map at it: there is no overview to fly from.
 watch(sceneMapRef, (scene) => {
@@ -462,6 +461,7 @@ function onRailHover(job: HoveredJob | null) {
 function selectJobRow(job: RunningJob, mode: SelectMode) {
   if (!store.selection) return;
   selectJob(store.selection, job, mode);
+  if (mode !== "subtract") sceneMapRef.value?.frameNodes(job.nodes);
   store.selectionChanged();
 }
 
@@ -504,16 +504,24 @@ function cardExtra(target: HoverTarget): CardRow[] {
   return [];
 }
 
-/** The hover card's traffic row for a scene cable or pair. */
-function scenePairExtra(pair: number, cable?: number): CardRow[] {
-  if (!trafficOn.value || !sceneBundle.value || layout.value === null) return [];
-  const at = sceneOldCableIndex(sceneBundle.value.scene, layout.value, {
-    kind: "pair",
-    pair,
-    cable,
-  });
-  return at < 0 ? [] : trafficRows({ kind: "cable", cable: at });
+/** The job on a node, for the words on its tile. */
+function jobFacts(host: number): FaceJob | null {
+  const model = queue.model;
+  const job = model === null ? null : jobAtNode(model, host);
+  if (job === null) return null;
+  const { id, name, user, node_count, elapsed, limit } = job.job;
+  return { id, name, user, nodes: node_count, elapsed: elapsed ?? null, limit: limit ?? null };
 }
+/** A new function each time the queue changes, so the map draws the tiles again. */
+const tileJobs = computed(() => (queue.model === null ? null : jobFacts.bind(null)));
+/** All the nodes of the job on a node: the map brings them into view. */
+function jobNodes(host: number): ArrayLike<number> | null {
+  const model = queue.model;
+  return model === null ? null : (jobAtNode(model, host)?.nodes ?? null);
+}
+
+/** The name under the pointer on the map, shown beside the path. */
+const readout = ref("");
 
 // Traffic on the map
 
@@ -912,6 +920,7 @@ watch(name, (next) => {
       :has-fabric="hasFabric"
       @update:mode="setMode"
       :path="crumbs"
+      :readout="sceneMap ? readout : ''"
       :pulse="pulseText"
       :pulse-title="pulseTip"
       :notice="notice"
@@ -977,7 +986,9 @@ watch(name, (next) => {
             :version="store.version"
             :match="mask"
             :partial="store.statePartial"
-            :bundle="sceneBundle"
+            :scene="scene"
+            :job-facts="tileJobs"
+            :job-nodes="jobNodes"
             :mode="mode"
             :source="source"
             :overlay="jobsOn ? overlay : null"
@@ -985,11 +996,12 @@ watch(name, (next) => {
             :cable-load="cableLoad"
             :layout="layout"
             :card-extra="jobsOn || trafficOn ? cardExtra : null"
-            :pair-extra="trafficOn ? scenePairExtra : null"
             @select="changed"
             @hover="onMapHover"
             @open-node="openNode"
             @zoom-path="zoomed = $event"
+            @readout="readout = $event"
+            @no-map="panelOpen = true"
           />
           <FabricMap
             v-else

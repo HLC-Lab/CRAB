@@ -4,10 +4,8 @@
  * layout that gives each block a frame, a trunk and a bus, and the switch of a flat cluster that
  * its preset describes. Pure: no canvas, no Vue.
  */
-import { T_INTERNALS_ON } from "@/lib/fabricSceneLod";
 import { describe, expect, it } from "vitest";
 import type { Fabric } from "@/api/types";
-import { buildFabricIndex } from "@/lib/fabricIndex";
 import {
   gpuName,
   hardwareClasses,
@@ -16,8 +14,7 @@ import {
   memoryGbOf,
   memoryText,
 } from "@/lib/fabricSceneGroups";
-import { BLOCK_GAP, PITCH_X, TILE_H, TILE_W, layoutTiers } from "@/lib/fabricSceneLayout";
-import { blockRows, buildScene } from "@/lib/fabricSceneModel";
+import { blockRows } from "@/lib/fabricSceneModel";
 import { fixtureFabric, sceneOf } from "./sceneHelpers";
 
 /** The department cluster of the fixture without the description of its switch. */
@@ -149,86 +146,5 @@ describe("the switch of a flat cluster", () => {
     expect(bare.nodeCables.n).toBe(0);
     expect(bare.flat).toBe(true);
     expect(bare.leaves[0].blocks.length).toBe(5);
-  });
-});
-
-describe("the layout of hardware blocks", () => {
-  const layout = layoutTiers(described);
-  const leaf = described.leaves[0];
-
-  it("gives each block a frame that holds its tiles, and the frames do not overlap", () => {
-    expect(layout.blocks.length).toBe(5);
-    for (const box of layout.blocks) {
-      const block = leaf.blocks[box.block];
-      for (let n = block.nodeStart; n < block.nodeEnd; n++) {
-        expect(layout.nodes.x[n]).toBeGreaterThanOrEqual(box.x);
-        expect(layout.nodes.x[n] + TILE_W).toBeLessThanOrEqual(box.x + box.w);
-        expect(layout.nodes.y[n]).toBeGreaterThanOrEqual(box.y);
-        expect(layout.nodes.y[n] + TILE_H).toBeLessThanOrEqual(box.y + box.h);
-      }
-    }
-    for (let a = 1; a < layout.blocks.length; a++) {
-      const left = layout.blocks[a - 1];
-      expect(left.x + left.w).toBeLessThanOrEqual(layout.blocks[a].x);
-    }
-    // The frame of a block is half a unit left of its first column and a unit past its last.
-    expect(layout.blocks[1].x - (layout.blocks[0].x + layout.blocks[0].w)).toBeCloseTo(
-      BLOCK_GAP - 1.5,
-      6,
-    );
-  });
-
-  it("runs a trunk from the switch bar to the middle of each bus, with no two trunks crossing", () => {
-    const bar = {
-      x0: layout.sw.x[0],
-      x1: layout.sw.x[0] + layout.sw.w[0],
-      y1: layout.sw.y[0] + layout.sw.h[0],
-    };
-    let last = -Infinity;
-    for (const box of layout.blocks) {
-      expect(box.trunkX).toBeGreaterThanOrEqual(bar.x0);
-      expect(box.trunkX).toBeLessThanOrEqual(bar.x1);
-      expect(box.trunkY1).toBeCloseTo(bar.y1, 4);
-      expect(box.trunkY2).toBe(box.busY);
-      // It leaves from a port, so it may stand half a port off the end of a short bus.
-      const half = (bar.x1 - bar.x0) / 31 / 2;
-      expect(box.trunkX).toBeGreaterThanOrEqual(box.busX1 - half - 1e-6);
-      expect(box.trunkX).toBeLessThanOrEqual(box.busX2 + half + 1e-6);
-      expect(box.trunkX).toBeGreaterThan(last);
-      last = box.trunkX;
-    }
-  });
-
-  it("hangs every lane from its block's bus, so no cable crosses another", () => {
-    const w = layout.nodeWires;
-    for (let k = 0; k < described.nodeCables.n; k++) {
-      const n = described.nodeCables.node[k];
-      const box = layout.blocks.find((b) => b.block === described.nodes.block[n])!;
-      expect(w.sx[k]).toBe(w.gx[k]);
-      expect(w.sy[k] + 4).toBeCloseTo(box.busY, 4);
-      expect(w.gx[k]).toBeGreaterThanOrEqual(box.busX1 - 1e-6);
-      expect(w.gx[k]).toBeLessThanOrEqual(box.busX2 + 1e-6);
-      expect(w.tx[k]).toBeGreaterThan(w.gx[k]);
-    }
-  });
-
-  it("fits a hardware map no wider than a card the interior does not replace", () => {
-    expect(layout.metrics.fitTilePx).toBeLessThan(T_INTERNALS_ON);
-    const width = layout.bounds.x1 - layout.bounds.x0;
-    const columns = leaf.cols * PITCH_X + (leaf.blocks.length - 1) * BLOCK_GAP;
-    expect(width).toBeGreaterThanOrEqual(columns * 0.95);
-    expect(width / (layout.bounds.y1 - layout.bounds.y0)).toBeGreaterThan(1.6);
-    expect(width / (layout.bounds.y1 - layout.bounds.y0)).toBeLessThan(3.2);
-  });
-
-  it("leaves a map without blocks as it was", () => {
-    const phys = layoutTiers(sceneOf(fixtureFabric("physical7k")));
-    expect(phys.blocks).toEqual([]);
-    expect(phys.metrics.fitTilePx).toBe(150);
-  });
-
-  it("builds from the fabric index too", () => {
-    const fabric = fixtureFabric("dept31");
-    expect(buildScene(fabric, buildFabricIndex(fabric)).leaves[0].blocks.length).toBe(5);
   });
 });

@@ -1,5 +1,5 @@
-// One interior per node kind: the scene map draws a node's inside from the preset's documented
-// topology at once, asks the backend once per kind to refine it (the first node of the kind to come
+// One model per node kind: the map draws a node's inside from the preset's documented topology at
+// once, asks the backend once per kind to refine it (the first node of the kind to come
 // near the screen), and shares the answer across every node of the kind. No request blocks the
 // drawing and a failed or hidden answer leaves the documented interior in place (or the plain tile).
 // Pure: the loader and the change callback are the host's.
@@ -8,13 +8,12 @@ import type { NodeDetailAnswer } from "@/api/types";
 import { NO_PROFILE, type FabricIndex } from "@/lib/fabricIndex";
 import type { Scene } from "@/lib/fabricSceneModel";
 import { buildNodeModel, type NodeModel } from "@/lib/nodeLayout";
-import { buildInterior, type Interior } from "@/lib/fabricSceneNode";
 
-export type InteriorStatus = "unknown" | "documented" | "probed" | "hidden";
+export type ModelStatus = "unknown" | "documented" | "probed" | "hidden";
 
 interface KindState {
-  status: InteriorStatus;
-  interior: Interior | null;
+  status: ModelStatus;
+  model: NodeModel | null;
   /** Set once a request for the kind was made: the kind is never asked for twice. */
   asked: boolean;
   hidden: boolean;
@@ -22,12 +21,18 @@ interface KindState {
   sharedBy: number | null;
 }
 
-export interface NodeInteriorsOptions {
+export interface NodeModelsOptions {
   scene: Scene;
   /** Fetch one node's detail (any node of the kind will do); a rejected promise is not retried. */
   loader: (host: string) => Promise<NodeDetailAnswer | null>;
   /** Called when an answer changed an interior or told that the site hides them. */
   onChange: () => void;
+}
+
+/** A node's model and how many nodes share its network card. */
+export interface KindModel {
+  model: NodeModel;
+  sharedBy: number | null;
 }
 
 /** The documented interior of a kind's topology, as a node detail answer would describe it. */
@@ -78,9 +83,9 @@ export function publishNodeAnswer(
   own.changed();
 }
 
-export class NodeInteriors {
-  /** The interior of each published answer (null for one that hides the node). */
-  private readonly ofAnswer = new WeakMap<NodeDetailAnswer, Interior | null>();
+export class NodeModels {
+  /** The model of each published answer (null for one that hides the node). */
+  private readonly ofAnswer = new WeakMap<NodeDetailAnswer, NodeModel | null>();
   private readonly states = new Map<string, KindState>();
   private readonly kindOfNode: (node: number) => {
     key: string;
@@ -90,7 +95,7 @@ export class NodeInteriors {
   /** Number of requests made for a kind. */
   requests = 0;
 
-  constructor(private readonly opts: NodeInteriorsOptions) {
+  constructor(private readonly opts: NodeModelsOptions) {
     const { scene } = opts;
     answersOf(scene.index).changed = opts.onChange;
     this.kindOfNode = (node: number) => {
@@ -124,53 +129,48 @@ export class NodeInteriors {
     const { key, kind, sharedBy } = this.kindOfNode(node);
     let state = this.states.get(key);
     if (state !== undefined) return state;
-    state = { status: "unknown", interior: null, asked: false, hidden: false, sharedBy };
+    state = { status: "unknown", model: null, asked: false, hidden: false, sharedBy };
     const physical = this.opts.scene.index.physical;
     const k = kind >= 0 && physical != null ? physical.kinds[kind] : undefined;
     if (k?.topology != null) {
       try {
-        const model = modelOf(documentedAnswer(k.name || "node", k.topology));
-        state.interior = buildInterior(model, { sharedBy });
+        state.model = modelOf(documentedAnswer(k.name || "node", k.topology));
         state.status = "documented";
       } catch {
-        state.interior = null;
-        state.status = "unknown";
+        state.model = null;
       }
     }
     this.states.set(key, state);
     return state;
   }
 
-  /** The interior to draw for a scene node now: documented or probed, or null for the plain tile. */
-  interiorOf(node: number): Interior | null {
+  /** The model to draw for a scene node now: documented or probed, or null while unknown. */
+  modelOf(node: number): KindModel | null {
     const host = this.opts.scene.nodes.host[node];
     const name = host >= 0 ? this.opts.scene.index.hosts[host] : undefined;
     const answer = name && answersOf(this.opts.scene.index).byHost.get(name);
-    if (!answer) return this.stateOf(node).interior;
-    let own = this.ofAnswer.get(answer);
-    if (own === undefined) {
-      own = null;
-      if (answer.available !== false) {
-        try {
-          own = buildInterior(modelOf(answer, { hosts: this.opts.scene.index.hosts }), {
-            sharedBy: this.kindOfNode(node).sharedBy,
-          });
-        } catch {
-          own = this.stateOf(node).interior;
+    let model: NodeModel | null;
+    if (!answer) model = this.stateOf(node).model;
+    else {
+      let own = this.ofAnswer.get(answer);
+      if (own === undefined) {
+        own = null;
+        if (answer.available !== false) {
+          try {
+            own = modelOf(answer, { hosts: this.opts.scene.index.hosts });
+          } catch {
+            own = this.stateOf(node).model;
+          }
         }
+        this.ofAnswer.set(answer, own);
       }
-      this.ofAnswer.set(answer, own);
+      model = own;
     }
-    return own;
+    return model === null ? null : { model, sharedBy: this.kindOfNode(node).sharedBy };
   }
 
-  statusOf(node: number): InteriorStatus {
+  statusOf(node: number): ModelStatus {
     return this.stateOf(node).status;
-  }
-
-  /** The one-line note drawn at LOD E on a site that hides node details. */
-  hiddenNote(node: number): string {
-    return this.stateOf(node).hidden ? "details hidden on this site" : "";
   }
 
   /** Ask once per kind for the live or cached detail of the first node of that kind seen. */
@@ -191,43 +191,31 @@ export class NodeInteriors {
     p.then(
       (answer) => this.answer(key, state, answer),
       () => {
-        // Keep the documented interior; a failed request is not retried in a loop.
+        // Keep the documented model; a failed request is not retried in a loop.
       },
     );
   }
 
   private answer(key: string, state: KindState, answer: NodeDetailAnswer | null): void {
-    if (!this.states.has(key)) return;
-    if (answer == null) return;
+    if (!this.states.has(key) || answer == null) return;
     if (answer.available === false) {
       state.status = "hidden";
       state.hidden = true;
-      state.interior = null;
+      state.model = null;
       this.opts.onChange();
       return;
     }
     const documented = answer.probe == null && answer.sources?.probe === "documented";
-    if (documented) {
-      if (state.interior === null) {
-        try {
-          state.interior = buildInterior(modelOf(answer, { hosts: this.opts.scene.index.hosts }), {
-            sharedBy: state.sharedBy,
-          });
-        } catch {
-          state.interior = null;
-        }
-        this.opts.onChange();
-      }
+    if (documented && state.model !== null) {
       state.status = "documented";
       return;
     }
     try {
-      const model = modelOf(answer, { hosts: this.opts.scene.index.hosts });
-      state.interior = buildInterior(model, { sharedBy: state.sharedBy });
-      state.status = "probed";
+      state.model = modelOf(answer, { hosts: this.opts.scene.index.hosts });
+      state.status = documented ? "documented" : "probed";
       this.opts.onChange();
     } catch {
-      // Keep whatever the documented interior was.
+      // Keep whatever the documented model was.
     }
   }
 }

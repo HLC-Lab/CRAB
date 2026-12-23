@@ -1,6 +1,6 @@
 // Where the map's hover card goes: beside what it describes, never over it, inside the stage.
 
-import type { Box } from "@/lib/fabricSceneHit";
+import type { Rect as Box } from "@/lib/stage/types";
 
 /** Space between the card and what it describes. */
 const GAP = 10;

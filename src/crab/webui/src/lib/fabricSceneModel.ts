@@ -1,6 +1,6 @@
 // The scene model of the fat-tree map: the fabric's tree of groups turned into switches (core, spine,
 // leaf), node tiles and cables on numbered port slots, with a CSR adjacency. Typed arrays hold the
-// hot data. Pure: no Vue, no canvas, no geometry (`fabricSceneLayout.ts` places it).
+// hot data. Pure: no Vue, no canvas, no geometry (`stage/layout.ts` places it).
 //
 // Nothing here is a machine's name or count: any number of core switches, spines and uplinks works,
 // a topology with no core band works, a flat cluster (one switch or none) works. The preset gives
@@ -17,7 +17,10 @@
 import type { Fabric, FabricPhysicalKind } from "@/api/types";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import { hardwareClasses, type HardwareClasses } from "@/lib/fabricSceneGroups";
-import { BLOCK_GAP, PITCH_X, PITCH_Y } from "@/lib/fabricSceneLayout";
+/** The world sizes a hardware block takes: a node's pitch and the gap between blocks. */
+const PITCH_X = 22;
+const PITCH_Y = 13;
+const BLOCK_GAP = 7;
 
 export const TIER_LEAF = 0;
 export const TIER_SPINE = 1;
