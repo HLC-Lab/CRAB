@@ -21,6 +21,11 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     viewport: { width: 1440, height: 900 },
+    // The map is drawn with WebGL 2, which a headless browser does not give by itself: ANGLE over
+    // EGL where there is a GPU, software GL where there is none.
+    launchOptions: {
+      args: ["--use-angle=gl-egl", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"],
+    },
   },
   webServer: {
     command: `${repoRoot}/.venv/bin/crab web --no-browser --port ${PORT}`,
