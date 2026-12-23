@@ -22,7 +22,7 @@ const props = defineProps<{
 
 const NAMES: string[] = [...STATE_ORDER, "unknown"];
 /** A value longer than this does not fit beside its label and goes under it. */
-const WIDE_VALUE = 24;
+const WIDE_VALUE = 30;
 
 const element = ref<HTMLElement | null>(null);
 const placed = ref<{ left: number; top: number } | null>(null);
@@ -87,7 +87,7 @@ function swatchStyle(code: number): Record<string, string> {
   z-index: 8;
   box-sizing: border-box;
   /* One width, so a change of target does not resize the card sideways. */
-  width: min(290px, calc(100% - 12px));
+  width: min(320px, calc(100% - 12px));
   padding: 9px 11px;
   background: var(--bg1);
   border: 1px solid var(--border2);
@@ -120,7 +120,7 @@ function swatchStyle(code: number): Record<string, string> {
 }
 .fc-row {
   display: grid;
-  grid-template-columns: 14ch minmax(0, 1fr);
+  grid-template-columns: 11ch minmax(0, 1fr);
   column-gap: 10px;
   align-items: baseline;
   color: var(--text2);
