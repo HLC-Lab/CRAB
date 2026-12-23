@@ -199,7 +199,8 @@ export interface EdgeLabel {
   y: number;
 }
 
-const EDGE_PAD = { x: 96, y: 22 };
+/** Room kept at the edges: the network tag and the zoom tools stand at the top. */
+const EDGE_PAD = { x: 130, top: 56, bottom: 56 };
 const MAX_EDGE_LABELS = 6;
 
 export function edgeLabels(scene: Scene, layout: StageLayout, lit: Lit, stage: Stage): EdgeLabel[] {
@@ -219,16 +220,44 @@ export function edgeLabels(scene: Scene, layout: StageLayout, lit: Lit, stage: S
     const far = lower ? b[c] : a[c];
     cables.set(far, (cables.get(far) ?? 0) + 1);
   }
-  const out: EdgeLabel[] = [];
-  const found = [...cables].sort((p, q) => q[1] - p[1] || p[0] - q[0]).slice(0, MAX_EDGE_LABELS);
-  for (const [sw, count] of found) {
+  // Many switches of one island or core group outside the view make one name.
+  const groups = new Map<string, { switches: number[]; cables: number }>();
+  for (const [sw, count] of cables) {
+    const { tier, island, group } = scene.switches;
+    const key =
+      tier[sw] === TIER_SPINE
+        ? `i${island[sw]}`
+        : tier[sw] === TIER_CORE
+          ? `g${group[sw]}`
+          : `s${sw}`;
+    const found = groups.get(key) ?? { switches: [], cables: 0 };
+    found.switches.push(sw);
+    found.cables += count;
+    groups.set(key, found);
+  }
+  const out: (EdgeLabel & { half: number })[] = [];
+  const found = [...groups.values()]
+    .sort((p, q) => q.cables - p.cables || p.switches[0] - q.switches[0])
+    .slice(0, MAX_EDGE_LABELS);
+  for (const { switches, cables: count } of found) {
+    const sw = switches[switches.length >> 1];
+    let name = switchName(scene, sw);
+    if (switches.length > 1) {
+      name =
+        scene.switches.tier[sw] === TIER_SPINE
+          ? `${islandName(scene, scene.switches.island[sw])}, ${switches.length} spines`
+          : `core group ${scene.switches.group[sw] + 1}, ${switches.length} switches`;
+    }
+    const text = `${name}, ${countOf(count, "cable")}`;
+    // The type is monospaced: its width follows from the length.
+    const half = text.length * 3.8 + 10;
     const r = onStage(S, sw, stage);
     const x = clamp(r.x + r.w / 2, EDGE_PAD.x, stage.width - EDGE_PAD.x);
-    let y = clamp(r.y + r.h / 2, EDGE_PAD.y, stage.height - EDGE_PAD.y);
+    let y = clamp(r.y + r.h / 2, EDGE_PAD.top, stage.height - EDGE_PAD.bottom);
     // Two names at one place step apart, down from the top and up from the bottom.
     const step = y < stage.height / 2 ? 26 : -26;
-    while (out.some((o) => Math.abs(o.x - x) < 180 && Math.abs(o.y - y) < 26)) y += step;
-    out.push({ sw, x, y, text: `${switchName(scene, sw)}, ${countOf(count, "cable")}` });
+    while (out.some((o) => Math.abs(o.x - x) < o.half + half && Math.abs(o.y - y) < 26)) y += step;
+    out.push({ sw, x, y, text, half });
   }
   return out;
 }

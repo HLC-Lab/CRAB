@@ -218,7 +218,12 @@ export class StageController {
   private get limits() {
     return {
       minK: this.fitTarget().k * BELOW_FIT,
-      maxK: Math.min(CAMERA_MAX_K, (this.width * 2.4) / this.rig.layout.tileW),
+      // An opened node may run a little past the stage, no further.
+      maxK: Math.min(
+        CAMERA_MAX_K,
+        (this.width * 1.2) / this.rig.layout.tileW,
+        (this.height * 1.3) / this.rig.layout.tileH,
+      ),
     };
   }
 
@@ -617,15 +622,33 @@ export class StageController {
     }
     const r = worldRect(layout, scene, target);
     if (r === null) return;
-    const to = this.fitOf(r);
-    if (to.k > this.view.k * STEP) {
+    const to = this.closer(r);
+    if (to !== null) {
       this.fly(to);
       return;
     }
     // It fills the stage already (a cluster of one island): step into what is under the pointer.
     if (this.at === null) return;
     const inner = pickStage(layout, scene, this.view, this.at.x, this.at.y, "node");
-    if (inner !== null && !sameTarget(inner, target) && inner.kind === "node") this.goIn(inner);
+    if (inner !== null && inner.kind === "node" && !sameTarget(inner, target)) this.goIn(inner);
+  }
+
+  /**
+   * The view one step into a box: the whole of it, or, for a box as tall as the stage (an island),
+   * its full width around the pointer. Null when neither would bring it closer.
+   */
+  private closer(r: Rect): View | null {
+    const whole = this.fitOf(r);
+    if (whole.k >= this.view.k * STEP * STEP) return whole;
+    const max = TILE_MAX_PX / this.rig.layout.tileW;
+    const k = Math.min(max, (this.width - 2 * DEFAULT_MARGIN) / Math.max(1, r.w), this.view.k * 4);
+    if (k < this.view.k * STEP) return whole.k >= this.view.k * STEP ? whole : null;
+    const at = this.at ?? { x: this.width / 2, y: this.height / 2 };
+    const py = (at.y - this.view.y) / this.view.k;
+    const seen = this.height / k;
+    const cy =
+      r.h > seen ? Math.min(r.y + r.h - seen / 2, Math.max(r.y + seen / 2, py)) : r.y + r.h / 2;
+    return { k, x: this.width / 2 - (r.x + r.w / 2) * k, y: this.height / 2 - cy * k };
   }
 
   /** The island and leaf under the middle of the stage, outermost first. */
