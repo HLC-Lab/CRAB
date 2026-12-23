@@ -85,11 +85,23 @@ class QueueCounts(BaseModel):
     nodes_busy: int
 
 
+class QueueGone(BaseModel):
+    """The ids that left each list since the answer the browser holds."""
+
+    running: list[str] = Field(default_factory=list)
+    pending: list[str] = Field(default_factory=list)
+
+
 class QueueAnswer(BaseModel):
     """The cluster's queue, or `available: false` with a note.
 
     `visibility` is "all", "own" (the site hides other users' jobs), "mine" (only the user's
     jobs were asked for) or "unknown".
+
+    `rev` names this answer's jobs. Asked with ``since=<rev>``, the dashboard may answer with
+    only the differences: `base` is then that revision, `running` and `pending` hold the new and
+    changed jobs (a change of `elapsed` or `left` alone does not count) and `gone` the ids that
+    left. `counts` are always those of the whole queue.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -103,6 +115,9 @@ class QueueAnswer(BaseModel):
     pending: list[QueueJob] = Field(default_factory=list)
     counts: QueueCounts | None = None
     skipped: int = 0
+    rev: str | None = None
+    base: str | None = None
+    gone: QueueGone | None = None
     available: bool | None = None
     note: str | None = None
 

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from crab import __version__
 from crab.web.errors import register_exception_handlers
 from crab.web.progress import ProgressBoard
+from crab.web.queue_delta import QueueSnapshots
 from crab.web.settings import Settings, get_settings
 from crab.web.trackers import ExpiringTracker
 
@@ -90,6 +91,8 @@ def create_app(
     # What each cluster's slow operation is doing now (connect, install, ...), read by the
     # progress route. In-memory, like the trackers above.
     app.state.progress = ProgressBoard()
+    # The last queue answers per remote, so a poll sends only what changed.
+    app.state.queue_snapshots = QueueSnapshots()
     # Per-process API secret: the SPA receives it via a meta tag in the served
     # index.html and echoes it as X-Crab-Token. This app runs SSH commands, so
     # its localhost API must not be drivable by a hostile web page.

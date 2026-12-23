@@ -242,6 +242,9 @@ async def connect_ssh(profile: Profile, password: str | None = None) -> SSHTrans
         # 'insecure' disables host-key checking; otherwise asyncssh loads the
         # user's ~/.ssh/known_hosts by default.
         "known_hosts": None if profile.hostkey_policy == "insecure" else (),
+        # asyncssh asks for no compression unless told. The queue of a large machine is
+        # megabytes of JSON and shrinks some thirty times; a server that refuses gets none.
+        "compression_algs": ("zlib@openssh.com", "zlib", "none"),
     }
 
     if profile.user:

@@ -41,6 +41,7 @@ from crab.web.models.pulse import ForecastAnswer, PulseAnswer
 from crab.web.models.queue import QueueAnswer
 from crab.web.models.traffic import TrafficAnswer
 from crab.web.progress import watching
+from crab.web.queue_delta import QueueSnapshots
 from crab.web.remoteops.bootstrap import DETECT_TIMEOUT_S, DetectResult, detect
 from crab.web.remoteops.crab_cli import (
     RemotePath,
@@ -595,7 +596,11 @@ def _queue_inflight(request: Request) -> dict[_QueueKey, asyncio.Future[dict[str
 
 @router.get("/{name}/queue", response_model=QueueAnswer)
 async def remote_queue(
-    name: str, request: Request, mine: bool = False, usage: bool = False
+    name: str,
+    request: Request,
+    mine: bool = False,
+    usage: bool = False,
+    since: str | None = None,
 ) -> QueueAnswer:
     """`crab jobs --json` on the connected cluster: running and pending jobs. Never cached.
 
@@ -603,7 +608,8 @@ async def remote_queue(
     the energy (`sacct`) of the user's own running jobs, where the site lets them be read. Callers
     that arrive while a request for the same remote, preset, `mine` and `usage` is running share
     its answer, so the cluster sees one `squeue` at a time however often the UI polls. An
-    `available: false` answer is returned as it is.
+    `available: false` answer is returned as it is. `since` is the `rev` of the answer the caller
+    holds: a large queue is then sent as its differences only (see `web/queue_delta.py`).
     """
     profile = _store(request).get(name)
     transport = _live_transport(name, request)
@@ -623,6 +629,8 @@ async def remote_queue(
         inflight[key] = task
         task.add_done_callback(lambda done: _discard_inflight(inflight, key, done))
     payload = await asyncio.shield(task)
+    snapshots: QueueSnapshots = request.app.state.queue_snapshots
+    payload = await asyncio.to_thread(snapshots.answer, key, payload, since)
     try:
         return QueueAnswer.model_validate(payload)
     except ValidationError as exc:

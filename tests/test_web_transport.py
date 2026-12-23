@@ -244,6 +244,8 @@ async def test_connect_ssh_real_server_accepts_the_authorized_key(tmp_path: Path
         transport = await connect_ssh(profile)
         try:
             assert transport.alive
+            # A large queue is read over this connection: it asks for compression.
+            assert transport._conn.get_extra_info("recv_compression") == "zlib@openssh.com"
         finally:
             await transport.close()
 
