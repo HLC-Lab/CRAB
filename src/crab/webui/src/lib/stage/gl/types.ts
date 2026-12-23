@@ -41,6 +41,8 @@ export interface StageFrame {
   internals: InternalsMode;
   /** Lit core cables take their core group's hue (an island is pointed at). */
   hues: boolean;
+  /** Parts of one open node that are pointed at, by `FacePart.id`: the rest of its inside dims. */
+  part: { node: number; ids: ReadonlySet<string> } | null;
 }
 
 /** Where the painter gets what is inside a tile. */
@@ -48,7 +50,7 @@ export interface FaceProvider {
   /** The closed tile of a node at this width. The same array comes back for the same input. */
   face(node: number, tileCssPx: number): FacePart[];
   /** The open tile, or null while the node's inside is not known: the face stays. */
-  inside(node: number): FacePart[] | null;
+  inside(node: number, tileCssPx: number): FacePart[] | null;
 }
 
 export type LabelTone = "text" | "soft" | "accent";

@@ -1,0 +1,734 @@
+// The map's one painter: its own WebGL2, redrawn whole when the controller says something changed.
+// It holds the model so a lost context is built again from it. Nothing here moves by itself.
+
+import type { Scene } from "@/lib/fabricSceneModel";
+import { GlyphAtlas, GLYPH_FLOATS, type FontSpec } from "@/lib/stage/gl/atlas";
+import {
+  bundlesOf,
+  dropLines,
+  lineLoads,
+  lineStates,
+  type Bundles,
+  type Lines,
+} from "@/lib/stage/gl/bundles";
+import { mix, parseColor, type Rgba } from "@/lib/stage/gl/color";
+import { insideWeight, ramp, spacingOf, type Spacing } from "@/lib/stage/gl/levels";
+import { Batch, Program, Texels } from "@/lib/stage/gl/program";
+import {
+  BOX_FS,
+  BOX_VS,
+  CABLE_FS,
+  CABLE_VERTICES,
+  CABLE_VS,
+  GLYPH_FS,
+  GLYPH_VS,
+  HUES,
+  KIND,
+  SLOT,
+  SLOTS,
+  WIRE_FS,
+  WIRE_VS,
+} from "@/lib/stage/gl/shaders";
+import {
+  addParts,
+  Boxes,
+  mapBoxes,
+  Records,
+  WIRE_FLOATS,
+  type FaceSink,
+  type PlacedText,
+} from "@/lib/stage/gl/shapes";
+import { cutText, snapSize } from "@/lib/stage/gl/text";
+import type { FaceProvider, StageFrame, StageLabel, StageTheme } from "@/lib/stage/gl/types";
+import type { FaceTone, Lit, Paint, Rect, StageLayout } from "@/lib/stage/types";
+
+export { linkWeights, insideWeight } from "@/lib/stage/gl/levels";
+export type * from "@/lib/stage/gl/types";
+
+/** A tile narrower than this, css px, has no face. */
+const FACE_FROM = 30;
+/** Text under this, css px, is not shown. */
+const TEXT_FROM = 11;
+/** Where the lit states sit: by texture unit. */
+const LIT_UNITS = ["uLitNode", "uLitSwitch", "uLitIsland", "uLitCore", "uLitCable", "uLitDrop"];
+const UNIT_COLOR = 6;
+const UNIT_LINE_LIT = 7;
+const UNIT_LINE_LOAD = 8;
+const UNIT_ATLAS = 9;
+
+const TEXT_TONE: Partial<Record<FaceTone, "text" | "soft">> = { text: "text", soft: "soft" };
+
+/** One level of cables with its textures. */
+interface LineSet {
+  lines: Lines;
+  batch: Batch;
+  lit: Texels;
+  load: Texels;
+  /** The most cables one of its lines stands for. */
+  most: number;
+}
+
+interface Programs {
+  box: Program;
+  cable: Program;
+  wire: Program;
+  glyph: Program;
+}
+
+interface Built {
+  core: { trunk: LineSet; pair: LineSet; port: LineSet };
+  local: { trunk: LineSet; pair: LineSet; port: LineSet };
+  drops: LineSet;
+  frames: Batch;
+  bars: Batch;
+  switches: Batch;
+  ports: Batch;
+  nodes: Batch;
+  /** Node, switch, island, core, cable, drop. */
+  lit: Texels[];
+  colors: Texels;
+}
+
+interface Palette {
+  slots: Float32Array;
+  hues: Float32Array;
+  ramp: Float32Array;
+  bg: Rgba;
+  text: Rgba;
+  soft: Rgba;
+  accent: Rgba;
+}
+
+export class StagePainter {
+  /** Called when the painter has something new to show on its own: a restored context, a font. */
+  onRedraw: (() => void) | null = null;
+
+  private readonly gl: WebGL2RenderingContext;
+  private readonly parallel: KHR_parallel_shader_compile | null;
+  private programs!: Programs;
+  private atlas!: GlyphAtlas;
+  private built: Built | null = null;
+  private dynamic!: { boxes: Batch; wires: Batch; glyphs: Batch; outlines: Batch; plates: Batch };
+
+  private scene: Scene | null = null;
+  private layout: StageLayout | null = null;
+  private bundles: Bundles | null = null;
+  private spacing: Spacing | null = null;
+  private paint: Paint | null = null;
+  private lit: Lit | null = null;
+  private theme: StageTheme | null = null;
+  private palette: Palette | null = null;
+  private faces: FaceProvider | null = null;
+  private labels: readonly StageLabel[] = [];
+  private lastK = 0;
+  private lost = false;
+
+  /** Scratch of one frame. */
+  private readonly sink: FaceSink = {
+    boxes: new Boxes(),
+    wires: new Records(WIRE_FLOATS),
+    texts: [],
+  };
+
+  private readonly onLost = (e: Event) => {
+    e.preventDefault();
+    this.lost = true;
+  };
+  private readonly onRestored = () => {
+    this.lost = false;
+    this.built = null;
+    this.init();
+    this.build();
+    this.onRedraw?.();
+  };
+  private readonly onFonts = () => {
+    this.atlas.clear();
+    this.onRedraw?.();
+  };
+
+  /** Throws where there is no WebGL2: the caller says so in words. */
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext("webgl2", {
+      antialias: false,
+      alpha: false,
+      depth: false,
+      stencil: false,
+      powerPreference: "high-performance",
+    });
+    if (!gl) throw new Error("WebGL2 is not available");
+    this.gl = gl;
+    this.parallel = gl.getExtension("KHR_parallel_shader_compile");
+    this.init();
+    canvas.addEventListener("webglcontextlost", this.onLost);
+    canvas.addEventListener("webglcontextrestored", this.onRestored);
+    document.fonts.addEventListener("loadingdone", this.onFonts);
+  }
+
+  private init(): void {
+    const { gl } = this;
+    this.programs = {
+      box: new Program(gl, BOX_VS, BOX_FS),
+      cable: new Program(gl, CABLE_VS, CABLE_FS),
+      wire: new Program(gl, WIRE_VS, WIRE_FS),
+      glyph: new Program(gl, GLYPH_VS, GLYPH_FS),
+    };
+    this.atlas = new GlyphAtlas(gl);
+    if (this.theme) this.atlas.setFonts(this.theme.fontUi, this.theme.fontMono);
+    this.dynamic = {
+      boxes: new Batch(gl, [4, 4, 2]),
+      wires: new Batch(gl, [4, 4, 2]),
+      glyphs: new Batch(gl, [4, 4, 4]),
+      outlines: new Batch(gl, [4, 4, 2]),
+      plates: new Batch(gl, [4, 4, 2]),
+    };
+  }
+
+  setLayout(scene: Scene, layout: StageLayout): void {
+    this.scene = scene;
+    this.layout = layout;
+    this.bundles = bundlesOf(scene, layout);
+    this.spacing = spacingOf(this.bundles);
+    this.paint = null;
+    this.lit = null;
+    this.build();
+  }
+
+  private lineSet(lines: Lines): LineSet {
+    const batch = new Batch(this.gl, [4, 4, 3, 3]);
+    batch.fill(lines.data, lines.n);
+    let most = 1;
+    for (const c of lines.count) if (c > most) most = c;
+    return {
+      lines,
+      batch,
+      lit: new Texels(this.gl, "u8x2", lines.n),
+      load: new Texels(this.gl, "unorm", lines.n),
+      most,
+    };
+  }
+
+  private boxBatch(boxes: Boxes): Batch {
+    const batch = new Batch(this.gl, [4, 4, 2]);
+    batch.fill(boxes.view(), boxes.n);
+    return batch;
+  }
+
+  private build(): void {
+    const { scene, layout, bundles, gl } = this;
+    if (!scene || !layout || !bundles || this.lost) return;
+    this.release();
+    const boxes = mapBoxes(scene, layout);
+    const tiers = (t: Bundles["core"]) => ({
+      trunk: this.lineSet(t.trunk),
+      pair: this.lineSet(t.pair),
+      port: this.lineSet(t.port),
+    });
+    this.built = {
+      core: tiers(bundles.core),
+      local: tiers(bundles.local),
+      drops: this.lineSet(dropLines(scene, layout)),
+      frames: this.boxBatch(boxes.frames),
+      bars: this.boxBatch(boxes.bars),
+      switches: this.boxBatch(boxes.switches),
+      ports: this.boxBatch(boxes.ports),
+      nodes: this.boxBatch(boxes.nodes),
+      lit: [
+        scene.nodes.n,
+        scene.switches.n,
+        scene.islands.length,
+        scene.coreGroups,
+        scene.cables.n,
+        scene.nodeCables.n,
+      ].map((n) => new Texels(gl, "u8", n)),
+      colors: new Texels(gl, "rgba", scene.nodes.n),
+    };
+    this.uploadPaint();
+    this.uploadLit();
+  }
+
+  private lineSets(): LineSet[] {
+    const b = this.built!;
+    return [
+      b.core.trunk,
+      b.core.pair,
+      b.core.port,
+      b.local.trunk,
+      b.local.pair,
+      b.local.port,
+      b.drops,
+    ];
+  }
+
+  private release(): void {
+    const b = this.built;
+    if (!b) return;
+    for (const s of this.lineSets()) {
+      s.batch.free();
+      s.lit.free();
+      s.load.free();
+    }
+    for (const x of [b.frames, b.bars, b.switches, b.ports, b.nodes, b.colors, ...b.lit]) x.free();
+    this.built = null;
+  }
+
+  setPaint(paint: Paint): void {
+    this.paint = paint;
+    this.uploadPaint();
+  }
+
+  private uploadPaint(): void {
+    const b = this.built;
+    const { paint } = this;
+    if (!b || !paint) return;
+    b.colors.set(paint.node);
+    for (const s of this.lineSets()) {
+      const load = s === b.drops ? paint.dropLoad : paint.load;
+      if (!load) continue;
+      const out = new Uint8Array(s.lines.n);
+      lineLoads(s.lines, load, out);
+      s.load.set(out);
+    }
+  }
+
+  setLit(lit: Lit): void {
+    this.lit = lit;
+    this.uploadLit();
+  }
+
+  private uploadLit(): void {
+    const b = this.built;
+    const { lit } = this;
+    if (!b || !lit) return;
+    [lit.node, lit.sw, lit.island, lit.core, lit.cable, lit.drop].forEach((bytes, i) =>
+      b.lit[i].set(bytes),
+    );
+    for (const s of this.lineSets()) {
+      const out = new Uint8Array(s.lines.n * 2);
+      lineStates(s.lines, s === b.drops ? lit.drop : lit.cable, out);
+      s.lit.set(out);
+    }
+  }
+
+  setTheme(theme: StageTheme): void {
+    this.theme = theme;
+    const slots = new Float32Array(SLOTS * 4);
+    const put = (slot: number, css: string, alpha = 1) => {
+      const c = parseColor(css);
+      slots.set([c[0], c[1], c[2], c[3] * alpha], slot * 4);
+    };
+    put(SLOT.bg, theme.bg);
+    put(SLOT.frame, theme.frame);
+    put(SLOT.frameLine, theme.frameLine);
+    put(SLOT.bar, theme.bar);
+    put(SLOT.barLine, theme.barLine);
+    put(SLOT.switch, theme.switch);
+    put(SLOT.switchLine, theme.switchLine);
+    put(SLOT.accent, theme.accent);
+    put(SLOT.self, theme.self);
+    put(SLOT.chosen, theme.chosen);
+    put(SLOT.cable, theme.cable);
+    put(SLOT.unknown, theme.unknown);
+    put(SLOT.marquee, theme.accent, 0.12);
+    put(SLOT.text, theme.text);
+    put(SLOT.soft, theme.soft);
+    for (const tone of ["panel", "well", "edge", "cpu", "memory", "gpu"] as const)
+      put(SLOT[tone], theme.face[tone]);
+    for (const tone of ["nvlink", "nic", "net", "pcie"] as const) put(SLOT[tone], theme.face[tone]);
+    const hues = new Float32Array(HUES * 3);
+    for (let i = 0; i < HUES; i++)
+      hues.set(parseColor(theme.hues[i % theme.hues.length] ?? theme.accent).slice(0, 3), i * 3);
+    this.palette = {
+      slots,
+      hues,
+      ramp: new Float32Array(theme.load.flatMap((c) => parseColor(c).slice(0, 3))),
+      bg: parseColor(theme.bg),
+      text: parseColor(theme.text),
+      soft: parseColor(theme.soft),
+      accent: parseColor(theme.accent),
+    };
+    this.atlas.setFonts(theme.fontUi, theme.fontMono);
+    // A canvas does not ask for a web font by itself.
+    for (const family of [theme.fontUi, theme.fontMono])
+      for (const weight of [400, 600]) void document.fonts.load(`${weight} 16px ${family}`);
+  }
+
+  setFaces(provider: FaceProvider): void {
+    this.faces = provider;
+  }
+
+  setLabels(items: readonly StageLabel[]): void {
+    this.labels = items;
+  }
+
+  /** Draw one frame. True when another is owed: text still being made, or shaders not ready. */
+  draw(frame: StageFrame): boolean {
+    const { gl, layout, palette, built, programs } = this;
+    if (this.lost) return false;
+    const pw = Math.max(1, Math.round(frame.width * frame.dpr));
+    const ph = Math.max(1, Math.round(frame.height * frame.dpr));
+    if (this.canvas.width !== pw || this.canvas.height !== ph) {
+      this.canvas.width = pw;
+      this.canvas.height = ph;
+    }
+    if (!layout || !palette || !built) return false;
+    for (const p of Object.values(programs) as Program[]) if (!p.ready(this.parallel)) return true;
+
+    const { view, dpr } = frame;
+    const moving = this.lastK !== 0 && Math.abs(view.k - this.lastK) > 1e-9;
+    this.lastK = view.k;
+    const world = [view.x * dpr, view.y * dpr, view.k * dpr] as const;
+
+    gl.viewport(0, 0, pw, ph);
+    gl.clearColor(palette.bg[0], palette.bg[1], palette.bg[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    built.lit.forEach((t, i) => t.bind(i));
+    built.colors.bind(UNIT_COLOR);
+
+    this.atlas.start();
+    this.collectFaces(frame, moving);
+
+    const tileCss = layout.tileW * view.k;
+    // With words on it a tile is a dark panel of its state hue, then a panel framed in it.
+    const card = [ramp(tileCss, 36, 56), ramp(tileCss, 130, 190)] as const;
+    this.useBoxes(world, pw, ph, dpr, card);
+    built.frames.draw(4);
+    this.drawCables(frame, world, pw, ph);
+    this.useBoxes(world, pw, ph, dpr, card);
+    built.bars.draw(4);
+    built.switches.draw(4);
+    const portWeight = Math.max(frame.weights.corePort, frame.weights.localPort);
+    if (portWeight > 0.5) built.ports.draw(4);
+    this.drawDrops(frame, world, pw, ph);
+    this.useBoxes(world, pw, ph, dpr, card);
+    built.nodes.draw(4);
+    this.dynamic.boxes.draw(4);
+    this.drawWires(world, pw, ph, dpr);
+    this.drawOutlines(frame, pw, ph);
+    this.drawText(frame, moving, pw, ph);
+    return this.atlas.pending;
+  }
+
+  private useBoxes(
+    view: readonly [number, number, number],
+    pw: number,
+    ph: number,
+    dpr: number,
+    card: readonly [number, number],
+  ): void {
+    const { gl } = this;
+    const p = this.programs.box;
+    gl.useProgram(p.handle);
+    gl.uniform3f(p.at("uView"), view[0], view[1], view[2]);
+    gl.uniform2f(p.at("uRes"), pw, ph);
+    gl.uniform4fv(p.at("uPal"), this.palette!.slots);
+    LIT_UNITS.forEach((name, i) => gl.uniform1i(p.at(name), i));
+    gl.uniform1i(p.at("uNodeColor"), UNIT_COLOR);
+    gl.uniform1i(p.at("uAny"), this.lit?.any ? 1 : 0);
+    gl.uniform1f(p.at("uDim"), this.theme!.dim);
+    gl.uniform1f(p.at("uDpr"), dpr);
+    gl.uniform2f(p.at("uCard"), card[0], card[1]);
+  }
+
+  private useCables(
+    frame: StageFrame,
+    view: readonly [number, number, number],
+    pw: number,
+    ph: number,
+    turn: number,
+  ): Program {
+    const { gl, palette } = this;
+    const p = this.programs.cable;
+    gl.useProgram(p.handle);
+    gl.uniform3f(p.at("uView"), view[0], view[1], view[2]);
+    gl.uniform2f(p.at("uRes"), pw, ph);
+    gl.uniform4fv(p.at("uPal"), palette!.slots);
+    gl.uniform3fv(p.at("uHue"), palette!.hues);
+    gl.uniform3fv(p.at("uRamp"), palette!.ramp);
+    gl.uniform1i(p.at("uLit"), UNIT_LINE_LIT);
+    gl.uniform1i(p.at("uLoad"), UNIT_LINE_LOAD);
+    gl.uniform1i(p.at("uAny"), this.lit?.any ? 1 : 0);
+    gl.uniform1i(p.at("uHues"), frame.hues ? 1 : 0);
+    gl.uniform1f(p.at("uDim"), this.theme!.dim);
+    gl.uniform1f(p.at("uDpr"), frame.dpr);
+    gl.uniform1f(p.at("uTurn"), turn);
+    return p;
+  }
+
+  private drawSet(
+    p: Program,
+    set: LineSet,
+    pass: boolean,
+    mixAt: number,
+    alpha: number,
+    width: number,
+    perCable: number,
+    dpr: number,
+    traffic: boolean,
+    litAlpha = 0.92,
+  ): void {
+    if (alpha <= 0.01 || set.batch.n === 0 || (pass && !this.lit?.any)) return;
+    const { gl } = this;
+    set.lit.bind(UNIT_LINE_LIT);
+    set.load.bind(UNIT_LINE_LOAD);
+    gl.uniform1i(p.at("uLitPass"), pass ? 1 : 0);
+    gl.uniform1i(p.at("uTraffic"), traffic ? 1 : 0);
+    gl.uniform1f(p.at("uMix"), mixAt);
+    gl.uniform1f(p.at("uAlpha"), alpha);
+    gl.uniform1f(p.at("uLitAlpha"), litAlpha);
+    gl.uniform1f(p.at("uWidth"), width * dpr);
+    gl.uniform1f(p.at("uPerCable"), perCable * dpr);
+    gl.uniform1f(p.at("uMaxWidth"), 10 * dpr);
+    set.batch.draw(CABLE_VERTICES);
+  }
+
+  /** The levels of one tier that show at its weights, each with how strong and how wide. */
+  private drawTier(
+    p: Program,
+    tier: Built["core"],
+    pairW: number,
+    portW: number,
+    strength: number,
+    portWidth: number,
+    pass: boolean,
+    frame: StageFrame,
+  ): void {
+    const dpr = frame.dpr;
+    const traffic = this.paint?.load != null;
+    const trunk = 1 - ramp(pairW, 0, 0.5);
+    const pair = ramp(pairW, 0, 0.5) * (1 - ramp(portW, 0, 0.5));
+    const port = ramp(portW, 0, 0.5);
+    // A lit island has thousands of local cables side by side: softer than the few core ones.
+    const litAlpha = strength < 0.8 ? 0.7 : 0.92;
+    const set = (s: LineSet, mixAt: number, alpha: number, width: number, per: number) =>
+      this.drawSet(p, s, pass, mixAt, alpha, width, per, dpr, traffic, litAlpha);
+    // A trunk is as wide as its cables, up to 6 px for the fullest; a pair a little per cable.
+    if (trunk > 0) set(tier.trunk, 0, 0.6 * strength * trunk, 1.2, 3.5 / tier.trunk.most);
+    if (pairW > 0) set(tier.pair, pairW, 0.4 * strength * pair, 1, 0.3);
+    // In a tray the cables of many leaves run side by side: thinner than their gap, never a slab.
+    if (portW > 0) set(tier.port, portW, 0.45 * strength * port, portWidth, 0);
+  }
+
+  private drawCables(
+    frame: StageFrame,
+    view: readonly [number, number, number],
+    pw: number,
+    ph: number,
+  ): void {
+    const built = this.built!;
+    const w = frame.weights;
+    const p = this.useCables(frame, view, pw, ph, this.layout!.tileH * 0.6);
+    const gap = this.spacing!.lane * frame.view.k;
+    const inTray = gap > 0 ? Math.min(1.1, Math.max(0.3, gap * 0.75)) : 1.1;
+    for (const pass of [false, true]) {
+      this.drawTier(p, built.core, w.corePair, w.corePort, 0.85, 1.2, pass, frame);
+      this.drawTier(p, built.local, w.localPair, w.localPort, 0.7, inTray, pass, frame);
+    }
+  }
+
+  private drawDrops(
+    frame: StageFrame,
+    view: readonly [number, number, number],
+    pw: number,
+    ph: number,
+  ): void {
+    const a = frame.weights.drops;
+    if (a <= 0) return;
+    const set = this.built!.drops;
+    const p = this.useCables(frame, view, pw, ph, this.layout!.tileH * 0.45);
+    const width = Math.min(2, Math.max(1, this.layout!.tileH * frame.view.k * 0.012));
+    const traffic = this.paint?.dropLoad != null;
+    for (const pass of [false, true])
+      this.drawSet(p, set, pass, 0, 0.7 * a, width, 0, frame.dpr, traffic);
+  }
+
+  /** The faces (or insides) of the tiles in sight: boxes and wires uploaded, texts left to set. */
+  private collectFaces(frame: StageFrame, moving: boolean): void {
+    const { sink, faces, layout, scene } = this;
+    sink.boxes.n = 0;
+    sink.wires.n = 0;
+    sink.texts.length = 0;
+    const { view, width, height } = frame;
+    const tileCss = layout!.tileW * view.k;
+    if (faces && tileCss >= FACE_FROM) {
+      const open = insideWeight(layout!, view, height, frame.internals);
+      const x0 = -view.x / view.k;
+      const y0 = -view.y / view.k;
+      const x1 = x0 + width / view.k;
+      const y1 = y0 + height / view.k;
+      const { nodes, leaves, tileW, tileH } = layout!;
+      for (const leaf of scene!.leaves) {
+        const i = leaf.index;
+        if (
+          leaves.x[i] > x1 ||
+          leaves.y[i] > y1 ||
+          leaves.x[i] + leaves.w[i] < x0 ||
+          leaves.y[i] + leaves.h[i] < y0
+        )
+          continue;
+        for (let n = leaf.nodeStart; n < leaf.nodeEnd; n++) {
+          const tile: Rect = { x: nodes.x[n], y: nodes.y[n], w: tileW, h: tileH };
+          if (tile.x > x1 || tile.y > y1 || tile.x + tileW < x0 || tile.y + tileH < y0) continue;
+          const inside = open > 0 ? faces.inside(n, tileCss) : null;
+          const face = inside && open >= 1 ? null : faces.face(n, tileCss);
+          if (face) addParts(sink, face, tile, n, inside ? 1 - open : 1, null);
+          if (inside)
+            addParts(sink, inside, tile, n, open, frame.part?.node === n ? frame.part.ids : null);
+        }
+      }
+    }
+    const usage = this.gl.STREAM_DRAW;
+    this.dynamic.boxes.fill(sink.boxes.view(), sink.boxes.n, usage);
+    this.dynamic.wires.fill(sink.wires.view(), sink.wires.n, usage);
+    if (moving) this.atlas.pending = true;
+  }
+
+  private drawWires(
+    view: readonly [number, number, number],
+    pw: number,
+    ph: number,
+    dpr: number,
+  ): void {
+    if (this.dynamic.wires.n === 0) return;
+    const { gl } = this;
+    const p = this.programs.wire;
+    gl.useProgram(p.handle);
+    gl.uniform3f(p.at("uView"), view[0], view[1], view[2]);
+    gl.uniform2f(p.at("uRes"), pw, ph);
+    gl.uniform4fv(p.at("uPal"), this.palette!.slots);
+    gl.uniform1i(p.at("uLitNode"), 0);
+    gl.uniform1i(p.at("uNodeColor"), UNIT_COLOR);
+    gl.uniform1i(p.at("uAny"), this.lit?.any ? 1 : 0);
+    gl.uniform1f(p.at("uDim"), this.theme!.dim);
+    gl.uniform1f(p.at("uDpr"), dpr);
+    this.dynamic.wires.draw(4);
+  }
+
+  private drawOutlines(frame: StageFrame, pw: number, ph: number): void {
+    if (frame.outlines.length === 0) return;
+    const boxes = new Boxes(frame.outlines.length);
+    for (const o of frame.outlines) {
+      const [fill, line] =
+        o.kind === "hover"
+          ? [SLOT.none, SLOT.self]
+          : o.kind === "selected"
+            ? [SLOT.none, SLOT.chosen]
+            : [SLOT.marquee, SLOT.accent];
+      boxes.add(o.x, o.y, o.w, o.h, 3, fill, line, KIND.plain, 0);
+    }
+    this.dynamic.outlines.fill(boxes.view(), boxes.n, this.gl.STREAM_DRAW);
+    this.useBoxes([0, 0, frame.dpr], pw, ph, frame.dpr, [0, 0]);
+    this.dynamic.outlines.draw(4);
+  }
+
+  private tone(tone: FaceTone): Rgba {
+    const p = this.palette!;
+    const named = TEXT_TONE[tone];
+    if (named) return p[named];
+    if (tone === "state") return p.text;
+    const at = SLOT[tone as keyof typeof SLOT] * 4;
+    return [p.slots[at], p.slots[at + 1], p.slots[at + 2], 1];
+  }
+
+  /** The labels, then the text of the faces: names before detail lines, so names are never late. */
+  private drawText(frame: StageFrame, moving: boolean, pw: number, ph: number): void {
+    const { atlas, gl, palette } = this;
+    const plates = new Boxes();
+    const { view, dpr } = frame;
+    for (const detail of [false, true]) {
+      for (const l of this.labels) {
+        if (!!l.detail !== detail) continue;
+        const px = snapSize(l.size) * dpr;
+        const ax = (l.screen ? l.x : l.x * view.k + view.x) + (l.dx ?? 0);
+        const ay = (l.screen ? l.y : l.y * view.k + view.y) + (l.dy ?? 0);
+        let x = ax * dpr;
+        let y = ay * dpr;
+        if (y < -px || y > ph + px || x > pw + 2 * px * 12 || x < -2 * px * 12) continue;
+        const font: FontSpec = { family: l.font, strong: l.strong };
+        let text = l.text;
+        if (l.max !== undefined) text = cutText(text, l.max * dpr, (s) => atlas.width(s, font, px));
+        if (!text) continue;
+        const w = atlas.width(text, font, px);
+        if (l.align === "center") x -= w / 2;
+        else if (l.align === "right") x -= w;
+        // The text box: cap height sits in its middle, as in the interface's own type.
+        y += l.baseline === "top" ? px * 0.86 : l.baseline === "middle" ? px * 0.36 : -px * 0.22;
+        if (l.plate) {
+          const pad = 4 * dpr;
+          plates.add(
+            x - pad,
+            y - px * 0.92 - pad / 2,
+            w + 2 * pad,
+            px * 1.2 + pad,
+            4 * dpr,
+            SLOT.bg,
+            SLOT.none,
+            KIND.plain,
+            0,
+            0.86,
+          );
+        }
+        const color = l.tone === "accent" ? palette!.accent : palette![l.tone];
+        atlas.add(text, font, px, x, y, color, 1, false, detail);
+      }
+    }
+    this.faceText(frame, moving);
+    if (plates.n > 0) {
+      this.dynamic.plates.fill(plates.view(), plates.n, gl.STREAM_DRAW);
+      this.useBoxes([0, 0, 1], pw, ph, dpr, [0, 0]);
+      this.dynamic.plates.draw(4);
+    }
+    if (atlas.n === 0) return;
+    const p = this.programs.glyph;
+    gl.useProgram(p.handle);
+    gl.uniform2f(p.at("uRes"), pw, ph);
+    gl.uniform1i(p.at("uAtlas"), UNIT_ATLAS);
+    // Light letters on a dark ground look thin blended as they are; dark ones on light look heavy.
+    const dark = palette!.bg[0] + palette!.bg[1] + palette!.bg[2] < 1.5;
+    gl.uniform1f(p.at("uGamma"), dark ? 0.85 : 1.1);
+    gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
+    gl.bindTexture(gl.TEXTURE_2D, atlas.texture);
+    this.dynamic.glyphs.fill(
+      atlas.data.subarray(0, atlas.n * GLYPH_FLOATS),
+      atlas.n,
+      gl.STREAM_DRAW,
+    );
+    this.dynamic.glyphs.draw(4);
+  }
+
+  private faceText(frame: StageFrame, moving: boolean): void {
+    const { atlas, palette, lit } = this;
+    const { view, dpr, width, height } = frame;
+    const place = (t: PlacedText) => {
+      const css = t.size * view.k;
+      if (css < TEXT_FROM - 0.05) return;
+      const x = t.x * view.k + view.x;
+      const y = t.y * view.k + view.y;
+      const max = t.max * view.k;
+      if (y < -css || y > height + css || x > width + max || x < -max) return;
+      const font: FontSpec = { family: t.font, strong: t.strong };
+      const px = css * dpr;
+      const text = cutText(t.text, max * dpr, (s) => atlas.width(s, font, px));
+      if (!text) return;
+      let left = x * dpr;
+      if (t.align !== "left") left -= atlas.width(text, font, px) / (t.align === "center" ? 2 : 1);
+      let color = this.tone(t.tone);
+      if (lit?.any && lit.node[t.node] < 2) color = mix(color, palette!.bg, this.theme!.dim);
+      atlas.add(text, font, px, left, y * dpr + px * 0.36, color, t.alpha, moving, !t.strong);
+    };
+    // Names (the strong lines) first: the budget for new letters runs out on the details.
+    for (const t of this.sink.texts) if (t.strong) place(t);
+    for (const t of this.sink.texts) if (!t.strong) place(t);
+  }
+
+  dispose(): void {
+    this.canvas.removeEventListener("webglcontextlost", this.onLost);
+    this.canvas.removeEventListener("webglcontextrestored", this.onRestored);
+    document.fonts.removeEventListener("loadingdone", this.onFonts);
+    this.release();
+    for (const b of Object.values(this.dynamic) as Batch[]) b.free();
+    for (const p of Object.values(this.programs) as Program[]) this.gl.deleteProgram(p.handle);
+    this.atlas.free();
+  }
+}
