@@ -5,9 +5,10 @@
 import type { AppliedStates, FabricIndex } from "@/lib/fabricIndex";
 import { STATE_ORDER, UNKNOWN_BUCKET } from "@/lib/fabricIndex";
 import type { CableLoad, FabColors, Overlay } from "@/lib/fabricDrawColors";
+import { CONTAINER, switchState } from "@/lib/fabricJoins";
 import type { FabricMode } from "@/lib/fabricFacets";
 import type { FabricLayout } from "@/lib/fabricLayout";
-import { FORM_MESH, type Scene } from "@/lib/fabricSceneModel";
+import { FORM_BUS, FORM_MESH, type Scene } from "@/lib/fabricSceneModel";
 import { acrossKey, type EstimatedLoad } from "@/lib/trafficEstimate";
 import type { NodeSelection } from "@/lib/selection";
 import { linkWeights, type Spacing } from "@/lib/stage/gl/levels";
@@ -35,7 +36,14 @@ export function meshLoad(scene: Scene, load: SceneLoad, source: EstimatedLoad): 
   const { b, island, partner } = scene.cables;
   const idOf = (i: number) => scene.index.groups[scene.islands[i].group].id;
   for (let c = 0; c < scene.cables.n; c++) {
-    if (scene.switches.form[b[c]] !== FORM_MESH) continue;
+    const form = scene.switches.form[b[c]];
+    // A bar over a group that is only a container is not a thing that carries load.
+    if (
+      form === FORM_BUS &&
+      switchState(scene.index, scene.islands[island[c]]?.group) === CONTAINER
+    )
+      load.cable[c] = NaN;
+    if (form !== FORM_MESH) continue;
     load.cable[c] =
       source.across && partner[c] >= 0
         ? (source.across.value.get(acrossKey(idOf(island[c]), idOf(partner[c]))) ?? 0)

@@ -438,8 +438,11 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     if (state === IS_SWITCH) spineRow(Math.max(1, kindOf(gi).switches ?? 1));
     // Leaves that reach boxes they cannot name, or a joint, end on a bar.
     const known = !short && leavesOf(gi).some((l) => upFact(l, gi)?.pattern === "unknown");
-    if (state === NOT_SAID || known) island.bus = bar("");
-    if (hasCore && !short && state !== CONTAINER) {
+    // A group that only holds switches still has links out of it, on whichever switch: a bar over
+    // its leaves stands for that.
+    const holds = meshBar && !short && state === CONTAINER;
+    if (state === NOT_SAID || known || holds) island.bus = bar("");
+    if (hasCore && !short && (state !== CONTAINER || holds)) {
       // Links that leave the island from nowhere known leave from its bar, over its switches.
       island.exit = island.spines.length === 0 ? island.bus : boxCore ? -1 : bar("");
     }
@@ -593,8 +596,10 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
       const leaf = leaves[li];
       if (leaf.switchId < 0 || island.short) continue;
       const fact = upFact(leaf.group, island.group);
-      if (fact === null) continue;
-      if (spines.length > 0 && fact.pattern !== "unknown") {
+      // No join up to a group that is only a container: its leaves still reach the bar.
+      const onBar = fact === null && meshBar && switchState(index, island.group) === CONTAINER;
+      if (fact === null && !onBar) continue;
+      if (fact !== null && spines.length > 0 && fact.pattern !== "unknown") {
         const said = fact.links ?? (fact.total === null ? null : fact.total / spines.length);
         const k = Math.max(1, Math.round(said ?? 1));
         for (const sp of spines) {
