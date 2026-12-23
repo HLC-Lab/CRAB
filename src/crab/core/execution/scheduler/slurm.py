@@ -372,8 +372,10 @@ class SlurmScheduler:
         excludes the user, so a node in none of the others is one the user cannot count on
         reaching. Limits by account or QOS are not seen. Empty text is a real answer.
         """
+        # SINFO_ALL turns every sinfo into `sinfo -a`; --hide takes it back.
+        hide = ["--hide"] if "SINFO_ALL" in os.environ else []
         try:
-            return self._run(["sinfo", "-h", "-o", "%N"])
+            return self._run(["sinfo", *hide, "-h", "-o", "%N"])
         except (OSError, subprocess.SubprocessError):
             return None
 

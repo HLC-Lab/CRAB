@@ -376,3 +376,20 @@ def test_a_preset_chdir_directive_stays_in_the_script(tmp_path, monkeypatch):
     script = (job_dir / "crab_job.sh").read_text()
     assert "#SBATCH --chdir=/some/where\n" in script
     assert fake.calls[0][1]["cwd"] == str(job_dir)
+
+
+@pytest.mark.parametrize("set_all, extra", [(False, []), (True, ["--hide"])])
+def test_the_open_nodes_call_stays_plain_when_the_user_asks_sinfo_for_everything(
+    monkeypatch: pytest.MonkeyPatch, set_all: bool, extra: list[str]
+) -> None:
+    if set_all:
+        monkeypatch.setenv("SINFO_ALL", "1")
+    else:
+        monkeypatch.delenv("SINFO_ALL", raising=False)
+    command = ("sinfo", *extra, "-h", "-o", "%N")
+    runner = _ArgvRunner({command: "n[01-02]\n"})
+
+    scheduler = SlurmScheduler(CrabLogger(), "/", runner=runner)
+
+    assert scheduler.open_nodes_text() == "n[01-02]\n"
+    assert runner.calls == [list(command)]
