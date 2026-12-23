@@ -93,6 +93,11 @@ export const useFabricStore = defineStore("fabric", () => {
 
   function applyAnswer(fresh: FabricAnswer) {
     const fabric = fresh.fabric;
+    // The same fabric read again keeps the held answer: a new object would rebuild the map.
+    const same =
+      answer.value !== null &&
+      fabric != null &&
+      JSON.stringify(answer.value.fabric) === JSON.stringify(fabric);
     note.value = fresh.note ?? null;
     fromCache.value = fresh.from_cache;
     cachedAt.value = fresh.cached_at || null;
@@ -108,7 +113,7 @@ export const useFabricStore = defineStore("fabric", () => {
       bump();
       return;
     }
-    answer.value = markRaw(fresh);
+    if (!same) answer.value = markRaw(fresh);
     status.value = "ready";
     if (index.value !== null && index.value.hash === fabric.hash) return;
     const built = markRaw(buildFabricIndex(fabric));

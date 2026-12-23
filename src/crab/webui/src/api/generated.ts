@@ -252,7 +252,8 @@ export interface paths {
      *     the energy (`sacct`) of the user's own running jobs, where the site lets them be read. Callers
      *     that arrive while a request for the same remote, preset, `mine` and `usage` is running share
      *     its answer, so the cluster sees one `squeue` at a time however often the UI polls. An
-     *     `available: false` answer is returned as it is.
+     *     `available: false` answer is returned as it is. `since` is the `rev` of the answer the caller
+     *     holds: a large queue is then sent as its differences only (see `web/queue_delta.py`).
      */
     get: operations["remote_queue_api_remotes__name__queue_get"];
     put?: never;
@@ -1946,6 +1947,11 @@ export interface components {
      *
      *     `visibility` is "all", "own" (the site hides other users' jobs), "mine" (only the user's
      *     jobs were asked for) or "unknown".
+     *
+     *     `rev` names this answer's jobs. Asked with ``since=<rev>``, the dashboard may answer with
+     *     only the differences: `base` is then that revision, `running` and `pending` hold the new and
+     *     changed jobs (a change of `elapsed` or `left` alone does not count) and `gone` the ids that
+     *     left. `counts` are always those of the whole queue.
      */
     QueueAnswer: {
       /** Schema */
@@ -1968,6 +1974,11 @@ export interface components {
        * @default 0
        */
       skipped: number;
+      /** Rev */
+      rev?: string | null;
+      /** Base */
+      base?: string | null;
+      gone?: components["schemas"]["QueueGone"] | null;
       /** Available */
       available?: boolean | null;
       /** Note */
@@ -1981,6 +1992,16 @@ export interface components {
       pending: number;
       /** Nodes Busy */
       nodes_busy: number;
+    };
+    /**
+     * QueueGone
+     * @description The ids that left each list since the answer the browser holds.
+     */
+    QueueGone: {
+      /** Running */
+      running?: string[];
+      /** Pending */
+      pending?: string[];
     };
     /**
      * QueueJob
@@ -2886,6 +2907,7 @@ export interface operations {
       query?: {
         mine?: boolean;
         usage?: boolean;
+        since?: string | null;
       };
       header?: never;
       path: {

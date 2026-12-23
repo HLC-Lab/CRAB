@@ -330,6 +330,7 @@ async function zoomTo(group: number | null) {
 function retry() {
   void store.load(name.value, { refresh: true });
   void pulse.refresh();
+  queue.refresh();
 }
 
 function changed() {

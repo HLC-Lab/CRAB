@@ -158,10 +158,12 @@ export const api = {
       ),
     // The cluster's running and pending jobs (live, never cached); `mine` asks for your own only,
     // `usage` adds the live CPU, memory and energy of your own running jobs where the site allows it.
-    queue: (name: string, opts?: { mine?: boolean; usage?: boolean }) => {
+    // `since` is the `rev` of the answer held: the answer then lists only the differences.
+    queue: (name: string, opts?: { mine?: boolean; usage?: boolean; since?: string }) => {
       const query = new URLSearchParams();
       if (opts?.mine) query.set("mine", "true");
       if (opts?.usage) query.set("usage", "true");
+      if (opts?.since) query.set("since", opts.since);
       const text = query.toString();
       return request<QueueAnswer>(
         `/api/remotes/${encodeURIComponent(name)}/queue${text ? `?${text}` : ""}`,

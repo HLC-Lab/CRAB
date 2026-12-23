@@ -8,6 +8,7 @@ import { computed, markRaw, ref, shallowRef, watch } from "vue";
 import { api, ApiError } from "@/api/client";
 import type { QueueAnswer } from "@/api/types";
 import { buildJobModel, visibilityNote, type Assignments, type JobModel } from "@/lib/jobOverlay";
+import { mergeQueue, takenAt, type HeldQueue } from "@/lib/queueDelta";
 import { useFabricStore } from "@/stores/fabric";
 
 /** How often the queue is polled while a view uses it. */
@@ -32,6 +33,9 @@ export const useQueueStore = defineStore("queue", () => {
   const loading = ref(false);
   // Bumps whenever the model is replaced, for views that watch it.
   const version = ref(0);
+  // The cluster's time of the last answer (epoch ms): run times are read against it, and it moves
+  // on a poll that changed no job, when the model stays.
+  const readAt = ref(0);
 
   /** Set when the site hides other users' jobs: the rail says so. */
   const banner = computed(() => visibilityNote(answer.value));
@@ -52,6 +56,8 @@ export const useQueueStore = defineStore("queue", () => {
   let usage = false;
   // The colours of the last model, so a job keeps its colour from poll to poll.
   let assignments: Assignments | undefined;
+  // The queue by job id, which the next poll may answer with its differences only.
+  let held: HeldQueue | null = null;
 
   function rebuild() {
     const index = fabric.index;
@@ -83,6 +89,13 @@ export const useQueueStore = defineStore("queue", () => {
     }, QUEUE_POLL_MS);
   }
 
+  function ask(name: string, since: string | null) {
+    const opts = { ...(usage ? { usage: true } : {}), ...(since === null ? {} : { since }) };
+    return Object.keys(opts).length > 0
+      ? api.remotes.queue(name, opts)
+      : api.remotes.queue(name);
+  }
+
   async function poll() {
     const name = pollRemote;
     if (name === null || inFlight || tabHidden()) return;
@@ -91,13 +104,19 @@ export const useQueueStore = defineStore("queue", () => {
     loading.value = true;
     const mine = serial;
     try {
-      const fresh = await (usage
-        ? api.remotes.queue(name, { usage: true })
-        : api.remotes.queue(name));
+      let merged = mergeQueue(held, answer.value, await ask(name, held?.rev ?? null));
       if (mine !== serial) return;
+      // A difference that does not fit what is held: read the whole queue.
+      merged ??= mergeQueue(null, null, await ask(name, null));
+      if (mine !== serial || merged === null) return;
       error.value = null;
-      answer.value = markRaw(fresh);
-      rebuild();
+      held = merged.held;
+      readAt.value = takenAt(merged.answer);
+      const kept = answer.value;
+      answer.value = markRaw(merged.answer);
+      if (merged.changed || model.value === null || kept?.visibility !== merged.answer.visibility) {
+        rebuild();
+      }
     } catch (e) {
       if (mine !== serial) return;
       error.value = msg(e);
@@ -133,6 +152,8 @@ export const useQueueStore = defineStore("queue", () => {
       remote.value = name;
       answer.value = null;
       assignments = undefined;
+      held = null;
+      readAt.value = 0;
       error.value = null;
       rebuild();
     }
@@ -166,6 +187,11 @@ export const useQueueStore = defineStore("queue", () => {
     }
   }
 
+  /** Read the queue again now, when a view is polling it. */
+  function refresh() {
+    void poll();
+  }
+
   return {
     remote,
     answer,
@@ -173,9 +199,11 @@ export const useQueueStore = defineStore("queue", () => {
     error,
     loading,
     version,
+    readAt,
     banner,
     unavailable,
     start,
+    refresh,
     wantUsage,
     stop,
   };
