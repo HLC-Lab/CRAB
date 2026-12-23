@@ -32,15 +32,31 @@ describe("faceOf", () => {
   it("says more as the tile grows", () => {
     expect(words(faceOf(facts(), 44))).toEqual(["6485"]);
     expect(words(faceOf(facts(), 80))).toEqual(["node6485"]);
-    expect(words(faceOf(facts(), 120))).toEqual(["node6485", "allocated"]);
+    const at120 = words(faceOf(facts(), 120)).join("|");
+    expect(at120).toContain("node6485|allocated");
+    expect(at120).toContain("1000128");
+    expect(at120).toContain("alice");
+    expect(at120).not.toContain("H100");
     const at170 = words(faceOf(facts(), 170)).join("|");
     expect(at170).toContain("1000128");
-    expect(at170).toContain("alice");
-    expect(at170).toContain("65 nodes");
+    expect(at170).toContain("4 × H100 · 512 GB");
     const at240 = words(faceOf(facts(), 240)).join("|");
-    expect(at240).toContain("4 × H100 · 512 GB");
-    expect(at240).toContain("4:18:35 of 1-00:00:00");
     expect(at240).toContain("4 × 200 Gb/s");
+    expect(at240).toContain("65 nodes");
+    expect(at240).toContain("4:18:35 of 1-00:00:00");
+  });
+
+  it("writes the name large and from the left", () => {
+    const name = (width: number) => texts(faceOf(facts(), width))[0];
+    for (const [width, px] of [
+      [120, 16],
+      [200, 20],
+    ]) {
+      const t = name(width);
+      const tile = width / 1.6;
+      expect(t.size * tile).toBeCloseTo(px, 5);
+      expect(t.align).toBe("left");
+    }
   });
 
   it("draws the hardware as blocks on a large tile, in place of the words", () => {

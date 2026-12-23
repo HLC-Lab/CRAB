@@ -75,9 +75,14 @@ const emit = defineEmits<{
   "zoom-path": [path: ZoomCrumb[]];
   /** The name under the pointer, or "". */
   readout: [name: string];
+  /** The tiles are wide enough to name a node's job (or no longer are): the page asks for them. */
+  "wants-jobs": [wanted: boolean];
   /** The browser cannot draw the map: the page shows the group list. */
   "no-map": [];
 }>();
+
+/** A tile this wide, css px, says which job runs on it. */
+const JOBS_FROM = 120;
 
 const root = ref<HTMLElement | null>(null);
 const host = ref<HTMLElement | null>(null);
@@ -152,7 +157,10 @@ function drawn(): void {
   if (!map || !ctl) return;
   if (level.value !== ctl.tier) level.value = ctl.tier;
   const w = Math.round(ctl.tileWidth);
-  if (tileWidth.value !== w) tileWidth.value = w;
+  if (tileWidth.value !== w) {
+    if (w >= JOBS_FROM !== tileWidth.value >= JOBS_FROM) emit("wants-jobs", w >= JOBS_FROM);
+    tileWidth.value = w;
+  }
   const n = map.litSwitches;
   if (litSwitches.value !== n) litSwitches.value = n;
   if (litKind.value !== map.litKind) litKind.value = map.litKind;

@@ -805,8 +805,12 @@ function closePanelOnly() {
 
 // The queue is polled only while something shows it: Jobs mode (and Traffic mode, whose estimate
 // is made from it), or an open node view.
+// Zoomed in far enough, the map names the job on each node, in any mode.
+const tilesNamed = ref(false);
 const queueActive = computed(
-  () => hasFabric.value && (jobsOn.value || trafficOn.value || nodeHost.value !== null),
+  () =>
+    hasFabric.value &&
+    (jobsOn.value || trafficOn.value || nodeHost.value !== null || tilesNamed.value),
 );
 
 // Your own jobs' live usage (`sstat`, `sacct`) is asked for only while Jobs mode is open, or the open
@@ -1013,6 +1017,7 @@ watch(name, (next) => {
             @hover="onMapHover"
             @open-node="openNode"
             @zoom-path="zoomed = $event"
+            @wants-jobs="tilesNamed = $event"
             @readout="readout = $event"
             @no-map="panelOpen = true"
           />

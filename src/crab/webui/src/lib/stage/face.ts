@@ -96,12 +96,13 @@ interface Step {
   fact: number;
 }
 
-/** 44 the number, 80 the name, 120 the state, 170 the job, 240 and up the hardware too. */
+/** 44 the number, 80 the name, 120 the state and the job, 170 the hardware, 360 it as blocks. */
 export const FACE_STEPS: readonly Step[] = [
   { w: 44, name: 11, fact: 11 },
   { w: 80, name: 11, fact: 11 },
-  { w: 120, name: 13, fact: 11 },
-  { w: 170, name: 16, fact: 11 },
+  { w: 120, name: 16, fact: 11 },
+  { w: 170, name: 16, fact: 12 },
+  { w: 200, name: 20, fact: 12 },
   { w: 240, name: 20, fact: 12 },
   { w: 360, name: 24, fact: 14 },
   { w: 540, name: 28, fact: 16 },
@@ -124,20 +125,6 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
     });
     return sheet.parts;
   }
-  if (step === 2) {
-    const top = h / 2 - (name + fact) * 0.65;
-    sheet.text("face:name", facts.name, w / 2, top + name * 0.65, name, w - 10, {
-      font: "mono",
-      strong: true,
-      align: "center",
-    });
-    sheet.text("face:state", state, w / 2, top + name * 1.3 + fact * 0.65, fact, w - 10, {
-      align: "center",
-      tone: "soft",
-    });
-    return sheet.parts;
-  }
-
   const pad = Math.round(fact * 0.8);
   const line = Math.round(fact * 1.4);
   const room = w - 2 * pad;
@@ -161,7 +148,7 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
 
   // From the bottom up: hardware and links, which the job's lines must not reach.
   const foot: [string, string][] = [];
-  if (step >= 4 && facts.hardware !== null) {
+  if (step >= 3 && facts.hardware !== null) {
     foot.push(["face:hardware", hardwareText(facts.hardware)]);
   }
   if (step >= 4 && facts.links !== null) {
@@ -177,7 +164,7 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
   /** From 360 px the hardware is drawn under the job's lines, in place of the words. */
   const below = (from: number) => {
     const top = from - line / 2 + pad;
-    if (step < 5 || !schematic(sheet, facts, fact, pad, top, h - pad - top)) written();
+    if (step < 6 || !schematic(sheet, facts, fact, pad, top, h - pad - top)) written();
     return sheet.parts;
   };
   if (job === null) return below(y);

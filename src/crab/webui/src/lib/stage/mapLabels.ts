@@ -6,7 +6,7 @@ import { RAIL_NAMED } from "@/lib/stage/gl/shapes";
 import { countOf } from "@/lib/plural";
 import { groupTitle } from "@/lib/fabricNames";
 import { hardwareParts } from "@/lib/fabricSceneGroups";
-import { rateText } from "@/lib/fabricPhysical";
+import { rateText, upLinksText } from "@/lib/fabricPhysical";
 import { TIER_CORE, TIER_LEAF, TIER_SPINE, type Scene } from "@/lib/fabricSceneModel";
 import type { StageLabel, StageView } from "@/lib/stage/gl/types";
 import type { Lit, Rect, Rects, StageLayout } from "@/lib/stage/types";
@@ -81,6 +81,42 @@ function islandTitle(name: string, count: string, letters: number): string {
   return forms.find((f) => f.length <= letters) ?? name.split(" ").pop()!;
 }
 
+/** The mean letter of the mono face, per px of its size. */
+const MONO_LETTER = 0.62;
+
+/** "72 nodes, 18 × 400 Gb/s up": what a leaf switch serves and how it reaches up. */
+function leafFactsText(scene: Scene, sw: number): string {
+  const leaf = scene.leaves.find((l) => l.switchId === sw);
+  if (leaf === undefined) return "";
+  const nodes = countOf(leaf.nodeEnd - leaf.nodeStart, "node");
+  const up = scene.index.physical?.kinds[leaf.kind]?.up_links;
+  if (up) return `${nodes}, ${upLinksText(up)} up`;
+  const uplinks = scene.switches.up[sw];
+  return uplinks > 0 ? `${nodes}, ${countOf(uplinks, "uplink")} up` : nodes;
+}
+
+/** A leaf switch's name at its box's left, and beside it what it serves when there is room. */
+function leafLabel(
+  add: (l: Partial<StageLabel> & Pick<StageLabel, "text" | "x" | "y" | "size">) => void,
+  scene: Scene,
+  layout: StageLayout,
+  sw: number,
+  r: Rect,
+): void {
+  const S = layout.switches;
+  const size = Math.min(20, r.h * 0.55);
+  const pad = size * 0.8;
+  const name = switchName(scene, sw);
+  const at = { x: S.x[sw], y: S.y[sw] + S.h[sw] / 2, align: "left" as const, detail: true };
+  const wide = name.length * MONO_LETTER * size;
+  add({ ...at, text: name, dx: pad, size, strong: true, font: "mono", max: r.w - 2 * pad });
+  const facts = leafFactsText(scene, sw);
+  const small = Math.max(11, size * 0.8);
+  const from = pad + wide + pad;
+  if (from + facts.length * LETTER * small + pad > r.w) return;
+  add({ ...at, text: facts, dx: from, size: small, tone: "soft" });
+}
+
 export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): StageLabel[] {
   const out: StageLabel[] = [];
   const { view } = stage;
@@ -145,12 +181,16 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     const rail = tier === TIER_CORE && S.w[s] > layout.bounds.w * 0.9;
     // The painter names the rails, all along each one.
     if (rail) continue;
+    if (tier === TIER_LEAF && alone === null) {
+      leafLabel(add, scene, layout, s, r);
+      continue;
+    }
     let text = scene.labelOf(s);
     if (tier === TIER_SPINE) {
       const n = scene.switches.index[s] + 1;
       text = r.w < 64 ? String(n) : `spine ${n}`;
     } else if (tier === TIER_LEAF) {
-      text = alone ?? switchName(scene, s);
+      text = alone!;
     }
     add({
       text,
