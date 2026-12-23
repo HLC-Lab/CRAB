@@ -385,7 +385,7 @@ The JSON of the fabric has the keys `schema`, `scheduler` (`"slurm"` or `"local"
 | `hash` | First 16 hex characters of a sha256 over the rest of the fabric, so a reader can tell that nothing changed. |
 | `source` | Where the tree came from: `"slurm-topology"`, `"preset-switches"` or `"flat"`. |
 | `levels` | The levels, leaf first: `index` and `name`. |
-| `groups` | One entry for each switch of the tree: `id`, `level`, `parent` (the switch one level up, `null` at the top), `hosts` (a host list such as `node[0001-0180]`), `count` and `switch`. `switch` is `true` for a leaf or a documented switch, `false` for a group that only holds others (they are linked to each other directly, so there is nothing above them), `null` when only the scheduler's tree names it. With [`fabric_physical`](#documented-network) a group also has `physical`, the position of its kind in `physical.kinds`; a group no kind describes has no `physical` key. |
+| `groups` | One entry for each switch of the tree: `id`, `level`, `parent` (the switch one level up, `null` at the top), `hosts` (a host list such as `node[0001-0180]`), `count` and `switch`. `switch` is `true` for a leaf or a documented switch, `false` for a group that only holds others (they are linked to each other directly, so no switch sits over them), `null` when only the scheduler's tree names it. With [`fabric_physical`](#documented-network) a group also has `physical`, the position of its kind in `physical.kinds`; a group no kind describes has no `physical` key. |
 | `profiles` | One entry for each distinct hardware line: `id`, `hosts`, `cpus`, `memory_mb`, `gpus`, `gpu_type`, `features`, `partitions` and `source` (`"sinfo"` or `"preset"`). `cpus`, `memory_mb` and `gpu_type` can be `null`. |
 | `hosts` | Every host of the fabric, as one host list. |
 | `no_access` | The hosts you cannot count on using, as a host list: those a plain `sinfo` does not list, because they are only in hidden partitions or in partitions your group is not allowed in, or in none. Empty text when every host is open to you, `null` when it is not known. Limits by account or QOS are not seen. These hosts have profiles and states like the others. |
@@ -455,8 +455,8 @@ says that, as far as anybody has said it. A count nobody gave is `null`.
 | `source` | `"scheduler"` (Slurm's tree or configuration), `"preset"` (written in the preset), `"derived"` (from the preset's counts) or `"probe"`. |
 | `kind` | The position in `physical.kinds` when the join is for the `from` side of one kind only. A join with `kind` `null` holds for the groups no join of the same ends names. |
 
-Without a preset a tree gives each node to its leaf switch and each switch to the one above, with
-no counts. Where a join runs across the groups of a level, the groups above are marked
+Without a preset a tree gives each node to its leaf switch and each switch to its parent, with
+no counts. Where a join runs across the groups of a level, the groups one level up are marked
 `switch: false` and nothing is joined to them.
 
 ### Declared layout

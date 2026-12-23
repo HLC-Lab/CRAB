@@ -122,7 +122,7 @@ job (a Slurm job on a cluster), producing one output directory under `data/<syst
 ### Join
 
 A statement that two sets of the [fabric](#fabric) are linked: nodes to their [leaf
-switches](#leaf-switch), switches to the switches above, or groups directly to each other. It
+switches](#leaf-switch), switches to the switches one level up, or groups directly to each other. It
 carries link counts and rates only where somebody gave them, and says who did: the scheduler, the
 preset, or CRAB deriving it from the preset's counts. See
 [joins](reference/cli.md#joins).

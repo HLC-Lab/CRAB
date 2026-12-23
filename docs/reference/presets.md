@@ -296,8 +296,8 @@ message that names the kind. See [`crab fabric`](cli.md#crab-fabric) for where t
 
 ### Joins
 
-From the counts above CRAB derives the plain links: each node to its leaf (`node_links`) and each
-group to the one above (`up_links`). `joins` states what the counts cannot: which switches meet
+From those counts CRAB derives the plain links: each node to its leaf (`node_links`) and each
+group to its parent (`up_links`). `joins` states what the counts cannot: which switches meet
 which, and groups that are wired to each other with no switch over them. A join a preset writes
 replaces the derived one of the same ends.
 
@@ -313,7 +313,7 @@ cables:
 ]
 ```
 
-A join `across` a level says there is no switch above those groups, even where Slurm prints one.
+A join `across` a level says no switch sits over those groups, even where Slurm prints one.
 
 | Field | Meaning |
 |---|---|
@@ -323,11 +323,11 @@ A join `across` a level says there is no switch above those groups, even where S
 | `pattern` | Required: `"every"`, `"matched"` (the k-th with the k-th) or `"unknown"`. A torus is declared with [`fabric_hint`](cli.md#declared-layout), not here. |
 | `links` | Optional whole number, 1 or more: links between one element of `from` and one of `to`. |
 | `total` | Optional whole number, 1 or more: all the links of one node, or of all the switches of one `from` group. |
-| `gbps` | Optional number above 0: the rate of one link. |
-| `net` | Optional text, `"fabric"` by default: the network, such as `"nvlink"` for a second one. Only a `"fabric"` join across groups removes the switch above them. |
+| `gbps` | Optional positive number: the rate of one link. |
+| `net` | Optional text, `"fabric"` by default: the network, such as `"nvlink"` for a second one. Only a `"fabric"` join across groups removes the switch over them. |
 | `kind` | Optional name of a kind in `kinds`: the join is for the `from` side of that kind only. |
 
-Leave out a number the documentation does not give. A wrong key or value, an end above the join's
+Leave out a number the documentation does not give. A wrong key or value, an end higher than the join's
 level, an unknown kind or two joins of the same ends are refused when the preset loads.
 
 ### Flat cluster with one switch
