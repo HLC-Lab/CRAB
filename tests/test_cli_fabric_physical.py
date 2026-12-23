@@ -151,10 +151,12 @@ def test_without_the_field_the_answer_is_unchanged() -> None:
     expected = fabric_to_json(fabric_from_facts(parse_slurm_topology(CAPTURE.read_text())))
 
     assert "physical" not in plain["fabric"]
+    groups = [{k: v for k, v in g.items() if k != "switch"} for g in plain["fabric"]["groups"]]
     assert all("physical" not in group for group in plain["fabric"]["groups"])
     assert not any("physical" in group for group in expected["groups"])
-    for key in ("levels", "groups", "hosts", "unplaced", "layout_hint"):
+    for key in ("levels", "hosts", "unplaced", "layout_hint"):
         assert plain["fabric"][key] == expected[key]
+    assert groups == [{k: v for k, v in g.items() if k != "switch"} for g in expected["groups"]]
 
 
 def test_adding_the_field_only_adds_keys() -> None:
@@ -162,10 +164,12 @@ def test_adding_the_field_only_adds_keys() -> None:
     rich = fabric_answer(description())["fabric"]
 
     assert rich["physical"] and rich["hash"] != plain["hash"]
-    rich_groups = [{k: v for k, v in g.items() if k != "physical"} for g in rich["groups"]]
-    assert rich_groups == plain["groups"]
-    stripped = {k: v for k, v in rich.items() if k not in ("physical", "groups", "hash")}
-    base = {k: v for k, v in plain.items() if k not in ("groups", "hash")}
+    # a documented group is known to be a switch, and the counts give more joins
+    added = ("physical", "switch")
+    rich_groups = [{k: v for k, v in g.items() if k not in added} for g in rich["groups"]]
+    assert rich_groups == [{k: v for k, v in g.items() if k != "switch"} for g in plain["groups"]]
+    stripped = {k: v for k, v in rich.items() if k not in ("physical", "groups", "joins", "hash")}
+    base = {k: v for k, v in plain.items() if k not in ("groups", "joins", "hash")}
     assert stripped == base
 
 

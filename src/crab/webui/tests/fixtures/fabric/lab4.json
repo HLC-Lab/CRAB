@@ -17,7 +17,8 @@
         "level": 0,
         "parent": null,
         "hosts": "lab[01-04]",
-        "count": 4
+        "count": 4,
+        "switch": null
       }
     ],
     "profiles": [
@@ -38,7 +39,8 @@
     "no_access": "",
     "notes": [],
     "links": [],
+    "joins": [],
     "coords": null,
-    "hash": "90d650d3faa0eb4c"
+    "hash": "e6854d5c163ff24e"
   }
 }

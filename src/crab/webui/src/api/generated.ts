@@ -1093,6 +1093,8 @@ export interface components {
       notes?: string[];
       /** Links */
       links?: components["schemas"]["FabricLink"][];
+      /** Joins */
+      joins?: components["schemas"]["FabricJoin"][];
       coords?: components["schemas"]["FabricCoords"] | null;
       physical?: components["schemas"]["FabricPhysical"] | null;
       /** Hash */
@@ -1142,6 +1144,8 @@ export interface components {
      *
      *     `physical` indexes `Fabric.physical.kinds`; the key is left out when no documented kind
      *     describes the switch (a preset without `fabric_physical` answers exactly as before).
+     *     `switch` is true for a leaf or a documented switch, false for a group that only holds others
+     *     (draw a frame, no box), null when only the scheduler's tree names it (or an older CRAB).
      */
     FabricGroup: {
       /** Id */
@@ -1156,6 +1160,54 @@ export interface components {
       count: number;
       /** Physical */
       physical?: number | null;
+      /** Switch */
+      switch?: boolean | null;
+    };
+    /**
+     * FabricJoin
+     * @description Links between two sets, within one group of level `level` ("in") or across several.
+     *
+     *     `pattern` is "every", "matched", "grid", "list" or "unknown". `links` is per joined pair,
+     *     `total` all the links of one node or of one `from` group; null means nobody gave the number.
+     *     `source` is "scheduler", "preset", "derived" or "probe". `kind` indexes
+     *     `Fabric.physical.kinds` when the join is for the `from` side of that kind only; a join of
+     *     kind null holds for the groups no join of the same ends names.
+     */
+    FabricJoin: {
+      from: components["schemas"]["FabricJoinEnd"];
+      to: components["schemas"]["FabricJoinEnd"];
+      /** Scope */
+      scope: string;
+      /** Level */
+      level: number;
+      /** Pattern */
+      pattern: string;
+      /** Links */
+      links?: number | null;
+      /** Total */
+      total?: number | null;
+      /** Gbps */
+      gbps?: number | null;
+      /**
+       * Net
+       * @default fabric
+       */
+      net: string;
+      /** Source */
+      source: string;
+      /** Kind */
+      kind?: number | null;
+    };
+    /**
+     * FabricJoinEnd
+     * @description One side of a join: "nodes" (no level), the "switches" of the level `level` groups, or
+     *     those "groups" (somewhere inside each, which box is not known).
+     */
+    FabricJoinEnd: {
+      /** Set */
+      set: string;
+      /** Level */
+      level?: number | null;
     };
     /** FabricLevel */
     FabricLevel: {
@@ -1206,6 +1258,12 @@ export interface components {
       source: string;
       /** Kinds */
       kinds: components["schemas"]["FabricPhysicalKind"][];
+      /** Joins */
+      joins?:
+        | {
+            [key: string]: unknown;
+          }[]
+        | null;
     };
     /**
      * FabricPhysicalKind

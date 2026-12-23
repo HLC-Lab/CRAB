@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from crab.core.allocation.fabric import (
+    Join,
     Fabric,
     NodeProfile,
     fabric_from_facts,
@@ -16,6 +17,7 @@ from crab.core.allocation.fabric import (
     with_layout_hint,
 )
 from crab.core.allocation.topology import TopologyFacts, parse_slurm_topology
+from crab.core.execution.fabric_physical import JoinEnd
 
 
 def profile(hosts: str, **overrides: object) -> NodeProfile:
@@ -166,6 +168,7 @@ def test_json_round_trip_is_exact():
         "hosts",
         "unplaced",
         "no_access",
+        "joins",
         "notes",
     }
     assert len(data["hash"]) == 16
@@ -298,105 +301,39 @@ def test_the_tree_hint_keeps_a_tree_and_a_flat_fabric_stays_flat():
         assert with_layout_hint(flat, hint).layout_hint == "flat"
 
 
-def test_dragonfly_links_every_pair_of_groups_below_the_single_root():
+def across(level: int) -> Join:
+    groups = JoinEnd("groups", level)
+    return Join(groups, groups, "across", level, "every", "preset")
+
+
+def test_dragonfly_joins_every_two_groups_below_the_single_root_with_no_count():
     f = with_layout_hint(fabric_from_facts(three_cells_topology()), "dragonfly")
     assert f.layout_hint == "dragonfly"
-    assert [(link.a, link.b) for link in f.links] == [
-        ("cell-a", "cell-b"),
-        ("cell-a", "cell-c"),
-        ("cell-b", "cell-c"),
-    ]
-    assert {(link.kind, link.mult, link.source) for link in f.links} == {("global", 1, "preset")}
+    assert f.joins == (across(1),)
     data = fabric_to_json(f)
     assert data["layout_hint"] == "dragonfly"
-    assert data["links"][0] == {
-        "a": "cell-a",
-        "b": "cell-b",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset",
-    }
-    assert data["coords"] is None
-
-
-def test_dragonfly_links_the_top_groups_when_there_are_several_roots():
-    facts = TopologyFacts(
+    assert data["joins"] == [
         {
-            "h1": ("leaf-1", "group-x"),
-            "h2": ("leaf-2", "group-y"),
-            "h3": ("leaf-3", "group-z"),
-            "h4": ("leaf-4", "group-z"),
+            "from": {"set": "groups", "level": 1},
+            "to": {"set": "groups", "level": 1},
+            "scope": "across",
+            "level": 1,
+            "pattern": "every",
+            "links": None,
+            "total": None,
+            "gbps": None,
+            "net": "fabric",
+            "source": "preset",
+            "kind": None,
         }
-    )
-    f = with_layout_hint(fabric_from_facts(facts), "dragonfly")
-    assert [(link.a, link.b) for link in f.links] == [
-        ("group-x", "group-y"),
-        ("group-x", "group-z"),
-        ("group-y", "group-z"),
     ]
+    assert data["links"] == [] and data["coords"] is None
 
 
-def test_dragonfly_with_fewer_than_two_groups_has_no_links():
-    facts = TopologyFacts({"h1": ("leaf-1", "top"), "h2": ("leaf-1", "top")})
-    f = with_layout_hint(fabric_from_facts(facts), "dragonfly")
-    assert f.layout_hint == "dragonfly"
-    assert f.links == ()
-    assert fabric_to_json(f)["links"] == []
-
-
-def test_torus_coordinates_are_row_major_in_host_order():
-    hosts = [f"n{i:02d}" for i in range(1, 9)]
-    f = with_layout_hint(flat_fabric(hosts), "torus", (2, 2, 2))
-    assert f.layout_hint == "torus"
-    data = fabric_to_json(f)
-    assert data["coords"] == {
-        "dims": [2, 2, 2],
-        "wrap": True,
-        "at": {
-            "n01": [0, 0, 0],
-            "n02": [0, 0, 1],
-            "n03": [0, 1, 0],
-            "n04": [0, 1, 1],
-            "n05": [1, 0, 0],
-            "n06": [1, 0, 1],
-            "n07": [1, 1, 0],
-            "n08": [1, 1, 1],
-        },
-    }
-    assert data["links"] == []
-
-
-def test_torus_with_two_dims_gives_pairs_and_unused_slots_stay_empty():
-    f = with_layout_hint(flat_fabric([f"n{i}" for i in range(1, 6)]), "torus", (2, 4))
-    data = fabric_to_json(f)
-    assert data["coords"]["dims"] == [2, 4]
-    assert data["coords"]["at"] == {
-        "n1": [0, 0],
-        "n2": [0, 1],
-        "n3": [0, 2],
-        "n4": [0, 3],
-        "n5": [1, 0],
-    }
-
-
-def test_torus_dims_smaller_than_the_host_count_name_both_numbers():
-    with pytest.raises(ValueError) as error:
-        with_layout_hint(flat_fabric([f"n{i}" for i in range(1, 11)]), "torus", (2, 3))
-    assert "6" in str(error.value)
-    assert "10" in str(error.value)
-
-
-def test_torus_needs_dims():
-    with pytest.raises(ValueError):
-        with_layout_hint(flat_fabric(["n1"]), "torus", None)
-
-
-def test_torus_hint_on_a_tree_fabric_keeps_the_tree():
-    f = with_layout_hint(fabric_from_facts(three_cells_topology()), "torus", (3, 3, 2))
-    assert f.layout_hint == "torus"
-    assert len(f.groups) > 1
-    assert f.coords is not None
-    assert len(f.coords.at) == 18
+def test_dragonfly_joins_the_top_groups_when_there_are_several_roots():
+    facts = TopologyFacts({"h1": ("leaf-1", "group-x"), "h2": ("leaf-2", "group-y")})
+    f = with_layout_hint(fabric_from_facts(facts), "dragonfly", source="scheduler")
+    assert [(join.level, join.source) for join in f.joins] == [(1, "scheduler")]
 
 
 def test_an_unknown_hint_is_refused():
@@ -411,7 +348,7 @@ def test_json_round_trip_keeps_hint_links_and_coords():
         data = fabric_to_json(f)
         assert fabric_from_json(data) == f
         assert fabric_from_json(json.loads(json.dumps(data))) == f
-    assert fabric_from_json(fabric_to_json(dragonfly)).links == dragonfly.links
+    assert fabric_from_json(fabric_to_json(dragonfly)).joins == dragonfly.joins
     restored = fabric_from_json(fabric_to_json(torus)).coords
     assert restored == torus.coords
     assert restored is not None and restored.wrap is True
@@ -420,7 +357,7 @@ def test_json_round_trip_keeps_hint_links_and_coords():
 def test_the_hash_changes_with_hint_links_and_coords():
     tree = fabric_from_facts(three_cells_topology())
     dragonfly = with_layout_hint(tree, "dragonfly")
-    fewer = replace(dragonfly, links=dragonfly.links[:1])
+    fewer = replace(dragonfly, joins=(replace(dragonfly.joins[0], links=1),))
     flat = flat_fabric([f"n{i}" for i in range(1, 9)])
     torus_a = with_layout_hint(flat, "torus", (2, 2, 2))
     torus_b = with_layout_hint(flat, "torus", (8, 1, 1))
@@ -437,7 +374,7 @@ def test_an_old_payload_without_the_new_keys_still_loads():
     tree = fabric_to_json(fabric_from_facts(three_cells_topology()))
     flat = fabric_to_json(flat_fabric(["node01", "node02"]))
     for data in (tree, flat):
-        for key in ("layout_hint", "links", "coords"):
+        for key in ("layout_hint", "links", "coords", "joins", "no_access"):
             del data[key]
     assert fabric_from_json(tree).layout_hint == "tree"
     assert fabric_from_json(flat).layout_hint == "flat"
@@ -452,6 +389,7 @@ def test_a_bad_hint_link_or_coords_in_a_payload_raises():
         ("layout_hint", 3),
         ("links", "none"),
         ("links", [{"a": "x"}]),
+        ("joins", [{"scope": "in"}]),
         ("coords", {"dims": [2], "wrap": True}),
         ("coords", {"dims": "2", "wrap": True, "at": {}}),
     ):

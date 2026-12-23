@@ -13,6 +13,13 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 
+def _without_absent_joins(data: dict[str, Any]) -> dict[str, Any]:
+    """Leave out `joins` when the preset writes none, as the CLI does."""
+    if data.get("joins") is None:
+        data.pop("joins", None)
+    return data
+
+
 def _drop_absent_physical(data: dict[str, Any]) -> dict[str, Any]:
     """Leave out `physical` when it is null, so an undocumented fabric serializes as it always did."""
     if data.get("physical") is None:
@@ -30,6 +37,8 @@ class FabricGroup(BaseModel):
 
     `physical` indexes `Fabric.physical.kinds`; the key is left out when no documented kind
     describes the switch (a preset without `fabric_physical` answers exactly as before).
+    `switch` is true for a leaf or a documented switch, false for a group that only holds others
+    (draw a frame, no box), null when only the scheduler's tree names it (or an older CRAB).
     """
 
     id: str
@@ -38,6 +47,7 @@ class FabricGroup(BaseModel):
     hosts: str
     count: int
     physical: int | None = None
+    switch: bool | None = None
 
     @model_serializer(mode="wrap")
     def _without_absent_physical(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
@@ -64,6 +74,39 @@ class FabricLink(BaseModel):
     kind: str
     mult: int = 1
     source: str
+
+
+class FabricJoinEnd(BaseModel):
+    """One side of a join: "nodes" (no level), the "switches" of the level `level` groups, or
+    those "groups" (somewhere inside each, which box is not known)."""
+
+    set: str
+    level: int | None = None
+
+
+class FabricJoin(BaseModel):
+    """Links between two sets, within one group of level `level` ("in") or across several.
+
+    `pattern` is "every", "matched", "grid", "list" or "unknown". `links` is per joined pair,
+    `total` all the links of one node or of one `from` group; null means nobody gave the number.
+    `source` is "scheduler", "preset", "derived" or "probe". `kind` indexes
+    `Fabric.physical.kinds` when the join is for the `from` side of that kind only; a join of
+    kind null holds for the groups no join of the same ends names.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    start: FabricJoinEnd = Field(alias="from")
+    end: FabricJoinEnd = Field(alias="to")
+    scope: str
+    level: int
+    pattern: str
+    links: int | None = None
+    total: int | None = None
+    gbps: float | None = None
+    net: str = "fabric"
+    source: str
+    kind: int | None = None
 
 
 class FabricCoords(BaseModel):
@@ -115,6 +158,11 @@ class FabricPhysical(BaseModel):
 
     source: str
     kinds: list[FabricPhysicalKind]
+    joins: list[dict[str, Any]] | None = None
+
+    @model_serializer(mode="wrap")
+    def _as_written(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        return _without_absent_joins(handler(self))
 
 
 class Fabric(BaseModel):
@@ -137,6 +185,7 @@ class Fabric(BaseModel):
     no_access: str | None = None
     notes: list[str] = Field(default_factory=list)
     links: list[FabricLink] = Field(default_factory=list)
+    joins: list[FabricJoin] = Field(default_factory=list)
     coords: FabricCoords | None = None
     physical: FabricPhysical | None = None
     hash: str

@@ -35,7 +35,7 @@ CELLS = 250
 GROUPS = LEAVES + CELLS + 1  # leaves, cells, the top switch
 
 # Exact compact-JSON sizes (separators `,` and `:`, UTF-8). Change them on purpose, in one diff.
-FABRIC_BYTES = 441_084
+FABRIC_BYTES = 515_205
 STATE_BYTES = 69_436
 # The state mix of the seed-0 sinfo text, in nodes per state.
 STATE_NODES = {
@@ -45,7 +45,7 @@ STATE_NODES = {
     "drained": 1_500,
     "down": 500,
 }
-# Ceilings. D8 asks for 400 KB at 50k nodes; the payload is above it (441 084 bytes), so the
+# Ceilings. D8 asks for 400 KB at 50k nodes; the payload is above it (515 205 bytes), so the
 # fabric ceiling is the older 750 KB bound of test_cli_fabric.py until the payload shrinks.
 FABRIC_CEILING = 750_000
 STATE_CEILING = 100_000

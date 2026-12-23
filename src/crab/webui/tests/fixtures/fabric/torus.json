@@ -17,7 +17,8 @@
         "level": 0,
         "parent": null,
         "hosts": "tor[001-256]",
-        "count": 256
+        "count": 256,
+        "switch": null
       }
     ],
     "profiles": [
@@ -38,6 +39,27 @@
     "no_access": "",
     "notes": ["The scheduler printed no switch tree."],
     "links": [],
+    "joins": [
+      {
+        "from": {
+          "set": "nodes",
+          "level": null
+        },
+        "to": {
+          "set": "nodes",
+          "level": null
+        },
+        "scope": "in",
+        "level": 0,
+        "pattern": "grid",
+        "links": null,
+        "total": null,
+        "gbps": null,
+        "net": "fabric",
+        "source": "preset",
+        "kind": null
+      }
+    ],
     "coords": {
       "dims": [8, 8, 4],
       "wrap": true,
@@ -300,6 +322,6 @@
         "tor256": [7, 7, 3]
       }
     },
-    "hash": "c33d191eace7e721"
+    "hash": "df1a4719f42d597c"
   }
 }

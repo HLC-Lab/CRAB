@@ -177,22 +177,20 @@ def test_a_fabric_with_no_switch_tree_says_flat() -> None:
     assert fabric["layout_hint"] == "flat"
 
 
-def test_a_dragonfly_preset_adds_the_global_links() -> None:
-    with patch(LOADER, return_value=_loaded(preset_for(SHAPES["dfly"]))):
-        data = contract.gather_fabric(runner=synth("dfly"), preset="dfly")
+def test_a_dragonfly_preset_joins_the_cells_and_draws_no_switch_above_them() -> None:
+    preset = {"scheduler": "slurm", "fabric_hint": "dragonfly"}
+    with patch(LOADER, return_value=_loaded(preset)):
+        data = contract.gather_fabric(runner=synth("dfly"), preset="lab")
 
     fabric = fabric_of(data)
     assert fabric["layout_hint"] == "dragonfly"
-    assert len(fabric["links"]) == 120
-    assert fabric["links"][0] == {
-        "a": "cell001",
-        "b": "cell002",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset",
-    }
-    assert fabric["coords"] is None
-
+    assert fabric["links"] == []
+    across = [join for join in fabric["joins"] if join["scope"] == "across"]
+    assert [(j["level"], j["pattern"], j["links"], j["source"]) for j in across] == [
+        (1, "every", None, "preset")
+    ]
+    assert {g["switch"] for g in fabric["groups"] if g["level"] == 2} == {False}
+    assert not any(j["to"]["level"] == 2 for j in fabric["joins"])
 
 def test_a_tree_preset_hint_is_the_default() -> None:
     preset = {"scheduler": "slurm", "fabric_hint": "tree"}

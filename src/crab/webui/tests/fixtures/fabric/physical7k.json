@@ -26,6 +26,7 @@
         "parent": "spine01",
         "hosts": "node[0001-0072]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -34,6 +35,7 @@
         "parent": "spine01",
         "hosts": "node[0073-0144]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -42,6 +44,7 @@
         "parent": "spine01",
         "hosts": "node[0145-0216]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -50,6 +53,7 @@
         "parent": "spine01",
         "hosts": "node[0217-0288]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -58,6 +62,7 @@
         "parent": "spine01",
         "hosts": "node[0289-0360]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -66,6 +71,7 @@
         "parent": "spine01",
         "hosts": "node[0361-0432]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -74,6 +80,7 @@
         "parent": "spine01",
         "hosts": "node[0433-0504]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -82,6 +89,7 @@
         "parent": "spine01",
         "hosts": "node[0505-0576]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -90,6 +98,7 @@
         "parent": "spine01",
         "hosts": "node[0577-0648]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -98,6 +107,7 @@
         "parent": "spine01",
         "hosts": "node[0649-0720]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -106,6 +116,7 @@
         "parent": "spine01",
         "hosts": "node[0721-0792]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -114,6 +125,7 @@
         "parent": "spine01",
         "hosts": "node[0793-0864]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -122,6 +134,7 @@
         "parent": "spine01",
         "hosts": "node[0865-0936]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -130,6 +143,7 @@
         "parent": "spine01",
         "hosts": "node[0937-1008]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -138,6 +152,7 @@
         "parent": "spine01",
         "hosts": "node[1009-1080]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -146,6 +161,7 @@
         "parent": "spine01",
         "hosts": "node[1081-1152]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -154,6 +170,7 @@
         "parent": "spine01",
         "hosts": "node[1153-1224]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -162,6 +179,7 @@
         "parent": "spine01",
         "hosts": "node[1225-1296]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -170,6 +188,7 @@
         "parent": "spine01",
         "hosts": "node[1297-1368]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -178,6 +197,7 @@
         "parent": "spine01",
         "hosts": "node[1369-1440]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -186,6 +206,7 @@
         "parent": "spine01",
         "hosts": "node[1441-1512]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -194,6 +215,7 @@
         "parent": "spine01",
         "hosts": "node[1513-1584]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -202,6 +224,7 @@
         "parent": "spine01",
         "hosts": "node[1585-1656]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -210,6 +233,7 @@
         "parent": "spine01",
         "hosts": "node[1657-1728]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -218,6 +242,7 @@
         "parent": "spine01",
         "hosts": "node[1729-1800]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -226,6 +251,7 @@
         "parent": "spine01",
         "hosts": "node[1801-1872]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -234,6 +260,7 @@
         "parent": "spine01",
         "hosts": "node[1873-1944]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -242,6 +269,7 @@
         "parent": "spine01",
         "hosts": "node[1945-2016]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -250,6 +278,7 @@
         "parent": "spine01",
         "hosts": "node[2017-2088]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -258,6 +287,7 @@
         "parent": "spine01",
         "hosts": "node[2089-2160]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -266,6 +296,7 @@
         "parent": "spine02",
         "hosts": "node[2161-2232]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -274,6 +305,7 @@
         "parent": "spine02",
         "hosts": "node[2233-2304]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -282,6 +314,7 @@
         "parent": "spine02",
         "hosts": "node[2305-2376]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -290,6 +323,7 @@
         "parent": "spine02",
         "hosts": "node[2377-2448]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -298,6 +332,7 @@
         "parent": "spine02",
         "hosts": "node[2449-2520]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -306,6 +341,7 @@
         "parent": "spine02",
         "hosts": "node[2521-2592]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -314,6 +350,7 @@
         "parent": "spine02",
         "hosts": "node[2593-2664]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -322,6 +359,7 @@
         "parent": "spine02",
         "hosts": "node[2665-2736]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -330,6 +368,7 @@
         "parent": "spine02",
         "hosts": "node[2737-2808]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -338,6 +377,7 @@
         "parent": "spine02",
         "hosts": "node[2809-2880]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -346,6 +386,7 @@
         "parent": "spine02",
         "hosts": "node[2881-2952]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -354,6 +395,7 @@
         "parent": "spine02",
         "hosts": "node[2953-3024]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -362,6 +404,7 @@
         "parent": "spine02",
         "hosts": "node[3025-3096]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -370,6 +413,7 @@
         "parent": "spine02",
         "hosts": "node[3097-3168]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -378,6 +422,7 @@
         "parent": "spine02",
         "hosts": "node[3169-3240]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -386,6 +431,7 @@
         "parent": "spine02",
         "hosts": "node[3241-3312]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -394,6 +440,7 @@
         "parent": "spine02",
         "hosts": "node[3313-3384]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -402,6 +449,7 @@
         "parent": "spine02",
         "hosts": "node[3385-3456]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -410,6 +458,7 @@
         "parent": "spine02",
         "hosts": "node[3457-3528]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -418,6 +467,7 @@
         "parent": "spine02",
         "hosts": "node[3529-3600]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -426,6 +476,7 @@
         "parent": "spine02",
         "hosts": "node[3601-3672]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -434,6 +485,7 @@
         "parent": "spine02",
         "hosts": "node[3673-3744]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -442,6 +494,7 @@
         "parent": "spine02",
         "hosts": "node[3745-3816]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -450,6 +503,7 @@
         "parent": "spine02",
         "hosts": "node[3817-3888]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -458,6 +512,7 @@
         "parent": "spine02",
         "hosts": "node[3889-3960]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -466,6 +521,7 @@
         "parent": "spine02",
         "hosts": "node[3961-4032]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -474,6 +530,7 @@
         "parent": "spine02",
         "hosts": "node[4033-4104]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -482,6 +539,7 @@
         "parent": "spine02",
         "hosts": "node[4105-4176]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -490,6 +548,7 @@
         "parent": "spine02",
         "hosts": "node[4177-4248]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -498,6 +557,7 @@
         "parent": "spine02",
         "hosts": "node[4249-4320]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -506,6 +566,7 @@
         "parent": "spine03",
         "hosts": "node[4321-4392]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -514,6 +575,7 @@
         "parent": "spine03",
         "hosts": "node[4393-4464]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -522,6 +584,7 @@
         "parent": "spine03",
         "hosts": "node[4465-4536]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -530,6 +593,7 @@
         "parent": "spine03",
         "hosts": "node[4537-4608]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -538,6 +602,7 @@
         "parent": "spine03",
         "hosts": "node[4609-4680]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -546,6 +611,7 @@
         "parent": "spine03",
         "hosts": "node[4681-4752]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -554,6 +620,7 @@
         "parent": "spine03",
         "hosts": "node[4753-4824]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -562,6 +629,7 @@
         "parent": "spine03",
         "hosts": "node[4825-4896]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -570,6 +638,7 @@
         "parent": "spine03",
         "hosts": "node[4897-4968]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -578,6 +647,7 @@
         "parent": "spine03",
         "hosts": "node[4969-5040]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -586,6 +656,7 @@
         "parent": "spine03",
         "hosts": "node[5041-5112]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -594,6 +665,7 @@
         "parent": "spine03",
         "hosts": "node[5113-5184]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -602,6 +674,7 @@
         "parent": "spine03",
         "hosts": "node[5185-5256]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -610,6 +683,7 @@
         "parent": "spine03",
         "hosts": "node[5257-5328]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -618,6 +692,7 @@
         "parent": "spine03",
         "hosts": "node[5329-5400]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -626,6 +701,7 @@
         "parent": "spine03",
         "hosts": "node[5401-5472]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -634,6 +710,7 @@
         "parent": "spine03",
         "hosts": "node[5473-5544]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -642,6 +719,7 @@
         "parent": "spine03",
         "hosts": "node[5545-5616]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -650,6 +728,7 @@
         "parent": "spine03",
         "hosts": "node[5617-5688]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -658,6 +737,7 @@
         "parent": "spine03",
         "hosts": "node[5689-5760]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -666,6 +746,7 @@
         "parent": "spine03",
         "hosts": "node[5761-5832]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -674,6 +755,7 @@
         "parent": "spine03",
         "hosts": "node[5833-5904]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -682,6 +764,7 @@
         "parent": "spine03",
         "hosts": "node[5905-5976]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -690,6 +773,7 @@
         "parent": "spine03",
         "hosts": "node[5977-6048]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -698,6 +782,7 @@
         "parent": "spine03",
         "hosts": "node[6049-6120]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -706,6 +791,7 @@
         "parent": "spine03",
         "hosts": "node[6121-6192]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -714,6 +800,7 @@
         "parent": "spine03",
         "hosts": "node[6193-6264]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -722,6 +809,7 @@
         "parent": "spine03",
         "hosts": "node[6265-6336]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -730,6 +818,7 @@
         "parent": "spine03",
         "hosts": "node[6337-6408]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -738,6 +827,7 @@
         "parent": "spine03",
         "hosts": "node[6409-6480]",
         "count": 72,
+        "switch": true,
         "physical": 0
       },
       {
@@ -746,6 +836,7 @@
         "parent": "spine04",
         "hosts": "node[6481-6496]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -754,6 +845,7 @@
         "parent": "spine04",
         "hosts": "node[6497-6512]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -762,6 +854,7 @@
         "parent": "spine04",
         "hosts": "node[6513-6528]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -770,6 +863,7 @@
         "parent": "spine04",
         "hosts": "node[6529-6544]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -778,6 +872,7 @@
         "parent": "spine04",
         "hosts": "node[6545-6560]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -786,6 +881,7 @@
         "parent": "spine04",
         "hosts": "node[6561-6576]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -794,6 +890,7 @@
         "parent": "spine04",
         "hosts": "node[6577-6592]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -802,6 +899,7 @@
         "parent": "spine04",
         "hosts": "node[6593-6608]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -810,6 +908,7 @@
         "parent": "spine04",
         "hosts": "node[6609-6624]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -818,6 +917,7 @@
         "parent": "spine04",
         "hosts": "node[6625-6640]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -826,6 +926,7 @@
         "parent": "spine05",
         "hosts": "node[6641-6656]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -834,6 +935,7 @@
         "parent": "spine05",
         "hosts": "node[6657-6672]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -842,6 +944,7 @@
         "parent": "spine05",
         "hosts": "node[6673-6688]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -850,6 +953,7 @@
         "parent": "spine05",
         "hosts": "node[6689-6704]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -858,6 +962,7 @@
         "parent": "spine05",
         "hosts": "node[6705-6720]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -866,6 +971,7 @@
         "parent": "spine05",
         "hosts": "node[6721-6736]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -874,6 +980,7 @@
         "parent": "spine05",
         "hosts": "node[6737-6752]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -882,6 +989,7 @@
         "parent": "spine05",
         "hosts": "node[6753-6768]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -890,6 +998,7 @@
         "parent": "spine05",
         "hosts": "node[6769-6784]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -898,6 +1007,7 @@
         "parent": "spine05",
         "hosts": "node[6785-6800]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -906,6 +1016,7 @@
         "parent": "spine06",
         "hosts": "node[6801-6816]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -914,6 +1025,7 @@
         "parent": "spine06",
         "hosts": "node[6817-6832]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -922,6 +1034,7 @@
         "parent": "spine06",
         "hosts": "node[6833-6848]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -930,6 +1043,7 @@
         "parent": "spine06",
         "hosts": "node[6849-6864]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -938,6 +1052,7 @@
         "parent": "spine06",
         "hosts": "node[6865-6880]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -946,6 +1061,7 @@
         "parent": "spine06",
         "hosts": "node[6881-6896]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -954,6 +1070,7 @@
         "parent": "spine06",
         "hosts": "node[6897-6912]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -962,6 +1079,7 @@
         "parent": "spine06",
         "hosts": "node[6913-6928]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -970,6 +1088,7 @@
         "parent": "spine06",
         "hosts": "node[6929-6944]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -978,6 +1097,7 @@
         "parent": "spine06",
         "hosts": "node[6945-6960]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -986,6 +1106,7 @@
         "parent": "spine07",
         "hosts": "node[6961-6976]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -994,6 +1115,7 @@
         "parent": "spine07",
         "hosts": "node[6977-6992]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1002,6 +1124,7 @@
         "parent": "spine07",
         "hosts": "node[6993-7008]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1010,6 +1133,7 @@
         "parent": "spine07",
         "hosts": "node[7009-7024]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1018,6 +1142,7 @@
         "parent": "spine07",
         "hosts": "node[7025-7040]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1026,6 +1151,7 @@
         "parent": "spine07",
         "hosts": "node[7041-7056]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1034,6 +1160,7 @@
         "parent": "spine07",
         "hosts": "node[7057-7072]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1042,6 +1169,7 @@
         "parent": "spine07",
         "hosts": "node[7073-7088]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1050,6 +1178,7 @@
         "parent": "spine07",
         "hosts": "node[7089-7104]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1058,6 +1187,7 @@
         "parent": "spine07",
         "hosts": "node[7105-7120]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1066,6 +1196,7 @@
         "parent": "spine08",
         "hosts": "node[7121-7136]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1074,6 +1205,7 @@
         "parent": "spine08",
         "hosts": "node[7137-7152]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1082,6 +1214,7 @@
         "parent": "spine08",
         "hosts": "node[7153-7168]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1090,6 +1223,7 @@
         "parent": "spine08",
         "hosts": "node[7169-7184]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1098,6 +1232,7 @@
         "parent": "spine08",
         "hosts": "node[7185-7200]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1106,6 +1241,7 @@
         "parent": "spine08",
         "hosts": "node[7201-7216]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1114,6 +1250,7 @@
         "parent": "spine08",
         "hosts": "node[7217-7232]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1122,6 +1259,7 @@
         "parent": "spine08",
         "hosts": "node[7233-7248]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1130,6 +1268,7 @@
         "parent": "spine08",
         "hosts": "node[7249-7264]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1138,6 +1277,7 @@
         "parent": "spine08",
         "hosts": "node[7265-7280]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1146,6 +1286,7 @@
         "parent": "spine09",
         "hosts": "node[7281-7296]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1154,6 +1295,7 @@
         "parent": "spine09",
         "hosts": "node[7297-7312]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1162,6 +1304,7 @@
         "parent": "spine09",
         "hosts": "node[7313-7328]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1170,6 +1313,7 @@
         "parent": "spine09",
         "hosts": "node[7329-7344]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1178,6 +1322,7 @@
         "parent": "spine09",
         "hosts": "node[7345-7360]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1186,6 +1331,7 @@
         "parent": "spine09",
         "hosts": "node[7361-7376]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1194,6 +1340,7 @@
         "parent": "spine09",
         "hosts": "node[7377-7392]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1202,6 +1349,7 @@
         "parent": "spine09",
         "hosts": "node[7393-7408]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1210,6 +1358,7 @@
         "parent": "spine09",
         "hosts": "node[7409-7424]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1218,6 +1367,7 @@
         "parent": "spine09",
         "hosts": "node[7425-7440]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1226,6 +1376,7 @@
         "parent": "spine10",
         "hosts": "node[7441-7456]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1234,6 +1385,7 @@
         "parent": "spine10",
         "hosts": "node[7457-7472]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1242,6 +1394,7 @@
         "parent": "spine10",
         "hosts": "node[7473-7488]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1250,6 +1403,7 @@
         "parent": "spine10",
         "hosts": "node[7489-7504]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1258,6 +1412,7 @@
         "parent": "spine10",
         "hosts": "node[7505-7520]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1266,6 +1421,7 @@
         "parent": "spine10",
         "hosts": "node[7521-7536]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1274,6 +1430,7 @@
         "parent": "spine10",
         "hosts": "node[7537-7552]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1282,6 +1439,7 @@
         "parent": "spine10",
         "hosts": "node[7553-7568]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1290,6 +1448,7 @@
         "parent": "spine10",
         "hosts": "node[7569-7584]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1298,6 +1457,7 @@
         "parent": "spine10",
         "hosts": "node[7585-7600]",
         "count": 16,
+        "switch": true,
         "physical": 1
       },
       {
@@ -1305,7 +1465,8 @@
         "level": 0,
         "parent": "core",
         "hosts": "node[7601-7612]",
-        "count": 12
+        "count": 12,
+        "switch": true
       },
       {
         "id": "spine01",
@@ -1313,6 +1474,7 @@
         "parent": "core",
         "hosts": "node[0001-2160]",
         "count": 2160,
+        "switch": true,
         "physical": 2
       },
       {
@@ -1321,6 +1483,7 @@
         "parent": "core",
         "hosts": "node[2161-4320]",
         "count": 2160,
+        "switch": true,
         "physical": 2
       },
       {
@@ -1329,6 +1492,7 @@
         "parent": "core",
         "hosts": "node[4321-6480]",
         "count": 2160,
+        "switch": true,
         "physical": 2
       },
       {
@@ -1337,6 +1501,7 @@
         "parent": "core",
         "hosts": "node[6481-6640]",
         "count": 160,
+        "switch": true,
         "physical": 3
       },
       {
@@ -1345,6 +1510,7 @@
         "parent": "core",
         "hosts": "node[6641-6800]",
         "count": 160,
+        "switch": true,
         "physical": 3
       },
       {
@@ -1353,6 +1519,7 @@
         "parent": "core",
         "hosts": "node[6801-6960]",
         "count": 160,
+        "switch": true,
         "physical": 3
       },
       {
@@ -1361,6 +1528,7 @@
         "parent": "core",
         "hosts": "node[6961-7120]",
         "count": 160,
+        "switch": true,
         "physical": 3
       },
       {
@@ -1369,6 +1537,7 @@
         "parent": "core",
         "hosts": "node[7121-7280]",
         "count": 160,
+        "switch": true,
         "physical": 3
       },
       {
@@ -1377,6 +1546,7 @@
         "parent": "core",
         "hosts": "node[7281-7440]",
         "count": 160,
+        "switch": true,
         "physical": 3
       },
       {
@@ -1385,6 +1555,7 @@
         "parent": "core",
         "hosts": "node[7441-7600]",
         "count": 160,
+        "switch": true,
         "physical": 3
       },
       {
@@ -1393,6 +1564,7 @@
         "parent": null,
         "hosts": "node[0001-7612]",
         "count": 7612,
+        "switch": true,
         "physical": 4
       }
     ],
@@ -1416,6 +1588,160 @@
       "This cluster hides node details from users (Slurm PrivateData=nodes): the map has the switch tree only. Partitions, GPUs and node states are unknown."
     ],
     "links": [],
+    "joins": [
+      {
+        "from": {
+          "set": "nodes",
+          "level": null
+        },
+        "to": {
+          "set": "switches",
+          "level": 0
+        },
+        "scope": "in",
+        "level": 0,
+        "pattern": "every",
+        "links": 1,
+        "total": 1,
+        "gbps": 200,
+        "net": "fabric",
+        "source": "derived",
+        "kind": 0
+      },
+      {
+        "from": {
+          "set": "switches",
+          "level": 0
+        },
+        "to": {
+          "set": "switches",
+          "level": 1
+        },
+        "scope": "in",
+        "level": 1,
+        "pattern": "every",
+        "links": null,
+        "total": 18,
+        "gbps": 400,
+        "net": "fabric",
+        "source": "derived",
+        "kind": 0
+      },
+      {
+        "from": {
+          "set": "nodes",
+          "level": null
+        },
+        "to": {
+          "set": "switches",
+          "level": 0
+        },
+        "scope": "in",
+        "level": 0,
+        "pattern": "every",
+        "links": 4,
+        "total": 4,
+        "gbps": 200,
+        "net": "fabric",
+        "source": "derived",
+        "kind": 1
+      },
+      {
+        "from": {
+          "set": "switches",
+          "level": 0
+        },
+        "to": {
+          "set": "switches",
+          "level": 1
+        },
+        "scope": "in",
+        "level": 1,
+        "pattern": "every",
+        "links": null,
+        "total": 32,
+        "gbps": 400,
+        "net": "fabric",
+        "source": "derived",
+        "kind": 1
+      },
+      {
+        "from": {
+          "set": "switches",
+          "level": 1
+        },
+        "to": {
+          "set": "switches",
+          "level": 2
+        },
+        "scope": "in",
+        "level": 2,
+        "pattern": "unknown",
+        "links": null,
+        "total": 360,
+        "gbps": 400,
+        "net": "fabric",
+        "source": "derived",
+        "kind": 2
+      },
+      {
+        "from": {
+          "set": "switches",
+          "level": 1
+        },
+        "to": {
+          "set": "switches",
+          "level": 2
+        },
+        "scope": "in",
+        "level": 2,
+        "pattern": "unknown",
+        "links": null,
+        "total": 160,
+        "gbps": 400,
+        "net": "fabric",
+        "source": "derived",
+        "kind": 3
+      },
+      {
+        "from": {
+          "set": "nodes",
+          "level": null
+        },
+        "to": {
+          "set": "switches",
+          "level": 0
+        },
+        "scope": "in",
+        "level": 0,
+        "pattern": "every",
+        "links": null,
+        "total": null,
+        "gbps": null,
+        "net": "fabric",
+        "source": "scheduler",
+        "kind": null
+      },
+      {
+        "from": {
+          "set": "switches",
+          "level": 0
+        },
+        "to": {
+          "set": "switches",
+          "level": 2
+        },
+        "scope": "in",
+        "level": 2,
+        "pattern": "every",
+        "links": null,
+        "total": null,
+        "gbps": null,
+        "net": "fabric",
+        "source": "scheduler",
+        "kind": null
+      }
+    ],
     "coords": null,
     "physical": {
       "source": "Vendor user guide and paper, read 2026-12-20",
@@ -1788,7 +2114,7 @@
         }
       ]
     },
-    "hash": "e39f98ef542564be"
+    "hash": "c0895d92fe1abdcc"
   },
   "node_facts": "hidden"
 }

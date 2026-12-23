@@ -25,1015 +25,1160 @@
         "level": 0,
         "parent": "cell001",
         "hosts": "node[0001-0016]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0002",
         "level": 0,
         "parent": "cell001",
         "hosts": "node[0017-0032]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0003",
         "level": 0,
         "parent": "cell001",
         "hosts": "node[0033-0048]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0004",
         "level": 0,
         "parent": "cell001",
         "hosts": "node[0049-0064]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0005",
         "level": 0,
         "parent": "cell001",
         "hosts": "node[0065-0080]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0006",
         "level": 0,
         "parent": "cell001",
         "hosts": "node[0081-0096]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0007",
         "level": 0,
         "parent": "cell001",
         "hosts": "node[0097-0112]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0008",
         "level": 0,
         "parent": "cell001",
         "hosts": "node[0113-0128]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0009",
         "level": 0,
         "parent": "cell002",
         "hosts": "node[0129-0144]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0010",
         "level": 0,
         "parent": "cell002",
         "hosts": "node[0145-0160]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0011",
         "level": 0,
         "parent": "cell002",
         "hosts": "node[0161-0176]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0012",
         "level": 0,
         "parent": "cell002",
         "hosts": "node[0177-0192]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0013",
         "level": 0,
         "parent": "cell002",
         "hosts": "node[0193-0208]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0014",
         "level": 0,
         "parent": "cell002",
         "hosts": "node[0209-0224]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0015",
         "level": 0,
         "parent": "cell002",
         "hosts": "node[0225-0240]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0016",
         "level": 0,
         "parent": "cell002",
         "hosts": "node[0241-0256]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0017",
         "level": 0,
         "parent": "cell003",
         "hosts": "node[0257-0272]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0018",
         "level": 0,
         "parent": "cell003",
         "hosts": "node[0273-0288]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0019",
         "level": 0,
         "parent": "cell003",
         "hosts": "node[0289-0304]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0020",
         "level": 0,
         "parent": "cell003",
         "hosts": "node[0305-0320]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0021",
         "level": 0,
         "parent": "cell003",
         "hosts": "node[0321-0336]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0022",
         "level": 0,
         "parent": "cell003",
         "hosts": "node[0337-0352]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0023",
         "level": 0,
         "parent": "cell003",
         "hosts": "node[0353-0368]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0024",
         "level": 0,
         "parent": "cell003",
         "hosts": "node[0369-0384]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0025",
         "level": 0,
         "parent": "cell004",
         "hosts": "node[0385-0400]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0026",
         "level": 0,
         "parent": "cell004",
         "hosts": "node[0401-0416]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0027",
         "level": 0,
         "parent": "cell004",
         "hosts": "node[0417-0432]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0028",
         "level": 0,
         "parent": "cell004",
         "hosts": "node[0433-0448]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0029",
         "level": 0,
         "parent": "cell004",
         "hosts": "node[0449-0464]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0030",
         "level": 0,
         "parent": "cell004",
         "hosts": "node[0465-0480]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0031",
         "level": 0,
         "parent": "cell004",
         "hosts": "node[0481-0496]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0032",
         "level": 0,
         "parent": "cell004",
         "hosts": "node[0497-0512]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0033",
         "level": 0,
         "parent": "cell005",
         "hosts": "node[0513-0528]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0034",
         "level": 0,
         "parent": "cell005",
         "hosts": "node[0529-0544]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0035",
         "level": 0,
         "parent": "cell005",
         "hosts": "node[0545-0560]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0036",
         "level": 0,
         "parent": "cell005",
         "hosts": "node[0561-0576]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0037",
         "level": 0,
         "parent": "cell005",
         "hosts": "node[0577-0592]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0038",
         "level": 0,
         "parent": "cell005",
         "hosts": "node[0593-0608]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0039",
         "level": 0,
         "parent": "cell005",
         "hosts": "node[0609-0624]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0040",
         "level": 0,
         "parent": "cell005",
         "hosts": "node[0625-0640]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0041",
         "level": 0,
         "parent": "cell006",
         "hosts": "node[0641-0656]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0042",
         "level": 0,
         "parent": "cell006",
         "hosts": "node[0657-0672]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0043",
         "level": 0,
         "parent": "cell006",
         "hosts": "node[0673-0688]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0044",
         "level": 0,
         "parent": "cell006",
         "hosts": "node[0689-0704]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0045",
         "level": 0,
         "parent": "cell006",
         "hosts": "node[0705-0720]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0046",
         "level": 0,
         "parent": "cell006",
         "hosts": "node[0721-0736]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0047",
         "level": 0,
         "parent": "cell006",
         "hosts": "node[0737-0752]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0048",
         "level": 0,
         "parent": "cell006",
         "hosts": "node[0753-0768]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0049",
         "level": 0,
         "parent": "cell007",
         "hosts": "node[0769-0784]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0050",
         "level": 0,
         "parent": "cell007",
         "hosts": "node[0785-0800]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0051",
         "level": 0,
         "parent": "cell007",
         "hosts": "node[0801-0816]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0052",
         "level": 0,
         "parent": "cell007",
         "hosts": "node[0817-0832]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0053",
         "level": 0,
         "parent": "cell007",
         "hosts": "node[0833-0848]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0054",
         "level": 0,
         "parent": "cell007",
         "hosts": "node[0849-0864]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0055",
         "level": 0,
         "parent": "cell007",
         "hosts": "node[0865-0880]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0056",
         "level": 0,
         "parent": "cell007",
         "hosts": "node[0881-0896]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0057",
         "level": 0,
         "parent": "cell008",
         "hosts": "node[0897-0912]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0058",
         "level": 0,
         "parent": "cell008",
         "hosts": "node[0913-0928]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0059",
         "level": 0,
         "parent": "cell008",
         "hosts": "node[0929-0944]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0060",
         "level": 0,
         "parent": "cell008",
         "hosts": "node[0945-0960]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0061",
         "level": 0,
         "parent": "cell008",
         "hosts": "node[0961-0976]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0062",
         "level": 0,
         "parent": "cell008",
         "hosts": "node[0977-0992]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0063",
         "level": 0,
         "parent": "cell008",
         "hosts": "node[0993-1008]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0064",
         "level": 0,
         "parent": "cell008",
         "hosts": "node[1009-1024]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0065",
         "level": 0,
         "parent": "cell009",
         "hosts": "node[1025-1040]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0066",
         "level": 0,
         "parent": "cell009",
         "hosts": "node[1041-1056]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0067",
         "level": 0,
         "parent": "cell009",
         "hosts": "node[1057-1072]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0068",
         "level": 0,
         "parent": "cell009",
         "hosts": "node[1073-1088]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0069",
         "level": 0,
         "parent": "cell009",
         "hosts": "node[1089-1104]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0070",
         "level": 0,
         "parent": "cell009",
         "hosts": "node[1105-1120]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0071",
         "level": 0,
         "parent": "cell009",
         "hosts": "node[1121-1136]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0072",
         "level": 0,
         "parent": "cell009",
         "hosts": "node[1137-1152]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0073",
         "level": 0,
         "parent": "cell010",
         "hosts": "node[1153-1168]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0074",
         "level": 0,
         "parent": "cell010",
         "hosts": "node[1169-1184]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0075",
         "level": 0,
         "parent": "cell010",
         "hosts": "node[1185-1200]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0076",
         "level": 0,
         "parent": "cell010",
         "hosts": "node[1201-1216]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0077",
         "level": 0,
         "parent": "cell010",
         "hosts": "node[1217-1232]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0078",
         "level": 0,
         "parent": "cell010",
         "hosts": "node[1233-1248]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0079",
         "level": 0,
         "parent": "cell010",
         "hosts": "node[1249-1264]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0080",
         "level": 0,
         "parent": "cell010",
         "hosts": "node[1265-1280]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0081",
         "level": 0,
         "parent": "cell011",
         "hosts": "node[1281-1296]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0082",
         "level": 0,
         "parent": "cell011",
         "hosts": "node[1297-1312]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0083",
         "level": 0,
         "parent": "cell011",
         "hosts": "node[1313-1328]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0084",
         "level": 0,
         "parent": "cell011",
         "hosts": "node[1329-1344]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0085",
         "level": 0,
         "parent": "cell011",
         "hosts": "node[1345-1360]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0086",
         "level": 0,
         "parent": "cell011",
         "hosts": "node[1361-1376]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0087",
         "level": 0,
         "parent": "cell011",
         "hosts": "node[1377-1392]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0088",
         "level": 0,
         "parent": "cell011",
         "hosts": "node[1393-1408]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0089",
         "level": 0,
         "parent": "cell012",
         "hosts": "node[1409-1424]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0090",
         "level": 0,
         "parent": "cell012",
         "hosts": "node[1425-1440]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0091",
         "level": 0,
         "parent": "cell012",
         "hosts": "node[1441-1456]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0092",
         "level": 0,
         "parent": "cell012",
         "hosts": "node[1457-1472]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0093",
         "level": 0,
         "parent": "cell012",
         "hosts": "node[1473-1488]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0094",
         "level": 0,
         "parent": "cell012",
         "hosts": "node[1489-1504]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0095",
         "level": 0,
         "parent": "cell012",
         "hosts": "node[1505-1520]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0096",
         "level": 0,
         "parent": "cell012",
         "hosts": "node[1521-1536]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0097",
         "level": 0,
         "parent": "cell013",
         "hosts": "node[1537-1552]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0098",
         "level": 0,
         "parent": "cell013",
         "hosts": "node[1553-1568]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0099",
         "level": 0,
         "parent": "cell013",
         "hosts": "node[1569-1584]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0100",
         "level": 0,
         "parent": "cell013",
         "hosts": "node[1585-1600]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0101",
         "level": 0,
         "parent": "cell013",
         "hosts": "node[1601-1616]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0102",
         "level": 0,
         "parent": "cell013",
         "hosts": "node[1617-1632]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0103",
         "level": 0,
         "parent": "cell013",
         "hosts": "node[1633-1648]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0104",
         "level": 0,
         "parent": "cell013",
         "hosts": "node[1649-1664]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0105",
         "level": 0,
         "parent": "cell014",
         "hosts": "node[1665-1680]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0106",
         "level": 0,
         "parent": "cell014",
         "hosts": "node[1681-1696]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0107",
         "level": 0,
         "parent": "cell014",
         "hosts": "node[1697-1712]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0108",
         "level": 0,
         "parent": "cell014",
         "hosts": "node[1713-1728]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0109",
         "level": 0,
         "parent": "cell014",
         "hosts": "node[1729-1744]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0110",
         "level": 0,
         "parent": "cell014",
         "hosts": "node[1745-1760]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0111",
         "level": 0,
         "parent": "cell014",
         "hosts": "node[1761-1776]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0112",
         "level": 0,
         "parent": "cell014",
         "hosts": "node[1777-1792]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0113",
         "level": 0,
         "parent": "cell015",
         "hosts": "node[1793-1808]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0114",
         "level": 0,
         "parent": "cell015",
         "hosts": "node[1809-1824]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0115",
         "level": 0,
         "parent": "cell015",
         "hosts": "node[1825-1840]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0116",
         "level": 0,
         "parent": "cell015",
         "hosts": "node[1841-1856]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0117",
         "level": 0,
         "parent": "cell015",
         "hosts": "node[1857-1872]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0118",
         "level": 0,
         "parent": "cell015",
         "hosts": "node[1873-1888]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0119",
         "level": 0,
         "parent": "cell015",
         "hosts": "node[1889-1904]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0120",
         "level": 0,
         "parent": "cell015",
         "hosts": "node[1905-1920]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0121",
         "level": 0,
         "parent": "cell016",
         "hosts": "node[1921-1936]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0122",
         "level": 0,
         "parent": "cell016",
         "hosts": "node[1937-1952]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0123",
         "level": 0,
         "parent": "cell016",
         "hosts": "node[1953-1968]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0124",
         "level": 0,
         "parent": "cell016",
         "hosts": "node[1969-1984]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0125",
         "level": 0,
         "parent": "cell016",
         "hosts": "node[1985-2000]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0126",
         "level": 0,
         "parent": "cell016",
         "hosts": "node[2001-2016]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0127",
         "level": 0,
         "parent": "cell016",
         "hosts": "node[2017-2032]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "sw0128",
         "level": 0,
         "parent": "cell016",
         "hosts": "node[2033-2048]",
-        "count": 16
+        "count": 16,
+        "switch": true
       },
       {
         "id": "cell001",
         "level": 1,
         "parent": "top",
         "hosts": "node[0001-0128]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell002",
         "level": 1,
         "parent": "top",
         "hosts": "node[0129-0256]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell003",
         "level": 1,
         "parent": "top",
         "hosts": "node[0257-0384]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell004",
         "level": 1,
         "parent": "top",
         "hosts": "node[0385-0512]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell005",
         "level": 1,
         "parent": "top",
         "hosts": "node[0513-0640]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell006",
         "level": 1,
         "parent": "top",
         "hosts": "node[0641-0768]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell007",
         "level": 1,
         "parent": "top",
         "hosts": "node[0769-0896]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell008",
         "level": 1,
         "parent": "top",
         "hosts": "node[0897-1024]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell009",
         "level": 1,
         "parent": "top",
         "hosts": "node[1025-1152]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell010",
         "level": 1,
         "parent": "top",
         "hosts": "node[1153-1280]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell011",
         "level": 1,
         "parent": "top",
         "hosts": "node[1281-1408]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell012",
         "level": 1,
         "parent": "top",
         "hosts": "node[1409-1536]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell013",
         "level": 1,
         "parent": "top",
         "hosts": "node[1537-1664]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell014",
         "level": 1,
         "parent": "top",
         "hosts": "node[1665-1792]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell015",
         "level": 1,
         "parent": "top",
         "hosts": "node[1793-1920]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "cell016",
         "level": 1,
         "parent": "top",
         "hosts": "node[1921-2048]",
-        "count": 128
+        "count": 128,
+        "switch": null
       },
       {
         "id": "top",
         "level": 2,
         "parent": null,
         "hosts": "node[0001-2048]",
-        "count": 2048
+        "count": 2048,
+        "switch": false
       }
     ],
     "profiles": [
@@ -1053,849 +1198,67 @@
     "unplaced": "",
     "no_access": "",
     "notes": [],
-    "links": [
-      {
-        "a": "cell001",
-        "b": "cell002",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell003",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell004",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell005",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell006",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell007",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell008",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell009",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell010",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell001",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell003",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell004",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell005",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell006",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell007",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell008",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell009",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell010",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell002",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell004",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell005",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell006",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell007",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell008",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell009",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell010",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell003",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell005",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell006",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell007",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell008",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell009",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell010",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell004",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell006",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell007",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell008",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell009",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell010",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell005",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell007",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell008",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell009",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell010",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell006",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell007",
-        "b": "cell008",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell007",
-        "b": "cell009",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell007",
-        "b": "cell010",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell007",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell007",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell007",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell007",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell007",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell007",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell008",
-        "b": "cell009",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell008",
-        "b": "cell010",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell008",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell008",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell008",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell008",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell008",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell008",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell009",
-        "b": "cell010",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell009",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell009",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell009",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell009",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell009",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell009",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell010",
-        "b": "cell011",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell010",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell010",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell010",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell010",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell010",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell011",
-        "b": "cell012",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell011",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell011",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell011",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell011",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell012",
-        "b": "cell013",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell012",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell012",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell012",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell013",
-        "b": "cell014",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell013",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell013",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell014",
-        "b": "cell015",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell014",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
-      },
-      {
-        "a": "cell015",
-        "b": "cell016",
-        "kind": "global",
-        "mult": 1,
-        "source": "preset"
+    "links": [],
+    "joins": [
+      {
+        "from": {
+          "set": "groups",
+          "level": 1
+        },
+        "to": {
+          "set": "groups",
+          "level": 1
+        },
+        "scope": "across",
+        "level": 1,
+        "pattern": "every",
+        "links": null,
+        "total": null,
+        "gbps": null,
+        "net": "fabric",
+        "source": "preset",
+        "kind": null
+      },
+      {
+        "from": {
+          "set": "nodes",
+          "level": null
+        },
+        "to": {
+          "set": "switches",
+          "level": 0
+        },
+        "scope": "in",
+        "level": 0,
+        "pattern": "every",
+        "links": null,
+        "total": null,
+        "gbps": null,
+        "net": "fabric",
+        "source": "scheduler",
+        "kind": null
+      },
+      {
+        "from": {
+          "set": "switches",
+          "level": 0
+        },
+        "to": {
+          "set": "switches",
+          "level": 1
+        },
+        "scope": "in",
+        "level": 1,
+        "pattern": "every",
+        "links": null,
+        "total": null,
+        "gbps": null,
+        "net": "fabric",
+        "source": "scheduler",
+        "kind": null
       }
     ],
     "coords": null,
-    "hash": "2a094de6902424d7"
+    "hash": "bf86aed7faf63dd9"
   }
 }

@@ -88,6 +88,7 @@ from crab.core.allocation.traffic import (
     read_admin_links,
     traffic_payload,
 )
+from crab.core.allocation.wiring import with_joins
 from crab.core.execution.scheduler.base import CancelResult, Scheduler
 from crab.core.execution.scheduler.local import LocalScheduler
 from crab.core.execution.scheduler.local_state import route
@@ -730,9 +731,9 @@ def gather_fabric(
     no switch tree it falls back to the preset's `switches` map, then to one flat group. It
     degrades to ``available: false`` (with a note) when ``sinfo`` is missing or fails. A local
     preset never runs a Slurm command: its hosts are the fabric (flat, or placed by its
-    `switches` map). The preset's `fabric_hint` and `fabric_torus_dims` set the layout hint,
-    the dragonfly links and the torus coordinates; torus dims too small for the hosts give an
-    error answer.
+    `switches` map). The preset's `fabric_hint` and `fabric_torus_dims` set the layout hint and
+    the torus coordinates; torus dims too small for the hosts give an error answer. `joins` and
+    each group's `switch` are worked out last (`crab.core.allocation.wiring`).
 
     With `state` the answer is ``{"schema", "fabric_version", "states", "taken_at"}``: one
     ``sinfo`` call, a compressed hostlist per state bucket (empty buckets absent) and the time
@@ -797,6 +798,7 @@ def gather_fabric(
         except ValueError as exc:
             return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
         fabric = with_physical(fabric, settings.fabric_physical)
+    fabric = with_joins(fabric)
     answer: dict[str, Any] = {
         "schema": CONTRACT_SCHEMA,
         "scheduler": scheduler_name,

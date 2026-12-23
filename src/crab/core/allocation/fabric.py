@@ -3,10 +3,10 @@
 The fabric is built from parsed topology facts and node profiles, with no IO and no
 Slurm calls. It is printed as canonical JSON for the web dashboard.
 
-Beyond the containment tree, a fabric can carry a `layout_hint` (how to draw it), optional
-`links` (cables between groups that are not parent and child) and optional `coords` (torus
-positions). Slurm prints only the tree, so links and coordinates are declared by a preset
-(`with_layout_hint`), never measured.
+Beyond the containment tree, a fabric can carry a `layout_hint` (how to draw it), `joins`
+(what is linked to what, see `crab.core.allocation.wiring`) and optional `coords` (torus
+positions). Slurm prints only the tree, so anything it does not say comes from a preset or the
+scheduler's configuration, never from a measurement.
 """
 
 from __future__ import annotations
@@ -16,13 +16,17 @@ import json
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from itertools import combinations
 from typing import Any
 
 from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist, natural_key
 from crab.core.allocation.topology import TopologyFacts
 from crab.core.execution import fabric_physical as physical_json
-from crab.core.execution.fabric_physical import FabricPhysical, parse_fabric_physical
+from crab.core.execution.fabric_physical import (
+    DEFAULT_NET,
+    FabricPhysical,
+    JoinEnd,
+    parse_fabric_physical,
+)
 
 FABRIC_VERSION = 1
 LAYOUT_HINTS = ("tree", "dragonfly", "torus")
@@ -43,6 +47,10 @@ class Group:
 
     `physical` is the index of the preset's documented kind that describes this switch (into
     `Fabric.physical.kinds`), or None when no kind does.
+
+    `switch` says whether there is a switch here: True for a leaf or a documented group, False
+    for a group that only holds others (its members are linked to each other directly), None
+    when only the scheduler's tree names it above the leaves.
     """
 
     id: str
@@ -51,6 +59,7 @@ class Group:
     hosts: str
     count: int
     physical: int | None = None
+    switch: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -80,6 +89,28 @@ class Link:
 
 
 @dataclass(frozen=True)
+class Join:
+    """Links between two sets, within one group of level `level` or across several.
+
+    As `PresetJoin`, plus where the statement comes from (`source`: "scheduler", "preset",
+    "derived" from a preset's counts, or "probe") and `kind` as an index into the documented
+    kinds. Every count is None when nobody gave it.
+    """
+
+    start: JoinEnd
+    end: JoinEnd
+    scope: str
+    level: int
+    pattern: str
+    source: str
+    links: int | None = None
+    total: int | None = None
+    gbps: float | None = None
+    net: str = DEFAULT_NET
+    kind: int | None = None
+
+
+@dataclass(frozen=True)
 class Coords:
     """Torus positions: the grid `dims`, whether each axis `wrap`s and one position per host."""
 
@@ -93,7 +124,8 @@ class Fabric:
     """The cluster's switch tree, its node profiles and any nodes left unplaced.
 
     `layout_hint` is "tree" (the default), "dragonfly", "torus", or "flat" for a fabric that is
-    one group. `links` and `coords` stay empty unless a preset declared them. `physical` is the
+    one group. `coords` stays empty unless a preset declared a torus, and `links` is always
+    empty: `joins` says what is linked (see `wiring.with_joins`). `physical` is the
     preset's documented description of the real network (see `with_physical`), else None.
     `no_access` lists the hosts no partition open to this user holds (see `with_access`): "" when
     every host is reachable, None when it is not known.
@@ -111,6 +143,7 @@ class Fabric:
     coords: Coords | None = None
     physical: FabricPhysical | None = None
     no_access: str | None = None
+    joins: tuple[Join, ...] = ()
 
 
 def flat_fabric(
@@ -232,18 +265,23 @@ def fabric_from_facts(
 
 
 def with_layout_hint(
-    f: Fabric, hint: str | None, torus_dims: Sequence[int] | None = None
+    f: Fabric,
+    hint: str | None,
+    torus_dims: Sequence[int] | None = None,
+    source: str = "preset",
 ) -> Fabric:
-    """Apply the layout a preset declares to a fabric.
+    """Apply the layout a preset (or the scheduler's configuration) declares to a fabric.
 
     Args:
         f: the fabric built from the scheduler's tree or the preset's map.
         hint: "tree", "dragonfly" or "torus"; None leaves the fabric as it is.
         torus_dims: the torus grid (2 or 3 positive ints), required for "torus".
+        source: who declared it, for the join it adds.
 
     A flat fabric (one group) stays "flat" under "tree" and "dragonfly", the latter with a note;
     a torus needs no switch tree, so "torus" applies to a flat fabric too. "dragonfly" adds one
-    global link between every two of the top-most groups below the root.
+    join across the groups below the root: every two are linked, by how many links is not said.
+    "torus" adds the join of the nodes to their neighbours on the grid.
 
     Raises:
         ValueError: the hint is unknown, the torus has no valid dims, or its dims hold fewer
@@ -256,7 +294,10 @@ def with_layout_hint(
     if hint == "torus":
         if torus_dims is None:
             raise ValueError("the torus layout needs its dims")
-        return replace(f, layout_hint="torus", coords=_torus_coords(f, tuple(torus_dims)))
+        nodes = JoinEnd("nodes")
+        grid = Join(nodes, nodes, "in", len(f.levels) - 1, "grid", source)
+        coords = _torus_coords(f, tuple(torus_dims))
+        return replace(f, layout_hint="torus", coords=coords, joins=(grid,))
     if f.source == "flat":
         if hint == "tree":
             return f
@@ -264,7 +305,10 @@ def with_layout_hint(
         return replace(f, notes=f.notes + (note,))
     if hint == "tree":
         return replace(f, layout_hint="tree")
-    return replace(f, layout_hint="dragonfly", links=_dragonfly_links(f))
+    level = _level_below_root(f)
+    groups = JoinEnd("groups", level)
+    direct = Join(groups, groups, "across", level, "every", source)
+    return replace(f, layout_hint="dragonfly", joins=(direct,))
 
 
 def with_access(f: Fabric, open_hosts: Sequence[str] | None) -> Fabric:
@@ -339,6 +383,7 @@ def fabric_from_json(d: dict[str, Any]) -> Fabric:
             hosts=_require_str(item, "hosts", "group"),
             count=_require_int(item, "count", "group"),
             physical=_group_physical(item),
+            switch=_group_switch(item),
         )
         for item in _require_list(raw_groups, "groups")
     )
@@ -366,6 +411,7 @@ def fabric_from_json(d: dict[str, Any]) -> Fabric:
         notes=tuple(_require_str_seq({"notes": notes}, "notes", "fabric")),
         layout_hint=_layout_hint_from_json(d, source),
         links=_links_from_json(d.get("links", [])),
+        joins=_joins_from_json(d.get("joins", [])),
         coords=_coords_from_json(d["coords"]) if d.get("coords") is not None else None,
         physical=(
             parse_fabric_physical(d["physical"], "fabric")
@@ -415,6 +461,7 @@ def _fabric_body(f: Fabric) -> dict[str, Any]:
         {"a": link.a, "b": link.b, "kind": link.kind, "mult": link.mult, "source": link.source}
         for link in f.links
     ]
+    body["joins"] = [_join_body(join) for join in f.joins]
     body["coords"] = (
         None
         if f.coords is None
@@ -429,6 +476,47 @@ def _fabric_body(f: Fabric) -> dict[str, Any]:
     return body
 
 
+def _join_body(join: Join) -> dict[str, Any]:
+    """One join as JSON; every key is always there."""
+    return {
+        "from": {"set": join.start.set, "level": join.start.level},
+        "to": {"set": join.end.set, "level": join.end.level},
+        "scope": join.scope,
+        "level": join.level,
+        "pattern": join.pattern,
+        "links": join.links,
+        "total": join.total,
+        "gbps": join.gbps,
+        "net": join.net,
+        "source": join.source,
+        "kind": join.kind,
+    }
+
+
+def _join_end(item: Any, key: str) -> JoinEnd:
+    end = _require_item(_require(_require_item(item, "join"), key, "join"), "join end")
+    return JoinEnd(_require_str(end, "set", "join end"), _optional_int(end, "level", "join end"))
+
+
+def _joins_from_json(raw: Any) -> tuple[Join, ...]:
+    return tuple(
+        Join(
+            start=_join_end(item, "from"),
+            end=_join_end(item, "to"),
+            scope=_require_str(item, "scope", "join"),
+            level=_require_int(item, "level", "join"),
+            pattern=_require_str(item, "pattern", "join"),
+            source=_require_str(item, "source", "join"),
+            links=_optional_int(item, "links", "join"),
+            total=_optional_int(item, "total", "join"),
+            gbps=_require(item, "gbps", "join"),
+            net=_require_str(item, "net", "join"),
+            kind=_optional_int(item, "kind", "join"),
+        )
+        for item in _require_list(raw, "joins")
+    )
+
+
 def _group_body(group: Group) -> dict[str, Any]:
     """One group as JSON; `physical` is there only when a documented kind describes it."""
     body: dict[str, Any] = {
@@ -438,6 +526,7 @@ def _group_body(group: Group) -> dict[str, Any]:
         "hosts": group.hosts,
         "count": group.count,
     }
+    body["switch"] = group.switch
     if group.physical is not None:
         body["physical"] = group.physical
     return body
@@ -453,22 +542,12 @@ def _group_physical(item: Any) -> int | None:
     return value
 
 
-def _dragonfly_links(f: Fabric) -> tuple[Link, ...]:
-    """One global link per pair of the top-most groups below the root (all-to-all).
-
-    With a single top group (the root) the groups one level below it are linked; with several
-    top groups, those are. Fewer than two groups give no link.
-    """
+def _level_below_root(f: Fabric) -> int:
+    """The level of the groups under the single top switch; the top level itself when there are
+    several top switches (or one level only), which are then the groups."""
     top = max(group.level for group in f.groups)
-    roots = [group for group in f.groups if group.level == top]
-    if len(roots) == 1 and top >= 1:
-        members = [group for group in f.groups if group.level == top - 1]
-    else:
-        members = roots
-    return tuple(
-        Link(a=first.id, b=second.id, kind="global", mult=1, source="preset")
-        for first, second in combinations(members, 2)
-    )
+    roots = sum(1 for group in f.groups if group.level == top)
+    return top - 1 if roots == 1 and top >= 1 else top
 
 
 def _torus_coords(f: Fabric, dims: tuple[int, ...]) -> Coords:
@@ -554,6 +633,13 @@ def _profile_hosts(profiles: Sequence[NodeProfile]) -> list[str]:
 
 def _unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(items))
+
+
+def _group_switch(item: Any) -> bool | None:
+    value = _require_item(item, "group").get("switch")
+    if value is not None and not isinstance(value, bool):
+        raise ValueError("group.switch must be a boolean or null")
+    return value
 
 
 def _require(d: dict[str, Any], key: str, where: str) -> Any:

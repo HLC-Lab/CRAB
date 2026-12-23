@@ -178,15 +178,15 @@ def test_huge50k_parses_and_builds_fast():
     assert elapsed < 5.0, f"took {elapsed:.2f}s"
 
 
-def test_dfly_with_its_hint_links_the_sixteen_groups_all_to_all():
+def test_dfly_with_its_hint_joins_the_groups_all_to_all():
     shape = SHAPES["dfly"]
     fabric, _ = build("dfly")
     assert fabric.layout_hint == "tree"
     hinted = with_layout_hint(fabric, shape.hint)
     assert hinted.layout_hint == "dragonfly"
-    assert len(hinted.links) == 16 * 15 // 2
-    group_ids = {group.id for group in hinted.groups if group.level == 1}
-    assert {end for link in hinted.links for end in (link.a, link.b)} == group_ids
+    (join,) = hinted.joins
+    assert (join.start.set, join.scope, join.level, join.pattern) == ("groups", "across", 1, "every")
+    assert join.links is None and hinted.links == ()
 
 
 def test_torus_has_no_switch_tree_and_its_dims_hold_every_host():
