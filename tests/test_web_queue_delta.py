@@ -5,12 +5,18 @@ from __future__ import annotations
 from pathlib import Path
 
 from crab.web.queue_delta import QueueSnapshots
-
 from test_web_queue import QueueTransport, _client, _connected
 
 
 def _job(job_id: str, **more) -> dict:
-    return {"id": job_id, "user": "user1", "node_count": 1, "elapsed": "0:10", "left": "1:00", **more}
+    return {
+        "id": job_id,
+        "user": "user1",
+        "node_count": 1,
+        "elapsed": "0:10",
+        "left": "1:00",
+        **more,
+    }
 
 
 def _payload(running: list[dict], pending: list[dict] | None = None, **more) -> dict:

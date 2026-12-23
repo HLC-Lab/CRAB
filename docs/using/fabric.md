@@ -143,8 +143,8 @@ jobs of one user differ a little in shade. A node several jobs share has its top
 off. Its hover card names the first few jobs and counts the rest; the node view lists all of them,
 with the GPU share where Slurm reports one and the time left.
 
-The side panel becomes the jobs rail. Above the list it says how many nodes are busy and how many of
-them are shared. It has three tabs:
+The side panel becomes the jobs rail. It starts with how many nodes are busy and how many of them
+are shared, and has three tabs:
 
 - **Running**, the largest jobs first. The tasks of an array job fold into one row with their number;
   the arrow opens it.
