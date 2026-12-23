@@ -230,12 +230,33 @@ function choose(
   return best;
 }
 
+/**
+ * A fit that is limited by the width leaves height over: the core takes it, with higher rails (or
+ * longer trunks to boxes), and stays within its quarter of the stage.
+ */
+function spend(frame: Frame, slack: number, rails: boolean, scene: Scene): void {
+  if (slack <= 0) return;
+  if (rails) {
+    const lanes = scene.coreGroups * scene.coreWidth + (scene.coreGroups - 1) * RAIL_GROUP_GAP;
+    const most = (0.24 * (frame.height + slack)) / lanes;
+    const pitch = Math.max(frame.pitch, Math.min(frame.pitch + (0.6 * slack) / lanes, most));
+    const grown = lanes * (pitch - frame.pitch);
+    frame.pitch = pitch;
+    frame.band += grown;
+    frame.height += grown;
+  } else {
+    frame.drop += 0.5 * slack;
+    frame.height += 0.5 * slack;
+  }
+}
+
 export function layoutStage(scene: Scene, aspect: number, options: StageOptions = {}): StageLayout {
   const stage = aspect > 0 && Number.isFinite(aspect) ? aspect : DEFAULT_ASPECT;
   const metrics = metricsOf(scene);
   const rails = scene.hasCore && (options.core ?? (scene.small ? "boxes" : "rails")) === "rails";
   const specs = islandSpecs(scene);
   const { shapes, frame } = choose(scene, specs, metrics, rails, stage);
+  if (scene.hasCore) spend(frame, frame.width / stage - frame.height, rails, scene);
   const { switches: model, leaves, nodes } = scene;
 
   const sw = rects(model.n);
@@ -320,7 +341,11 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     put(islandRects, island.index, x, islandY, width, islandH);
     const inner = width - 2 * metrics.pad;
 
-    const spines = island.spines.filter((s) => s !== undefined).sort((a, b) => a - b);
+    // Switch ids follow the order that crosses the fewest core cables; rails cross none, so there
+    // the spines read by number.
+    const spines = island.spines
+      .filter((s) => s !== undefined)
+      .sort((a, b) => (rails ? model.index[a] - model.index[b] : a - b));
     const spinePitch = spines.length > 0 ? inner / spines.length : 0;
     const spineY = islandY + metrics.pad;
     let spineX = x + metrics.pad;
@@ -498,6 +523,7 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
 
   // ---- bounds and the picker's grids
   const height = scene.hasCore ? frame.height : frame.islandH;
+
   const bounds: Rect = { x: 0, y: 0, w: Math.max(frame.width, 1), h: Math.max(height, 1) };
   if (islandCells.length > 0) {
     islandCells[0].x0 = bounds.x;

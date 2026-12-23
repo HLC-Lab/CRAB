@@ -334,3 +334,24 @@ describe.each([2.4, 2.5, 2.8])("the documented machine at aspect %s", (aspect) =
     expect(shape(90)).toEqual([4, 4]);
   });
 });
+
+it("puts every switch cable on a port of its own, at both ends", () => {
+  for (const c of cases) {
+    const { lower, upper } = c.layout.cables;
+    const { a, b, group, n } = c.scene.cables;
+    // A rail takes each cable where it comes up: its ports are the spines'.
+    const rails =
+      c.scene.coreIds.length > 0 &&
+      near(c.layout.switches.w[c.scene.coreIds[0]], c.layout.bounds.w);
+    const ports = new Set<string>();
+    let want = 0;
+    for (let k = 0; k < n; k++) {
+      ports.add(`a${a[k]}:${lower.portX[k].toFixed(3)}`);
+      want += 1;
+      if (rails && group[k] >= 0) continue;
+      ports.add(`b${b[k]}:${upper.portX[k].toFixed(3)}`);
+      want += 1;
+    }
+    expect(ports.size, c.name).toBe(want);
+  }
+});

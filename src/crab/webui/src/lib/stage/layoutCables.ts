@@ -41,20 +41,35 @@ const ends = (n: number): CableEnds => ({
   portY: new Float32Array(n),
 });
 
-/** The place of each pair among the pairs of its lower switch and of its upper one. */
-function pairRanks(scene: Scene) {
+/**
+ * The place of each pair among the pairs of its lower switch and of its upper one, left to right as
+ * the other switches stand, so a switch's cables do not cross on their way out: `low` and `high` count
+ * pairs, `lowPort` and `highPort` the cables before it.
+ */
+function pairRanks(scene: Scene, x: Float32Array) {
   const { pairs } = scene;
   const low = new Int32Array(pairs.n);
   const high = new Int32Array(pairs.n);
+  const lowPort = new Int32Array(pairs.n);
+  const highPort = new Int32Array(pairs.n);
   const lowN = new Int32Array(scene.switches.n);
   const highN = new Int32Array(scene.switches.n);
+  const lowPorts = new Int32Array(scene.switches.n);
+  const highPorts = new Int32Array(scene.switches.n);
   const order = Array.from({ length: pairs.n }, (_, p) => p);
-  // Switch ids follow the display order, so sorting by the other end sorts left to right.
-  order.sort((x, y) => pairs.a[x] - pairs.a[y] || pairs.b[x] - pairs.b[y]);
-  for (const p of order) low[p] = lowN[pairs.a[p]]++;
-  order.sort((x, y) => pairs.b[x] - pairs.b[y] || pairs.a[x] - pairs.a[y]);
-  for (const p of order) high[p] = highN[pairs.b[p]]++;
-  return { low, high, lowN, highN };
+  order.sort((p, q) => pairs.a[p] - pairs.a[q] || x[pairs.b[p]] - x[pairs.b[q]] || p - q);
+  for (const p of order) {
+    low[p] = lowN[pairs.a[p]]++;
+    lowPort[p] = lowPorts[pairs.a[p]];
+    lowPorts[pairs.a[p]] += pairs.count[p];
+  }
+  order.sort((p, q) => pairs.b[p] - pairs.b[q] || x[pairs.a[p]] - x[pairs.a[q]] || p - q);
+  for (const p of order) {
+    high[p] = highN[pairs.b[p]]++;
+    highPort[p] = highPorts[pairs.b[p]];
+    highPorts[pairs.b[p]] += pairs.count[p];
+  }
+  return { low, high, lowN, highN, lowPort, highPort };
 }
 
 export function placeCables(
@@ -76,7 +91,10 @@ export function placeCables(
   for (let r = 0; r < scene.ribbons.n; r++) {
     ribbon.set(scene.ribbons.island[r] * groups + scene.ribbons.group[r], r);
   }
-  const ranks = pairRanks(scene);
+  const ranks = pairRanks(scene, sw.x);
+  /** The cable's place inside its pair: a pair's cables hold consecutive slots. */
+  const first = new Int32Array(scene.pairs.n).fill(-1);
+  for (let c = 0; c < n; c++) if (first[cables.pair[c]] < 0) first[cables.pair[c]] = c;
 
   /** Where the leaf's uplinks come down, and the bundle x of its island for core group `g`. */
   const leafAt = new Int32Array(scene.leaves.length);
@@ -104,13 +122,15 @@ export function placeCables(
     const aTop = sw.y[a];
     const bFoot = sw.y[b] + sw.h[b];
 
-    lower.portX[c] = ax((cables.slotA[c] + 0.5) / switches.up[a]);
+    const nth = c - first[p];
+    const lowSlot = ranks.lowPort[p] + nth;
+    lower.portX[c] = ax((lowSlot + 0.5) / switches.up[a]);
     lower.pairX[c] = ax((ranks.low[p] + 0.5) / ranks.lowN[a]);
     lower.portY[c] = lower.pairY[c] = lower.trunkY[c] = aTop;
     upper.portY[c] = upper.pairY[c] = bFoot;
 
     if (cables.kind[c] === CABLE_LEAF_SPINE) {
-      upper.portX[c] = bx((cables.slotB[c] + 0.5) / switches.dn[b]);
+      upper.portX[c] = bx((ranks.highPort[p] + nth + 0.5) / switches.dn[b]);
       upper.pairX[c] = bx(0.04 + (0.92 * (ranks.high[p] + 0.5)) / ranks.highN[b]);
       lower.trunkX[c] = ax(0.5);
       upper.trunkY[c] = bFoot;
@@ -125,7 +145,7 @@ export function placeCables(
       const rows = Math.ceil((isl.leaves.length - col) / isl.cols);
       const up = switches.up[a];
       // The deepest row keeps to the far side of the tray, so a row turns off without crossing it.
-      const rank = (rows - 1 - row) * up + cables.slotA[c];
+      const rank = (rows - 1 - row) * up + lowSlot;
       laneTrunkX[c] = upper.trunkX[c] = lane + isl.laneW / 2;
       lanePortX[c] = lane + (isl.laneW * (rank + 0.5)) / ((rows - 1) * up);
       laneY[c] = isl.laneTop;
@@ -144,7 +164,7 @@ export function placeCables(
       upper.trunkX[c] = lower.trunkX[c];
       upper.trunkY[c] = core.trunkEndY[g];
     } else {
-      upper.portX[c] = bx((cables.slotB[c] + 0.5) / switches.dn[b]);
+      upper.portX[c] = bx((ranks.highPort[p] + nth + 0.5) / switches.dn[b]);
       upper.pairX[c] = bx(0.075 + (0.85 * (ranks.high[p] + 0.5)) / ranks.highN[b]);
       const bar = core!.bars[g];
       upper.trunkX[c] = bar.x + (bar.w * (island + 0.5)) / islands.length;
