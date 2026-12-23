@@ -640,7 +640,8 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     // What picks the bar: down to half way to the islands, and up to the other row or the top.
     const top = wrapped ? y - frame.drop / 2 : 0;
     put(coreRects, 0, x0, top, x1 - x0, y + frame.barH + frame.drop / 2 - top);
-    const line = model.form[id] === FORM_MESH ? Math.max(1.5, frame.barH / 5) : frame.barH / 4;
+    const line =
+      model.form[id] === FORM_MESH ? clamp(frame.barH / 8, 1.5, 7) : clamp(frame.barH / 4, 1.5, 9);
     // The mesh is two thin lines, a joint one: neither is a box.
     const at = model.form[id] === FORM_MESH ? [y, y + frame.barH - line] : [frame.barY - line / 2];
     for (const top of at) bars.push({ kind: "core", of: 0, x: x0, y: top, w: x1 - x0, h: line });

@@ -111,7 +111,7 @@ export const LETTER = 0.58;
  * count, then "GPU 4", then "4". A name cut to "GP…" says nothing.
  */
 function islandTitle(name: string, count: string, letters: number): string {
-  const full = `${name} · ${count}`;
+  const full = count === "" ? name : `${name} · ${count}`;
   const forms = [full, name, name.replace(/ (island|cell)\b/, "")];
   return forms.find((f) => f.length <= letters) ?? name.split(" ").pop()!;
 }
@@ -167,16 +167,26 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
       ...l,
     });
 
+  const px = size(layout.tileH * 1.5);
+  // A lone leaf under a core has room beside it; on the mesh bar the next group starts there.
+  const room = (i: number, r: Rect) =>
+    Math.max(r.w - 6, scene.islands[i].short && scene.mesh === null ? 140 : 0);
+  // Groups of one size say it all alike or not at all: a count on some of them reads as a difference.
+  const sizes = scene.islands.map((_, i) => nodesOfIsland(scene, i));
+  const unsaid = new Set<number>();
+  scene.islands.forEach((_, i) => {
+    const r = onStage(layout.islands, i, stage);
+    const full = `${islandName(scene, i)} · ${countOf(sizes[i], "node")}`;
+    if (seen(r, stage) && full.length > room(i, r) / (px * LETTER)) unsaid.add(sizes[i]);
+  });
   scene.islands.forEach((island, i) => {
     const r = onStage(layout.islands, i, stage);
     // The one group of a flat cluster ("all") has nothing to say: the header counts its nodes.
     const whole = !scene.hasCore && !scene.hasMid && scene.islands.length === 1;
     if (whole || !seen(r, stage) || r.w < 28) return;
     const name = islandName(scene, i);
-    const count = countOf(nodesOfIsland(scene, i), "node");
-    const px = size(layout.tileH * 1.5);
-    // A lone leaf under a core has room beside it; on the mesh bar the next group starts there.
-    const max = Math.max(r.w - 6, island.short && scene.mesh === null ? 140 : 0);
+    const count = unsaid.has(sizes[i]) ? "" : countOf(sizes[i], "node");
+    const max = room(i, r);
     // An island drawn upside down has its title over it.
     const flipped = layout.flipped[i] === 1;
     const out = island.short ? px : -4;
