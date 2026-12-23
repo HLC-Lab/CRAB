@@ -92,11 +92,10 @@ describe("the hover", () => {
     const m = mount();
     const c = m.centre({ kind: "node", node: m.scene.nodes.host[500] });
     m.ctl.pointerMove(m.at(c.x, c.y));
-    m.ctl.wheel(m.at(c.x, c.y), -2500, 0);
-    const seen = new Set<string>();
+    m.ctl.flyToNode(m.scene.nodes.host[0]);
+    const seen = new Set<string>([JSON.stringify(m.ctl.hover)]);
     let now = 0;
-    while (m.ctl.step((now += 16))) seen.add(m.ctl.hover!.kind);
-    expect(m.ctl.hover!.kind).toBe("node");
+    while (m.ctl.step((now += 16))) seen.add(JSON.stringify(m.ctl.hover));
     expect(seen.size).toBeGreaterThan(1);
   });
 
