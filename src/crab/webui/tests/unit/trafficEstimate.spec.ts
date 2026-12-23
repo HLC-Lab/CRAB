@@ -12,10 +12,11 @@ import { layoutFabric, type FabricLayout } from "@/lib/fabricLayout";
 import { layoutInputOf } from "@/lib/fabricMapCard";
 import { buildJobModel } from "@/lib/jobOverlay";
 import { estimateLine, estimateTraffic, levelWord, percent } from "@/lib/trafficEstimate";
+import { withGlobalLinks } from "./globalLinks";
 
 function fixture(name: string): Fabric {
   const url = new URL(`./../fixtures/fabric/${name}`, import.meta.url);
-  return JSON.parse(readFileSync(fileURLToPath(url), "utf8")).fabric as Fabric;
+  return withGlobalLinks(JSON.parse(readFileSync(fileURLToPath(url), "utf8")).fabric as Fabric);
 }
 
 function setup(name: string) {

@@ -27,12 +27,16 @@ import {
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import { expandHostlist } from "@/lib/hostlist";
 import { NodeSelection } from "@/lib/selection";
+import { withGlobalLinks } from "./globalLinks";
 
 function read(name: string): { fabric: Fabric; states: Record<string, string> } {
   const dir = "./../fixtures/fabric/";
   const parse = (file: string) =>
     JSON.parse(readFileSync(fileURLToPath(new URL(`${dir}${file}`, import.meta.url)), "utf8"));
-  return { fabric: parse(`${name}.json`).fabric, states: parse(`${name}.state.json`).states };
+  return {
+    fabric: withGlobalLinks(parse(`${name}.json`).fabric),
+    states: parse(`${name}.state.json`).states,
+  };
 }
 
 interface Rig {

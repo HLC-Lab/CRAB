@@ -24,10 +24,11 @@ import {
   type LayoutInput,
   type Rect,
 } from "@/lib/fabricLayout";
+import { withGlobalLinks } from "./globalLinks";
 
 function fixture(name: string): Fabric {
   const url = new URL(`./../fixtures/fabric/${name}`, import.meta.url);
-  return JSON.parse(readFileSync(fileURLToPath(url), "utf8")).fabric as Fabric;
+  return withGlobalLinks(JSON.parse(readFileSync(fileURLToPath(url), "utf8")).fabric as Fabric);
 }
 
 const EPS = 1e-6;
