@@ -132,7 +132,11 @@ export interface Paint {
   dropLoad: Float32Array | null;
 }
 
-/** A piece of a node's face or inside, in tile units: 0..1 across the tile, 0..1 down it. */
+/**
+ * A piece of a node's face or inside, in tile units: 0..1 across the tile, 0..1 down it. Parts are
+ * painted in array order. A text's `y` is the middle of its line, `x` the edge `align` names, and
+ * `size` its font size. A box outline and a wire are never thinner than 1 css px.
+ */
 export type FacePart =
   | {
       type: "box";
