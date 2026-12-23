@@ -2,6 +2,7 @@
 // every cable, and what is lit when a hover, a pinned switch, a job and the selection meet.
 
 import { jobColor } from "@/lib/fabricJobColor";
+import { MINE_COLOR } from "@/lib/jobOverlay";
 import type { CableLoad, FabColors, Overlay } from "@/lib/fabricDrawColors";
 import type { FabricLayout } from "@/lib/fabricLayout";
 import { UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
@@ -100,6 +101,14 @@ export function paintNodes(scene: Scene, input: PaintInput): Uint8Array {
     const code = states === null ? UNKNOWN_BUCKET : states.codes[host];
     const id = overlay?.colors[host] ?? 0;
     let c = rgba(id > 0 ? jobColor(colors, overlay!, id) : colors.states[code]);
+    // Your own jobs keep one colour; the others are shaded against their neighbours, and the job
+    // or user pointed at in the rail comes forward.
+    if (id > 0 && id !== MINE_COLOR) {
+      const shade = overlay!.shade?.[host] ?? 0;
+      if (shade === 1) c = mix(c, bg, 0.24);
+      else if (shade === 2) c = mix(c, text, 0.14);
+      if (overlay!.focus?.[host] === 1) c = mix(c, text, 0.45);
+    }
     // Jobs: a node without a job stands back. Traffic: the load on the cables is the picture.
     if (id === 0 && mode !== "state") c = mix(c, bg, mode === "jobs" ? 0.55 : 0.6);
     // Planned and forecast nodes are lifted toward the text colour, the forecast most.
@@ -109,7 +118,8 @@ export function paintNodes(scene: Scene, input: PaintInput): Uint8Array {
     out[4 * n] = c[0] * 255;
     out[4 * n + 1] = c[1] * 255;
     out[4 * n + 2] = c[2] * 255;
-    out[4 * n + 3] = 255;
+    // The alpha byte is not a colour: it tells the tile's shader that the node is shared.
+    out[4 * n + 3] = overlay?.shared?.[host] === 1 ? 128 : 255;
   }
   return out;
 }

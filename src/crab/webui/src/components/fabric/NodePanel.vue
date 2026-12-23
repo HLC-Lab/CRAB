@@ -7,7 +7,13 @@ import { computed, onMounted, ref, watch } from "vue";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import { groupTitle } from "@/lib/fabricNames";
-import { buildNodeModel, formatKb, matrixView, type NodeJobInfo } from "@/lib/nodeLayout";
+import {
+  buildNodeModel,
+  formatKb,
+  matrixView,
+  type NodeJobInfo,
+  type NodeJobRow,
+} from "@/lib/nodeLayout";
 import { publishNodeAnswer } from "@/lib/stage/nodeModels";
 import { countsOf, probeLine } from "@/lib/nodeText";
 import { factGroups } from "@/lib/nodeFacts";
@@ -21,6 +27,8 @@ const props = defineProps<{
   index?: FabricIndex | null;
   hint?: string | null;
   job?: NodeJobInfo | null;
+  /** Every job of the queue on this node: a shared node lists them all. */
+  jobs?: NodeJobRow[];
   usage?: UsageView | null;
   sharedBy?: number | null;
   initialMatrix?: boolean;
@@ -86,6 +94,16 @@ function stateColor(state: string | null): string {
 }
 
 const jobInfo = computed<NodeJobInfo | null>(() => props.job ?? model.value?.job ?? null);
+
+/** How many jobs of a shared node show before the rest is behind a button. */
+const JOBS_SHOWN = 6;
+const allJobs = ref(false);
+const sharing = computed(() => ((props.jobs?.length ?? 0) > 1 ? props.jobs! : []));
+const listed = computed(() => (allJobs.value ? sharing.value : sharing.value.slice(0, JOBS_SHOWN)));
+watch(
+  () => props.host,
+  () => (allJobs.value = false),
+);
 const usageText = computed(() => (props.usage ? usageLine(props.usage) : ""));
 const memShare = computed(() => memoryShare(props.usage ?? null, model.value?.totalMemKb ?? null));
 const memTitle = computed(() =>
@@ -146,7 +164,28 @@ const groups = computed(() =>
       <span v-if="model.documented" class="np-tag" data-testid="node-documented">
         documented, not measured
       </span>
-      <span v-if="jobInfo !== null" class="np-job">
+      <div v-if="sharing.length > 0" class="np-jobs" data-testid="node-jobs">
+        <span>{{ sharing.length }} jobs share this node</span>
+        <ul>
+          <li v-for="j in listed" :key="j.id">
+            <i :style="{ background: `var(--fab-job-${j.color})` }" aria-hidden="true"></i>
+            <em>{{ j.id }}</em>
+            <span>{{ j.user }}</span>
+            <span class="np-name" :title="j.name">{{ j.name }}</span>
+            <span>{{ j.share }}</span>
+            <span>{{ j.timeLeft ? `${j.timeLeft} left` : "" }}</span>
+          </li>
+        </ul>
+        <button
+          v-if="sharing.length > listed.length"
+          type="button"
+          class="np-btn"
+          @click="allJobs = true"
+        >
+          +{{ sharing.length - listed.length }} more
+        </button>
+      </div>
+      <span v-else-if="jobInfo !== null" class="np-job">
         <em>job {{ jobInfo.id }}</em> · {{ jobInfo.name }}
         <template v-if="jobInfo.user"> · {{ jobInfo.user }}</template>
         <template v-if="jobInfo.timeLeft"> · {{ jobInfo.timeLeft }} left</template>
@@ -272,6 +311,37 @@ const groups = computed(() =>
   width: 9px;
   height: 9px;
   border-radius: 2px;
+}
+.np-jobs {
+  flex-basis: 100%;
+  color: var(--text2);
+}
+.np-jobs ul {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  font: var(--fs-small) var(--mono);
+}
+.np-jobs li {
+  display: grid;
+  grid-template-columns: 8px max-content max-content minmax(0, 1fr) max-content max-content;
+  gap: 8px;
+  align-items: center;
+  height: 20px;
+  white-space: nowrap;
+}
+.np-jobs i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.np-jobs em {
+  font-style: normal;
+  color: var(--text);
+}
+.np-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .np-job em {
   font-style: normal;

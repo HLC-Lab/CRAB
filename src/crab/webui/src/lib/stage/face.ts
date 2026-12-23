@@ -15,6 +15,8 @@ export interface FaceJob {
   /** Slurm's run time and time limit, as written (`4:18:35`, `1-00:00:00`). */
   elapsed: string | null;
   limit: string | null;
+  /** The other jobs that share the node: one line each, on a large tile. */
+  also?: string[];
 }
 
 export interface FaceHardware {
@@ -155,6 +157,7 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
     foot.push(["face:links", linksText(facts.links, facts.sharedBy)]);
   }
   const job = facts.job;
+  const also = job?.also ?? [];
   // The words at the foot, which the job's lines must not reach.
   const floor = h - pad - foot.length * line;
   const written = () =>
@@ -169,10 +172,14 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
   };
   if (job === null) return below(y);
   const count = job.nodes === null ? "" : `${job.nodes} node${job.nodes === 1 ? "" : "s"}`;
-  const holder = (id: string) => [id, job.user ?? ""].filter(Boolean).join(" · ");
-  // On a small tile the word "job" would push the user's name off the end.
+  // A shared node says how many more jobs it runs, on the line of the first.
+  const more = also.length > 0 ? ` +${also.length}` : "";
+  const holder = (id: string) => [id, job.user ?? ""].filter(Boolean).join(" · ") + more;
+  // On a small tile the word "job" would push the user's name off the end, then the name itself.
   const named = holder(`job ${job.id}`);
-  const who = textWidth(named, fact, "ui") <= room ? named : holder(String(job.id));
+  const short = holder(String(job.id));
+  const fits = (text: string) => textWidth(text, fact, "ui") <= room;
+  const who = fits(named) ? named : fits(short) || more === "" ? short : `${job.id}${more}`;
   const rows: [string, string][] = [];
   const all = [who, count].filter(Boolean).join(" · ");
   if (textWidth(all, fact, "ui") <= room) rows.push(["face:job", all]);
@@ -182,6 +189,7 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
     const limit = job.limit === null ? "" : ` of ${job.limit}`;
     rows.push(["face:time", `${job.elapsed}${limit}`]);
   }
+  if (step >= 6) also.forEach((line, i) => rows.push([`face:also${i}`, line]));
   for (const [id, text] of rows) {
     if (text === "" || y + fact * 0.5 > floor - 2) continue;
     sheet.text(id, text, pad, y, fact, room, id === "face:job" ? {} : { tone: "soft" });

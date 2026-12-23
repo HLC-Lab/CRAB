@@ -96,12 +96,15 @@ import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import {
   jobAtNode,
+  jobsAtNode,
   leafDominance,
-  selectJob,
+  maskOf,
+  selectNodes,
   type HoveredJob,
+  type JobModel,
   type RunningJob,
 } from "@/lib/jobOverlay";
-import type { NodeJobInfo } from "@/lib/nodeLayout";
+import type { NodeJobInfo, NodeJobRow } from "@/lib/nodeLayout";
 import type { SelectMode } from "@/lib/selection";
 import { estimateText, estimateTraffic } from "@/lib/trafficEstimate";
 import {
@@ -115,6 +118,7 @@ import { useFabricStore } from "@/stores/fabric";
 import { useForecastStore } from "@/stores/forecast";
 import { usePulseStore } from "@/stores/pulse";
 import { useQueueStore } from "@/stores/queue";
+import { elapsedAt, gpusPerNode, leftAt } from "@/lib/jobList";
 import { useTrafficStore } from "@/stores/traffic";
 
 const props = withDefaults(
@@ -372,8 +376,17 @@ const jobsOn = computed(() => mode.value === "jobs");
 const dominance = computed(() =>
   queue.model !== null && store.index !== null ? leafDominance(store.index, queue.model) : null,
 );
-/** What the map draws in Jobs mode; null in the other modes and until the queue has answered. */
-const overlay = computed<Overlay | null>(() => {
+/** 1 on the nodes of `model` that run more than one job. */
+function sharedMask(model: JobModel): Uint8Array {
+  const shared = new Uint8Array(model.owner.length);
+  for (let n = 0; n < shared.length; n++) {
+    shared[n] = model.start[n + 1] - model.start[n] > 1 ? 1 : 0;
+  }
+  return shared;
+}
+
+/** The job colours of the map, without what the rail points at. */
+const jobColors = computed<Overlay | null>(() => {
   const model = queue.model;
   const dom = dominance.value;
   const index = store.index;
@@ -393,6 +406,8 @@ const overlay = computed<Overlay | null>(() => {
     }
     return markRaw({
       colors: model.colors,
+      shade: model.shade,
+      shared: sharedMask(model),
       outline: model.outline,
       crab,
       leafCrab,
@@ -413,6 +428,14 @@ const overlay = computed<Overlay | null>(() => {
     leafShare: new Float32Array(groups),
     ...ahead,
   });
+});
+
+/** What the map draws in Jobs mode; null in the other modes and until the queue has answered. */
+const overlay = computed<Overlay | null>(() => {
+  const base = jobColors.value;
+  const at = railJob.value;
+  if (base === null || at === null || store.index === null) return base;
+  return markRaw({ ...base, focus: maskOf(store.index.hosts.length, at.nodes) });
 });
 
 // "Where would it land?": the nodes Slurm would give the asked shape, drawn dashed on the map.
@@ -472,15 +495,52 @@ function onRailHover(job: HoveredJob | null) {
   railJob.value = job;
 }
 
-function selectJobRow(job: RunningJob, mode: SelectMode) {
+/** A row of the rail was clicked: a job, an array or a user. */
+function selectFromRail(nodes: ArrayLike<number>, mode: SelectMode, label: string) {
   if (!store.selection) return;
-  selectJob(store.selection, job, mode);
-  if (mode !== "subtract") sceneMapRef.value?.frameNodes(job.nodes);
+  selectNodes(store.selection, nodes, mode, label);
+  if (mode !== "subtract") sceneMapRef.value?.frameNodes(nodes);
   store.selectionChanged();
 }
 
 function jobText(job: RunningJob): string {
   return `${job.job.id} · ${job.job.mine ? "you" : job.job.user} · ${job.job.name}`;
+}
+
+/** The GPUs a job takes on each node, in words; "" when it takes none or does not say. */
+function gpuText(job: RunningJob): string {
+  const n = gpusPerNode(job.job.gres);
+  return n === null ? "" : countOf(n, "GPU");
+}
+
+/** Most jobs, and users, a hover card names. */
+const CARD_JOBS = 3;
+
+/** Who holds a leaf or a group: its users by the nodes they have in it. */
+function holderRows(model: JobModel, group: number): CardRow[] {
+  const ranges = store.index!.groups[group].ranges;
+  const nodes = new Map<string, number>();
+  for (const [from, to] of ranges) {
+    for (let n = from; n < to; n++) {
+      const seen = new Set<string>();
+      for (const job of jobsAtNode(model, n)) {
+        const who = job.job.mine ? "you" : job.job.user;
+        if (!seen.has(who)) nodes.set(who, (nodes.get(who) ?? 0) + 1);
+        seen.add(who);
+      }
+    }
+  }
+  const most = [...nodes].sort(
+    (a, b) => Number(b[0] === "you") - Number(a[0] === "you") || b[1] - a[1],
+  );
+  const rows: CardRow[] = most.slice(0, CARD_JOBS).map(([who, n], i) => ({
+    label: i === 0 ? "users" : "",
+    value: `${who} · ${countOf(n, "node")}`,
+  }));
+  if (most.length > CARD_JOBS) {
+    rows.push({ label: "", value: `+${countOf(most.length - CARD_JOBS, "more user")}` });
+  }
+  return rows;
 }
 
 /** The hover card's job rows. */
@@ -492,15 +552,24 @@ function cardExtra(target: HoverTarget): CardRow[] {
   if (target.kind === "node") {
     const rows: CardRow[] = [];
     if (model !== null) {
-      const job = jobAtNode(model, target.node);
-      if (job !== null) {
-        rows.push({ label: "job", value: jobText(job) });
-        rows.push({ label: "job size", value: countOf(job.job.node_count, "node") });
-      } else {
+      const jobs = jobsAtNode(model, target.node);
+      if (jobs.length === 0) {
         rows.push({
           label: "job",
           value: model.expected[target.node] === 1 ? "planned for a pending job" : "none",
         });
+      } else if (jobs.length === 1) {
+        rows.push({ label: "job", value: jobText(jobs[0]) });
+        const size = [countOf(jobs[0].job.node_count, "node"), gpuText(jobs[0])];
+        rows.push({ label: "job size", value: size.filter(Boolean).join(" · ") });
+      } else {
+        rows.push({ label: "jobs", value: `${jobs.length} share this node` });
+        for (const job of jobs.slice(0, CARD_JOBS)) {
+          rows.push({ label: "", value: [jobText(job), gpuText(job)].filter(Boolean).join(" · ") });
+        }
+        if (jobs.length > CARD_JOBS) {
+          rows.push({ label: "", value: `+${countOf(jobs.length - CARD_JOBS, "more job")}` });
+        }
       }
     }
     if (marks?.forecast?.[target.node] === 1) {
@@ -511,23 +580,34 @@ function cardExtra(target: HoverTarget): CardRow[] {
   if (target.kind === "leaf" && marks?.leafForecast?.[target.group] === 1) {
     return [{ label: "forecast", value: "a job of this shape might land here" }];
   }
-  if (target.kind === "leaf" || target.kind === "group") {
-    const main = model !== null ? jobOfTarget(target) : null;
-    return main !== null ? [{ label: "main job", value: jobText(main) }] : [];
+  if ((target.kind === "leaf" || target.kind === "group") && model !== null) {
+    return holderRows(model, target.group);
   }
   return [];
 }
 
-/** The job on a node, for the words on its tile. */
+/** The jobs on a node, for the words on its tile. */
 function jobFacts(host: number): FaceJob | null {
   const model = queue.model;
-  const job = model === null ? null : jobAtNode(model, host);
-  if (job === null) return null;
-  const { id, name, user, node_count, elapsed, limit } = job.job;
-  return { id, name, user, nodes: node_count, elapsed: elapsed ?? null, limit: limit ?? null };
+  if (model === null) return null;
+  const [first, ...rest] = jobsAtNode(model, host);
+  if (first === undefined) return null;
+  const { id, name, user, node_count, limit, mine } = first.job;
+  return {
+    id,
+    name,
+    user: mine ? "you" : user,
+    nodes: node_count,
+    elapsed: elapsedAt(first.job, queue.readAt),
+    limit: limit ?? null,
+    also: rest.map((job) => [jobText(job), gpuText(job)].filter(Boolean).join(" · ")),
+  };
 }
-/** A new function each time the queue changes, so the map draws the tiles again. */
-const tileJobs = computed(() => (queue.model === null ? null : jobFacts.bind(null)));
+/** A new function each time the queue is read, so the map draws the tiles again. */
+const tileJobs = computed(() => {
+  void queue.readAt;
+  return queue.model === null ? null : jobFacts.bind(null);
+});
 /** All the nodes of the job on a node: the map brings them into view. */
 function jobNodes(host: number): ArrayLike<number> | null {
   const model = queue.model;
@@ -618,7 +698,23 @@ const nodeRunning = computed<RunningJob | null>(() => {
 const nodeJob = computed<NodeJobInfo | null>(() => {
   const job = nodeRunning.value;
   if (job === null) return null;
-  return { id: job.job.id, name: job.job.name, user: job.job.user, timeLeft: job.job.left ?? null };
+  const timeLeft = leftAt(job.job, queue.readAt);
+  return { id: job.job.id, name: job.job.name, user: job.job.user, timeLeft };
+});
+
+/** Every job on the open node, with what it takes of it. */
+const nodeJobs = computed<NodeJobRow[]>(() => {
+  const model = queue.model;
+  const at = nodeHost.value === null ? undefined : store.index?.indexOf.get(nodeHost.value);
+  if (model === null || at === undefined) return [];
+  return jobsAtNode(model, at).map((job) => ({
+    id: job.job.id,
+    name: job.job.name,
+    user: job.job.mine ? "you" : job.job.user,
+    color: job.color,
+    share: gpuText(job),
+    timeLeft: leftAt(job.job, queue.readAt),
+  }));
 });
 
 /** The live usage of your own job on the open node, when the queue was asked for it. */
@@ -1098,6 +1194,7 @@ watch(name, (next) => {
             :host="nodeHost"
             :index="store.index"
             :job="nodeJob"
+            :jobs="nodeJobs"
             :hint="hint"
             :shared-by="nodeSharedBy"
             :usage="nodeUsage"
@@ -1165,8 +1262,10 @@ watch(name, (next) => {
                   :unavailable="queue.unavailable"
                   :loading="queue.loading"
                   :active-id="activeJobId"
+                  :read-at="queue.readAt"
+                  :nodes="store.index.hosts.length"
                   @hover="onRailHover"
-                  @select="selectJobRow"
+                  @select="selectFromRail"
                 />
                 <details
                   class="fv-groups"

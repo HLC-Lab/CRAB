@@ -43,6 +43,18 @@ export function parseCpuList(text: string): number[] {
 }
 
 /** A job on the node as the caller knows it (the queue store has the time left; the payload does not). */
+/** One of the jobs on a node, as the node panel lists them. */
+export interface NodeJobRow {
+  id: string;
+  name: string;
+  user: string;
+  /** Its job colour id on the map. */
+  color: number;
+  /** What it takes of the node ("2 GPUs"), or "". */
+  share: string;
+  timeLeft: string | null;
+}
+
 export interface NodeJobInfo {
   id: string;
   name: string;

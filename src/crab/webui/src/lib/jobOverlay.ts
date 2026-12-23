@@ -1,16 +1,20 @@
 // Jobs on the fabric map: the cluster's queue turned into what the map and the rail need. Pure
-// functions over the fabric index and a queue answer (see `crab jobs`): a colour id per node, the
-// nodes of every job as sorted indices and merged ranges, the job that holds most of each leaf,
-// the planned nodes of pending jobs, and the rail's order, filters and search. No Vue, no fetch.
+// functions over the fabric index and a queue answer (see `crab jobs`): the jobs of every node (a
+// shared node has several), a colour id and a shade per node, the nodes of every job as sorted
+// indices and merged ranges, what each user holds, the job that holds most of each leaf, the
+// planned nodes of pending jobs, and the rail's order, filters and search. No Vue, no fetch.
 //
-// Colour ids: 0 is "no job", 1..JOB_COLOR_COUNT are the palette, OTHER_COLOR is every job past
-// the palette. A job keeps its colour from poll to poll (`assignColors` takes the last answer).
+// Colours follow who fills the machine, not single jobs: your jobs have a colour of their own,
+// the users who hold the most nodes have a hue each, every other job is one calm colour, and a
+// shade tells neighbouring jobs apart. A user keeps their hue from poll to poll (`assignColors`
+// takes the last answer).
 
 import type { QueueAnswer, QueueJob } from "@/api/types";
 import type { Curve, Highlight } from "@/lib/fabricDrawColors";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import type { FabricLayout } from "@/lib/fabricLayout";
 import { expandHostlist } from "@/lib/hostlist";
+import type { StampedJob } from "@/lib/queueDelta";
 import {
   rangesFromIndices,
   type IndexRange,
@@ -18,10 +22,16 @@ import {
   type SelectMode,
 } from "@/lib/selection";
 
-/** Hues in the job palette (`--fab-job-1` .. `--fab-job-12`); more jobs share `OTHER_COLOR`. */
-export const JOB_COLOR_COUNT = 12;
-export const OTHER_COLOR = JOB_COLOR_COUNT + 1;
+/** Hues for the users who hold the most nodes (colour ids 1..USER_HUES). */
+export const USER_HUES = 6;
+/** The colour id of your own jobs. */
+export const MINE_COLOR = USER_HUES + 1;
+/** The colour id of every other user's job. */
+export const OTHER_COLOR = MINE_COLOR + 1;
+/** Shades a job can take, so that two neighbours of one colour are told apart. */
+export const SHADES = 3;
 
+/** The hue of each user that has one. */
 export type Assignments = Map<string, number>;
 
 /** A job lit from the rail: its id and its nodes (a pending job's planned nodes). */
@@ -41,47 +51,40 @@ function byId(a: string, b: string): number {
   return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
 }
 
-/** `a` before `b` when it should get a colour first: yours, then bigger, then by id. */
-function colorOrder(a: QueueJob, b: QueueJob): number {
-  if (a.mine !== b.mine) return a.mine ? -1 : 1;
-  if (a.node_count !== b.node_count) return b.node_count - a.node_count;
-  return byId(a.id, b.id);
-}
-
 /**
- * Colour id per job id. A job that had a palette colour in `previous` and still runs keeps it; the
- * free colours go to the jobs without one, in `colorOrder`; the rest are `OTHER_COLOR`. The result
- * does not depend on the order of `jobs`.
+ * The hue of each of the users who hold the most nodes (never yours: your jobs have their own
+ * colour). A user who had a hue in `previous` and is still among them keeps it. The result does
+ * not depend on the order of `users`.
  */
-export function assignColors(jobs: ReadonlyArray<QueueJob>, previous?: Assignments): Assignments {
+export function assignColors(
+  users: ReadonlyArray<{ user: string; mine: boolean; nodes: number }>,
+  previous?: Assignments,
+): Assignments {
+  const top = users
+    .filter((u) => !u.mine && u.nodes > 0)
+    .sort((a, b) => b.nodes - a.nodes || byId(a.user, b.user))
+    .slice(0, USER_HUES);
   const out: Assignments = new Map();
   const taken = new Set<number>();
-  const waiting: QueueJob[] = [];
-  for (const job of jobs) {
-    const before = previous?.get(job.id);
-    if (before !== undefined && before !== OTHER_COLOR && !taken.has(before)) {
-      out.set(job.id, before);
+  for (const { user } of top) {
+    const before = previous?.get(user);
+    if (before !== undefined && !taken.has(before)) {
+      out.set(user, before);
       taken.add(before);
-    } else {
-      waiting.push(job);
     }
   }
-  waiting.sort(colorOrder);
   let next = 1;
-  for (const job of waiting) {
-    while (next <= JOB_COLOR_COUNT && taken.has(next)) next += 1;
-    if (next <= JOB_COLOR_COUNT) {
-      out.set(job.id, next);
-      taken.add(next);
-    } else {
-      out.set(job.id, OTHER_COLOR);
-    }
+  for (const { user } of top) {
+    if (out.has(user)) continue;
+    while (taken.has(next)) next += 1;
+    out.set(user, next);
+    taken.add(next);
   }
   return out;
 }
 
 export interface RunningJob {
-  job: QueueJob;
+  job: StampedJob;
   color: number;
   /** Node indices, ascending; hosts the fabric does not know are left out. */
   nodes: Int32Array;
@@ -91,10 +94,24 @@ export interface RunningJob {
 }
 
 export interface PendingJob {
-  job: QueueJob;
+  job: StampedJob;
   /** Planned node indices, ascending; empty when Slurm has planned none. */
   expected: Int32Array;
   ranges: IndexRange[];
+}
+
+/** What one user holds and waits for. */
+export interface UserLoad {
+  user: string;
+  mine: boolean;
+  /** Distinct nodes of their running jobs. */
+  nodes: number;
+  /** Their running jobs, as indices into `JobModel.running`. */
+  running: number[];
+  /** Their pending rows, as indices into `JobModel.pending`. */
+  pending: number[];
+  /** The colour id of their jobs. */
+  color: number;
 }
 
 export interface JobModel {
@@ -102,16 +119,25 @@ export interface JobModel {
   running: RunningJob[];
   /** In the queue's order: soonest start first. */
   pending: PendingJob[];
-  /** Colour id per node, 0 for no job. */
+  /** Colour id per node (that of the node's first job), 0 for no job. */
   colors: Uint16Array;
+  /** Shade per node, 0..SHADES-1, that of the node's first job. */
+  shade: Uint8Array;
   /** 1 on the nodes of your own running jobs. */
   outline: Uint8Array;
   /** 1 on the nodes some pending job is planned on. */
   expected: Uint8Array;
-  /** Index into `running` of the job on each node, -1 for none. */
+  /** Index into `running` of the first job of each node (yours first, then the largest), -1 for none. */
   owner: Int32Array;
-  /** Nodes more than one job claims (the later job wins); 0 on a sane queue. */
+  /** The jobs of node `n`: `onNode[start[n]]` to `onNode[start[n + 1] - 1]`, the first one first. */
+  start: Int32Array;
+  onNode: Int32Array;
+  /** Nodes that run more than one job. */
   shared: number;
+  /** Distinct nodes that run a job. */
+  busy: number;
+  /** Who fills the machine: most nodes first, then most jobs. */
+  users: UserLoad[];
   assignments: Assignments;
   /** The queue's `generated_at`, for waits. */
   generatedAt: string | null;
@@ -149,6 +175,67 @@ function bySize(a: QueueJob, b: QueueJob): number {
   return byId(a.id, b.id);
 }
 
+/** The jobs of every node, in the order given by `order` (indices into `running`). */
+function jobsByNode(size: number, running: RunningJob[], order: number[]) {
+  const start = new Int32Array(size + 1);
+  for (const { nodes } of running) for (const n of nodes) start[n + 1] += 1;
+  for (let n = 0; n < size; n++) start[n + 1] += start[n];
+  const fill = start.slice(0, size);
+  const onNode = new Int32Array(start[size]);
+  for (const j of order) for (const n of running[j].nodes) onNode[fill[n]++] = j;
+  return { start, onNode };
+}
+
+/** Who holds what, most nodes first. */
+function usersOf(size: number, running: RunningJob[], pending: PendingJob[]): UserLoad[] {
+  const users = new Map<string, UserLoad>();
+  const of = (job: QueueJob): UserLoad => {
+    let u = users.get(job.user);
+    if (u === undefined) {
+      u = { user: job.user, mine: job.mine, nodes: 0, running: [], pending: [], color: 0 };
+      users.set(job.user, u);
+    }
+    return u;
+  };
+  running.forEach((r, i) => of(r.job).running.push(i));
+  pending.forEach((p, i) => of(p.job).pending.push(i));
+  // A node two jobs of one user share is theirs once: the last user to count it is remembered.
+  const counted = new Int32Array(size).fill(-1);
+  let at = 0;
+  for (const u of users.values()) {
+    for (const j of u.running) {
+      for (const n of running[j].nodes) {
+        if (counted[n] !== at) u.nodes += 1;
+        counted[n] = at;
+      }
+    }
+    at += 1;
+  }
+  return [...users.values()].sort(
+    (a, b) =>
+      b.nodes - a.nodes ||
+      b.running.length - a.running.length ||
+      b.pending.length - a.pending.length ||
+      byId(a.user, b.user),
+  );
+}
+
+/** A shade per running job: a job takes one that the job on the node before it does not have. */
+function shadesOf(running: number, owner: Int32Array): Uint8Array {
+  const shade = new Uint8Array(running);
+  const done = new Uint8Array(running);
+  let before = -1;
+  for (const j of owner) {
+    if (j < 0) continue;
+    if (done[j] === 0) {
+      done[j] = 1;
+      shade[j] = before < 0 ? 0 : (shade[before] + 1) % SHADES;
+    }
+    before = j;
+  }
+  return shade;
+}
+
 export function buildJobModel(
   index: FabricIndex,
   queue: QueueAnswer,
@@ -156,7 +243,6 @@ export function buildJobModel(
 ): JobModel {
   const size = index.hosts.length;
   const jobs = [...(queue.running ?? [])].sort(bySize);
-  const assignments = assignColors(jobs, previous);
   const known = parsed.get(index);
   const kept = new Map<string, HostNodes>();
   parsed.set(index, kept);
@@ -165,44 +251,92 @@ export function buildJobModel(
     kept.set(text, hit);
     return hit;
   };
-  const colors = new Uint16Array(size);
-  const outline = new Uint8Array(size);
-  const expected = new Uint8Array(size);
-  const owner = new Int32Array(size).fill(-1);
-  let shared = 0;
-  const running: RunningJob[] = jobs.map((job, j) => {
+  const running: RunningJob[] = jobs.map((job) => {
     const { nodes, missing } = nodesOf(job.nodes);
-    const color = assignments.get(job.id) ?? OTHER_COLOR;
-    for (const n of nodes) {
-      if (owner[n] !== -1) shared += 1;
-      owner[n] = j;
-      colors[n] = color;
-      outline[n] = job.mine ? 1 : 0;
-    }
-    return { job, color, nodes, ranges: rangesOf(nodes), missing };
+    return { job, color: OTHER_COLOR, nodes, ranges: rangesOf(nodes), missing };
   });
+  const expected = new Uint8Array(size);
   const pending: PendingJob[] = (queue.pending ?? []).map((job) => {
     const { nodes } = nodesOf(job.expected_nodes);
     for (const n of nodes) expected[n] = 1;
     return { job, expected: nodes, ranges: rangesOf(nodes) };
   });
+  const users = usersOf(size, running, pending);
+  const assignments = assignColors(users, previous);
+  for (const u of users) {
+    u.color = u.mine ? MINE_COLOR : (assignments.get(u.user) ?? OTHER_COLOR);
+  }
+  const hue = new Map(users.map((u) => [u.user, u.color]));
+  for (const r of running) r.color = r.job.mine ? MINE_COLOR : hue.get(r.job.user)!;
+
+  // Yours first, then the largest: `running` is already in that order of size.
+  const order = running.map((_, i) => i);
+  order.sort((a, b) => Number(running[b].job.mine) - Number(running[a].job.mine) || a - b);
+  const { start, onNode } = jobsByNode(size, running, order);
+  const colors = new Uint16Array(size);
+  const outline = new Uint8Array(size);
+  const owner = new Int32Array(size).fill(-1);
+  let shared = 0;
+  let busy = 0;
+  for (let n = 0; n < size; n++) {
+    if (start[n + 1] === start[n]) continue;
+    const first = running[onNode[start[n]]];
+    busy += 1;
+    if (start[n + 1] - start[n] > 1) shared += 1;
+    owner[n] = onNode[start[n]];
+    colors[n] = first.color;
+    outline[n] = first.job.mine ? 1 : 0;
+  }
+  const ofJob = shadesOf(running.length, owner);
+  const shade = new Uint8Array(size);
+  for (let n = 0; n < size; n++) if (owner[n] >= 0) shade[n] = ofJob[owner[n]];
   return {
     running,
     pending,
     colors,
+    shade,
     outline,
     expected,
     owner,
+    start,
+    onNode,
     shared,
+    busy,
+    users,
     assignments,
     generatedAt: queue.generated_at ?? null,
   };
 }
 
-/** The running job on a node, or null. */
+/** The first running job on a node, or null. */
 export function jobAtNode(model: JobModel, node: number): RunningJob | null {
   const j = model.owner[node];
   return j === undefined || j < 0 ? null : model.running[j];
+}
+
+/** Every running job on a node, yours first, then the largest. */
+export function jobsAtNode(model: JobModel, node: number): RunningJob[] {
+  const out: RunningJob[] = [];
+  for (let k = model.start[node]; k < model.start[node + 1]; k++) {
+    out.push(model.running[model.onNode[k]]);
+  }
+  return out;
+}
+
+/** The distinct nodes of several node lists, ascending; `size` is the number of nodes. */
+export function unionNodes(size: number, lists: ReadonlyArray<Int32Array>): Int32Array {
+  if (lists.length === 1) return lists[0];
+  const mask = new Uint8Array(size);
+  let count = 0;
+  for (const list of lists) {
+    for (const n of list) {
+      if (mask[n] === 0) count += 1;
+      mask[n] = 1;
+    }
+  }
+  const out = new Int32Array(count);
+  for (let n = 0, at = 0; at < count; n++) if (mask[n] === 1) out[at++] = n;
+  return out;
 }
 
 /** A 0/1 mask over the nodes of `nodes`. */
@@ -314,17 +448,11 @@ export interface RailFilters {
   mine: boolean;
   /** Only jobs CRAB submitted (named `crab_...`). */
   crab: boolean;
-  /** Only running jobs. With `pending` also on, or both off, both lists show. */
-  running: boolean;
-  /** Only pending jobs. */
-  pending: boolean;
 }
 
 export const NO_RAIL_FILTERS: RailFilters = Object.freeze({
   mine: false,
   crab: false,
-  running: false,
-  pending: false,
 }) as RailFilters;
 
 function matches(job: QueueJob, filters: RailFilters, needle: string): boolean {
@@ -339,18 +467,16 @@ function matches(job: QueueJob, filters: RailFilters, needle: string): boolean {
   );
 }
 
-/** The rows of the rail: running jobs largest first, then pending jobs in the queue's order. */
+/** The jobs of the rail: running jobs largest first, pending jobs in the queue's order. */
 export function railRows(
   model: JobModel,
   filters: RailFilters,
   search: string,
 ): { running: RunningJob[]; pending: PendingJob[] } {
   const needle = search.trim().toLowerCase();
-  const onlyRunning = filters.running && !filters.pending;
-  const onlyPending = filters.pending && !filters.running;
   return {
-    running: onlyPending ? [] : model.running.filter((r) => matches(r.job, filters, needle)),
-    pending: onlyRunning ? [] : model.pending.filter((p) => matches(p.job, filters, needle)),
+    running: model.running.filter((r) => matches(r.job, filters, needle)),
+    pending: model.pending.filter((p) => matches(p.job, filters, needle)),
   };
 }
 
@@ -380,10 +506,14 @@ export function waitText(job: QueueJob, generatedAt: string | null | undefined):
   return `in ${days}d${hours % 24 > 0 ? ` ${hours % 24}h` : ""}`;
 }
 
-/** Select a running job's nodes in one undo step, labelled with the job's id. */
-export function selectJob(selection: NodeSelection, job: RunningJob, mode: SelectMode): void {
-  const mask = maskOf(selection.size, job.nodes);
-  selection.selectMatching(mask, mode, `job ${job.job.id}`);
+/** Select the nodes of a job, an array or a user in one undo step, labelled with their name. */
+export function selectNodes(
+  selection: NodeSelection,
+  nodes: ArrayLike<number>,
+  mode: SelectMode,
+  label: string,
+): void {
+  selection.selectMatching(maskOf(selection.size, nodes), mode, label);
 }
 
 /** The text of the rail's banner when the site shows only your jobs; null otherwise. */

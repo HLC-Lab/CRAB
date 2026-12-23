@@ -36,7 +36,10 @@ export function header(d: Drawing): number {
   let jobWide = 0;
   if (job !== null) {
     const count = job.nodes === null ? "" : `${job.nodes} node${job.nodes === 1 ? "" : "s"}`;
-    const who = (id: string) => [id, job.user ?? "", count].filter(Boolean).join(" · ");
+    // A shared node: how many more jobs run on it (the node panel lists them).
+    const others = "also" in job ? (job.also?.length ?? 0) : 0;
+    const more = others > 0 ? `+${others} more job${others === 1 ? "" : "s"}` : "";
+    const who = (id: string) => [id, job.user ?? "", count, more].filter(Boolean).join(" · ");
     const named = job.name ? [who(`job ${job.id} (${job.name})`)] : [];
     const words = fitting([...named, who(`job ${job.id}`)], w * 0.44, f * 1.15, "ui", true);
     jobWide = Math.min(half, textWidth(words, f * 1.15, "ui", true));

@@ -6,22 +6,24 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { Fabric, QueueAnswer, QueueJob } from "@/api/types";
+import type { Fabric, QueueAnswer } from "@/api/types";
 import { buildFabricIndex } from "@/lib/fabricIndex";
 import { layoutFabric } from "@/lib/fabricLayout";
 import { layoutInputOf } from "@/lib/fabricMapCard";
 import { expandHostlist } from "@/lib/hostlist";
 import {
-  JOB_COLOR_COUNT,
+  MINE_COLOR,
   OTHER_COLOR,
+  USER_HUES,
   assignColors,
   buildHighlight,
   buildJobModel,
   highlightOf,
   jobAtNode,
+  jobsAtNode,
   leafDominance,
   railRows,
-  selectJob,
+  selectNodes,
   waitText,
   type RailFilters,
 } from "@/lib/jobOverlay";
@@ -34,40 +36,110 @@ function fixture<T>(name: string): T {
 
 const index = buildFabricIndex(fixture<{ fabric: Fabric }>("cells23.json").fabric);
 const queue = fixture<QueueAnswer>("cells23.queue.json");
-const NONE: RailFilters = { mine: false, crab: false, running: false, pending: false };
+const NONE: RailFilters = { mine: false, crab: false };
+
+/** Jobs on the fabric's own hosts: `[user, hosts, mine]`, ids from 1. */
+function queueOf(jobs: [string, string, boolean?][]): QueueAnswer {
+  return {
+    schema: 2,
+    skipped: 0,
+    running: jobs.map(([user, nodes, mine], i) => ({
+      id: String(i + 1),
+      user,
+      name: `job${i + 1}`,
+      state: "RUNNING",
+      slurm_state: "RUNNING",
+      nodes,
+      node_count: expandHostlist(nodes).length,
+      reason: "None",
+      expected_nodes: "",
+      partition: "p1",
+      mine: mine === true,
+      crab: false,
+    })),
+    pending: [],
+  };
+}
+
+const HOST = (n: number) => index.hosts[n];
 
 describe("assignColors", () => {
-  it("gives the biggest jobs the palette and the rest 'other', whatever the order of the queue", () => {
-    const jobs = queue.running ?? [];
-    const a = assignColors(jobs);
-    const b = assignColors([...jobs].reverse());
-    expect([...a.entries()].sort()).toEqual([...b.entries()].sort());
-    const own = [...a.values()];
-    expect(new Set(own.filter((c) => c !== OTHER_COLOR)).size).toBe(JOB_COLOR_COUNT);
-    expect(own.filter((c) => c === OTHER_COLOR).length).toBe(jobs.length - JOB_COLOR_COUNT);
-    expect(Math.max(...own)).toBe(OTHER_COLOR);
-    expect(Math.min(...own)).toBe(1);
+  const users = Array.from({ length: 9 }, (_, i) => ({
+    user: `user${i}`,
+    mine: i === 8,
+    nodes: 100 - i,
+  }));
+
+  it("gives a hue to the users who hold the most nodes, never to you", () => {
+    const a = assignColors(users);
+    expect([...a].sort()).toEqual([...assignColors([...users].reverse())].sort());
+    expect([...a.keys()].sort()).toEqual(users.slice(0, USER_HUES).map((u) => u.user));
+    expect(new Set(a.values()).size).toBe(USER_HUES);
+    expect(Math.max(...a.values())).toBeLessThan(MINE_COLOR);
   });
 
-  it("keeps the colour of a job across polls, even when jobs come and go", () => {
-    const jobs = queue.running ?? [];
-    const first = assignColors(jobs);
-    const keep = [...first.entries()].filter(([, c]) => c !== OTHER_COLOR);
-    // The first colour holder ends; a new huge job arrives; the order changes.
-    const [gone] = keep[0];
-    const fresh = { ...jobs[0], id: "9999999", node_count: 9999, mine: true } as QueueJob;
-    const second = assignColors([fresh, ...jobs.filter((j) => j.id !== gone).reverse()], first);
-    for (const [id, color] of keep.slice(1)) expect(second.get(id)).toBe(color);
-    // The freed colour goes to the new job, the first in line (yours, then biggest).
-    expect(second.get("9999999")).toBe(keep[0][1]);
-    expect(second.has(gone)).toBe(false);
+  it("keeps a user's hue across polls and gives a newcomer the free one", () => {
+    const first = assignColors(users);
+    const newcomer = { user: "big", mine: false, nodes: 500 };
+    const second = assignColors([newcomer, ...users.filter((u) => u.user !== "user2")], first);
+    for (const [user, color] of first) {
+      if (user !== "user2" && second.has(user)) expect(second.get(user)).toBe(color);
+    }
+    expect(second.get("big")).toBe(first.get("user2"));
+  });
+});
+
+describe("shared nodes, users and colours", () => {
+  const many = Array.from({ length: USER_HUES }, (_, i): [string, string] => [
+    `big${i}`,
+    `${HOST(10 + 2 * i)},${HOST(11 + 2 * i)}`,
+  ]);
+  const model = buildJobModel(
+    index,
+    queueOf([
+      ["small", HOST(0)],
+      ["other", `${HOST(0)},${HOST(1)}`],
+      ["me", HOST(0), true],
+      ["small", HOST(0)],
+      ...many,
+    ]),
+  );
+
+  it("lists every job of a shared node, yours first, then the largest", () => {
+    expect(jobsAtNode(model, 0).map((r) => r.job.id)).toEqual(["3", "2", "1", "4"]);
+    expect(jobAtNode(model, 0)!.job.id).toBe("3");
+    expect(jobsAtNode(model, 1).map((r) => r.job.id)).toEqual(["2"]);
+    expect(jobsAtNode(model, 2)).toEqual([]);
+    expect(model.shared).toBe(1);
+    expect(model.busy).toBe(2 + 2 * USER_HUES);
   });
 
-  it("puts your own jobs first when the palette is short", () => {
-    const base = queue.running ?? [];
-    const small = { ...base[base.length - 1], id: "42", mine: true, node_count: 1 } as QueueJob;
-    const map = assignColors([...base.slice(0, 20), small]);
-    expect(map.get("42")).not.toBe(OTHER_COLOR);
+  it("counts each user's nodes once, most first", () => {
+    const small = model.users.find((u) => u.user === "small")!;
+    expect([small.nodes, small.running.length]).toEqual([1, 2]);
+    expect(model.users.map((u) => u.nodes)).toEqual(
+      [...model.users.map((u) => u.nodes)].sort((a, b) => b - a),
+    );
+  });
+
+  it("colours yours, then the biggest users, and the rest alike", () => {
+    expect(model.colors[0]).toBe(MINE_COLOR);
+    expect(model.colors[10]).toBeGreaterThan(0);
+    expect(model.colors[10]).toBeLessThan(MINE_COLOR);
+    const small = model.users.find((u) => u.user === "small")!;
+    expect(small.color).toBe(OTHER_COLOR);
+  });
+
+  it("shades neighbouring jobs apart", () => {
+    const two = buildJobModel(
+      index,
+      queueOf([
+        ["a", HOST(0)],
+        ["a", HOST(1)],
+      ]),
+    );
+    expect(two.colors[0]).toBe(two.colors[1]);
+    expect(two.shade[0]).not.toBe(two.shade[1]);
   });
 });
 
@@ -199,20 +271,13 @@ describe("the rail", () => {
     expect(rows.pending.map((p) => p.job.id)).toEqual((queue.pending ?? []).map((j) => j.id));
   });
 
-  it("filters by mine, crab, running and pending", () => {
+  it("filters by mine and crab", () => {
     const mine = railRows(model, { ...NONE, mine: true }, "");
+    expect(mine.running.length).toBeGreaterThan(0);
     expect(mine.running.every((r) => r.job.mine)).toBe(true);
     expect(mine.pending.every((p) => p.job.mine)).toBe(true);
-    expect(mine.running.length + mine.pending.length).toBeGreaterThan(0);
     const crab = railRows(model, { ...NONE, crab: true }, "");
-    expect(crab.running.every((r) => r.job.name.startsWith("crab_"))).toBe(true);
-    const pending = railRows(model, { ...NONE, pending: true }, "");
-    expect(pending.running).toHaveLength(0);
-    expect(pending.pending).toHaveLength(44);
-    const running = railRows(model, { ...NONE, running: true }, "");
-    expect(running.pending).toHaveLength(0);
-    // Both on is the same as both off.
-    expect(railRows(model, { ...NONE, running: true, pending: true }, "").running.length).toBe(264);
+    expect(crab.running.every((r) => r.job.crab)).toBe(true);
   });
 
   it("searches id, user, name and partition, ignoring case", () => {
@@ -247,15 +312,15 @@ describe("the rail", () => {
   it("selects the nodes of a job through the selection, so it can be undone", () => {
     const sel = new NodeSelection(index.hosts.length);
     const job = model.running[5];
-    selectJob(sel, job, "replace");
+    selectNodes(sel, job.nodes, "replace", `job ${job.job.id}`);
     expect(sel.count()).toBe(job.nodes.length);
     for (const n of job.nodes) expect(sel.has(n)).toBe(true);
     expect(sel.undoLabel()).toContain(job.job.id);
     expect(sel.undo()).toBe(true);
     expect(sel.count()).toBe(0);
     // Adding keeps what was selected.
-    selectJob(sel, model.running[5], "replace");
-    selectJob(sel, model.running[6], "add");
+    selectNodes(sel, model.running[5].nodes, "replace", "job");
+    selectNodes(sel, model.running[6].nodes, "add", "job");
     expect(sel.count()).toBe(model.running[5].nodes.length + model.running[6].nodes.length);
   });
 });

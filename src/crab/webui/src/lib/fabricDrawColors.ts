@@ -34,7 +34,7 @@ export interface FabColors {
   states: string[];
   /** Cable load, low to high: one hue, never red (`--fab-load-0` ..). */
   ramp: string[];
-  /** The job palette, indexed by colour id: [0] is unused, 1..12 the hues, 13 "other". */
+  /** The job colours by colour id: [0] is unused, then as `--fab-job-N` (see `jobOverlay.ts`). */
   jobs: string[];
   mono: string;
 }
@@ -75,19 +75,19 @@ export const DEFAULT_COLORS: FabColors = {
   ramp: ["#6d4829", "#86501f", "#ad631a", "#d27616", "#f08a14", "#ffa21f"],
   jobs: [
     "",
-    "#4ea8ff",
-    "#ffb454",
-    "#7bd88f",
-    "#b794f6",
-    "#f2e05b",
-    "#4fd6d0",
-    "#ff8a5c",
-    "#e57fe0",
-    "#9ad04f",
-    "#c0a16b",
-    "#8aa0b8",
-    "#ff6f6f",
-    "#8790b4",
+    "#56b4e9",
+    "#e69f00",
+    "#f0e442",
+    "#e0661c",
+    "#d98cb8",
+    "#74d68a",
+    "#ffffff",
+    "#5d6383",
+    "#5d6383",
+    "#5d6383",
+    "#5d6383",
+    "#5d6383",
+    "#5d6383",
   ],
   mono: 'ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace',
 };
@@ -148,6 +148,12 @@ export const STATE_GLYPHS = ["○", "◐", "●", "◆", "╱", "✕", "−", "?
 export interface Overlay {
   /** Colour id per node; 0 is no colour (the node keeps its state colour). */
   colors: Uint16Array;
+  /** Shade per node (0, 1 darker, 2 lighter): neighbouring jobs of one colour are told apart. */
+  shade?: Uint8Array;
+  /** 1 on the nodes that run more than one job, marked on their tile. */
+  shared?: Uint8Array;
+  /** 1 on the nodes of the job or user pointed at in the jobs rail: drawn brighter. */
+  focus?: Uint8Array;
   /** Nonzero draws a ring in the "mine" colour round the node. */
   outline?: Uint8Array;
   /** Per node: 1 on the nodes of a job CRAB submitted (`crab_` name), marked on the map. */

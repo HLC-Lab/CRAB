@@ -68,20 +68,20 @@
   --fab-load-3: #d27616;
   --fab-load-4: #f08a14;
   --fab-load-5: #ffa21f;
-  /* Job palette of the fabric map's Jobs mode: 12 hues and one for every job past them. */
-  --fab-job-1: #4ea8ff;
-  --fab-job-2: #ffb454;
-  --fab-job-3: #7bd88f;
-  --fab-job-4: #b794f6;
-  --fab-job-5: #f2e05b;
-  --fab-job-6: #4fd6d0;
-  --fab-job-7: #ff8a5c;
-  --fab-job-8: #e57fe0;
-  --fab-job-9: #9ad04f;
-  --fab-job-10: #c0a16b;
-  --fab-job-11: #8aa0b8;
-  --fab-job-12: #ff6f6f;
-  --fab-job-other: #8790b4;
+  /* Jobs: 1-6 are the users who hold the most nodes, 7 is yours, the rest one calm colour. */
+  --fab-job-1: #56b4e9;
+  --fab-job-2: #e69f00;
+  --fab-job-3: #f0e442;
+  --fab-job-4: #e0661c;
+  --fab-job-5: #d98cb8;
+  --fab-job-6: #74d68a;
+  --fab-job-7: #ffffff;
+  --fab-job-8: #5d6383;
+  --fab-job-9: #5d6383;
+  --fab-job-10: #5d6383;
+  --fab-job-11: #5d6383;
+  --fab-job-12: #5d6383;
+  --fab-job-other: #5d6383;
 
   /* Node interior: wires, NVLink tubes, hover highlight, missing-data outline. */
   --node-wire: #6b7399;
@@ -153,20 +153,19 @@ html.light {
   --fab-load-3: #ac6a14;
   --fab-load-4: #8f5200;
   --fab-load-5: #6e3f00;
-  /* Job palette of the fabric map's Jobs mode: 12 hues and one for every job past them. */
-  --fab-job-1: #1f77d4;
-  --fab-job-2: #d9822b;
-  --fab-job-3: #2e9e56;
-  --fab-job-4: #7b4fd1;
-  --fab-job-5: #b59a00;
-  --fab-job-6: #138f8a;
-  --fab-job-7: #d9531e;
-  --fab-job-8: #b5329f;
-  --fab-job-9: #6a9a1f;
-  --fab-job-10: #8c6a2f;
-  --fab-job-11: #5a7390;
-  --fab-job-12: #c62828;
-  --fab-job-other: #7a82a8;
+  --fab-job-1: #1c85c4;
+  --fab-job-2: #c98800;
+  --fab-job-3: #a89b00;
+  --fab-job-4: #b8520f;
+  --fab-job-5: #b0558a;
+  --fab-job-6: #2e9e56;
+  --fab-job-7: #7d0f2b;
+  --fab-job-8: #9aa0bd;
+  --fab-job-9: #9aa0bd;
+  --fab-job-10: #9aa0bd;
+  --fab-job-11: #9aa0bd;
+  --fab-job-12: #9aa0bd;
+  --fab-job-other: #9aa0bd;
 
   --node-wire: #7a82ac;
   --node-tube: #5a66a8;

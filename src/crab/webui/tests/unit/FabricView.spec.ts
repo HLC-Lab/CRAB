@@ -364,7 +364,8 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     await vi.waitFor(() => expect(queue.model).not.toBeNull());
     queue.stop();
     const jobs = await page(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
-    expect(jobs.html).toContain("264 running · 44 pending · 2,541 nodes busy");
+    expect(jobs.html).toContain("2,541</b>");
+    expect(jobs.html).toContain('data-testid="jobs-tab-running"');
     expect(jobs.html).toContain('data-testid="job-row-1000001"');
     const state = await page(FabricView, "/remotes/lab/fabric", pinia);
     expect(state.html).not.toContain('data-testid="jobs-rail"');
@@ -429,7 +430,7 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     queue.stop();
     const { bindings } = await pageBindings("/remotes/lab/fabric?mode=jobs", pinia);
     const job = queue.model!.running[3];
-    bindings.selectJobRow(job, "replace");
+    bindings.selectFromRail(job.nodes, "replace", `job ${job.job.id}`);
     expect(store.selection!.count()).toBe(job.nodes.length);
     expect(store.selection!.undoLabel()).toContain(job.job.id);
     store.selection!.undo();
