@@ -34,10 +34,29 @@ over it. Nodes are never wired to each other: every cable runs from a node to it
 switch to the switch one level up. On a large cluster the leaves are grouped into
 [cells](../glossary.md#cell).
 
+The map draws only the links CRAB can state: the switch tree Slurm reports, and the
+[joins](../reference/presets.md#joins) a preset documents. It draws three kinds of thing above the
+nodes:
+
+| On the map | What it means |
+|------------|---------------|
+| Box | A real switch, from the preset or from the scheduler's leaf switches. |
+| Thin bar | A joint: the scheduler's tree names something there, but nothing says it is a switch. A link ends on the bar because which switch it uses is not known. It carries no counts. |
+| Double line with a dot for each group | The groups reach each other directly, with no switch between them. The caption gives the links between each pair and in all, when the preset says them. |
+
+Pointing at a group lights its own links to the double line and every other group's, and its card
+gives the links between each pair once. The double line has a card of its own. When there are many
+groups they are set in two rows, with the line between them.
+
+A group that only holds switches, such as a dragonfly group, is a frame and never a box. A number
+is shown only when the preset or the scheduler gives it.
+
 A large tree with a core level draws each core switch as a thin line across the top of the map,
 with its name at the left and the cables that reach it ending on a mark in its middle. Zoom in until
 the line is tall enough to carry the name, for example `core 3.4`. A smaller machine draws its core
-switches as boxes.
+switches as boxes. Where a preset gives a switch count for a group, the map draws that many switches
+in a row over the group's leaves. Which of them a link leaves from is not known, so links to another
+group start at a bar over the row.
 
 How much you see depends on the zoom:
 
@@ -85,7 +104,9 @@ The layout follows the cluster's shape, as the preset declares it (see
 [`fabric_hint`](../reference/cli.md#declared-layout)):
 
 - A tree, the default, is drawn as cells and leaves.
-- A dragonfly puts its groups on a circle, with the global links between them drawn as arcs.
+- A dragonfly is drawn the same way, with its groups joined by the double line. A dragonfly the map
+  cannot lay out this way (a tree deeper than switches, groups and leaves) puts its groups on a
+  circle, with the global links between them drawn as arcs.
 - A torus is drawn as a grid of nodes, one panel for each plane of the third dimension. It has no
   cable load in the Traffic mode yet.
 
@@ -106,6 +127,7 @@ the colours, glyphs and cables mean.
 |-------|------------|
 | node cable | From a node to its port on a leaf switch. |
 | switch uplink | From a switch to the switch one level up. |
+| direct link | From a group to the double line, towards the other groups. |
 | local link | A link between two leaf switches of one group, drawn as an arc over the leaves. |
 | global link | A link between two groups of a dragonfly, declared by the preset. |
 | torus link | A link between neighbouring nodes of a torus. |
@@ -194,11 +216,12 @@ map, `source`, says where the numbers come from:
 | Source | Where the numbers come from |
 |--------|-----------------------------|
 | measured | Counters read on the network cards of the nodes of your own running jobs, and the per-link loads an administrator publishes (see [Admin link loads](../reference/configuration.md#admin-link-loads)). Shown as a share of the link rate. |
-| estimated | Worked out in the browser from which running jobs span which cables. A job of *N* nodes is taken to send the same amount between every two of its nodes, so a cable carries more load when more of a job sits on each side of it. A job inside one leaf loads nothing. These numbers are relative to the busiest cable, never Gb/s. |
+| estimated | Worked out in the browser from which running jobs span which cables. A job of *N* nodes is taken to send the same amount between every two of its nodes, so a cable carries more load when more of a job sits on each side of it. A job inside one leaf loads nothing. Between groups that reach each other directly, two groups' traffic is shared over the links the preset counts for that pair; without the count, those links get no colour. These numbers are relative to the busiest cable, never Gb/s. |
 | none | There is nothing to measure and nothing to estimate. Every cable is dashed. |
 
 When both a measurement and an estimate exist, the measurement is drawn, and the side panel offers
-a **measured** and an **estimated** button to switch. A dashed cable means no data for that cable.
+a **measured** and an **estimated** button to switch. A dashed cable means no data for that cable:
+nothing was measured there, or its share is not known.
 
 A measurement runs [`crab traffic`](../reference/cli.md#crab-traffic), which uses `srun --overlap`
 inside your own running jobs. It submits no job and takes no resources from them, but it can take
