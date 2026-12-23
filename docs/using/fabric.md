@@ -35,7 +35,7 @@ switch to the switch one level up. On a large cluster the leaves are grouped int
 [cells](../glossary.md#cell).
 
 The map draws only the links CRAB can state: the switch tree Slurm reports, and the
-[joins](../reference/presets.md#joins) a preset documents. It draws three kinds of thing above the
+[joins](../reference/presets.md#joins) a preset documents. It draws three kinds of thing over the
 nodes:
 
 | On the map | What it means |
