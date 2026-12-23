@@ -94,7 +94,7 @@ void main() {
     f = mix(f, uPal[17], mix(uCard.x * 0.62, 0.91, uCard.y));
   }
   // The boxes of a node's face step back with its tile: kind 5 carries the node's own state.
-  bool dimmed = uAny && state < 2 && kind != 0;
+  bool dimmed = uAny && state == 0 && kind != 0;
   // State 3 is every member of what is pointed at, a whole island too: they show in full, and the
   // frame round the thing itself comes as an outline. Only a selection and the frames are ringed.
   if (kind == 8) {
@@ -233,7 +233,7 @@ void main() {
   // Ink is mixed into the ground, not into the alpha: however many lines overlap, a pixel is never
   // brighter than one line.
   if (!uLitPass) col.rgb = mix(uPal[2].rgb, col.rgb, ink);
-  if (!uLitPass && uAny) {
+  if (!uLitPass && uAny && state != 1) {
     col.rgb = mix(uPal[2].rgb, col.rgb, 1.0 - uDim * 0.6);
     alpha *= 1.0 - uDim * 0.55;
   }
@@ -280,7 +280,7 @@ void main() {
   vec2 p = a + shift + t * local.x + n * local.y;
   int tone = int(aStyle.y), node = int(aRef.x);
   vec4 col = tone == 1 ? vec4(texelFetch(uNodeColor, at(node), 0).rgb, 1.0) : uPal[tone];
-  if (uAny && texelFetch(uLitNode, at(node), 0).r < 2u) col.rgb = mix(uPal[2].rgb, col.rgb, 1.0 - uDim);
+  if (uAny && texelFetch(uLitNode, at(node), 0).r == 0u) col.rgb = mix(uPal[2].rgb, col.rgb, 1.0 - uDim);
   col.a *= aStyle.w;
   vP = local; vHalfLen = vec2(half_, len); vColor = col;
   vDash = vec2(aStyle.z, aRef.y * uView.z);

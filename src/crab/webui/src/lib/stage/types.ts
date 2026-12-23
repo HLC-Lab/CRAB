@@ -103,8 +103,9 @@ export type LayoutStage = (scene: Scene, aspect: number) => StageLayout;
 export type Tier = "machine" | "island" | "node" | "part";
 
 /**
- * How bright each thing is: 0 rest, 1 dimmed, 2 lit as part of a path, 3 the thing itself, 4 selected.
- * One byte a thing, uploaded as one small texture when the hover, the selection or a job changes.
+ * How bright each thing is. While anything is lit, 0 is drawn dimmed; 1 keeps its rest colours, 2 is
+ * lit as part of a path, 3 is the thing itself, 4 is selected. One byte a thing, uploaded as one
+ * small texture when the hover, the selection or a job changes.
  */
 export interface Lit {
   /** Something is lit: everything at 0 is drawn dimmed. */
@@ -117,7 +118,7 @@ export interface Lit {
   core: Uint8Array;
 }
 export const REST = 0;
-export const DIM = 1;
+export const KEPT = 1;
 export const PATH = 2;
 export const SELF = 3;
 export const CHOSEN = 4;

@@ -838,7 +838,7 @@ export class StagePainter {
       let left = x * dpr;
       if (t.align !== "left") left -= atlas.width(text, font, px) / (t.align === "center" ? 2 : 1);
       let color = this.tone(t.tone);
-      if (lit?.any && lit.node[t.node] < 2) color = mix(color, palette!.bg, this.theme!.dim);
+      if (lit?.any && lit.node[t.node] === 0) color = mix(color, palette!.bg, this.theme!.dim);
       atlas.add(text, font, px, left, y * dpr + px * 0.36, color, t.alpha, moving, !t.strong);
     };
     // Names (the strong lines) first: the budget for new letters runs out on the details.

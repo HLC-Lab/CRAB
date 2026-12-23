@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { createLit, litOf, markChosen } from "@/lib/stage/lit";
 import type { StageTarget } from "@/lib/stage/pick";
-import { CHOSEN, PATH, REST, SELF, type Lit } from "@/lib/stage/types";
+import { CHOSEN, KEPT, PATH, REST, SELF, type Lit } from "@/lib/stage/types";
 import { CABLE_LEAF_SPINE, CABLE_SPINE_CORE } from "@/lib/fabricSceneModel";
 import { bestOf } from "./scaleHelpers";
 import { physical } from "./stageHelpers";
@@ -28,20 +28,24 @@ describe("one thing under the pointer", () => {
     expect(count(lit.node, REST)).toBe(scene.nodes.n);
   });
 
-  it("lights a whole island: its frame, spines, leaves, nodes, core trunks and core switches", () => {
+  it("lights an island by its frame and core cables, and keeps the rest of it as at rest", () => {
     const island = scene.islands[0];
     run({ kind: "group", group: island.group });
     expect(lit.any).toBe(true);
     expect(lit.island[0]).toBe(SELF);
     expect(count(lit.island, SELF)).toBe(1);
-    for (const s of island.spines) expect(lit.sw[s]).toBe(SELF);
-    expect(count(lit.node, SELF)).toBe(2160);
-    expect(count(lit.drop, PATH)).toBe(2160);
-    // 30 leaves x 18 uplinks, and 18 spines x 20 core links.
-    expect(litCables(CABLE_LEAF_SPINE)).toBe(540);
-    expect(litCables(CABLE_SPINE_CORE)).toBe(360);
-    expect(count(lit.core, PATH)).toBe(5);
-    expect(count(lit.sw, PATH)).toBe(45);
+    for (const s of island.spines) expect(lit.sw[s]).toBe(KEPT);
+    expect(count(lit.node, KEPT)).toBe(2160);
+    expect(count(lit.drop, KEPT)).toBe(2160);
+    // 30 leaves x 18 uplinks stay as at rest; 18 spines x 20 core links light.
+    const shine = (kind: number) =>
+      lit.cable.filter((v, c) => v === PATH && scene.cables.kind[c] === kind).length;
+    expect(shine(CABLE_LEAF_SPINE)).toBe(0);
+    expect(shine(CABLE_SPINE_CORE)).toBe(360);
+    // No core frame or switch turns the accent colour.
+    expect(count(lit.core, KEPT)).toBe(5);
+    expect(count(lit.sw, PATH)).toBe(0);
+    expect(count(lit.sw, SELF)).toBe(0);
   });
 
   it("lights a leaf up to its spines and no further", () => {

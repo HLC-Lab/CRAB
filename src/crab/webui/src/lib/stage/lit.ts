@@ -6,7 +6,7 @@ import { CABLE_LEAF_SPINE, type Scene } from "@/lib/fabricSceneModel";
 import { cellsOf } from "./cells";
 import { lookupOf, type Lookup } from "./lookup";
 import type { StageTarget } from "./pick";
-import { CHOSEN, PATH, SELF, type Lit, type StageLayout } from "./types";
+import { CHOSEN, KEPT, PATH, SELF, type Lit, type StageLayout } from "./types";
 
 export function createLit(scene: Scene): Lit {
   return {
@@ -112,15 +112,42 @@ function leaf(ctx: Ctx, li: number): void {
   uplinks(ctx, l.switchId);
 }
 
+/** The cables up from a switch of a lit island: only those to the core light. */
+function exitsOf({ scene, lit }: Ctx, s: number): void {
+  const { upStart, upList } = scene.adj;
+  for (let j = upStart[s]; j < upStart[s + 1]; j++) {
+    const c = upList[j];
+    const g = scene.cables.group[c];
+    lit.cable[c] = g >= 0 ? PATH : KEPT;
+    raise(lit.sw, scene.cables.b[c], KEPT);
+    if (g >= 0) raise(lit.core, g, KEPT);
+  }
+}
+
+/**
+ * An island as the thing: it and its ways to the core light, everything in it keeps its rest colours
+ * (hundreds of lit switches and wires would say nothing).
+ */
 function island(ctx: Ctx, i: number): void {
-  const isl = ctx.scene.islands[i];
-  ctx.lit.island[i] = SELF;
+  const { scene, lit } = ctx;
+  const isl = scene.islands[i];
+  lit.island[i] = SELF;
   for (const s of isl.spines) {
     if (s === undefined) continue;
-    ctx.lit.sw[s] = SELF;
-    uplinks(ctx, s);
+    raise(lit.sw, s, KEPT);
+    exitsOf(ctx, s);
   }
-  for (const li of isl.leaves) leaf(ctx, li);
+  for (const li of isl.leaves) {
+    const l = scene.leaves[li];
+    for (let n = l.nodeStart; n < l.nodeEnd; n++) {
+      lit.node[n] = KEPT;
+      const d = ctx.dropOfNode[n];
+      if (d >= 0) lit.drop[d] = KEPT;
+    }
+    if (l.switchId < 0) continue;
+    raise(lit.sw, l.switchId, KEPT);
+    exitsOf(ctx, l.switchId);
+  }
 }
 
 function coreSwitch(ctx: Ctx, s: number): void {
