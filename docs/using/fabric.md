@@ -34,20 +34,36 @@ over it. Nodes are never wired to each other: every cable runs from a node to it
 switch to the switch one level up. On a large cluster the leaves are grouped into
 [cells](../glossary.md#cell).
 
+A large tree with a core level draws each core switch as a thin line across the top of the map,
+with its name at the left and the cables that reach it ending on a mark in its middle. Zoom in until
+the line is tall enough to carry the name, for example `core 3.4`. A smaller machine draws its core
+switches as boxes.
+
 How much you see depends on the zoom:
 
 | Zoom | What is drawn |
 |------|---------------|
-| Whole machine | One tile for each cell (or each group, on a dragonfly). |
-| A cell | Its leaf switches and their uplinks. |
-| A leaf | The nodes, their ports and their cables. |
+| Whole machine | One frame for each cell (or group, on a dragonfly), with its leaves and nodes as small tiles. |
+| A cell | Its leaf switches, their uplinks and the cables to the core. A leaf switch is named, with how many nodes and uplinks it has when there is room. |
+| Nodes | Each node's name and state, from a somewhat larger size the job and user on it, and larger still its hardware and links. |
 | One node, filling almost half the height of the map | The inside of the node: its CPUs, memory, GPUs and network cards, and how they are wired. |
 
-A cluster with no cells, such as a lab of a few nodes, shows its nodes straight away. Scroll to
-zoom, drag to pan, and double-click a cell or a leaf to zoom to it. **+**, **−** and **Fit** in the
-corner zoom in, zoom out and show the whole map again. **Internals**, next to them, shows the inside
-of the nodes from a smaller size on; press it again to go back. While you are zoomed in, a small
-overview in the corner shows which part of the machine you see; drag in it to move there.
+A node shows every network cable it has. From far out they are drawn as one line, and the two nodes
+of one tray that share a port show one line to the switch.
+
+A cluster with no cells, such as a lab of a few nodes, shows its nodes straight away.
+
+To move around:
+
+- Scroll to zoom and drag to pan.
+- Click a cell, a leaf or a node to go one level in. A click on a node also selects it, and a click
+  on a node that already fills the map opens the [node view](#the-node-view).
+- Click empty space, or press Esc, to go one level out.
+- **+**, **−** and **Fit** in the corner zoom in, zoom out and show the whole map again.
+  **Internals**, next to them, shows the inside of the nodes from a smaller size on; press it again
+  to go back.
+- While you are zoomed in, a small overview in the corner shows which part of the machine you see;
+  drag in it to move there.
 
 Every wire inside a node comes from the preset or a probe. Where the wiring is not known, the parts
 are drawn dashed and the drawing says so.
@@ -73,9 +89,16 @@ The layout follows the cluster's shape, as the preset declares it (see
 - A torus is drawn as a grid of nodes, one panel for each plane of the third dimension. It has no
   cable load in the Traffic mode yet.
 
-Hover over anything to see a card: for a node its state, hardware profile, leaf, the switches over
-it and whether it is selected; for a leaf or a cell its node counts by state; for a cable where it runs from and
-to. The key at the bottom left of the map names what the colours, glyphs and cables mean.
+Hover to see a card. What the pointer picks follows the zoom: from far out a whole cell, closer a
+leaf, then a single node. Hold Ctrl (Cmd on macOS) to pick the smallest thing under the pointer at
+any zoom. A pointed cell lights its frame and its cables to the core, and the rest of the map stays
+as it was.
+
+The card gives a few facts for what you point at: for a node its state, hardware, leaf and the
+switches over it; for a leaf or a cell how many nodes it has and how many are in use, with its
+cables; for a cable where it runs from and to. The side panel adds where the network description
+comes from and the host names of the pointed group. The key at the bottom left of the map names what
+the colours, glyphs and cables mean.
 
 ### The cable key
 
@@ -188,14 +211,13 @@ On the map:
 
 | Action | Effect |
 |--------|--------|
-| Click a node, a leaf or a cell | Select it, replacing the selection. |
-| Shift-click | Add it to the selection. |
+| Click a node | Select it, replacing the selection, and zoom in on it. |
+| Shift-click a node, a leaf or a cell | Add it to the selection. |
 | Alt-click | Take it out of the selection. |
-| Click empty space | Clear the selection. |
+| Click empty space | Go one level out; on the whole map, clear the selection. |
 | Shift-drag | Draw a box and add the nodes in it. |
 | Alt-Shift-drag | Draw a box and take the nodes in it out. |
 | Double-click a node | Open the [node view](#the-node-view). |
-| Double-click a cell or a leaf | Zoom to it. |
 
 Beside the map:
 
@@ -275,6 +297,7 @@ screen readers each time a selection changes on it.
 | `i` | Turn **Internals** on or off. |
 | Arrow keys | Pan. |
 | Enter | Open the node view of the node under the pointer, else of the one selected node. |
+| Esc | Clear the selection; with nothing selected, go one level out. |
 | Ctrl-Z, Ctrl-Y, Ctrl-Shift-Z | Undo and redo. |
 
 **Page:**

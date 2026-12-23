@@ -20,6 +20,7 @@ its notes live in the tag and the GitHub release.
 - **Dashboard: the cluster map.** A **Fabric** button on each cluster's row opens the cluster's
   switches and nodes on a map you can zoom, with State, Jobs and Traffic modes, filters, a
   hostlist box and a selection you can copy. See [The cluster map](https://hlc-crab.readthedocs.io/en/latest/using/fabric/).
+- **Dashboard: moving around the cluster map.** A click goes one level in and Esc goes one out, a hover card gives a few facts for the level you are at, nodes show all their network cables and larger text, and a zoom made while the map is still loading is kept.
 - **Dashboard: the node view.** Double-click a node to see its network cards, GPUs, NVLinks, CPU
   sockets and memory, from Slurm, the preset and a probe.
 - **Dashboard: a node picker in the Layout pane.** **Choose on cluster** selects a group's nodes on
