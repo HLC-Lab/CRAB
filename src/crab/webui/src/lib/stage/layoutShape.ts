@@ -93,6 +93,8 @@ export interface IslandSpec {
 export interface IslandShape {
   /** Node columns of a leaf, or the rows of the hardware blocks. */
   param: number;
+  /** Share of a plain leaf's grid that stands empty. */
+  waste: number;
   /** Leaf columns and rows of the island. */
   cols: number;
   rows: number;
@@ -154,8 +156,10 @@ function shapeOf(
   const laneW = rows > 1 ? Math.max(4, Math.min(12, 3 + spec.up * (rows - 1) * 0.08)) : 0;
   const cellW = laneW + leaf.w + m.colGap;
   const inner = Math.max(cols * cellW, spec.spines * SPINE_PITCH_MIN, m.minInner);
+  const most = Math.max(...spec.counts.map((c) => c[0]));
   return {
     param,
+    waste: spec.blocks ? 0 : (param * rowsOf(most, param) - most) / most,
     cols,
     rows,
     leafW: leaf.w,
@@ -183,11 +187,19 @@ export interface Front {
 }
 
 /**
- * A leaf much taller than wide or much wider than tall reads badly, so it costs a little width: near
- * ties go to the compact leaf.
+ * How far a leaf is from the compact, full block that reads as one switch's nodes, a little taller
+ * than wide: a wide leaf also means fewer leaves side by side and longer cable trays, and a grid
+ * with empty cells looks like missing nodes.
+ */
+export const awkwardness = (s: IslandShape): number =>
+  Math.abs(Math.log(s.leafW / s.leafH / 0.75)) + 5 * s.waste;
+
+/**
+ * The width a shape costs: among shapes of one height a full grid wins over a somewhat narrower one
+ * with holes, and near ties go to the compact leaf.
  */
 const cost = (s: IslandShape): number =>
-  s.width * (1 + 0.04 * Math.abs(Math.log(s.leafW / s.leafH / 0.9)));
+  s.width * (1 + 0.35 * Math.abs(Math.log(s.leafW / s.leafH / 0.75))) * (1 + 4 * s.waste);
 
 export function frontOf(spec: IslandSpec, m: Metrics, hasSwitch: boolean): Front {
   const all: IslandShape[] = [];

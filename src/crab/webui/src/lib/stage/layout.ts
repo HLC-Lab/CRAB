@@ -15,6 +15,7 @@ import {
   SPINE_PITCH_MIN,
   TILE_H,
   TILE_W,
+  awkwardness,
   columnX,
   fits,
   frontOf,
@@ -43,6 +44,8 @@ const FIT_TILE_PX_GROUPED = 176;
 const RAIL_FILL = 0.6;
 /** Room between two groups of rails, in lanes. */
 const RAIL_GROUP_GAP = 0.8;
+/** How much tile size a fully awkward leaf shape (e times too wide or tall) has to make up. */
+const SHAPE_WEIGHT = 0.15;
 /** The core band is at most this share of what stands under it (about a fifth of the stage). */
 const BAND_SHARE = 0.28;
 
@@ -205,7 +208,16 @@ function choose(
     // The bigger the fit the better; among equal fits the one that fills the other side more.
     const score = Math.min(aspect / frame.width, 1 / frame.height);
     const fill = (frame.width * frame.height) / Math.max(frame.width / aspect, frame.height) ** 2;
-    const ranked = score * (1 + 1e-3 * fill);
+    // Bigger tiles are not worth awkward leaves: on a large machine a shape must earn them.
+    let odd = 0;
+    let weight = 0;
+    shapes.forEach((shape, i) => {
+      if (scene.small || specs[i].blocks || specs[i].short) return;
+      const nodes = specs[i].counts.reduce((s, c) => s + c[0], 0);
+      odd += nodes * awkwardness(shape);
+      weight += nodes;
+    });
+    const ranked = (score * (1 + 1e-3 * fill)) / (1 + (SHAPE_WEIGHT * odd) / Math.max(1, weight));
     if (ranked > bestScore) {
       bestScore = ranked;
       best = { shapes, frame };

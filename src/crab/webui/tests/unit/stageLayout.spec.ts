@@ -7,6 +7,7 @@ import { CABLE_LEAF_SPINE, TIER_CORE, buildScene, type Scene } from "@/lib/fabri
 import { buildFabricIndex } from "@/lib/fabricIndex";
 import { layoutStage } from "@/lib/stage/layout";
 import { bestOf, huge50kFabric } from "./scaleHelpers";
+import { fixtureFabric, sceneOf } from "./sceneHelpers";
 import {
   ASPECT,
   allCases,
@@ -315,4 +316,21 @@ it("lays out 50 000 nodes in under 150 ms", () => {
   const fabric = huge50kFabric();
   const scene: Scene = buildScene(fabric, buildFabricIndex(fabric));
   expect(bestOf(5, () => layoutStage(scene, ASPECT))).toBeLessThan(150);
+});
+
+describe.each([2.4, 2.5, 2.8])("the documented machine at aspect %s", (aspect) => {
+  const scene = sceneOf(fixtureFabric("physical7k"));
+  const layout = layoutStage(scene, aspect);
+
+  /** Node columns and rows of a leaf, read from where its tiles stand. */
+  const shape = (li: number) => {
+    const l = scene.leaves[li];
+    const of = (a: Float32Array) => new Set(a.slice(l.nodeStart, l.nodeEnd)).size;
+    return [of(layout.nodes.x), of(layout.nodes.y)];
+  };
+
+  it("draws CPU leaves as 6 x 12 and GPU leaves as 4 x 4", () => {
+    expect(shape(0)).toEqual([6, 12]);
+    expect(shape(90)).toEqual([4, 4]);
+  });
 });
