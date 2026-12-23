@@ -41,6 +41,7 @@ import {
   Records,
   WIRE_FLOATS,
   type FaceSink,
+  RAIL_NAMED,
   type PlacedText,
   type Rails,
 } from "@/lib/stage/gl/shapes";
@@ -139,7 +140,7 @@ export class StagePainter {
   private faces: FaceProvider | null = null;
   private labels: readonly StageLabel[] = [];
   private lastK = 0;
-  private rails: Rails = { rows: [], pitch: 0 };
+  private rails: Rails = { rows: [] };
   /** World width of one cable of a core trunk. */
   private trunkWidth = 0;
   /** Nodes whose face has been made once. */
@@ -593,9 +594,10 @@ export class StagePainter {
       if (core) set(this.built!.landings, 0, trunk, 0.8, Math.max(4, per * 1.8), per * 1.8, 40);
     }
     // A pair is a little wider per cable.
-    if (pairW > 0) set(tier.pair, pairW, pair, core ? 0.7 : 0.45, 1, 0.3);
+    // A core cable runs alone up its own column: in full ink, to be followed by eye.
+    if (pairW > 0) set(tier.pair, pairW, pair, core ? 1 : 0.45, 1, 0.3);
     // In a tray the cables of many leaves run side by side: thinner than their gap, never a slab.
-    if (portW > 0) set(tier.port, portW, port, core ? 0.65 : 0.45, portWidth, 0);
+    if (portW > 0) set(tier.port, portW, port, core ? 1 : 0.45, portWidth, 0);
   }
 
   private drawCables(
@@ -802,10 +804,11 @@ export class StagePainter {
   /** A name at the left of every core rail in sight, again every so often so one is always there. */
   private railText(frame: StageFrame, pw: number, ph: number, plates: Boxes): void {
     const { view, dpr } = frame;
-    const { rows, pitch } = this.rails;
-    if (pitch * view.k < 11) return;
-    const px = 11 * dpr;
-    const font: FontSpec = { family: "mono", strong: false };
+    const { rows } = this.rails;
+    // Named once a rail has the room for it; before that the core group's plate says which is which.
+    if (rows.length === 0 || rows[0].h * view.k < RAIL_NAMED) return;
+    const px = Math.round(Math.min(16, rows[0].h * view.k * 0.6)) * dpr;
+    const font: FontSpec = { family: "mono", strong: true };
     for (const r of rows) {
       const y = Math.round((r.y * view.k + view.y) * dpr + px * 0.36);
       if (y < 0 || y > ph + px) continue;
@@ -816,7 +819,7 @@ export class StagePainter {
         const pad = 3 * dpr;
         const top = y - px * 0.86;
         plates.add(x - pad, top, w + 2 * pad, px, pad, SLOT.bg, SLOT.none, KIND.plain, 0, 0.9);
-        this.atlas.add(r.text, font, px, x, y, this.palette!.soft, 1, false, false);
+        this.atlas.add(r.text, font, px, x, y, this.palette!.text, 1, false, false);
       }
     }
   }

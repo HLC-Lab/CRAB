@@ -159,6 +159,8 @@ export function placeCables(
     lower.trunkX[c] = bundleX(island, g, lone);
     // Where one cable reaches its own core switch: the lower end's x, straight up to its rail.
     if (core?.mode === "rails") {
+      // It ends in the middle of its rail, where its landing mark sits.
+      upper.portY[c] = upper.pairY[c] = bFoot - sw.h[b] / 2;
       upper.portX[c] = lower.portX[c];
       upper.pairX[c] = lower.pairX[c];
       upper.trunkX[c] = lower.trunkX[c];

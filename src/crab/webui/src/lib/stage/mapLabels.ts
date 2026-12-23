@@ -2,6 +2,7 @@
 // hardware blocks of a small cluster, and the names at the edge of the view for lit cables that
 // leave it.
 
+import { RAIL_NAMED } from "@/lib/stage/gl/shapes";
 import { countOf } from "@/lib/plural";
 import { groupTitle } from "@/lib/fabricNames";
 import { hardwareParts } from "@/lib/fabricSceneGroups";
@@ -114,8 +115,6 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     });
   });
 
-  // A core rail has room for its own name from this height, css px; it then says its group too.
-  const RAIL_NAMED = 16;
   const C = layout.cores;
   for (let g = 0; g < C.n; g++) {
     const r = onStage(C, g, stage);
@@ -142,8 +141,8 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     if (r.h < 12 || r.w < 16 || !seen(r, stage)) continue;
     const tier = scene.switches.tier[s];
     const rail = tier === TIER_CORE && S.w[s] > layout.bounds.w * 0.9;
-    // A rail's name would sit on its group's: only when the rails are far enough apart.
-    if (rail && r.h < RAIL_NAMED) continue;
+    // The painter names the rails, all along each one.
+    if (rail) continue;
     let text = scene.labelOf(s);
     if (tier === TIER_SPINE) {
       const n = scene.switches.index[s] + 1;
@@ -155,13 +154,10 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
       text,
       x: S.x[s] + S.w[s] / 2,
       y: S.y[s] + S.h[s] / 2,
-      // A rail is named at the middle of what is in view.
-      dx: rail ? clamp(stage.width / 2 - r.x, 0, r.w) - r.w / 2 : 0,
       size: Math.min(20, r.h * 0.55),
       strong: true,
       font: "mono",
-      max: rail ? undefined : r.w - 6,
-      plate: rail,
+      max: r.w - 6,
       detail: true,
     });
   }

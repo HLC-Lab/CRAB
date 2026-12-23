@@ -162,6 +162,7 @@ function badEnds({ scene, layout }: Case): number {
     near(y, switches.y[s] + switches.h[s]) &&
     x >= switches.x[s] - 0.02 &&
     x <= switches.x[s] + switches.w[s] + 0.02;
+  const isRail = (s: number) => near(switches.w[s], layout.bounds.w);
   for (let c = 0; c < scene.cables.n; c++) {
     for (const [x, y] of [
       [cables.lower.pairX[c], cables.lower.pairY[c]],
@@ -172,7 +173,8 @@ function badEnds({ scene, layout }: Case): number {
       [cables.upper.pairX[c], cables.upper.pairY[c]],
       [cables.upper.portX[c], cables.upper.portY[c]],
     ])
-      if (!onFoot(x, y, b[c])) bad++;
+      // A core rail takes its cable in its middle.
+      if (!(isRail(b[c]) ? onFoot(x, y + switches.h[b[c]] / 2, b[c]) : onFoot(x, y, b[c]))) bad++;
     // The trunk: on the lower switches' top line, and on the bar (or rail group) above.
     const i = island[c];
     const x0 = layout.islands.x[i];

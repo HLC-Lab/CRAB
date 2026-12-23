@@ -147,10 +147,11 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
 
 export interface Rails {
   /** Core switches drawn across the machine, named by group and place in it. */
-  rows: { x: number; w: number; y: number; text: string }[];
-  /** World distance between neighbouring rails; 0 without rails. */
-  pitch: number;
+  rows: { x: number; w: number; y: number; h: number; text: string }[];
 }
+
+/** A rail this high, css px, has its name; a lower one is named by its group's plate. */
+export const RAIL_NAMED = 16;
 
 function isRail(scene: Scene, layout: StageLayout, i: number): boolean {
   return layout.switches.w[i] > layout.bounds.w / 2 && scene.switches.tier[i] === TIER_CORE;
@@ -159,7 +160,6 @@ function isRail(scene: Scene, layout: StageLayout, i: number): boolean {
 export function railsOf(scene: Scene, layout: StageLayout): Rails {
   const { switches: sw, cores } = layout;
   const rows: Rails["rows"] = [];
-  let pitch = Infinity;
   for (let g = 0; g < cores.n; g++) {
     const inside: number[] = [];
     for (let i = 0; i < sw.n; i++) {
@@ -168,12 +168,12 @@ export function railsOf(scene: Scene, layout: StageLayout): Rails {
         inside.push(i);
     }
     inside.sort((a, b) => sw.y[a] - sw.y[b]);
-    inside.forEach((i, n) => {
-      if (n > 0) pitch = Math.min(pitch, sw.y[i] - sw.y[inside[n - 1]]);
-      rows.push({ x: sw.x[i], w: sw.w[i], y: sw.y[i] + sw.h[i] / 2, text: `${g + 1}.${n + 1}` });
+    inside.forEach((i) => {
+      const y = sw.y[i] + sw.h[i] / 2;
+      rows.push({ x: sw.x[i], w: sw.w[i], y, h: sw.h[i], text: scene.labelOf(i) });
     });
   }
-  return { rows, pitch: Number.isFinite(pitch) ? pitch : 0 };
+  return { rows };
 }
 
 /**
