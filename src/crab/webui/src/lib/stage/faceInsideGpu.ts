@@ -180,17 +180,20 @@ export function drawNvlink(d: Drawing, gpus: Box[], y: number, stems: number[]):
     const barH = barHeight(d.m);
     // The bar is broken where a PCIe line passes, so the line is not read as joining it.
     const half = Math.max(5, f * 0.45);
+    const spokes = factsOf(d, "nvlink").map((fact) => {
+      const box = gpus[Number(fact.from.slice(3))];
+      return { fact, x: box.x + box.w * 0.42 };
+    });
     let from = left;
     for (const cut of [...stems, right + half].sort((a, b) => a - b)) {
-      const w = cut - half - from;
-      if (w > f) sheet.box("nvsw", from, top, w, barH, "nvlink", null, 3);
+      const to = cut - half;
+      // A piece of bar no GPU reaches is not drawn.
+      if (spokes.some((s) => s.x > from && s.x < to)) {
+        sheet.box("nvsw", from, top, to - from, barH, "nvlink", null, 3);
+      }
       from = cut + half;
     }
-    for (const fact of factsOf(d, "nvlink")) {
-      const box = gpus[Number(fact.from.slice(3))];
-      const x = box.x + box.w * 0.42;
-      wire(d, fact, [x, y, x, top], Math.max(3, f * 0.3));
-    }
+    for (const { fact, x } of spokes) wire(d, fact, [x, y, x, top], Math.max(3, f * 0.3));
     const label = model.nvswitch.label;
     title([`NVSwitch · every pair ${label}`, `NVSwitch ${label}`, label], "nvlink");
     info.cards.set("nvsw", cardOf(nvswitchTitle(model)));
