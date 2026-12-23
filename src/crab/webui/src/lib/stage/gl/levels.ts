@@ -9,6 +9,8 @@ import type { StageLayout } from "@/lib/stage/types";
 /** Lines open when they would be this far apart, css px, over a zoom of this factor. */
 const APART = 3;
 const OVER = 1.5;
+/** Core trunks stay whole at fit: their per switch lines open only this far apart. */
+const CORE_APART = 28;
 
 export function ramp(v: number, from: number, to: number): number {
   const t = Math.min(1, Math.max(0, (v - from) / (to - from)));
@@ -61,14 +63,14 @@ export function spacingOf(b: Bundles): Spacing {
   };
 }
 
-function opened(gap: number, k: number): number {
+function opened(gap: number, k: number, apart = APART): number {
   // No two distinct lines: nothing to open, and the last level is the same picture.
   if (gap <= 0) return 0;
-  return Math.min(1, Math.max(0, Math.log((gap * k) / APART) / Math.log(OVER)));
+  return Math.min(1, Math.max(0, Math.log((gap * k) / apart) / Math.log(OVER)));
 }
 
 export function linkWeights(spacings: Spacing, layout: StageLayout, k: number): LinkWeights {
-  const corePair = opened(spacings.corePair, k);
+  const corePair = opened(spacings.corePair, k, CORE_APART);
   const localPair = opened(spacings.localPair, k);
   return {
     corePair,

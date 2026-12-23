@@ -2,6 +2,7 @@
 // node's face or inside placed on its tile.
 
 import { TIER_CORE, type Scene } from "@/lib/fabricSceneModel";
+import { LINE_FLOATS, NO_LANE, type Lines, type Tiers } from "@/lib/stage/gl/bundles";
 import { usualGap } from "@/lib/stage/gl/gaps";
 import { KIND, SLOT } from "@/lib/stage/gl/shaders";
 import type { FacePart, FaceTone, Rect, Rects, StageLayout } from "@/lib/stage/types";
@@ -114,7 +115,7 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
   const switches = new Boxes();
   each(layout.switches, (i, r) => {
     // A core switch drawn as a rail across the whole machine stays quiet: there are dozens.
-    const rail = r.w > layout.bounds.w / 2 && scene.switches.tier[i] === TIER_CORE;
+    const rail = isRail(scene, layout, i);
     switches.add(
       r.x,
       r.y,
@@ -125,7 +126,7 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
       rail ? SLOT.none : SLOT.switchLine,
       rail ? KIND.rail : KIND.switch,
       i,
-      rail ? 0.75 : 1,
+      rail ? 0.45 : 1,
     );
   });
   const nodes = new Boxes(scene.nodes.n);
@@ -142,6 +143,101 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
       i,
     );
   return { frames, bars, switches, ports: portBoxes(scene, layout), nodes };
+}
+
+export interface Rails {
+  /** Core switches drawn across the machine, named by group and place in it. */
+  rows: { x: number; w: number; y: number; text: string }[];
+  /** World distance between neighbouring rails; 0 without rails. */
+  pitch: number;
+}
+
+function isRail(scene: Scene, layout: StageLayout, i: number): boolean {
+  return layout.switches.w[i] > layout.bounds.w / 2 && scene.switches.tier[i] === TIER_CORE;
+}
+
+export function railsOf(scene: Scene, layout: StageLayout): Rails {
+  const { switches: sw, cores } = layout;
+  const rows: Rails["rows"] = [];
+  let pitch = Infinity;
+  for (let g = 0; g < cores.n; g++) {
+    const inside: number[] = [];
+    for (let i = 0; i < sw.n; i++) {
+      const y = sw.y[i] + sw.h[i] / 2;
+      if (isRail(scene, layout, i) && y >= cores.y[g] && y <= cores.y[g] + cores.h[g])
+        inside.push(i);
+    }
+    inside.sort((a, b) => sw.y[a] - sw.y[b]);
+    inside.forEach((i, n) => {
+      if (n > 0) pitch = Math.min(pitch, sw.y[i] - sw.y[inside[n - 1]]);
+      rows.push({ x: sw.x[i], w: sw.w[i], y: sw.y[i] + sw.h[i] / 2, text: `${g + 1}.${n + 1}` });
+    });
+  }
+  return { rows, pitch: Number.isFinite(pitch) ? pitch : 0 };
+}
+
+/**
+ * Where the core lines end on the rails: a plate across the group under each trunk, a dot on its rail
+ * under each switch's line. Nothing where the core is drawn as boxes: the lines end on their bars.
+ */
+export function coreMarks(
+  layout: StageLayout,
+  core: Tiers,
+): { landings: Lines; dots: Boxes; trunkWidth: number } {
+  const { trunk, pair } = core;
+  const t = trunk.data;
+  const gap = usualGap(
+    trunk.n,
+    (i) => t[i * LINE_FLOATS + 2],
+    (i) => t[i * LINE_FLOATS + 3],
+  );
+  const trunkWidth = gap > 0 ? (0.45 * gap) / trunk.count.reduce((a, b) => Math.max(a, b), 1) : 0;
+  const data = new Float32Array(trunk.n * LINE_FLOATS);
+  const dots = new Boxes();
+  // A mark lights as one of its line's cables does.
+  const cableOf = (lines: Lines) => {
+    const cable = new Int32Array(lines.n);
+    lines.of.forEach((at, c) => {
+      if (at >= 0) cable[at] = c;
+    });
+    return cable;
+  };
+  const straight = (d: Float32Array, o: number) => d[o] === d[o + 2];
+  for (let i = 0; i < trunk.n; i++) {
+    const o = i * LINE_FLOATS;
+    const g = t[o + 13];
+    data[o + 10] = NO_LANE;
+    data[o + 11] = i;
+    data[o + 12] = t[o + 12];
+    data[o + 13] = g;
+    // A trunk with nowhere to land keeps its place with no length, so the lines stay in step.
+    if (g < 0 || !straight(t, o) || !(layout.cores.h[g] > 0)) continue;
+    const top = layout.cores.y[g] + layout.cores.h[g] * 0.07;
+    const foot = top + layout.cores.h[g] * 0.86;
+    for (const k of [o, o + 4]) data.set([t[o], top, t[o], foot], k);
+  }
+  const pairCable = cableOf(pair);
+  const size = layout.tileH * 0.5;
+  const p = pair.data;
+  for (let i = 0; i < pair.n; i++) {
+    const o = i * LINE_FLOATS + 4;
+    const upper = i * LINE_FLOATS;
+    if (!straight(p, o - 4) && p[upper + 4] !== p[upper + 6]) continue;
+    const x = p[o];
+    const y = p[o + 1];
+    dots.add(
+      x - size / 2,
+      y - size / 2,
+      size,
+      size,
+      size / 2,
+      SLOT.cable,
+      SLOT.none,
+      KIND.port,
+      pairCable[i],
+    );
+  }
+  return { landings: { ...trunk, data }, dots, trunkWidth };
 }
 
 function portBoxes(scene: Scene, layout: StageLayout): Boxes {

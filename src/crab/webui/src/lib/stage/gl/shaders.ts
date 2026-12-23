@@ -94,20 +94,21 @@ void main() {
     f = mix(f, uPal[17], mix(uCard.x * 0.62, 0.91, uCard.y));
   }
   bool dimmed = uAny && state < 2 && kind != 0 && kind != 5;
+  // State 3 is every member of what is pointed at, a whole island too: they show in full, and the
+  // frame round the thing itself comes as an outline. Only a selection and the frames are ringed.
   if (kind == 8) {
-    if (uAny && state == 2) f = mix(f, uPal[9], 0.22);
-    else if (state >= 3) { f = mix(f, uPal[10], 0.75); }
+    if (uAny && state == 2) f = mix(f, uPal[9], 0.14);
+    else if (state >= 3) f = mix(f, uPal[9], 0.45);
   } else if (kind >= 6) {
-    if (uAny && state >= 2) f = state == 3 ? uPal[10] : state == 4 ? uPal[11] : uPal[9];
+    if (uAny && state >= 2) f = state == 4 ? uPal[11] : uPal[9];
   } else if (kind == 2) {
-    if (state == 2 && uAny) { f = mix(f, uPal[9], 0.55); l = uPal[9]; }
-    else if (state == 3) { f = mix(f, uPal[10], 0.2); l = uPal[10]; width *= 2.0; }
+    if (uAny && state == 2) { f = mix(f, uPal[9], 0.45); l = uPal[9]; }
+    else if (state >= 3) { f = mix(f, uPal[9], 0.65); l = uPal[9]; }
   } else if (kind == 3 || kind == 4) {
     if (state == 2 && uAny) l = mix(l, uPal[9], 0.45);
     else if (state == 3) { l = uPal[10]; width *= 2.0; }
-  } else if (kind == 1) {
-    if (state == 3) { l = uPal[10]; width *= 2.0; }
-    else if (state == 4) { l = uPal[11]; width *= 2.0; }
+  } else if (kind == 1 && state == 4) {
+    l = uPal[11]; width *= 2.0;
   }
   if (dimmed) { f.rgb = mix(uPal[2].rgb, f.rgb, 1.0 - uDim); l.rgb = mix(uPal[2].rgb, l.rgb, 1.0 - uDim); }
   f.a *= aStyle.w; l.a *= aStyle.w;
@@ -152,7 +153,7 @@ uniform usampler2D uLit;           // state, share of the line's cables that are
 uniform sampler2D uLoad;           // load 0..254, 255 unknown
 uniform vec4 uPal[${SLOTS}];
 uniform vec3 uHue[${HUES}];
-uniform float uMix, uAlpha, uLitAlpha, uWidth, uPerCable, uMaxWidth, uTurn, uDim, uDpr;
+uniform float uMix, uAlpha, uInk, uLitAlpha, uWidth, uPerCable, uMaxWidth, uTurn, uDim, uDpr;
 uniform bool uAny, uHues, uTraffic, uLitPass;
 uniform int uCurve, uCorner;  // segments
 uniform vec3 uRamp[3];
@@ -207,7 +208,7 @@ void main() {
 
   float width = min(uMaxWidth, uWidth + (aInfo.y - 1.0) * uPerCable);
   vec4 col = uPal[12];
-  float alpha = uAlpha;
+  float alpha = uAlpha, ink = uInk;
   int dash = 0;
   if (uTraffic) {
     float load = texelFetch(uLoad, at(line), 0).r * 255.0;
@@ -215,7 +216,7 @@ void main() {
     else {
       float l = load / 254.0;
       col = vec4(l < 0.5 ? mix(uRamp[0], uRamp[1], l * 2.0) : mix(uRamp[1], uRamp[2], l * 2.0 - 1.0), 1.0);
-      alpha = min(1.0, alpha * (0.6 + l * 1.3));
+      ink = min(1.0, ink * (0.6 + l * 1.3));
       width *= 0.85 + l * 0.6;
     }
   }
@@ -227,7 +228,11 @@ void main() {
       : uHues && group >= 0 ? vec4(uHue[group % ${HUES}], 1.0) : uPal[9];
     if (!uTraffic) col = hot;
     alpha = state == 2 ? uLitAlpha : 1.0;
-  } else if (uAny) {
+  }
+  // Ink is mixed into the ground, not into the alpha: however many lines overlap, a pixel is never
+  // brighter than one line.
+  if (!uLitPass) col.rgb = mix(uPal[2].rgb, col.rgb, ink);
+  if (!uLitPass && uAny) {
     col.rgb = mix(uPal[2].rgb, col.rgb, 1.0 - uDim * 0.6);
     alpha *= 1.0 - uDim * 0.55;
   }

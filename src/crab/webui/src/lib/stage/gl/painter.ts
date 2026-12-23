@@ -34,11 +34,14 @@ import {
 import {
   addParts,
   Boxes,
+  coreMarks,
   mapBoxes,
+  railsOf,
   Records,
   WIRE_FLOATS,
   type FaceSink,
   type PlacedText,
+  type Rails,
 } from "@/lib/stage/gl/shapes";
 import { cutText, snapSize } from "@/lib/stage/gl/text";
 import type { FaceProvider, StageFrame, StageLabel, StageTheme } from "@/lib/stage/gl/types";
@@ -90,6 +93,9 @@ interface Built {
   bars: Batch;
   switches: Batch;
   ports: Batch;
+  /** A short thick line per core trunk, over the rails of its group. */
+  landings: LineSet;
+  dots: Batch;
   nodes: Batch;
   /** Node, switch, island, core, cable, drop. */
   lit: Texels[];
@@ -128,6 +134,9 @@ export class StagePainter {
   private faces: FaceProvider | null = null;
   private labels: readonly StageLabel[] = [];
   private lastK = 0;
+  private rails: Rails = { rows: [], pitch: 0 };
+  /** World width of one cable of a core trunk. */
+  private trunkWidth = 0;
   /** Nodes whose face has been made once. */
   private seen = new Uint8Array(0);
   private lost = false;
@@ -238,6 +247,9 @@ export class StagePainter {
     if (!scene || !layout || !bundles || this.lost) return;
     this.release();
     const boxes = mapBoxes(scene, layout);
+    const marks = coreMarks(layout, bundles.core);
+    this.rails = railsOf(scene, layout);
+    this.trunkWidth = marks.trunkWidth;
     const tiers = (t: Bundles["core"]) => ({
       trunk: this.lineSet(t.trunk),
       pair: this.lineSet(t.pair),
@@ -251,6 +263,8 @@ export class StagePainter {
       bars: this.boxBatch(boxes.bars),
       switches: this.boxBatch(boxes.switches),
       ports: this.boxBatch(boxes.ports),
+      landings: this.lineSet(marks.landings, [1, 0]),
+      dots: this.boxBatch(marks.dots),
       nodes: this.boxBatch(boxes.nodes),
       lit: [
         scene.nodes.n,
@@ -275,6 +289,7 @@ export class StagePainter {
       b.local.trunk,
       b.local.pair,
       b.local.port,
+      b.landings,
       b.drops,
     ];
   }
@@ -287,7 +302,8 @@ export class StagePainter {
       s.lit.free();
       s.load.free();
     }
-    for (const x of [b.frames, b.bars, b.switches, b.ports, b.nodes, b.colors, ...b.lit]) x.free();
+    const boxes = [b.frames, b.bars, b.switches, b.ports, b.dots, b.nodes, b.colors];
+    for (const x of [...boxes, ...b.lit]) x.free();
     this.built = null;
   }
 
@@ -415,12 +431,20 @@ export class StagePainter {
     const card = [ramp(tileCss, 36, 56), ramp(tileCss, 130, 190)] as const;
     this.useBoxes(world, pw, ph, dpr, card);
     built.frames.draw(4);
-    this.drawCables(frame, world, pw, ph);
+    this.drawCables(frame, world, pw, ph, "local", false);
     this.useBoxes(world, pw, ph, dpr, card);
     built.bars.draw(4);
     built.switches.draw(4);
+    // Core lines pass through the rails of the groups under theirs, and lit ones go over the
+    // switches: a rail painted over a line would cut it into dashes.
+    this.drawCables(frame, world, pw, ph, "core", false);
+    this.drawCables(frame, world, pw, ph, "core", true);
+    this.drawCables(frame, world, pw, ph, "local", true);
+    this.useBoxes(world, pw, ph, dpr, card);
     const portWeight = Math.max(frame.weights.corePort, frame.weights.localPort);
     if (portWeight > 0.5) built.ports.draw(4);
+    // Where a switch's line lands on its rail, until the ports take over.
+    if (frame.weights.corePair >= 0.5 && portWeight <= 0.5) built.dots.draw(4);
     this.drawDrops(frame, world, pw, ph);
     this.useBoxes(world, pw, ph, dpr, card);
     built.nodes.draw(4);
@@ -488,6 +512,8 @@ export class StagePainter {
     dpr: number,
     traffic: boolean,
     litAlpha = 0.92,
+    ink = 1,
+    maxWidth = 10,
   ): void {
     if (alpha <= 0.01 || set.batch.n === 0 || (pass && !this.lit?.any)) return;
     const { gl } = this;
@@ -497,10 +523,11 @@ export class StagePainter {
     gl.uniform1i(p.at("uTraffic"), traffic ? 1 : 0);
     gl.uniform1f(p.at("uMix"), mixAt);
     gl.uniform1f(p.at("uAlpha"), alpha);
+    gl.uniform1f(p.at("uInk"), ink);
     gl.uniform1f(p.at("uLitAlpha"), litAlpha);
     gl.uniform1f(p.at("uWidth"), width * dpr);
     gl.uniform1f(p.at("uPerCable"), perCable * dpr);
-    gl.uniform1f(p.at("uMaxWidth"), 10 * dpr);
+    gl.uniform1f(p.at("uMaxWidth"), maxWidth * dpr);
     gl.uniform1i(p.at("uCurve"), set.curve);
     gl.uniform1i(p.at("uCorner"), set.corner);
     set.batch.draw(cableVertices(set.curve, set.corner));
@@ -524,13 +551,38 @@ export class StagePainter {
     const port = ramp(portW, 0, 0.5);
     // A lit island has thousands of local cables side by side: softer than the few core ones.
     const litAlpha = strength < 0.8 ? 0.7 : 0.92;
-    const set = (s: LineSet, mixAt: number, alpha: number, width: number, per: number) =>
-      this.drawSet(p, s, pass, mixAt, alpha, width, per, dpr, traffic, litAlpha);
-    // A trunk is as wide as its cables, up to 6 px for the fullest; a pair a little per cable.
-    if (trunk > 0) set(tier.trunk, 0, 0.6 * strength * trunk, 1.2, 3.5 / tier.trunk.most);
-    if (pairW > 0) set(tier.pair, pairW, 0.4 * strength * pair, 1, 0.3);
+    const set = (
+      s: LineSet,
+      mixAt: number,
+      alpha: number,
+      ink: number,
+      width: number,
+      per: number,
+      max?: number,
+    ) => this.drawSet(p, s, pass, mixAt, alpha, width, per, dpr, traffic, litAlpha, ink, max);
+    // Local lines are many and close: much less ink than the few core ones.
+    const core = strength === 1;
+    if (trunk > 0) {
+      // A core trunk is a band as wide as its cables; a local one a slim lane.
+      const per = core
+        ? Math.max(this.trunkWidth * frame.view.k, 2 / tier.trunk.most)
+        : 3.5 / tier.trunk.most;
+      set(
+        tier.trunk,
+        0,
+        trunk,
+        core ? 1 : 0.55,
+        core ? Math.max(2, per) : 1.2,
+        per,
+        core ? 22 : 10,
+      );
+      // The plate a whole trunk lands on: wider than the band, lit in the same hue.
+      if (core) set(this.built!.landings, 0, trunk, 0.8, Math.max(4, per * 1.8), per * 1.8, 40);
+    }
+    // A pair is a little wider per cable.
+    if (pairW > 0) set(tier.pair, pairW, pair, core ? 0.7 : 0.45, 1, 0.3);
     // In a tray the cables of many leaves run side by side: thinner than their gap, never a slab.
-    if (portW > 0) set(tier.port, portW, 0.45 * strength * port, portWidth, 0);
+    if (portW > 0) set(tier.port, portW, port, core ? 0.65 : 0.45, portWidth, 0);
   }
 
   private drawCables(
@@ -538,16 +590,16 @@ export class StagePainter {
     view: readonly [number, number, number],
     pw: number,
     ph: number,
+    which: "core" | "local",
+    pass: boolean,
   ): void {
     const built = this.built!;
     const w = frame.weights;
     const p = this.useCables(frame, view, pw, ph, this.layout!.tileH * 0.6);
     const gap = this.spacing!.lane * frame.view.k;
     const inTray = gap > 0 ? Math.min(1.1, Math.max(0.3, gap * 0.75)) : 1.1;
-    for (const pass of [false, true]) {
-      this.drawTier(p, built.core, w.corePair, w.corePort, 0.85, 1.2, pass, frame);
-      this.drawTier(p, built.local, w.localPair, w.localPort, 0.7, inTray, pass, frame);
-    }
+    if (which === "core") this.drawTier(p, built.core, w.corePair, w.corePort, 1, 1.2, pass, frame);
+    else this.drawTier(p, built.local, w.localPair, w.localPort, 0.7, inTray, pass, frame);
   }
 
   private drawDrops(
@@ -563,7 +615,7 @@ export class StagePainter {
     const width = Math.min(2, Math.max(1, this.layout!.tileH * frame.view.k * 0.012));
     const traffic = this.paint?.dropLoad != null;
     for (const pass of [false, true])
-      this.drawSet(p, set, pass, 0, 0.7 * a, width, 0, frame.dpr, traffic);
+      this.drawSet(p, set, pass, 0, a, width, 0, frame.dpr, traffic, 0.92, 0.7);
   }
 
   /** The faces (or insides) of the tiles in sight: boxes and wires uploaded, texts left to set. */
@@ -706,6 +758,7 @@ export class StagePainter {
         atlas.add(text, font, px, x, y, color, 1, false, detail);
       }
     }
+    this.railText(frame, pw, ph, plates);
     this.faceText(frame, moving);
     if (plates.n > 0) {
       this.dynamic.plates.fill(plates.view(), plates.n, gl.STREAM_DRAW);
@@ -728,6 +781,28 @@ export class StagePainter {
       gl.STREAM_DRAW,
     );
     this.dynamic.glyphs.draw(4);
+  }
+
+  /** A name at the left of every core rail in sight, again every so often so one is always there. */
+  private railText(frame: StageFrame, pw: number, ph: number, plates: Boxes): void {
+    const { view, dpr } = frame;
+    const { rows, pitch } = this.rails;
+    if (pitch * view.k < 11) return;
+    const px = 11 * dpr;
+    const font: FontSpec = { family: "mono", strong: false };
+    for (const r of rows) {
+      const y = Math.round((r.y * view.k + view.y) * dpr + px * 0.36);
+      if (y < 0 || y > ph + px) continue;
+      const right = Math.min(pw, ((r.x + r.w) * view.k + view.x) * dpr);
+      const w = this.atlas.width(r.text, font, px);
+      const left = Math.max(0, (r.x * view.k + view.x) * dpr) + 6 * dpr;
+      for (let x = Math.round(left); x + w < right; x += 700 * dpr) {
+        const pad = 3 * dpr;
+        const top = y - px * 0.86;
+        plates.add(x - pad, top, w + 2 * pad, px, pad, SLOT.bg, SLOT.none, KIND.plain, 0, 0.9);
+        this.atlas.add(r.text, font, px, x, y, this.palette!.soft, 1, false, false);
+      }
+    }
   }
 
   private faceText(frame: StageFrame, moving: boolean): void {
