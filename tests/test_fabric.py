@@ -351,7 +351,7 @@ def test_json_round_trip_keeps_hint_links_and_coords():
     assert fabric_from_json(fabric_to_json(dragonfly)).joins == dragonfly.joins
     restored = fabric_from_json(fabric_to_json(torus)).coords
     assert restored == torus.coords
-    assert restored is not None and restored.wrap is True
+    assert restored is not None and restored.wrap == (True, True, True)
 
 
 def test_the_hash_changes_with_hint_links_and_coords():
@@ -362,7 +362,7 @@ def test_the_hash_changes_with_hint_links_and_coords():
     torus_a = with_layout_hint(flat, "torus", (2, 2, 2))
     torus_b = with_layout_hint(flat, "torus", (8, 1, 1))
     assert torus_a.coords is not None
-    wrapless = replace(torus_a, coords=replace(torus_a.coords, wrap=False))
+    wrapless = replace(torus_a, coords=replace(torus_a.coords, wrap=(False,) * 3))
     hashes = {
         fabric_hash(item) for item in (tree, dragonfly, fewer, flat, torus_a, torus_b, wrapless)
     }
@@ -397,3 +397,25 @@ def test_a_bad_hint_link_or_coords_in_a_payload_raises():
         bad[key] = value
         with pytest.raises(ValueError):
             fabric_from_json(bad)
+
+
+def test_a_grid_takes_up_to_six_axes_and_one_wrap_flag_each():
+    hosts = [f"n{i}" for i in range(1, 9)]
+    flat = flat_fabric(hosts)
+    ring = with_layout_hint(flat, "torus", (8,))
+    six = with_layout_hint(flat, "torus", (2, 2, 2, 1, 1, 1))
+    mixed = with_layout_hint(flat, "torus", (4, 2), torus_wrap=(True, False))
+    mesh = with_layout_hint(flat, "torus", (4, 2), torus_wrap=False)
+    assert ring.coords is not None and ring.coords.wrap == (True,)
+    assert six.coords is not None and len(six.coords.at[0][1]) == 6
+    assert mixed.coords is not None and mixed.coords.wrap == (True, False)
+    # One flag while the axes agree, else one per axis; the old single flag still reads.
+    assert fabric_to_json(mesh)["coords"]["wrap"] is False
+    assert fabric_to_json(mixed)["coords"]["wrap"] == [True, False]
+    for f in (ring, six, mixed, mesh):
+        assert fabric_from_json(json.loads(json.dumps(fabric_to_json(f)))) == f
+    for bad in ((True,), (True, 1)):
+        with pytest.raises(ValueError):
+            with_layout_hint(flat, "torus", (4, 2), torus_wrap=bad)
+    with pytest.raises(ValueError):
+        with_layout_hint(flat, "torus", (2,) * 7)

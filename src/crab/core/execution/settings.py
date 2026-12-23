@@ -39,6 +39,7 @@ ALLOWED_PRESET_KEYS = (
     "fabric_levels",
     "fabric_hint",
     "fabric_torus_dims",
+    "fabric_torus_wrap",
     "fabric_counters",
     "fabric_physical",
 )
@@ -84,6 +85,7 @@ class ExecutionSettings:
     fabric_levels: tuple[str, ...] | None = None
     fabric_hint: str | None = None
     fabric_torus_dims: tuple[int, ...] | None = None
+    fabric_torus_wrap: tuple[bool, ...] | None = None
     fabric_counters: str | None = None
     fabric_physical: FabricPhysical | None = None
 
@@ -230,18 +232,33 @@ def _parse_fabric_hint(value: object, where: str) -> str:
 
 
 def _parse_fabric_torus_dims(value: object, where: str) -> tuple[int, ...]:
-    """A preset's `fabric_torus_dims`: the torus grid, 2 or 3 positive integers."""
+    """A preset's `fabric_torus_dims`: the torus grid, 1 to 6 positive integers."""
     if (
         not isinstance(value, list)
-        or len(value) not in (2, 3)
+        or not 1 <= len(value) <= 6
         or not all(
             isinstance(size, int) and not isinstance(size, bool) and size > 0 for size in value
         )
     ):
         raise ValueError(
-            f"{where}: fabric_torus_dims: must be a list of 2 or 3 positive integers, got {value!r}."
+            f"{where}: fabric_torus_dims: must be a list of 1 to 6 positive integers, got {value!r}."
         )
     return tuple(value)
+
+
+def _parse_fabric_torus_wrap(value: object, dims: int, where: str) -> tuple[bool, ...]:
+    """A preset's `fabric_torus_wrap`: one boolean for every axis, or one per axis."""
+    flags = [value] * dims if isinstance(value, bool) else value
+    if (
+        not isinstance(flags, list)
+        or len(flags) != dims
+        or not all(isinstance(flag, bool) for flag in flags)
+    ):
+        raise ValueError(
+            f"{where}: fabric_torus_wrap: must be true, false or a list of {dims} booleans, "
+            f"got {value!r}."
+        )
+    return tuple(flags)
 
 
 def _parse_fabric_counters(value: object, where: str) -> str:
@@ -256,16 +273,24 @@ def _parse_fabric_counters(value: object, where: str) -> str:
 
 def _parse_fabric_layout(
     preset: dict[str, Any], where: str
-) -> tuple[str | None, tuple[int, ...] | None]:
-    """Read `fabric_hint` and `fabric_torus_dims` together: dims go with a torus, and only then."""
+) -> tuple[str | None, tuple[int, ...] | None, tuple[bool, ...] | None]:
+    """Read `fabric_hint` and the torus keys together: they go with a torus, and only then."""
     hint = _parse_fabric_hint(preset["fabric_hint"], where) if "fabric_hint" in preset else None
     if "fabric_torus_dims" not in preset:
         if hint == "torus":
             raise ValueError(f'{where}: fabric_torus_dims: needed when fabric_hint is "torus".')
-        return hint, None
+        if "fabric_torus_wrap" in preset:
+            raise ValueError(f"{where}: fabric_torus_wrap: needs fabric_torus_dims.")
+        return hint, None, None
     if hint != "torus":
         raise ValueError(f'{where}: fabric_torus_dims: only valid with fabric_hint "torus".')
-    return hint, _parse_fabric_torus_dims(preset["fabric_torus_dims"], where)
+    dims = _parse_fabric_torus_dims(preset["fabric_torus_dims"], where)
+    wrap = (
+        _parse_fabric_torus_wrap(preset["fabric_torus_wrap"], len(dims), where)
+        if "fabric_torus_wrap" in preset
+        else None
+    )
+    return hint, dims, wrap
 
 
 def from_preset(
@@ -312,7 +337,7 @@ def from_preset(
     if launcher == "srun" and scheduler == "local":
         raise ValueError(f"{where}: launcher: srun needs the slurm scheduler.")
     launchers = _object(preset.get("launchers", {}), f"{where}: launchers", ("srun", "mpirun"))
-    fabric_hint, fabric_torus_dims = _parse_fabric_layout(preset, where)
+    fabric_hint, fabric_torus_dims, fabric_torus_wrap = _parse_fabric_layout(preset, where)
     return ExecutionSettings(
         scheduler=scheduler,
         hosts=hosts,
@@ -330,6 +355,7 @@ def from_preset(
         ),
         fabric_hint=fabric_hint,
         fabric_torus_dims=fabric_torus_dims,
+        fabric_torus_wrap=fabric_torus_wrap,
         fabric_counters=(
             _parse_fabric_counters(preset["fabric_counters"], where)
             if "fabric_counters" in preset

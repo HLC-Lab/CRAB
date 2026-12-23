@@ -785,8 +785,8 @@ def gather_fabric(
     no switch tree it falls back to the preset's `switches` map, then to one flat group. It
     degrades to ``available: false`` (with a note) when ``sinfo`` is missing or fails. A local
     preset never runs a Slurm command: its hosts are the fabric (flat, or placed by its
-    `switches` map). The preset's `fabric_hint` and `fabric_torus_dims` set the layout hint and
-    the torus coordinates; torus dims too small for the hosts give an error answer. Without a
+    `switches` map). The preset's `fabric_hint` and `fabric_torus_dims` (with
+    `fabric_torus_wrap`) set the layout hint and the torus coordinates; torus dims too small for the hosts give an error answer. Without a
     hint, ``TopologyParam=dragonfly`` in Slurm's configuration gives the dragonfly one. `joins` and
     each group's `switch` are worked out last (`crab.core.allocation.wiring`).
 
@@ -849,7 +849,13 @@ def gather_fabric(
         return _fabric_unavailable("sinfo is unavailable or printed no nodes.")
     if settings is not None:
         try:
-            fabric = with_layout_hint(fabric, settings.fabric_hint, settings.fabric_torus_dims)
+            wrap = settings.fabric_torus_wrap
+            fabric = with_layout_hint(
+                fabric,
+                settings.fabric_hint,
+                settings.fabric_torus_dims,
+                torus_wrap=True if wrap is None else wrap,
+            )
         except ValueError as exc:
             return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
         fabric = with_physical(fabric, settings.fabric_physical)

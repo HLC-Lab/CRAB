@@ -22,8 +22,8 @@ def test_absent_keys_leave_none() -> None:
     assert settings.fabric_torus_dims is None
 
 
-@pytest.mark.parametrize("dims", [[8, 8], [8, 8, 4], [1, 2, 3]])
-def test_a_torus_takes_two_or_three_dims(dims: list[int]) -> None:
+@pytest.mark.parametrize("dims", [[16], [8, 8], [8, 8, 4], [24, 23, 24, 2, 3, 2]])
+def test_a_torus_takes_one_to_six_dims(dims: list[int]) -> None:
     preset = {"scheduler": "slurm", "fabric_hint": "torus", "fabric_torus_dims": dims}
     settings = from_preset(preset, "p")
     assert settings.fabric_hint == "torus"
@@ -65,7 +65,7 @@ def test_dims_without_a_torus_are_refused(hint: str | None) -> None:
 
 @pytest.mark.parametrize(
     "dims",
-    [[], [4], [2, 2, 2, 2], [4, 0], [4, -1], [4, 2.5], [4, "4"], [4, True], "4x4", {"x": 4}, None],
+    [[], [2] * 7, [4, 0], [4, -1], [4, 2.5], [4, "4"], [4, True], "4x4", {"x": 4}, None],
 )
 def test_bad_dims_are_refused(dims: Any) -> None:
     preset = {"scheduler": "slurm", "fabric_hint": "torus", "fabric_torus_dims": dims}
@@ -73,4 +73,27 @@ def test_bad_dims_are_refused(dims: Any) -> None:
         from_preset(preset, "p")
     text = str(error.value)
     assert text.startswith("preset 'p': fabric_torus_dims:")
-    assert "2 or 3 positive integers" in text
+    assert "1 to 6 positive integers" in text
+
+
+@pytest.mark.parametrize(
+    ("wrap", "flags"), [(False, (False, False)), ([True, False], (True, False))]
+)
+def test_a_wrap_is_one_flag_or_one_per_axis(wrap: Any, flags: tuple[bool, ...]) -> None:
+    preset = {"scheduler": "slurm", "fabric_hint": "torus", "fabric_torus_dims": [4, 4]}
+    assert from_preset(preset, "p").fabric_torus_wrap is None
+    assert from_preset({**preset, "fabric_torus_wrap": wrap}, "p").fabric_torus_wrap == flags
+
+
+@pytest.mark.parametrize("wrap", [[True], [True, 1], "yes", None])
+def test_a_bad_wrap_names_the_key(wrap: Any) -> None:
+    preset = {"scheduler": "slurm", "fabric_hint": "torus", "fabric_torus_dims": [4, 4]}
+    with pytest.raises(ValueError) as error:
+        from_preset({**preset, "fabric_torus_wrap": wrap}, "p")
+    assert str(error.value).startswith("preset 'p': fabric_torus_wrap:")
+
+
+def test_a_wrap_without_a_torus_is_refused() -> None:
+    with pytest.raises(ValueError) as error:
+        from_preset({"scheduler": "slurm", "fabric_torus_wrap": True}, "p")
+    assert str(error.value).startswith("preset 'p': fabric_torus_wrap:")

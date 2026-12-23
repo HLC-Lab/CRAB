@@ -394,7 +394,7 @@ The JSON of the fabric has the keys `schema`, `scheduler` (`"slurm"` or `"local"
 | `layout_hint` | How to draw the machine: `"tree"` (the default), `"dragonfly"`, `"torus"`, or `"flat"` for a fabric that is one group with no switch tree. A preset declares the first three with [`fabric_hint`](#declared-layout); a fabric with no switch tree stays `"flat"` unless the hint is `"torus"`. |
 | `links` | Always an empty list, kept for older readers. See `joins`. |
 | `joins` | What is linked to what (see [Joins](#joins)). |
-| `coords` | `null` unless the layout is a torus; then `dims` (the grid, 2 or 3 sizes), `wrap` (`true`: each axis closes into a ring) and `at` (host to its position, such as `[0, 1, 3]`). |
+| `coords` | `null` unless the layout is a torus; then `dims` (the grid, 1 to 6 sizes), `wrap` (whether the axes close into a ring: one boolean while every axis agrees, else one per axis) and `at` (host to its position, such as `[0, 1, 3]`). |
 | `physical` | Present only when the preset has [`fabric_physical`](presets.md#fabric_physical): `source` (where the facts come from) and `kinds`, as the preset wrote them (see [Documented network](#documented-network)). |
 
 A reader ignores keys it does not know: `fabric_version` stays `1` when a key is added.

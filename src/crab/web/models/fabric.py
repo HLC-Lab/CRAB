@@ -113,7 +113,7 @@ class FabricCoords(BaseModel):
     """Torus positions: the grid `dims`, `wrap` per axis and one position per host."""
 
     dims: list[int]
-    wrap: bool
+    wrap: bool | list[bool]
     at: dict[str, list[int]]
 
 

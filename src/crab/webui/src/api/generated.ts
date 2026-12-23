@@ -1133,7 +1133,7 @@ export interface components {
       /** Dims */
       dims: number[];
       /** Wrap */
-      wrap: boolean;
+      wrap: boolean | boolean[];
       /** At */
       at: {
         [key: string]: number[];

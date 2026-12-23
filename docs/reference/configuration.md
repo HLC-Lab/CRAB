@@ -347,7 +347,8 @@ link or a torus position is declared here, never measured.
 | Preset key | Values |
 |------------|--------|
 | `fabric_hint` | `"tree"` (the default), `"dragonfly"` or `"torus"`; any other value is refused when the preset loads. |
-| `fabric_torus_dims` | The torus grid as 2 or 3 positive integers. Required with `"torus"`, refused without it. |
+| `fabric_torus_dims` | The grid as 1 to 6 positive integers (a ring is 1, a 3D torus 3). Required with `"torus"`, refused without it. |
+| `fabric_torus_wrap` | Whether the axes close into a loop: `true` (the default), `false` for a mesh, or one boolean per axis, e.g. `[true, false, true]`. Only with `fabric_torus_dims`. |
 
 ```json
 {

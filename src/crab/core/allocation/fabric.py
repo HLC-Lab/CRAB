@@ -30,6 +30,8 @@ from crab.core.execution.fabric_physical import (
 
 FABRIC_VERSION = 1
 LAYOUT_HINTS = ("tree", "dragonfly", "torus")
+#: The most axes a grid may have (Tofu has six).
+MAX_DIMS = 6
 """The layouts a preset can declare; a fabric with no switch tree says "flat" instead."""
 
 
@@ -112,10 +114,11 @@ class Join:
 
 @dataclass(frozen=True)
 class Coords:
-    """Torus positions: the grid `dims`, whether each axis `wrap`s and one position per host."""
+    """Grid positions (torus or mesh): the `dims`, whether each axis `wrap`s and one position
+    per host."""
 
     dims: tuple[int, ...]
-    wrap: bool
+    wrap: tuple[bool, ...]
     at: tuple[tuple[str, tuple[int, ...]], ...]
 
 
@@ -269,13 +272,16 @@ def with_layout_hint(
     hint: str | None,
     torus_dims: Sequence[int] | None = None,
     source: str = "preset",
+    torus_wrap: bool | Sequence[bool] = True,
 ) -> Fabric:
     """Apply the layout a preset (or the scheduler's configuration) declares to a fabric.
 
     Args:
         f: the fabric built from the scheduler's tree or the preset's map.
         hint: "tree", "dragonfly" or "torus"; None leaves the fabric as it is.
-        torus_dims: the torus grid (2 or 3 positive ints), required for "torus".
+        torus_dims: the torus grid (1 to 6 positive ints), required for "torus".
+        torus_wrap: whether the axes close into a loop: one flag for all, or one per axis
+            (False on every axis is a mesh).
         source: who declared it, for the join it adds.
 
     A flat fabric (one group) stays "flat" under "tree" and "dragonfly", the latter with a note;
@@ -296,7 +302,7 @@ def with_layout_hint(
             raise ValueError("the torus layout needs its dims")
         nodes = JoinEnd("nodes")
         grid = Join(nodes, nodes, "in", len(f.levels) - 1, "grid", source)
-        coords = _torus_coords(f, tuple(torus_dims))
+        coords = _torus_coords(f, tuple(torus_dims), torus_wrap)
         return replace(f, layout_hint="torus", coords=coords, joins=(grid,))
     if f.source == "flat":
         if hint == "tree":
@@ -467,7 +473,8 @@ def _fabric_body(f: Fabric) -> dict[str, Any]:
         if f.coords is None
         else {
             "dims": list(f.coords.dims),
-            "wrap": f.coords.wrap,
+            # One flag while every axis agrees, as before meshes could mix; else one per axis.
+            "wrap": f.coords.wrap[0] if len(set(f.coords.wrap)) == 1 else list(f.coords.wrap),
             "at": {host: list(place) for host, place in f.coords.at},
         }
     )
@@ -550,12 +557,17 @@ def _level_below_root(f: Fabric) -> int:
     return top - 1 if roots == 1 and top >= 1 else top
 
 
-def _torus_coords(f: Fabric, dims: tuple[int, ...]) -> Coords:
+def _torus_coords(f: Fabric, dims: tuple[int, ...], wrap: bool | Sequence[bool] = True) -> Coords:
     """Place the fabric's hosts on a torus grid, row-major in their canonical order."""
-    if len(dims) not in (2, 3) or any(
+    if not 1 <= len(dims) <= MAX_DIMS or any(
         isinstance(size, bool) or not isinstance(size, int) or size < 1 for size in dims
     ):
-        raise ValueError(f"torus dims must be 2 or 3 positive integers, got {list(dims)!r}")
+        raise ValueError(
+            f"torus dims must be 1 to {MAX_DIMS} positive integers, got {list(dims)!r}"
+        )
+    flags = (wrap,) * len(dims) if isinstance(wrap, bool) else tuple(wrap)
+    if len(flags) != len(dims) or not all(isinstance(flag, bool) for flag in flags):
+        raise ValueError(f"torus wrap must be one boolean or one per axis, got {wrap!r}")
     hosts = expand_hostlist(f.hosts)
     slots = math.prod(dims)
     if slots < len(hosts):
@@ -570,7 +582,7 @@ def _torus_coords(f: Fabric, dims: tuple[int, ...]) -> Coords:
             place.append(rest % size)
             rest //= size
         at.append((host, tuple(reversed(place))))
-    return Coords(dims=dims, wrap=True, at=tuple(at))
+    return Coords(dims=dims, wrap=flags, at=tuple(at))
 
 
 def _layout_hint_from_json(d: dict[str, Any], source: str) -> str:
@@ -605,8 +617,13 @@ def _coords_from_json(raw: Any) -> Coords:
         isinstance(size, int) and not isinstance(size, bool) for size in dims
     ):
         raise ValueError("coords.dims must be a list of integers")
-    if not isinstance(wrap, bool):
-        raise ValueError("coords.wrap must be a boolean")
+    flags = [wrap] * len(dims) if isinstance(wrap, bool) else wrap
+    if (
+        not isinstance(flags, list)
+        or len(flags) != len(dims)
+        or not all(isinstance(flag, bool) for flag in flags)
+    ):
+        raise ValueError("coords.wrap must be a boolean or a list of one per dim")
     if not isinstance(at, dict):
         raise ValueError("coords.at must be an object")
     places: list[tuple[str, tuple[int, ...]]] = []
@@ -616,7 +633,7 @@ def _coords_from_json(raw: Any) -> Coords:
         ):
             raise ValueError(f"coords.at.{host} must be a list of integers")
         places.append((host, tuple(place)))
-    return Coords(dims=tuple(dims), wrap=wrap, at=tuple(places))
+    return Coords(dims=tuple(dims), wrap=tuple(flags), at=tuple(places))
 
 
 def _default_level_name(index: int) -> str:
