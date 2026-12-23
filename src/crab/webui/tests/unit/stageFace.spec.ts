@@ -52,6 +52,13 @@ describe("faceOf", () => {
     expect(words(faceOf(long, 240)).join("|")).toContain("job 1000128 · frank");
   });
 
+  it("keeps a long user name whole and lets the job number give way", () => {
+    const long = facts({ job: { ...facts().job!, id: "1009838_13", user: "bartholomew" } });
+    const written = words(faceOf(long, 128));
+    expect(written).toContain("bartholomew");
+    expect(written.join("|")).not.toContain("1009838_13 · bartholomew");
+  });
+
   it("writes the name large and from the left", () => {
     const name = (width: number) => texts(faceOf(facts(), width))[0];
     for (const [width, px] of [

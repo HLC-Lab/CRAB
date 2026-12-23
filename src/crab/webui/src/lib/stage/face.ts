@@ -175,15 +175,18 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
   // A shared node says how many more jobs it runs, on the line of the first.
   const more = also.length > 0 ? ` +${also.length}` : "";
   const holder = (id: string) => [id, job.user ?? ""].filter(Boolean).join(" · ") + more;
-  // On a small tile the word "job" would push the user's name off the end, then the name itself.
-  const named = holder(`job ${job.id}`);
-  const short = holder(String(job.id));
+  // On a small tile the word "job" would push the user's name off the end, then the number would cut
+  // the name: the name stays whole and the number takes a line of its own, when there is one.
   const fits = (text: string) => textWidth(text, fact, "ui") <= room;
-  const who = fits(named) ? named : fits(short) || more === "" ? short : `${job.id}${more}`;
+  const alone = job.user ? job.user + more : "";
+  const forms = [holder(`job ${job.id}`), holder(String(job.id))];
+  const who = forms.find(fits) ?? (alone && fits(alone) ? alone : `${job.id}${more}`);
   const rows: [string, string][] = [];
   const all = [who, count].filter(Boolean).join(" · ");
-  if (textWidth(all, fact, "ui") <= room) rows.push(["face:job", all]);
+  if (fits(all)) rows.push(["face:job", all]);
+  else if (who === alone) rows.push(["face:job", who], ["face:id", `job ${job.id}`]);
   else rows.push(["face:job", who], ["face:nodes", count]);
+  if (who === alone && !fits(all)) rows.push(["face:nodes", count]);
   if (step >= 5 && job.name !== null) rows.push(["face:jobname", job.name]);
   if (step >= 4 && job.elapsed !== null) {
     const limit = job.limit === null ? "" : ` of ${job.limit}`;
