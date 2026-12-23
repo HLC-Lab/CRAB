@@ -62,6 +62,18 @@ describe("mergeQueue", () => {
     expect(merged.held.running.get("1")!.at).toBe(takenAt(FIRST));
   });
 
+  it("hands on the list no job of which differs, as it was", () => {
+    const held = first();
+    const merged = mergeQueue(
+      held.held,
+      held.answer,
+      answer({ rev: "a-2", base: "a-1", running: [job("2", { node_count: 4 })] }),
+    )!;
+    expect(merged.changed).toBe(true);
+    expect(merged.answer.running).not.toBe(held.answer.running);
+    expect(merged.answer.pending).toBe(held.answer.pending);
+  });
+
   it("adds, replaces and removes jobs, pending ones in the cluster's order", () => {
     const held = first();
     const merged = mergeQueue(

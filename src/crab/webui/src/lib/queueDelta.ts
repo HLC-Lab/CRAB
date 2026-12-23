@@ -67,8 +67,8 @@ export function mergeQueue(
   const running = fresh.running ?? [];
   const pending = fresh.pending ?? [];
   const gone = fresh.gone ?? { running: [], pending: [] };
-  const changed =
-    running.length + pending.length + (gone.running?.length ?? 0) + (gone.pending?.length ?? 0) > 0;
+  const ran = running.length + (gone.running?.length ?? 0) > 0;
+  const waited = pending.length + (gone.pending?.length ?? 0) > 0;
   for (const id of gone.running ?? []) held.running.delete(id);
   for (const id of gone.pending ?? []) held.pending.delete(id);
   for (const [id, job] of stamp(running, at)) held.running.set(id, job);
@@ -82,8 +82,10 @@ export function mergeQueue(
     ...fresh,
     base: null,
     gone: null,
-    running: changed ? [...held.running.values()] : previous.running,
-    pending: changed ? [...held.pending.values()].sort(pendingOrder) : previous.pending,
+    // A list no job of which differs is handed on as it was: sorting the pending jobs of a large
+    // machine is the costly part.
+    running: ran ? [...held.running.values()] : previous.running,
+    pending: waited ? [...held.pending.values()].sort(pendingOrder) : previous.pending,
   };
-  return { answer, held, changed };
+  return { answer, held, changed: ran || waited };
 }

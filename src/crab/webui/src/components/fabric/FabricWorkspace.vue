@@ -158,7 +158,10 @@ const map = ref<InstanceType<typeof FabricMap> | null>(null);
 const sceneMapRef = ref<InstanceType<typeof FabricSceneMap> | null>(null);
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
-const hasFabric = computed(() => store.status === "ready" && store.index !== null);
+// A fabric read again keeps the view on screen: taking it away would draw the map anew.
+const hasFabric = computed(
+  () => (store.status === "ready" || store.status === "loading") && store.index !== null,
+);
 
 // The layout input must stay the same object while the fabric is the same: the map rebuilds its
 // layout whenever it changes. A refresh that returns the same fabric keeps the old input.

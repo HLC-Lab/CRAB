@@ -341,6 +341,14 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(html).toContain('role="alert"');
   });
 
+  it("keeps the view on screen while the fabric is read again", async () => {
+    const { pinia, store } = await loaded(cells);
+    const reading = store.load("lab", { refresh: true });
+    expect(store.status).toBe("loading");
+    expect((await page(FabricView, "/remotes/lab/fabric", pinia)).html).toContain("fv-main");
+    await reading;
+  });
+
   it("the mode comes from the URL: jobs shows the rail, traffic its panel, and a reload keeps it", async () => {
     const { pinia } = await loaded(cells);
     const jobs = await page(FabricView, "/remotes/lab/fabric?mode=jobs", pinia);
