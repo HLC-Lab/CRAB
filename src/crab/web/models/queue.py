@@ -44,7 +44,8 @@ class QueueJob(BaseModel):
     is empty. `start` is ISO 8601 with the cluster's UTC offset, or null. `mine` marks the current
     user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`). `usage` and
     `energy_j` (joules) are present only on the user's own running jobs, when `usage` was asked
-    for and the site let `sstat` and `sacct` answer.
+    for and the site let `sstat` and `sacct` answer. `tasks` is how many array tasks a pending
+    row such as ``123_[0-99]`` stands for; it is left out when the id does not say.
     """
 
     id: str
@@ -64,14 +65,15 @@ class QueueJob(BaseModel):
     gres: str | None = None
     mine: bool
     crab: bool
+    tasks: int | None = None
     usage: JobUsage | None = None
     energy_j: int | None = None
 
     @model_serializer(mode="wrap")
     def _without_absent_usage(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
-        """`usage` and `energy_j` are left out when the cluster sent none (not asked, or denied)."""
+        """`tasks`, `usage` and `energy_j` are left out when the cluster sent none."""
         data = handler(self)
-        for key in ("usage", "energy_j"):
+        for key in ("tasks", "usage", "energy_j"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data

@@ -5838,7 +5838,8 @@
       "partition": "gpu",
       "gres": "gres/gpu:4",
       "mine": false,
-      "crab": false
+      "crab": false,
+      "tasks": 7
     },
     {
       "id": "1000308",

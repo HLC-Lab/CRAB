@@ -1991,7 +1991,8 @@ export interface components {
      *     is empty. `start` is ISO 8601 with the cluster's UTC offset, or null. `mine` marks the current
      *     user's jobs and `crab` the jobs CRAB submitted (name starts with `crab_`). `usage` and
      *     `energy_j` (joules) are present only on the user's own running jobs, when `usage` was asked
-     *     for and the site let `sstat` and `sacct` answer.
+     *     for and the site let `sstat` and `sacct` answer. `tasks` is how many array tasks a pending
+     *     row such as ``123_[0-99]`` stands for; it is left out when the id does not say.
      */
     QueueJob: {
       /** Id */
@@ -2028,6 +2029,8 @@ export interface components {
       mine: boolean;
       /** Crab */
       crab: boolean;
+      /** Tasks */
+      tasks?: number | null;
       usage?: components["schemas"]["JobUsage"] | null;
       /** Energy J */
       energy_j?: number | null;

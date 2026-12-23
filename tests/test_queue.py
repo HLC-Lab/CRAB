@@ -369,3 +369,46 @@ def test_every_synthetic_shape_gives_a_parseable_queue(name: str) -> None:
     text = squeue_text(SHAPES[name])
 
     assert parse_squeue(text, "alice").skipped == 0
+
+
+@pytest.mark.parametrize(
+    "job_id, tasks",
+    [
+        ("7_[0-99]", 100),
+        ("7_[0-99%10]", 100),
+        ("7_[1,3,7-11]", 7),
+        ("7_[0-10:2]", 6),
+        ("7_[0-9,11,...]", None),  # squeue cut the list short
+        ("7_[0-9,11", None),
+        ("7_[9-1]", None),
+        ("7_3", None),
+        ("7", None),
+    ],
+)
+def test_a_pending_array_row_says_how_many_tasks_when_its_id_does(
+    job_id: str, tasks: int | None
+) -> None:
+    line = "|".join(
+        [
+            job_id,
+            "alice",
+            "arr",
+            "PENDING",
+            "1",
+            "",
+            "0:00",
+            "1:00:00",
+            "1:00:00",
+            "Priority",
+            "N/A",
+            "",
+            "main",
+            "N/A",
+        ]
+    )
+
+    queue = parse_squeue(line + "\n", "alice")
+
+    assert queue.pending[0].tasks == tasks
+    row = queue_to_json(queue, "alice", "all", "2026-01-01T00:00:00Z")["pending"][0]
+    assert row.get("tasks") == tasks and ("tasks" in row) == (tasks is not None)

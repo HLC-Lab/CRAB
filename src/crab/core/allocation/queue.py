@@ -44,6 +44,9 @@ _PENDING_STATES = frozenset(
 _BLANK = frozenset({"", "N/A", "(null)", "INVALID"})
 _CRAB_PREFIX = "crab_"
 _ID = re.compile(r"^(\d+)(.*)$")
+# A pending array row: `123_[0-99%10]`, `123_[1,3,7-11:2]`. A list squeue cut short has no match.
+_ARRAY = re.compile(r"^\d+_\[([0-9,:%-]+)\]$")
+_SPAN = re.compile(r"(\d+)(?:-(\d+)(?::(\d+))?)?")
 _PRIVATE_DATA = re.compile(r"^\s*PrivateData\s*=\s*(.*?)\s*$", re.MULTILINE)
 
 
@@ -56,6 +59,8 @@ class QueueJob:
     "COMPLETING" or "REQUEUE_HOLD".
     `elapsed`, `limit`, `left`, `start` and `gres` are None when squeue printed nothing for them.
     `mine` is true for the current user's jobs, `crab` for a job CRAB submitted (`crab_` name).
+    `tasks` is how many array tasks a row such as ``123_[0-99]`` stands for, None when the row is
+    not such a list or squeue cut it short.
     """
 
     id: str
@@ -75,6 +80,7 @@ class QueueJob:
     gres: str | None
     mine: bool
     crab: bool
+    tasks: int | None = None
 
 
 @dataclass(frozen=True)
@@ -123,6 +129,24 @@ def _bucket(slurm_state: str) -> str | None:
     return None
 
 
+def _array_tasks(job_id: str) -> int | None:
+    """The number of task ids in an array row's id, or None when it does not give them all."""
+    match = _ARRAY.match(job_id)
+    if match is None:
+        return None
+    total = 0
+    for part in match.group(1).split("%")[0].split(","):  # `%N` limits how many run at once
+        span = _SPAN.fullmatch(part)
+        if span is None:
+            return None
+        first = int(span[1])
+        last, step = int(span[2] or first), int(span[3] or 1)
+        if last < first or step < 1:
+            return None
+        total += (last - first) // step + 1
+    return total
+
+
 def _job_from_line(line: str, user: str) -> QueueJob | None:
     parts = [part.strip() for part in line.split("|")]
     if len(parts) < _FIELDS:
@@ -156,6 +180,7 @@ def _job_from_line(line: str, user: str) -> QueueJob | None:
         gres=_text(gres),
         mine=owner == user,
         crab=name.startswith(_CRAB_PREFIX),
+        tasks=_array_tasks(job_id),
     )
 
 
@@ -221,6 +246,14 @@ def _busy_hosts(running: tuple[QueueJob, ...]) -> int:
     return len(hosts)
 
 
+def _job_json(job: QueueJob) -> dict[str, Any]:
+    """One job as JSON; `tasks` only when known, so a large queue does not carry a null per job."""
+    data = asdict(job)
+    if job.tasks is None:
+        del data["tasks"]
+    return data
+
+
 def queue_to_json(queue: Queue, user: str, visibility: str, generated_at: str) -> dict[str, Any]:
     """The queue payload `crab jobs --json` prints (without the contract `schema`).
 
@@ -232,8 +265,8 @@ def queue_to_json(queue: Queue, user: str, visibility: str, generated_at: str) -
         "generated_at": generated_at,
         "user": user,
         "visibility": visibility,
-        "running": [asdict(job) for job in queue.running],
-        "pending": [asdict(job) for job in queue.pending],
+        "running": [_job_json(job) for job in queue.running],
+        "pending": [_job_json(job) for job in queue.pending],
         "counts": {
             "running": len(queue.running),
             "pending": len(queue.pending),
