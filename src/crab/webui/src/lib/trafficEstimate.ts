@@ -8,9 +8,14 @@
 // that group, a global or local link between two groups carries n_a * n_b / N, and a job that sits
 // inside one leaf loads nothing. The loads of the running jobs add up; a cable of several links
 // (`mult`) shares its load between them. A torus has no estimate yet.
+//
+// Where the fabric says that a level's groups reach each other directly (an `across` join), there is
+// no cable above them: two groups' traffic is on their own links, shared between as many as the join
+// says, and not known when it says none.
 
 import type { CableLoad } from "@/lib/fabricDrawColors";
 import type { FabricIndex } from "@/lib/fabricIndex";
+import { joinAcross } from "@/lib/fabricJoins";
 import type { FabricLayout, LayoutCable } from "@/lib/fabricLayout";
 import type { JobModel } from "@/lib/jobOverlay";
 
@@ -29,13 +34,26 @@ export interface TierSummary {
   share: number;
 }
 
+/** The load on the links that run directly between two groups, by `acrossKey`, 0..1. */
+export interface AcrossLoad {
+  /** The level of the groups. */
+  level: number;
+  /** Only the pairs with load; the others carry none. */
+  value: Map<string, number>;
+}
+
+/** One key for a pair of group ids, whichever comes first. */
+export const acrossKey = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
+
+export type EstimatedLoad = CableLoad & { across?: AcrossLoad };
+
 export interface TrafficEstimate {
   /** Whether there is anything to draw: running jobs on a fabric that can be estimated. */
   available: boolean;
   /** Why not (or a remark about what is drawn); null when there is nothing to say. */
   note: string | null;
   /** 0..1 per `layout.cables`; nothing is dashed, every cable has an estimate. */
-  load: CableLoad;
+  load: EstimatedLoad;
   /** The load in relative units per cable, before it was divided by the peak. */
   raw: Float64Array;
   /** The biggest raw load: the cable that reads 100 %. */
@@ -152,6 +170,48 @@ export function summarizeTiers(
 // ---------------------------------------------------------------------------------------------
 // The estimate
 
+/** The level whose groups reach each other directly, or null. */
+function meshLevel(index: FabricIndex): { level: number; links: number | null } | null {
+  for (const { index: level } of index.levels) {
+    const fact = joinAcross(index, level);
+    if (fact?.pattern === "every") return { level, links: fact.links };
+  }
+  return null;
+}
+
+/** Adds one job's traffic between the groups of a level, per link; true when it has any. */
+function addAcross(
+  into: Map<string, number>,
+  index: FabricIndex,
+  groups: number[],
+  under: Uint32Array,
+  total: number,
+  links: number,
+): boolean {
+  const used = groups.filter((g) => under[g] > 0);
+  used.forEach((a, i) => {
+    for (const b of used.slice(i + 1)) {
+      const key = acrossKey(index.groups[a].id, index.groups[b].id);
+      into.set(key, (into.get(key) ?? 0) + (under[a] * under[b]) / total / Math.max(1, links));
+    }
+  });
+  return used.length > 1;
+}
+
+/** The summary row of the direct links, its share taken from the sum of all loads. */
+function acrossTier(groups: number, value: Map<string, number>, share: number): TierSummary {
+  let peak = 0;
+  for (const v of value.values()) peak = Math.max(peak, v);
+  return {
+    key: "global",
+    label: "global",
+    cables: (groups * (groups - 1)) / 2,
+    loaded: value.size,
+    peak,
+    share,
+  };
+}
+
 /** Nodes of one job under each group, walking every node up its chain of parents. */
 function countUnder(index: FabricIndex, nodes: Int32Array, into: Uint32Array): void {
   into.fill(0);
@@ -193,6 +253,21 @@ export function estimateTraffic(
   });
   const raw = new Float64Array(cables.length);
   const under = new Uint32Array(index.groups.length);
+  const mesh = meshLevel(index);
+  const across = new Map<string, number>();
+  const meshGroups =
+    mesh === null
+      ? []
+      : index.groups.map((_, g) => g).filter((g) => index.groups[g].level === mesh.level);
+  // Uplinks out of a directly linked group do not exist, and the links between two of them are
+  // counted from the join: neither cable of the layout counts.
+  const exists = Uint8Array.from(cables, (cable, i) =>
+    mesh !== null &&
+    (cable.kind === "global" ||
+      (cable.kind === "uplink" && index.groups[from[i]]?.level === mesh.level))
+      ? 0
+      : 1,
+  );
   let jobs = 0;
   for (const job of model.running) {
     const total = job.nodes.length;
@@ -201,7 +276,7 @@ export function estimateTraffic(
     let touched = false;
     for (let i = 0; i < cables.length; i++) {
       const cable = cables[i];
-      if (from[i] < 0 || to[i] < 0) continue;
+      if (from[i] < 0 || to[i] < 0 || !exists[i]) continue;
       let flow = 0;
       if (cable.kind === "uplink") {
         const n = under[from[i]];
@@ -214,6 +289,9 @@ export function estimateTraffic(
         touched = true;
       }
     }
+    if (mesh !== null && mesh.links !== null) {
+      touched = addAcross(across, index, meshGroups, under, total, mesh.links) || touched;
+    }
     if (touched) jobs += 1;
   }
   let peak = 0;
@@ -224,20 +302,38 @@ export function estimateTraffic(
       busiest = i;
     }
   }
+  for (const v of across.values()) peak = Math.max(peak, v);
   const value = new Float32Array(cables.length);
   if (peak > 0) for (let i = 0; i < raw.length; i++) value[i] = raw[i] / peak;
+  let cabled = 0;
+  for (const v of value) cabled += v;
+  let direct = 0;
+  for (const [key, v] of across) {
+    across.set(key, v / peak);
+    direct += v / peak;
+  }
+  const all = cabled + direct;
+  const tiers = summarizeTiers(index, layout, value, exists).map((t) => ({
+    ...t,
+    share: all > 0 ? (t.share * cabled) / all : 0,
+  }));
+  if (mesh !== null && mesh.links !== null) {
+    tiers.push(acrossTier(meshGroups.length, across, all > 0 ? direct / all : 0));
+  }
+  const load: EstimatedLoad = { value, dashed: new Uint8Array(cables.length) };
+  if (mesh !== null && mesh.links !== null) load.across = { level: mesh.level, value: across };
   return {
     available: true,
     note:
       peak > 0
         ? null
         : "No running job spans more than one leaf, so no uplink carries job traffic.",
-    load: { value, dashed: new Uint8Array(cables.length) },
+    load,
     raw,
     peak,
     jobs,
     busiest,
-    tiers: summarizeTiers(index, layout, value),
+    tiers,
   };
 }
 

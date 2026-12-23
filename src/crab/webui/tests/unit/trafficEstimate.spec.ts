@@ -19,8 +19,10 @@ function fixture(name: string): Fabric {
   return withGlobalLinks(JSON.parse(readFileSync(fileURLToPath(url), "utf8")).fabric as Fabric);
 }
 
-function setup(name: string) {
+/** With `older`, the answer of a CRAB that says no joins: the layout's cables are all there is. */
+function setup(name: string, older = false) {
   const fabric = fixture(name);
+  if (older) delete fabric.joins;
   const index = buildFabricIndex(fabric);
   const layout = layoutFabric(layoutInputOf(fabric, index));
   return { index, layout };
@@ -165,7 +167,7 @@ describe("a tree (cells23)", () => {
 });
 
 describe("a dragonfly (dfly)", () => {
-  const { index, layout } = setup("dfly.json");
+  const { index, layout } = setup("dfly.json", true);
 
   it("a job over two groups loads the global link between them and no other", () => {
     // cell001 holds nodes 1-128, cell002 129-256. Nodes 120-140: 9 in cell001, 12 in cell002.
@@ -193,5 +195,39 @@ describe("a torus", () => {
     const e = estimateTraffic(index, layout, model);
     expect(e.available).toBe(false);
     expect(e.note).toBe("No traffic estimate for a torus yet.");
+  });
+});
+
+describe("groups linked directly", () => {
+  const across = (links: number | null): NonNullable<Fabric["joins"]>[number] => ({
+    from: { set: "groups", level: 1 },
+    to: { set: "groups", level: 1 },
+    scope: "across",
+    level: 1,
+    pattern: "every",
+    links,
+    net: "fabric",
+    source: "preset",
+  });
+
+  function estimate(links: number | null) {
+    const fabric = fixture("dfly.json");
+    fabric.joins = [across(links)];
+    const index = buildFabricIndex(fabric);
+    const layout = layoutFabric(layoutInputOf(fabric, index));
+    const model = buildJobModel(index, queueOf(job("1", "node[0120-0140]")));
+    return estimateTraffic(index, layout, model);
+  }
+
+  it("shares two groups' traffic between the links the join counts", () => {
+    const e = estimate(18);
+    // 9 nodes in one cell, 12 in the other: 9 * 12 / 21 over 18 links, the only load there is.
+    expect([...e.load.across!.value.values()]).toEqual([1]);
+    expect(e.peak).toBeCloseTo((9 * 12) / 21 / 18, 6);
+    expect(e.tiers.find((t) => t.key === "global")).toMatchObject({ loaded: 1, peak: 1 });
+  });
+
+  it("says no share when the join gives no count", () => {
+    expect(estimate(null).load.across).toBeUndefined();
   });
 });

@@ -7,7 +7,8 @@ import { STATE_ORDER, UNKNOWN_BUCKET } from "@/lib/fabricIndex";
 import type { CableLoad, FabColors, Overlay } from "@/lib/fabricDrawColors";
 import type { FabricMode } from "@/lib/fabricFacets";
 import type { FabricLayout } from "@/lib/fabricLayout";
-import type { Scene } from "@/lib/fabricSceneModel";
+import { FORM_MESH, type Scene } from "@/lib/fabricSceneModel";
+import { acrossKey, type EstimatedLoad } from "@/lib/trafficEstimate";
 import type { NodeSelection } from "@/lib/selection";
 import { linkWeights, type Spacing } from "@/lib/stage/gl/levels";
 import { StagePainter } from "@/lib/stage/gl/painter";
@@ -24,6 +25,24 @@ import { lookupOf } from "@/lib/stage/lookup";
 import { targetRect } from "@/lib/stage/pick";
 import type { FacePart, Lit, Rect, StageLayout } from "@/lib/stage/types";
 import type { NodeDetailAnswer } from "@/api/types";
+
+/**
+ * The load of the mesh strands: what the two cells' own links carry, not what a cell sends in all.
+ * A strand whose share is not known (no count, or measured data) has none.
+ */
+export function meshLoad(scene: Scene, load: SceneLoad, source: EstimatedLoad): SceneLoad {
+  if (scene.mesh === null) return load;
+  const { b, island, partner } = scene.cables;
+  const idOf = (i: number) => scene.index.groups[scene.islands[i].group].id;
+  for (let c = 0; c < scene.cables.n; c++) {
+    if (scene.switches.form[b[c]] !== FORM_MESH) continue;
+    load.cable[c] =
+      source.across && partner[c] >= 0
+        ? (source.across.value.get(acrossKey(idOf(island[c]), idOf(partner[c]))) ?? 0)
+        : NaN;
+  }
+  return load;
+}
 
 /** What the page gives the map. */
 export interface MapData {
@@ -163,7 +182,9 @@ export class StageMap {
     if (this.layout === null) return;
     if (data.load !== before.load || data.oldLayout !== before.oldLayout || this.load === null) {
       this.load =
-        data.load && data.oldLayout ? sceneLoad(this.scene, data.oldLayout, data.load) : null;
+        data.load && data.oldLayout
+          ? meshLoad(this.scene, sceneLoad(this.scene, data.oldLayout, data.load), data.load)
+          : null;
     }
     this.painter.setPaint(paintOf(this.scene, { ...data, colors: this.colors(), load: this.load }));
     this.facts.clear();
