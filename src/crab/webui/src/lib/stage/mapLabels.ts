@@ -179,6 +179,9 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     const full = `${islandName(scene, i)} · ${countOf(sizes[i], "node")}`;
     if (seen(r, stage) && full.length > room(i, r) / (px * LETTER)) unsaid.add(sizes[i]);
   });
+  // Titles hang outside a lone leaf's frame only while there is one row: under two, the legend and the
+  // bar take that room.
+  const rows = layout.flipped.includes(1) ? 2 : 1;
   scene.islands.forEach((island, i) => {
     const r = onStage(layout.islands, i, stage);
     // The one group of a flat cluster ("all") has nothing to say: the header counts its nodes.
@@ -189,7 +192,7 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     const max = room(i, r);
     // An island drawn upside down has its title over it.
     const flipped = layout.flipped[i] === 1;
-    const out = island.short ? px : -4;
+    const out = island.short && rows === 1 ? px : -4;
     add({
       text: islandTitle(name, count, max / (px * LETTER)),
       x: layout.islands.x[i] + layout.islands.w[i] / 2,

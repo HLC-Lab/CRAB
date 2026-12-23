@@ -118,7 +118,8 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
       b.of,
     );
   }
-  if (meshed) trunkDots(scene, layout, bars);
+  // A dot where a trunk ends on the bar: lines meet there, and two that face each other do not cross.
+  if (scene.hasCore && !hasBoxCore(scene)) trunkDots(scene, layout, bars);
   const switches = new Boxes();
   each(layout.switches, (i, r) => {
     // Bars and joints are drawn as bars: a box would claim a switch.
@@ -154,10 +155,12 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
   return { frames, bars, switches, ports: portBoxes(scene, layout), nodes };
 }
 
-/** A dot where each group's trunk meets the mesh bar. */
+/** A dot where each group's trunk meets the mesh bar or the joint. */
 function trunkDots(scene: Scene, layout: StageLayout, into: Boxes): void {
   const { trunkX, trunkY } = layout.cables.upper;
-  const size = layout.tileH * 1.1;
+  // Sized by the line it sits on: a joint is thin, and a big dot there would look like a switch.
+  const line = layout.bars.find((b) => b.kind === "core")?.h ?? 0;
+  const size = Math.min(layout.tileH * 1.1, 2.6 * line);
   const seen = new Set<number>();
   for (let c = 0; c < scene.cables.n; c++) {
     const island = scene.cables.island[c];
