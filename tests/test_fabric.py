@@ -5,8 +5,8 @@ from dataclasses import replace
 import pytest
 
 from crab.core.allocation.fabric import (
-    Join,
     Fabric,
+    Join,
     NodeProfile,
     fabric_from_facts,
     fabric_from_json,

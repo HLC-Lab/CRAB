@@ -15,9 +15,8 @@ The autouse ``_isolated_state_home`` fixture points ``XDG_STATE_HOME`` at a per-
 directory, so the local scheduler's job records (``$XDG_STATE_HOME/crab/jobs/``) never reach the
 real ``~/.local/state``. A test that wants its own location sets the variable again.
 
-The autouse ``_isolated_data_root`` fixture points the CLI's data root at a per-test temporary
-directory, so what `crab` keeps there (the cluster's configuration lines) never reaches the
-checkout's ``data/`` or another test.
+The autouse ``_no_config_cache`` fixture stops the CLI keeping the cluster's configuration lines
+in the checkout's ``data/``: they are kept only in a ``data_dir`` a test passes.
 
 ``WRAPPERS_PRESETS`` is the presets folder of a crab-wrappers checkout: ``wrappers/presets`` when
 that clone is on ``main`` (CI), else the sibling ``../crab-wrappers/presets``, else ``None``. Tests of
@@ -141,8 +140,8 @@ class RecordingBoard:
 
 
 @pytest.fixture(autouse=True)
-def _isolated_data_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(contract, "data_root", lambda: tmp_path / "crab-data")
+def _no_config_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(contract, "_config_cache_dir", lambda runner, data_dir: data_dir)
 
 
 @pytest.fixture(autouse=True)

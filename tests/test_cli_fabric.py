@@ -58,7 +58,9 @@ class Recorder:
     ) -> None:
         if open_nodes is None:  # every node sinfo -a lists is open to the user
             text = sinfo if isinstance(sinfo, str) else ""
-            open_nodes = "".join(f"{line.split('|')[0]}\n" for line in text.splitlines() if "|" in line)
+            open_nodes = "".join(
+                f"{line.split('|')[0]}\n" for line in text.splitlines() if "|" in line
+            )
         self.answers = {
             tuple(TOPOLOGY_CMD): topology,
             tuple(SINFO_CMD): sinfo,
@@ -220,6 +222,7 @@ def test_a_dragonfly_preset_joins_the_cells_and_draws_no_switch_above_them() -> 
     ]
     assert {g["switch"] for g in fabric["groups"] if g["level"] == 2} == {False}
     assert not any(j["to"]["level"] == 2 for j in fabric["joins"])
+
 
 def test_a_tree_preset_hint_is_the_default() -> None:
     preset = {"scheduler": "slurm", "fabric_hint": "tree"}

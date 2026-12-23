@@ -185,7 +185,12 @@ def test_dfly_with_its_hint_joins_the_groups_all_to_all():
     hinted = with_layout_hint(fabric, shape.hint)
     assert hinted.layout_hint == "dragonfly"
     (join,) = hinted.joins
-    assert (join.start.set, join.scope, join.level, join.pattern) == ("groups", "across", 1, "every")
+    assert (join.start.set, join.scope, join.level, join.pattern) == (
+        "groups",
+        "across",
+        1,
+        "every",
+    )
     assert join.links is None and hinted.links == ()
 
 
