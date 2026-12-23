@@ -31,7 +31,6 @@ import {
   drawCables,
   drawDrops,
   drawRow,
-  drawStubs,
   netCards,
   netParts,
   rowHeight,
@@ -211,7 +210,6 @@ function draw(model: NodeModel, facts: FaceFacts, step: number, grow = 1): FaceP
   }
   drawDrops(d, ground, near, row);
   drawCables(d, row, rowY + rowH, track);
-  drawStubs(d, near, row, gpuY);
 
   remember(sheet.parts, d.info);
   return sheet.parts;

@@ -330,25 +330,3 @@ export function drawCables(d: Drawing, row: Map<string, Box>, floor: number, tra
     }
   });
 }
-
-/** A port that is not on this fabric: a short line that ends in a bar. */
-export function drawStubs(
-  d: Drawing,
-  between: Map<string, Box>,
-  row: Map<string, Box>,
-  gpuTop: number,
-): void {
-  const { f, gap } = d.m;
-  for (const fact of factsOf(d, "stub")) {
-    const box = between.get(fact.from) ?? row.get(fact.from)!;
-    const c = d.model.nics[indexOf(fact.from)];
-    const port = fact.port ?? 0;
-    const x = box.x + (box.w * (port + 1)) / (c.ports.length + 1);
-    const foot = box.y + box.h;
-    // Above the GPUs the stub stops clear of them.
-    const end = between.has(fact.from) ? Math.min(foot + gap, (foot + gpuTop) / 2) : foot + gap;
-    const bar = f * 0.45;
-    const down = c.ports[port].up === false;
-    wire(d, fact, [x, foot, x, end, x - bar, end, x + bar, end], undefined, down);
-  }
-}
