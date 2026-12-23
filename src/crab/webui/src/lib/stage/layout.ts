@@ -1,0 +1,528 @@
+// The plain geometry of the map: core on top, one row of islands under it, each with its spine row
+// and its leaves in a grid with a cable tray per column. A small cluster is the same thing with one
+// switch and its hardware blocks. One row is what lets every core cable stay in its own island.
+//
+// With rails (the default for a large machine with a core) each core switch is a slim line across
+// the whole width, so a cable goes straight up from its spine port to its own rail and crosses no
+// other island's cables.
+
+import type { Scene } from "@/lib/fabricSceneModel";
+import { setCells, type Cells, type GridCells, type IslandCells, type LeafCells } from "./cells";
+import { placeCables, trunksOf, type CableIsland, type CoreShape } from "./layoutCables";
+import {
+  SPINE_BAR_H,
+  SPINE_H,
+  SPINE_PITCH_MIN,
+  TILE_H,
+  TILE_W,
+  columnX,
+  fits,
+  frontOf,
+  islandSpecs,
+  metricsOf,
+  shortShape,
+  widthOfGrid,
+  type Front,
+  type IslandShape,
+  type IslandSpec,
+  type Metrics,
+} from "./layoutShape";
+import type { Bar, Rect, Rects, StageLayout } from "./types";
+
+export interface StageOptions {
+  /** How the core is drawn; large machines default to rails, small ones to boxes. */
+  core?: "rails" | "boxes";
+}
+
+export const DEFAULT_ASPECT = 2;
+/** The widest a tile is fitted, in css px: a card needs room, not blow-up. */
+const FIT_TILE_PX = 150;
+const FIT_TILE_PX_GROUPED = 176;
+
+/** Height of one core rail, as a share of the lane it is picked in. */
+const RAIL_FILL = 0.6;
+/** Room between two groups of rails, in lanes. */
+const RAIL_GROUP_GAP = 0.8;
+/** The core band is at most this share of what stands under it (about a fifth of the stage). */
+const BAND_SHARE = 0.28;
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+const rects = (n: number): Rects => ({
+  n,
+  x: new Float32Array(n),
+  y: new Float32Array(n),
+  w: new Float32Array(n),
+  h: new Float32Array(n),
+});
+
+function put(r: Rects, i: number, x: number, y: number, w: number, h: number): void {
+  r.x[i] = x;
+  r.y[i] = y;
+  r.w[i] = w;
+  r.h[i] = h;
+}
+
+/** The world sizes round the islands, for one choice of their shapes. */
+interface Frame {
+  gap: number;
+  /** Left margin that names the core groups. */
+  labelW: number;
+  width: number;
+  title: number;
+  mesh: number;
+  /** From the top of an island to its first row of leaves. */
+  leafTop: number;
+  islandH: number;
+  /** Core lane height (rails) or switch height (boxes). */
+  pitch: number;
+  /** Boxes: the strip that names a group. */
+  strip: number;
+  boxGap: number;
+  band: number;
+  drop: number;
+  height: number;
+}
+
+interface FrameInput {
+  scene: Scene;
+  rails: boolean;
+  metrics: Metrics;
+  specs: IslandSpec[];
+  shapes: IslandShape[];
+  height: number;
+}
+
+function frameOf({ scene, rails, metrics, specs, shapes, height }: FrameInput): Frame {
+  const n = shapes.length;
+  const gap = n <= 12 ? 16 : Math.max(6, 16 * Math.sqrt(12 / n));
+  const row = shapes.reduce((s, p) => s + p.width + gap, -gap);
+  const G = scene.coreGroups;
+  const C = scene.coreWidth;
+  const labelW = rails ? clamp(0.03 * row, 40, 220) : 0;
+  const coreMin = scene.hasCore && !rails ? G * (C * SPINE_PITCH_MIN + 24) : 0;
+  const width = Math.max(labelW + row, coreMin);
+
+  const spined = specs.some((s) => s.spines > 0);
+  const widest = Math.max(0, ...shapes.filter((_, i) => specs[i].spines > 0).map((s) => s.width));
+  const mesh = spined ? clamp(0.06 * widest, scene.small ? 18 : 22, 60) : 0;
+  const leafTop = metrics.pad + (spined ? SPINE_H + SPINE_BAR_H + mesh : 0);
+  const titled = scene.hasCore || n > 1;
+  const title = titled ? clamp(0.018 * width, metrics.blockRoom + 8, 100) : metrics.pad;
+  const islandH = leafTop + height + title;
+
+  let pitch = 0;
+  let strip = 0;
+  let boxGap = 0;
+  let band = 0;
+  let drop = 0;
+  if (scene.hasCore && rails) {
+    const lanes = G * C + (G - 1) * RAIL_GROUP_GAP;
+    pitch = clamp((BAND_SHARE * islandH) / lanes, 3, Math.max(10, 0.016 * islandH));
+    band = lanes * pitch;
+    drop = Math.max(10, 0.025 * islandH);
+  } else if (scene.hasCore) {
+    boxGap = clamp(0.012 * width, 8, 80);
+    const per = ((width - (G - 1) * boxGap) / G - 16) / C;
+    strip = clamp(0.012 * width, 8, 60);
+    pitch = clamp(0.6 * per, 8, Math.max(8, 0.045 * islandH));
+    band = strip + pitch + SPINE_BAR_H + 6;
+    drop = clamp(0.16 * islandH, 30, 0.1 * width + 60);
+  }
+  return {
+    gap,
+    labelW,
+    width,
+    title,
+    mesh,
+    leafTop,
+    islandH,
+    pitch,
+    strip,
+    boxGap,
+    band,
+    drop,
+    height: band + drop + islandH,
+  };
+}
+
+/** The shapes of the islands that fill a stage of this aspect with the largest tiles. */
+function choose(
+  scene: Scene,
+  specs: IslandSpec[],
+  metrics: Metrics,
+  rails: boolean,
+  aspect: number,
+): { shapes: IslandShape[]; frame: Frame } {
+  const hasSwitch = scene.hasLeafSwitch;
+  const known = new Map<string, Front>();
+  const fronts = specs.map((s) => {
+    const key = JSON.stringify([s.counts, s.spines, s.tray, s.up, s.blocks]);
+    const front = known.get(key) ?? frontOf(s, metrics, hasSwitch);
+    known.set(key, front);
+    return front;
+  });
+  // A short leaf copies the node columns of the largest full island with the same trays.
+  const peerOf = specs.map((spec) => {
+    if (!spec.short) return -1;
+    let best = -1;
+    specs.forEach((other, i) => {
+      if (other.short || other.tray !== spec.tray || other.blocks || spec.blocks) return;
+      if (other.counts[0][0] < spec.counts[0][0]) return;
+      if (best < 0 || other.leaves.length > specs[best].leaves.length) best = i;
+    });
+    return best;
+  });
+  const heights = [...new Set(fronts.flatMap((f) => f.heights))].sort((a, b) => a - b);
+
+  let best: { shapes: IslandShape[]; frame: Frame } | null = null;
+  let bestScore = -1;
+  for (const height of heights) {
+    const shapes: IslandShape[] = [];
+    for (let i = 0; i < specs.length; i++) {
+      const peer = peerOf[i];
+      const own = fits(fronts[i], height);
+      if (own === null) break;
+      if (peer < 0) {
+        shapes.push(own);
+        continue;
+      }
+      const like = fits(fronts[peer], height);
+      const copy =
+        like && shortShape(specs[i], { spec: specs[peer], shape: like }, metrics, hasSwitch);
+      shapes.push(copy && copy.height <= height ? copy : own);
+    }
+    if (shapes.length < specs.length) continue;
+    const tallest = Math.max(0, ...shapes.map((s) => s.height));
+    const frame = frameOf({
+      scene,
+      rails,
+      metrics,
+      specs,
+      shapes,
+      height: tallest,
+    });
+    // The bigger the fit the better; among equal fits the one that fills the other side more.
+    const score = Math.min(aspect / frame.width, 1 / frame.height);
+    const fill = (frame.width * frame.height) / Math.max(frame.width / aspect, frame.height) ** 2;
+    const ranked = score * (1 + 1e-3 * fill);
+    if (ranked > bestScore) {
+      bestScore = ranked;
+      best = { shapes, frame };
+    }
+  }
+  if (best === null) {
+    const frame = frameOf({ scene, rails, metrics, specs: [], shapes: [], height: 0 });
+    return { shapes: [], frame };
+  }
+  return best;
+}
+
+export function layoutStage(scene: Scene, aspect: number, options: StageOptions = {}): StageLayout {
+  const stage = aspect > 0 && Number.isFinite(aspect) ? aspect : DEFAULT_ASPECT;
+  const metrics = metricsOf(scene);
+  const rails = scene.hasCore && (options.core ?? (scene.small ? "boxes" : "rails")) === "rails";
+  const specs = islandSpecs(scene);
+  const { shapes, frame } = choose(scene, specs, metrics, rails, stage);
+  const { switches: model, leaves, nodes } = scene;
+
+  const sw = rects(model.n);
+  const leafRects = rects(leaves.length);
+  const islandRects = rects(scene.islands.length);
+  const coreRects = rects(scene.coreGroups);
+  const blockRects = rects(leaves.reduce((s, l) => s + l.blocks.length, 0));
+  const tileX = new Float32Array(nodes.n);
+  const tileY = new Float32Array(nodes.n);
+  const bars: Bar[] = [];
+
+  // ---- the core band
+  const G = scene.coreGroups;
+  const C = scene.coreWidth;
+  const islandY = frame.band + frame.drop;
+  let core: CoreShape | null = null;
+  const groupY: number[] = [];
+  let groupW = 0;
+  let swPitch = 0;
+  if (scene.hasCore) {
+    const trunkEndY: number[] = [];
+    const coreBars: Rect[] = [];
+    if (rails) {
+      const lane = frame.pitch;
+      for (let g = 0; g < G; g++) {
+        const top = (G - 1 - g) * (C + RAIL_GROUP_GAP) * lane;
+        groupY[g] = top;
+        put(coreRects, g, 0, top, frame.width, C * lane);
+        for (let c = 0; c < C; c++) {
+          const y = top + c * lane + (lane * (1 - RAIL_FILL)) / 2;
+          put(sw, scene.coreIds[g * C + c], 0, y, frame.width, lane * RAIL_FILL);
+        }
+        trunkEndY[g] = top + C * lane - (lane * (1 - RAIL_FILL)) / 2;
+      }
+    } else {
+      groupW = (frame.width - (G - 1) * frame.boxGap) / G;
+      swPitch = (groupW - 16) / C;
+      const swW = Math.min(0.86 * swPitch, 12 * frame.pitch);
+      const y = frame.strip;
+      for (let g = 0; g < G; g++) {
+        const x = g * (groupW + frame.boxGap);
+        groupY[g] = 0;
+        const first = x + 8 + (swPitch - swW) / 2;
+        const span = (C - 1) * swPitch + swW;
+        put(coreRects, g, first - 8, 0, span + 16, frame.band);
+        for (let c = 0; c < C; c++) {
+          put(sw, scene.coreIds[g * C + c], first + c * swPitch, y, swW, frame.pitch);
+        }
+        const bar = {
+          x: first,
+          y: y + frame.pitch,
+          w: span,
+          h: SPINE_BAR_H,
+        };
+        coreBars.push(bar);
+        bars.push({ kind: "core", of: g, ...bar });
+        trunkEndY[g] = bar.y;
+      }
+    }
+    core = { mode: rails ? "rails" : "boxes", cores: coreRects, trunkEndY, bars: coreBars };
+  }
+
+  // ---- islands: spines, leaves, tiles
+  const row = shapes.reduce((s, p) => s + p.width + frame.gap, -frame.gap);
+  let x = frame.labelW + Math.max(0, frame.width - frame.labelW - row) / 2;
+  const cableIslands: CableIsland[] = [];
+  const islandCells: IslandCells[] = [];
+  const leafCells: LeafCells[] = new Array(leaves.length);
+  const blockAt: number[] = [];
+  let blocks = 0;
+  for (const leaf of leaves) {
+    blockAt[leaf.index] = blocks;
+    blocks += leaf.blocks.length;
+  }
+
+  for (const island of scene.islands) {
+    const shape = shapes[island.index];
+    const spec = specs[island.index];
+    const width = shape.width;
+    const alone = island.short && scene.hasMid;
+    const islandH = alone ? frame.leafTop + shape.height + frame.title : frame.islandH;
+    put(islandRects, island.index, x, islandY, width, islandH);
+    const inner = width - 2 * metrics.pad;
+
+    const spines = island.spines.filter((s) => s !== undefined).sort((a, b) => a - b);
+    const spinePitch = spines.length > 0 ? inner / spines.length : 0;
+    const spineY = islandY + metrics.pad;
+    let spineX = x + metrics.pad;
+    let spineW = inner;
+    if (spines.length > 0) {
+      const w = clamp(0.82 * spinePitch, 5, 4 * SPINE_H);
+      spines.forEach((s, p) => {
+        put(sw, s, x + metrics.pad + p * spinePitch + (spinePitch - w) / 2, spineY, w, SPINE_H);
+      });
+      spineX = sw.x[spines[0]];
+      spineW = sw.x[spines[spines.length - 1]] + w - spineX;
+      bars.push({
+        kind: "spine",
+        of: island.index,
+        x: spineX,
+        y: spineY + SPINE_H,
+        w: spineW,
+        h: SPINE_BAR_H,
+      });
+    }
+
+    const cellX = x + metrics.pad + (inner - shape.cols * shape.cellW) / 2;
+    const rowY0 = islandY + frame.leafTop;
+    const rowH = shape.leafH + metrics.rowGap;
+    const rowY = rowY0 - metrics.rowGap / 2;
+    const areaTop = spines.length > 0 ? (spineY + SPINE_H + SPINE_BAR_H + rowY0) / 2 : islandY;
+
+    island.leaves.forEach((li, k) => {
+      const leaf = leaves[li];
+      const col = k % shape.cols;
+      const at = Math.floor(k / shape.cols);
+      const lastInCol = k + shape.cols >= island.leaves.length;
+      const left = cellX + col * shape.cellW + metrics.colGap / 2 + shape.laneW;
+      const top = rowY0 + at * rowH;
+
+      const cellLeft = col === 0 ? x : cellX + col * shape.cellW;
+      const cellRight = col === shape.cols - 1 ? x + width : cellX + (col + 1) * shape.cellW;
+      const cellTop = at === 0 ? areaTop : rowY + at * rowH;
+      const cellFoot = lastInCol ? islandY + islandH : rowY + (at + 1) * rowH;
+      put(leafRects, li, cellLeft, cellTop, cellRight - cellLeft, cellFoot - cellTop);
+
+      if (leaf.switchId >= 0) put(sw, leaf.switchId, left, top, shape.leafW, metrics.swH);
+      const under = top + (scene.hasLeafSwitch ? metrics.swH + metrics.swGap : 0);
+
+      const grids: GridCells[] = [];
+      if (spec.blocks) {
+        const sizes = leaf.blocks.length > 0 ? leaf.blocks : [null];
+        const counts = spec.counts[k];
+        const cols = counts.map((n) => Math.ceil(n / shape.param));
+        const total = cols.reduce(
+          (s, c) => s + widthOfGrid(c, 1, metrics) + metrics.blockGap,
+          -metrics.blockGap,
+        );
+        let bx = left + (shape.leafW - total) / 2;
+        const y0 = under + metrics.blockTop;
+        sizes.forEach((block, b) => {
+          const count = counts[b];
+          const start = block === null ? leaf.nodeStart : block.nodeStart;
+          const rows = Math.ceil(count / cols[b]);
+          grids.push({
+            x0: bx,
+            y0,
+            cols: cols[b],
+            rows,
+            start,
+            count,
+            byColumn: true,
+            tray: 1,
+          });
+          for (let i = 0; i < count; i++) {
+            tileX[start + i] = bx + columnX(Math.floor(i / rows), 1, metrics);
+            tileY[start + i] = y0 + (i % rows) * (TILE_H + metrics.gapY);
+          }
+          const w = widthOfGrid(cols[b], 1, metrics);
+          if (block !== null) {
+            const h = metrics.blockTop + rows * (TILE_H + metrics.gapY) - metrics.gapY + 2;
+            put(blockRects, blockAt[li] + block.index, bx - 3, under, w + 5, h);
+          }
+          bx += w + metrics.blockGap;
+        });
+        leafCells[li] = { grids, tilesTop: y0 - metrics.gapY / 2 };
+      } else {
+        const cols = shape.param;
+        const count = leaf.nodeEnd - leaf.nodeStart;
+        const x0 = left + (shape.leafW - widthOfGrid(cols, spec.tray, metrics)) / 2;
+        for (let i = 0; i < count; i++) {
+          tileX[leaf.nodeStart + i] = x0 + columnX(i % cols, spec.tray, metrics);
+          tileY[leaf.nodeStart + i] = under + Math.floor(i / cols) * (TILE_H + metrics.gapY);
+        }
+        grids.push({
+          x0,
+          y0: under,
+          cols,
+          rows: Math.ceil(count / cols),
+          start: leaf.nodeStart,
+          count,
+          byColumn: false,
+          tray: spec.tray,
+        });
+        leafCells[li] = { grids, tilesTop: under - metrics.gapY / 2 };
+      }
+    });
+
+    cableIslands.push({
+      spineX,
+      spineW,
+      spines,
+      leaves: island.leaves,
+      cols: shape.cols,
+      laneX: cellX + metrics.colGap / 2,
+      cellW: shape.cellW,
+      laneW: shape.laneW,
+      laneTop: rowY0 - Math.min(5, frame.mesh / 2),
+    });
+    islandCells.push({
+      x0: x - frame.gap / 2,
+      x1: x + width + frame.gap / 2,
+      leaves: island.leaves,
+      cellX,
+      cellW: shape.cellW,
+      rowY,
+      rowH,
+      cols: shape.cols,
+      leafTop: areaTop,
+      spineX: x + metrics.pad,
+      spinePitch,
+      spines,
+    });
+    x += width + frame.gap;
+  }
+
+  // ---- node cables: from a port of the leaf switch to the left side of the tile
+  const { nodeCables } = scene;
+  const drops = {
+    portX: new Float32Array(nodeCables.n),
+    portY: new Float32Array(nodeCables.n),
+    laneX: new Float32Array(nodeCables.n),
+    tileX: new Float32Array(nodeCables.n),
+    tileY: new Float32Array(nodeCables.n),
+  };
+  const dropOfNode = new Int32Array(nodes.n).fill(-1);
+  for (let k = 0; k < nodeCables.n; k++) {
+    const s = nodeCables.sw[k];
+    const n = nodeCables.node[k];
+    dropOfNode[n] = k;
+    const li = nodes.leaf[n];
+    const grid = leafCells[li].grids.find((g) => n >= g.start && n < g.start + g.count)!;
+    const ports = model.dn[s];
+    let slot = nodeCables.slot[k];
+    if (specs[leaves[li].island].blocks) {
+      // Every node of a block leaves the switch from one port over it: the painter's turns then
+      // draw the block's trunk, its bus and a lane down each column.
+      const mid = grid.x0 + widthOfGrid(grid.cols, 1, metrics) / 2;
+      slot = clamp(Math.floor(((mid - sw.x[s]) / sw.w[s]) * ports), 0, ports - 1);
+    }
+    const second = grid.tray > 1 && ((n - grid.start) % grid.cols) % grid.tray !== 0;
+    drops.portX[k] = sw.x[s] + (sw.w[s] * (slot + 0.5)) / ports;
+    drops.portY[k] = sw.y[s] + sw.h[s];
+    drops.laneX[k] = tileX[n] - (second ? metrics.gapIn : metrics.gapX) / 2;
+    drops.tileX[k] = tileX[n];
+    drops.tileY[k] = tileY[n] + TILE_H / 2;
+  }
+
+  const cables = placeCables(scene, sw, cableIslands, core);
+
+  // ---- bounds and the picker's grids
+  const height = scene.hasCore ? frame.height : frame.islandH;
+  const bounds: Rect = { x: 0, y: 0, w: Math.max(frame.width, 1), h: Math.max(height, 1) };
+  if (islandCells.length > 0) {
+    islandCells[0].x0 = bounds.x;
+    islandCells[islandCells.length - 1].x1 = bounds.x + bounds.w;
+  }
+  const layout: StageLayout = {
+    bounds,
+    tileW: TILE_W,
+    tileH: TILE_H,
+    nodes: { x: tileX, y: tileY },
+    switches: sw,
+    leaves: leafRects,
+    islands: islandRects,
+    cores: coreRects,
+    blocks: blockRects,
+    bars,
+    trunks: trunksOf(scene),
+    cables,
+    drops,
+    headroom: 0,
+    fitTilePx: scene.grouped ? FIT_TILE_PX_GROUPED : FIT_TILE_PX,
+  };
+  const cells: Cells = {
+    tileW: TILE_W,
+    tileH: TILE_H,
+    gapX: metrics.gapX,
+    gapIn: metrics.gapIn,
+    gapY: metrics.gapY,
+    islands: islandCells,
+    leaves: leafCells,
+    core: core && {
+      mode: core.mode,
+      y0: 0,
+      cut: frame.band + frame.drop / 2,
+      groupY,
+      pitch: frame.pitch,
+      groupX: 0,
+      groupW: groupW + frame.boxGap,
+      swX: 8,
+      swPitch,
+    },
+    left: bounds.x,
+    right: bounds.x + bounds.w,
+    top: bounds.y,
+    bottom: bounds.y + bounds.h,
+    dropOfNode,
+  };
+  setCells(layout, cells);
+  return layout;
+}
