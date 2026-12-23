@@ -3,7 +3,13 @@
  * cable ends on the edge it belongs to, and the trunks count what their cables are.
  */
 import { describe, expect, it } from "vitest";
-import { CABLE_LEAF_SPINE, TIER_CORE, buildScene, type Scene } from "@/lib/fabricSceneModel";
+import {
+  CABLE_LEAF_SPINE,
+  FORM_BOX,
+  TIER_CORE,
+  buildScene,
+  type Scene,
+} from "@/lib/fabricSceneModel";
 import { buildFabricIndex } from "@/lib/fabricIndex";
 import { layoutStage } from "@/lib/stage/layout";
 import { bestOf, huge50kFabric } from "./scaleHelpers";
@@ -164,31 +170,46 @@ function badEnds({ scene, layout }: Case): number {
     x <= switches.x[s] + switches.w[s] + 0.02;
   const isRail = (s: number) => near(switches.w[s], layout.bounds.w);
   for (let c = 0; c < scene.cables.n; c++) {
+    // In an island drawn upside down a cable leaves from the foot and arrives from below.
+    const turned = layout.flipped[island[c]] === 1;
+    const [from, to] = turned ? [onFoot, onTop] : [onTop, onFoot];
     for (const [x, y] of [
       [cables.lower.pairX[c], cables.lower.pairY[c]],
       [cables.lower.portX[c], cables.lower.portY[c]],
     ])
-      if (!onTop(x, y, a[c])) bad++;
+      if (!from(x, y, a[c])) bad++;
     for (const [x, y] of [
       [cables.upper.pairX[c], cables.upper.pairY[c]],
       [cables.upper.portX[c], cables.upper.portY[c]],
     ])
       // A core rail takes its cable in its middle.
-      if (!(isRail(b[c]) ? onFoot(x, y + switches.h[b[c]] / 2, b[c]) : onFoot(x, y, b[c]))) bad++;
+      if (
+        !(isRail(b[c]) && scene.switches.form[b[c]] === FORM_BOX
+          ? onFoot(x, y + switches.h[b[c]] / 2, b[c])
+          : to(x, y, b[c]))
+      )
+        bad++;
     // The trunk: on the lower switches' top line, and on the bar (or rail group) above.
     const i = island[c];
     const x0 = layout.islands.x[i];
     const x1 = x0 + layout.islands.w[i];
     const tx = cables.lower.trunkX[c];
-    if (!near(cables.lower.trunkY[c], switches.y[a[c]]) || tx < x0 || tx > x1) bad++;
+    const leaves = switches.y[a[c]] + (turned ? switches.h[a[c]] : 0);
+    if (!near(cables.lower.trunkY[c], leaves) || tx < x0 || tx > x1) bad++;
     const ux = cables.upper.trunkX[c];
     const uy = cables.upper.trunkY[c];
     const on = layout.bars.filter(
       (bar) =>
-        near(bar.y, uy) && ux >= bar.x - 0.02 && ux <= bar.x + bar.w + 0.02 && bar.kind === "spine",
+        (near(bar.y, uy) || near(bar.y + bar.h, uy)) &&
+        ux >= bar.x - 0.02 &&
+        ux <= bar.x + bar.w + 0.02 &&
+        bar.kind === "spine",
     );
     if (kind[c] === CABLE_LEAF_SPINE) {
       if (on.length !== 1 || on[0].of !== i) bad++;
+    } else if (scene.switches.form[scene.coreIds[0]] !== FORM_BOX) {
+      // The mesh bar or a joint: the trunk ends on its near edge.
+      if (!to(ux, uy, b[c])) bad++;
     } else {
       const g = group[c];
       const coreBar = layout.bars.find((bar) => bar.kind === "core" && bar.of === g);

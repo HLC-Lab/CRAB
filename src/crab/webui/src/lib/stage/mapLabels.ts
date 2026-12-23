@@ -175,7 +175,8 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     const name = islandName(scene, i);
     const count = countOf(nodesOfIsland(scene, i), "node");
     const px = size(layout.tileH * 1.5);
-    const max = Math.max(r.w - 6, island.short ? 140 : 0);
+    // A lone leaf under a core has room beside it; on the mesh bar the next group starts there.
+    const max = Math.max(r.w - 6, island.short && scene.mesh === null ? 140 : 0);
     // An island drawn upside down has its title over it.
     const flipped = layout.flipped[i] === 1;
     const out = island.short ? px : -4;

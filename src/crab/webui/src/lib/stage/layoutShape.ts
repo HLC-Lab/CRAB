@@ -73,6 +73,9 @@ export function metricsOf(scene: Scene): Metrics {
 
 export const SPINE_H = 12;
 export const SPINE_PITCH_MIN = 9;
+/** A long row of switches packs tighter: it must not set the width of its group. */
+const SPINE_PITCH_PACKED = 4;
+const PACKED_FROM = 24;
 export const SPINE_BAR_H = 2;
 
 export interface IslandSpec {
@@ -86,6 +89,8 @@ export interface IslandSpec {
   up: number;
   /** Some leaf is drawn as hardware blocks: the free number is then rows, not node columns. */
   blocks: boolean;
+  /** A joint over the leaves takes the spine row's place. */
+  joint: boolean;
   /** The leaves have a switch box of their own over their nodes. */
   head: boolean;
   short: boolean;
@@ -126,6 +131,9 @@ export const columnX = (c: number, tray: number, m: Metrics): number => {
 
 const rowsOf = (count: number, cols: number): number => Math.max(1, Math.ceil(count / cols));
 
+const pitchOf = (spines: number): number =>
+  spines > PACKED_FROM ? SPINE_PITCH_PACKED : SPINE_PITCH_MIN;
+
 function leafSize(spec: IslandSpec, param: number, m: Metrics) {
   let w = 0;
   let body = 0;
@@ -162,7 +170,7 @@ function shapeOf(
   const rows = Math.ceil(spec.leaves.length / cols);
   const laneW = rows > 1 ? Math.max(4, Math.min(12, 3 + spec.up * (rows - 1) * 0.08)) : 0;
   const cellW = laneW + leaf.w + m.colGap;
-  const inner = Math.max(cols * cellW, spec.spines * SPINE_PITCH_MIN, m.minInner);
+  const inner = Math.max(cols * cellW, spec.spines * pitchOf(spec.spines), m.minInner);
   const most = Math.max(...spec.counts.map((c) => c[0]));
   const rowHs = Array.from({ length: rows }, (_, r) =>
     Math.max(...leaf.heights.slice(r * cols, (r + 1) * cols)),
@@ -275,6 +283,7 @@ export function islandSpecs(scene: Scene): IslandSpec[] {
       leaves: leaves.slice(),
       counts,
       spines: island.spines.length,
+      joint: island.bus >= 0,
       head: leaves.some((l) => {
         const sw = scene.leaves[l].switchId;
         return sw >= 0 && scene.switches.form[sw] === FORM_BOX;

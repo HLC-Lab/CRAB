@@ -140,7 +140,7 @@ function frameOf({ scene, rails, metrics, specs, shapes, rows }: FrameInput): Fr
   const coreMin = boxCore && !rails ? G * (C * SPINE_PITCH_MIN + 24) : 0;
   const width = Math.max(labelW + row, coreMin);
 
-  const spined = specs.some((s) => s.spines > 0);
+  const spined = specs.some((s) => s.spines > 0 || s.joint);
   const widest = Math.max(0, ...shapes.filter((_, i) => specs[i].spines > 0).map((s) => s.width));
   const mesh = spined ? clamp(0.06 * widest, scene.small ? 18 : 22, 60) : 0;
   const leafTop = metrics.pad + (spined ? SPINE_H + SPINE_BAR_H + mesh : 0);
@@ -464,7 +464,7 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     let spineX = x + metrics.pad;
     let spineW = inner;
     if (spines.length > 0) {
-      const w = clamp(0.82 * spinePitch, 5, 4 * SPINE_H);
+      const w = clamp(0.82 * spinePitch, Math.min(5, 0.8 * spinePitch), 4 * SPINE_H);
       spines.forEach((s, p) => {
         put(sw, s, x + metrics.pad + p * spinePitch + (spinePitch - w) / 2, spineY, w, SPINE_H);
       });
@@ -637,7 +637,9 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     const x1 = Math.min(frame.width, Math.max(...mids) + reach);
     const y = frame.barY - frame.barH / 2;
     put(sw, id, x0, y, x1 - x0, frame.barH);
-    put(coreRects, 0, x0, y - frame.drop / 2, x1 - x0, frame.barH + frame.drop);
+    // What picks the bar: down to half way to the islands, and up to the other row or the top.
+    const top = wrapped ? y - frame.drop / 2 : 0;
+    put(coreRects, 0, x0, top, x1 - x0, y + frame.barH + frame.drop / 2 - top);
     const line = model.form[id] === FORM_MESH ? Math.max(1.5, frame.barH / 5) : frame.barH / 4;
     // The mesh is two thin lines, a joint one: neither is a box.
     const at = model.form[id] === FORM_MESH ? [y, y + frame.barH - line] : [frame.barY - line / 2];

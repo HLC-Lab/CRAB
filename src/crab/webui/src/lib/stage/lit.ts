@@ -119,6 +119,8 @@ function leaf(ctx: Ctx, li: number): void {
   ctx.lit.sw[l.switchId] = SELF;
   uplinks(ctx, l.switchId);
   beyond(ctx, l.island);
+  // A group that is one leaf reaches every other group, like any group.
+  if (ctx.scene.mesh !== null && ctx.scene.islands[l.island].short) bar(ctx, l.island);
 }
 
 /** The cables up from a switch of a lit island: only those to the core light. */

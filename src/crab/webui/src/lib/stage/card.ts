@@ -87,7 +87,7 @@ function describeGroupCard(
     rows.push({ label: "network", value: "no documented facts" });
   }
   // A switch that stands alone over a flat cluster is the preset's word, not something read.
-  if (leaf && g.parent === -1 && index.physical != null && kind !== null) {
+  if (leaf && !many && g.parent === -1 && index.physical != null && kind !== null) {
     rows.push({ label: "switch", value: "described, not measured" });
   }
   rows.push(...selectedRow(selection, g.ranges, g.count));
@@ -100,7 +100,7 @@ function describeGroupCard(
     titleId: alone ? "" : title !== g.id ? g.id : "",
     subtitle: alone
       ? `over ${countOf(g.count, "node")}`
-      : leaf
+      : leaf && !many
         ? "leaf switch"
         : levelNoun(index, g.level, hint),
     rows,
