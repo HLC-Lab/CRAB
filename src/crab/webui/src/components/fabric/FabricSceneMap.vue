@@ -34,6 +34,9 @@ import { stageScene } from "@/lib/stage/use";
 import { takePainter } from "@/lib/stage/warm";
 import type { Rect } from "@/lib/stage/types";
 
+/** A card never has more rows than this. */
+const CARD_ROWS = 8;
+
 const props = defineProps<{
   input: LayoutInput;
   states: AppliedStates | null;
@@ -391,7 +394,7 @@ const card = computed<HoverCard | null>(() => {
       });
     }
   }
-  return rows.length > 0 ? { ...base, rows: [...rows, ...base.rows] } : base;
+  return rows.length > 0 ? { ...base, rows: [...rows, ...base.rows].slice(0, CARD_ROWS) } : base;
 });
 
 /** One line for the canvas's accessible name: "23 cells, 396 leaves, 4248 nodes, 1538 idle". */

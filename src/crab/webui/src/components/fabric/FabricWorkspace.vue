@@ -67,7 +67,8 @@ import {
 } from "@/lib/fabricFacets";
 import type { CableLoad, Overlay } from "@/lib/fabricDraw";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
-import { layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
+import { hostsOf, layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
+import { groupTitle } from "@/lib/fabricNames";
 import { stageScene } from "@/lib/stage/use";
 import type { FaceJob } from "@/lib/stage/face";
 import { levelCrumbs } from "@/lib/fabricNodeLevel";
@@ -450,7 +451,19 @@ function jobOfTarget(target: HoverTarget | null): RunningJob | null {
   return null;
 }
 
+/** What the map's pointer is on: the side panel names the hosts the hover card has no room for. */
+const pointed = shallowRef<HoverTarget | null>(null);
+const pointedHosts = computed(() => {
+  const target = pointed.value;
+  const index = store.index;
+  if (index === null || (target?.kind !== "leaf" && target?.kind !== "group")) return null;
+  const g = index.groups[target.group];
+  const hosts = g === undefined ? "" : hostsOf(index, g.ranges, g.count);
+  return hosts === "" ? null : { name: groupTitle(index, target.group, null), hosts };
+});
+
 function onMapHover(target: HoverTarget | null) {
+  pointed.value = target;
   mapJob.value = jobOfTarget(target);
 }
 
@@ -1179,6 +1192,18 @@ watch(name, (next) => {
                 @zoom="groupZoom($event)"
               />
             </div>
+            <footer
+              v-if="!jobsOn && !trafficOn && (store.index?.physical || pointedHosts)"
+              class="fv-facts"
+              data-testid="fabric-facts"
+            >
+              <p v-if="pointedHosts">
+                <b>{{ pointedHosts.name }}</b> {{ pointedHosts.hosts }}
+              </p>
+              <p v-if="store.index?.physical">
+                Network as documented: {{ store.index.physical.source }}
+              </p>
+            </footer>
           </div>
         </aside>
       </div>
@@ -1382,6 +1407,23 @@ watch(name, (next) => {
 /* The body sizes itself from the panel, never from its content. */
 .fv-panel-body > * {
   flex: none;
+}
+.fv-facts {
+  flex: none;
+  max-height: 30%;
+  overflow-y: auto;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-small);
+  color: var(--text3);
+  overflow-wrap: anywhere;
+}
+.fv-facts p {
+  margin: 0 0 4px;
+}
+.fv-facts b {
+  font-weight: 600;
+  color: var(--text2);
 }
 .fv-forecast {
   padding: 8px 14px 10px;

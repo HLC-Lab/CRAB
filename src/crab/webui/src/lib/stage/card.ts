@@ -1,12 +1,11 @@
-// The words of the map: the hover card of a target. Counts come from the index and the scene's
-// port counts, never from the drawing. Every switch cable is derived from the preset's uplink totals,
-// and the card says so ("wiring derived"). A spine or a core switch has no group of its own, so its
-// card is built here; a node, a leaf and an island reuse the old map's rows.
+// The words of the map: the hover card of a target, its name and the few facts that matter at that
+// level. Counts come from the index and the scene's port counts, never from the drawing. Every switch
+// cable is derived from the preset's uplink totals, and the card says so ("wiring derived"). Where
+// the documentation comes from and long host lists are the side panel's.
 
 import { countOf } from "@/lib/plural";
 import { groupTitle, levelNoun } from "@/lib/fabricNames";
 import {
-  countRows,
   describeNode,
   hostsOf,
   leavesUnder,
@@ -14,13 +13,24 @@ import {
   type CardRow,
   type HoverCard,
 } from "@/lib/fabricMapCard";
-import { kindRows } from "@/lib/fabricPhysical";
-import type { AppliedStates } from "@/lib/fabricIndex";
+import { contentionOf, kindOfGroup, nodeLinksText, upLinksText } from "@/lib/fabricPhysical";
+import { BUCKET_COUNT, STATE_ORDER, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { StageTarget } from "@/lib/stage/pick";
 import { TIER_CORE, TIER_LEAF, type Scene } from "@/lib/fabricSceneModel";
 import type { NodeSelection } from "@/lib/selection";
 
 const DERIVED = "derived from uplinks";
+
+/** A host list longer than this is left to the side panel. */
+const HOSTS_ON_CARD = 32;
+
+/** "1887", or "1887 · 273 unknown": the nodes Slurm has jobs on, and those it says nothing of. */
+function inUse(states: AppliedStates, group: number): string {
+  const at = (bucket: number) => states.counts[group * BUCKET_COUNT + bucket];
+  const busy = at(STATE_ORDER.indexOf("allocated")) + at(STATE_ORDER.indexOf("mixed"));
+  const unknown = at(UNKNOWN_BUCKET);
+  return unknown > 0 ? `${busy} · ${unknown} unknown` : String(busy);
+}
 
 function describeGroupCard(
   scene: Scene,
@@ -31,31 +41,34 @@ function describeGroupCard(
 ): HoverCard {
   const { index } = scene;
   const g = index.groups[group];
-  const rows: CardRow[] = [];
+  const kind = kindOfGroup(index, group);
   const sceneLeaf = scene.leaves.find((l) => l.group === group);
+  const sw = sceneLeaf?.switchId ?? -1;
+  // The one switch over a flat cluster is "the switch", not the group's name ("all").
+  const alone = leaf && sw >= 0 && !scene.hasCore && !scene.hasMid;
+  const rows: CardRow[] = [{ label: "nodes", value: String(g.count) }];
+  rows.push({ label: "in use", value: states === null ? "not loaded" : inUse(states, group) });
   if (leaf) {
-    const s = sceneLeaf?.switchId ?? -1;
-    rows.push({ label: "ports to nodes", value: String(s >= 0 ? scene.switches.dn[s] : g.count) });
-    if (s >= 0 && scene.switches.up[s] > 0) {
-      rows.push({ label: "uplinks", value: String(scene.switches.up[s]) });
-    }
-    if (g.parent !== -1) rows.push({ label: "in", value: groupTitle(index, g.parent, null) });
+    if (kind?.up_links) rows.push({ label: "uplinks", value: upLinksText(kind.up_links) });
+    else if (sw >= 0 && scene.switches.up[sw] > 0)
+      rows.push({ label: "uplinks", value: String(scene.switches.up[sw]) });
+    if (kind?.node_links) rows.push({ label: "node links", value: nodeLinksText(kind.node_links) });
   } else {
     rows.push({ label: "leaves", value: String(leavesUnder(index, group)) });
-    rows.push({ label: "nodes", value: String(g.count) });
-    if (g.parent !== -1) rows.push({ label: "in", value: groupTitle(index, g.parent, null) });
+    if (kind?.up_links) rows.push({ label: "cables to core", value: upLinksText(kind.up_links) });
   }
-  rows.push(...kindRows(index, group));
+  const contention = contentionOf(index, group);
+  if (contention !== null) rows.push({ label: "contention", value: contention });
+  if (index.physical != null && kind === null) {
+    rows.push({ label: "network", value: "no documented facts" });
+  }
   // A switch that stands alone over a flat cluster is the preset's word, not something read.
-  if (leaf && g.parent === -1 && index.physical != null && index.physical.kindOf[group] >= 0) {
+  if (leaf && g.parent === -1 && index.physical != null && kind !== null) {
     rows.push({ label: "switch", value: "described, not measured" });
   }
-  rows.push(...countRows(index, states, group));
   rows.push(...selectedRow(selection, g.ranges, g.count));
-  // The one switch over a flat cluster is "the switch", not the group's name ("all").
-  const alone =
-    leaf && sceneLeaf !== undefined && sceneLeaf.switchId >= 0 && !scene.hasCore && !scene.hasMid;
   const title = alone ? "switch" : groupTitle(index, group, null);
+  const hosts = hostsOf(index, g.ranges, g.count);
   return {
     kind: leaf ? "leaf" : "group",
     title,
@@ -64,9 +77,9 @@ function describeGroupCard(
       ? `over ${countOf(g.count, "node")}`
       : leaf
         ? "leaf switch"
-        : `${levelNoun(index, g.level, null)}, ${countOf(g.count, "node")}`,
+        : levelNoun(index, g.level, null),
     rows,
-    hosts: hostsOf(index, g.ranges, g.count),
+    hosts: hosts.length > HOSTS_ON_CARD ? "" : hosts,
   };
 }
 
