@@ -521,7 +521,8 @@ describe("the fabric page and the remotes list, rendered on the server", () => {
     expect(html).toMatch(
       /data-testid="traffic-source-tag"[^>]*><span[^>]*>source<\/span> estimated/,
     );
-    expect(html).toContain("Measured: No measurement: no running job of yours.");
+    expect(html).toContain("No measurement: no running job of yours.");
+    expect(html).not.toContain("Measured: No measurement");
     // Only one source has data: no picker.
     expect(html).not.toContain('data-testid="traffic-pick-measured"');
     // The summary names the tiers in the fabric's words.

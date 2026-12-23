@@ -30,7 +30,7 @@ const WORDS: Record<TrafficSource, string> = {
   measured:
     "Counters read on the nodes of your running jobs, and the link loads an administrator publishes.",
   estimated:
-    "Worked out from the running jobs: a job that spans leaves or groups loads the cables between them. Relative to the busiest cable, not Gb/s.",
+    "From the running jobs, relative to the busiest cable, not Gb/s.",
   none: "Nothing is measured and nothing can be estimated, so no cable carries a number.",
 };
 
@@ -40,7 +40,7 @@ const reasons = computed<string[]>(() => {
   const m = props.measured;
   const e = props.estimate;
   if (props.source !== "measured" && m !== null && !m.available && m.reason) {
-    out.push(`Measured: ${m.reason}`);
+    out.push(m.reason.startsWith("No measurement") ? m.reason : `Measured: ${m.reason}`);
   }
   if (props.source !== "estimated" && e !== null && !e.available && e.note) {
     out.push(`Estimated: ${e.note}`);

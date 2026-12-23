@@ -73,11 +73,13 @@ function drawGpu(d: Drawing, i: number, box: Box): void {
     }
     sheet.unknownFrame(`${id}:frame`, box.x, box.y, box.w, box.h);
   }
-  const memory = g.memMib === null ? "memory unknown" : formatMib(g.memMib);
-  sheet.box(`${id}:mem`, box.x + pad, barY, room, lineOf(f) + 4, "memory", null, inset * 0.6);
-  const centre = { align: "center" } as const;
-  const mid = barY + lineOf(f) / 2 + 2;
-  sheet.text(`${id}:memory`, memory, box.x + box.w / 2, mid, f, room - 4, centre);
+  // Memory nobody reported says nothing: a bar reading "unknown" on every card is noise.
+  if (g.memMib !== null) {
+    sheet.box(`${id}:mem`, box.x + pad, barY, room, lineOf(f) + 4, "memory", null, inset * 0.6);
+    const centre = { align: "center" } as const;
+    const mid = barY + lineOf(f) / 2 + 2;
+    sheet.text(`${id}:memory`, formatMib(g.memMib), box.x + box.w / 2, mid, f, room - 4, centre);
+  }
   info.cards.set(id, cardOf(gpuTitle(g)));
 }
 
