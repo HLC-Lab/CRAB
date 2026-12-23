@@ -120,6 +120,7 @@ export class StageController {
   private coast: Velocity | null = null;
   private stepped = -1;
   private samples: PointerSample[] = [];
+  private beforeNode: { host: number; view: View } | null = null;
   private clicked: { x: number; y: number; t: number; target: StageTarget | null } | null = null;
   private opened: number | null = null;
   private returnView: View | null = null;
@@ -337,9 +338,13 @@ export class StageController {
     const at = leaf >= 0 ? worldRect(this.rig.layout, this.rig.scene, { kind: "leaf", group }) : r;
     // A group as tall as the machine is already whole in view: come closer, as a click does.
     if (at === null) return;
-    this.at = null;
+    // A tall island is shown from its head: its spines, then its first leaves.
+    this.at = { x: this.width / 2, y: 0 };
     // Measured from the whole map, so the same row lands on the same view from anywhere.
-    this.fly(this.closer(at, this.fitTarget().k) ?? this.fitOf(at), animate);
+    const whole = this.fitOf(at);
+    const from = this.fitTarget().k;
+    this.fly(whole.k >= from * STEP ? whole : (this.closer(at, from) ?? whole), animate);
+    this.at = null;
   }
 
   /** Bring every one of these nodes into view (a job's), keeping them lit. */
@@ -402,7 +407,14 @@ export class StageController {
   flyToNode(host: number, animate = true): boolean {
     const target = this.nodeView(host);
     if (target === null) return false;
-    if (this.opened === null) this.returnView = { ...this.view };
+    if (this.opened === null) {
+      // A click on a node already moved to it: back is where that click started.
+      const at = this.flight?.to ?? this.view;
+      const came = this.beforeNode;
+      // Depth, not the exact view: the docked panel narrows the stage before the node opens.
+      const still = came?.host === host && at.k > came.view.k;
+      this.returnView = still ? came.view : { ...this.view };
+    }
     this.opened = host;
     this.fly(target, animate, true);
     return true;
@@ -422,6 +434,7 @@ export class StageController {
   }
 
   forgetFlight(): void {
+    this.beforeNode = null;
     this.opened = null;
     this.returnView = null;
     this.atNode = false;
@@ -613,7 +626,13 @@ export class StageController {
       const to = this.nodeView(target.node);
       if (to === null) return;
       if (this.view.k * STEP >= to.k) this.listener.openNode(target.node);
-      else this.fly(to);
+      else {
+        // Clicks on the way in, or among open nodes, keep where the first of them started.
+        const deeper = this.flight !== null || this.tier === "part";
+        const view = deeper && this.beforeNode ? this.beforeNode.view : { ...this.view };
+        this.beforeNode = { host: target.node, view };
+        this.fly(to);
+      }
       return;
     }
     if (target.kind === "switch") {

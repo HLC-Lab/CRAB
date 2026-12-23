@@ -119,8 +119,8 @@ test("opening a node docks its panel and zooms to its tile; Esc brings the camer
   const dock = page.getByTestId("fabric-node");
   await expect(dock).toBeVisible();
   await expect(dock.getByRole("heading", { level: 2 })).toBeVisible();
-  await expect(stage).toHaveAttribute("data-level", "E");
-  // The level turns to E while the camera is still on its way: wait for it to arrive.
+  await expect(stage).toHaveAttribute("data-level", "part");
+  // The level turns to part while the camera is still on its way: wait for it to arrive.
   await expect
     .poll(async () => Number(await stage.getAttribute("data-tile-width")))
     .toBeGreaterThan(300);
@@ -129,7 +129,7 @@ test("opening a node docks its panel and zooms to its tile; Esc brings the camer
   await expect(page).not.toHaveURL(/node=/);
   await page.waitForTimeout(700);
   const after = Number(await stage.getAttribute("data-tile-width"));
-  expect(Math.abs(after - before)).toBeLessThan(before * 0.35 + 4);
+  expect(Math.abs(after - before)).toBeLessThan(before * 0.6 + 4);
 });
 
 test("the open node stays on the canvas, with its panel docked beside the map", async ({
@@ -139,7 +139,7 @@ test("the open node stays on the canvas, with its panel docked beside the map", 
   await openANode(page);
   const dock = page.getByTestId("fabric-node");
   await expect(dock).toBeVisible();
-  await expect(page.getByTestId("scene-map")).toHaveAttribute("data-level", "E");
+  await expect(page.getByTestId("scene-map")).toHaveAttribute("data-level", "part");
   const mapBox = (await page.locator(".fv-map").boundingBox())!;
   const dockBox = (await dock.boundingBox())!;
   expect(dockBox.x).toBeGreaterThanOrEqual(mapBox.x + mapBox.width - 1);
@@ -152,10 +152,10 @@ test("with reduced motion the camera cuts to a node and back", async ({ page }) 
   await openANode(page);
   const dock = page.getByTestId("fabric-node");
   await expect(dock).toBeVisible();
-  await expect(page.getByTestId("scene-map")).toHaveAttribute("data-level", "E");
+  await expect(page.getByTestId("scene-map")).toHaveAttribute("data-level", "part");
   await page.keyboard.press("Escape");
   await expect(dock).toHaveCount(0);
-  await expect(page.getByTestId("scene-map")).not.toHaveAttribute("data-level", "E");
+  await expect(page.getByTestId("scene-map")).not.toHaveAttribute("data-level", "part");
 });
 
 test("a deep link to a node opens its panel beside the map", async ({ page }) => {

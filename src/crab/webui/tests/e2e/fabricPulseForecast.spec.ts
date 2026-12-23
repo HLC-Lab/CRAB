@@ -261,7 +261,7 @@ test("opening a node keeps the map, flies to its tile and docks the node panel",
   await expect(dock.getByRole("heading", { level: 2 })).toBeVisible();
   // The scene map stays in place: the camera flies to the tile and the interior is drawn there.
   const stage = page.getByTestId("scene-map");
-  await expect(stage).toHaveAttribute("data-level", "E");
+  await expect(stage).toHaveAttribute("data-level", "part");
   // Level E starts mid-flight: wait for the camera to arrive.
   await expect
     .poll(async () => Number(await stage.getAttribute("data-tile-width")))

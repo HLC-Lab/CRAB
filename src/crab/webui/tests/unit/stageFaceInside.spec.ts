@@ -55,9 +55,10 @@ describe("insideOf", () => {
   it.each(NAMES)("%s: one wire per fact of the wiring, and no other", (name) => {
     const model = modelOf(name);
     const parts = insideOf(model, factsFor(model), 1400);
-    const expected = nodeWiring(model).facts.map(
-      (f) => `wire:${f.from}:${f.to}${f.port === undefined ? "" : `:${f.port}`}`,
-    );
+    // A port off this fabric has a card and no wire: a stub under it read as a fault.
+    const expected = nodeWiring(model)
+      .facts.filter((f) => f.kind !== "stub")
+      .map((f) => `wire:${f.from}:${f.to}${f.port === undefined ? "" : `:${f.port}`}`);
     // A wire broken into the NVSwitch bar or a frame of dashes is no fact.
     const drawn = only(parts, "wire").filter((w) => w.id.startsWith("wire:"));
     const ids = drawn.map((w) => w.id).filter((id) => !id.startsWith("wire:nicx:"));

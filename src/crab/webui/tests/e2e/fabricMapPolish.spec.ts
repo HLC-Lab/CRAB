@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { keepPixels } from "./pixels";
 
 const SHOTS = process.env.CRAB_SHOTS_DIR;
 
@@ -64,6 +65,7 @@ async function serve(page: Page, name: Name): Promise<void> {
 async function open(page: Page, name: Name, width: number, height: number, query = "") {
   await page.setViewportSize({ width, height });
   await serve(page, name);
+  await keepPixels(page);
   await page.goto(`/remotes/lab/fabric${query}`);
   await expect(page.getByRole("img", { name: /nodes/ }).first()).toBeVisible();
   await settle(page);
@@ -101,7 +103,7 @@ async function statePixels(page: Page): Promise<Pixels> {
       const hex = style.getPropertyValue(`--fab-${s}`).trim().replace("#", "");
       return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
     });
-    const ctx = canvas.getContext("2d")!;
+    const ctx = window.__copy(canvas);
     const { width, height } = canvas;
     const data = ctx.getImageData(0, 0, width, height).data;
     const near = (o: number) =>
@@ -246,7 +248,7 @@ test("the zoom control covers none of the map", async ({ page }) => {
       const canvas = document.querySelector<HTMLCanvasElement>("canvas.fm-canvas")!;
       const tools = document.querySelector<HTMLElement>(".fm-tools")!.getBoundingClientRect();
       const box = canvas.getBoundingClientRect();
-      const ctx = canvas.getContext("2d")!;
+      const ctx = window.__copy(canvas);
       const x0 = Math.floor(tools.left - box.left);
       const y0 = Math.floor(tools.top - box.top);
       const w = Math.ceil(tools.width);

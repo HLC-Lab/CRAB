@@ -22,7 +22,7 @@ export interface PickOptions {
 
 const TIERS: Tier[] = ["machine", "island", "node", "part"];
 /** Tile width in css px above which the next tier starts, and the slack that keeps it from flapping. */
-const TIER_AT = [21, 92, 330];
+const TIER_AT = [21, 64, 330];
 const HYSTERESIS = 0.04;
 
 /** The tier at this tile width; `last` is the tier now, which holds a little past its limits. */

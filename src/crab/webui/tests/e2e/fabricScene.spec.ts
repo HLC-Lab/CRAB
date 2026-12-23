@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { keepPixels } from "./pixels";
 
 function fixture(name: string): Record<string, unknown> {
   const url = new URL(`../fixtures/fabric/${name}`, import.meta.url);
@@ -75,6 +76,7 @@ async function open(
     const host = decodeURIComponent(route.request().url().split("/fabric/node/")[1]);
     return route.fulfill({ json: { ...fixture("node-documented.json"), host } });
   });
+  await keepPixels(page);
   await page.goto(`/remotes/lab/fabric${opts.query ?? ""}`);
 }
 
@@ -89,13 +91,22 @@ async function zoomToGroup(page: Page, label: RegExp): Promise<void> {
   await page.waitForTimeout(700);
 }
 
-/** Zoom to leaf 4.1 of GPU island 4: the leaf is centred, a node tile sits under the middle. */
+/** Zoom to leaf 4.1 of GPU island 4 and find a node of it near the middle of the stage. */
 async function zoomToLeaf(page: Page): Promise<{ cx: number; cy: number }> {
   await zoomToGroup(page, /^GPU island 4 /);
   await page.keyboard.press("ArrowRight");
   await zoomToGroup(page, /^leaf 4\.1 /);
   const box = (await stage(page).boundingBox())!;
-  return { cx: box.x + box.width / 2, cy: box.y + box.height / 2 };
+  const card = page.getByTestId("fabric-card");
+  for (let dy = 0; dy <= 160; dy += 20) {
+    for (const dx of [0, -50, 50, -100, 100]) {
+      const at = { cx: box.x + box.width / 2 + dx, cy: box.y + box.height / 2 + dy };
+      await page.mouse.move(at.cx, at.cy);
+      await page.waitForTimeout(30);
+      if (/^node\d+/.test((await card.allTextContents())[0]?.trim() ?? "")) return at;
+    }
+  }
+  throw new Error("no node near the middle of the leaf");
 }
 
 test("a tree fabric uses the scene map in every mode; a dragonfly keeps the old one", async ({
@@ -103,7 +114,7 @@ test("a tree fabric uses the scene map in every mode; a dragonfly keeps the old 
 }) => {
   await open(page);
   await expect(stage(page)).toBeVisible();
-  await expect(stage(page)).toHaveAttribute("data-level", "A");
+  await expect(stage(page)).toHaveAttribute("data-level", "machine");
   await expect(page.locator("canvas.fm-canvas")).toHaveCount(1);
   // Jobs and Traffic keep the same scene map (their overlays are drawn on its canvas).
   await page.getByRole("group", { name: "Map mode" }).getByRole("button", { name: "Jobs" }).click();
@@ -187,48 +198,54 @@ test("Traffic mode draws load on the scene map and names it in a hovered bundle'
   expect(found).toBe(true);
 });
 
-test("a wheel zoom from the machine to a leaf walks the levels A to D and shows tiles", async ({
+test("a wheel zoom from the machine to a leaf walks machine, island and node and shows tiles", async ({
   page,
 }) => {
   await open(page);
-  await expect(stage(page)).toHaveAttribute("data-level", "A");
+  await expect(stage(page)).toHaveAttribute("data-level", "machine");
   const box = (await stage(page).boundingBox())!;
   // Over the GPU islands, which sit right of the three wide CPU islands.
   await page.mouse.move(box.x + box.width * 0.58, box.y + box.height * 0.6);
   const seen: string[] = [];
-  for (let i = 0; i < 60 && (await level(page)) !== "D"; i++) {
+  for (let i = 0; i < 60 && (await level(page)) !== "node"; i++) {
     await page.mouse.wheel(0, -120);
     await page.waitForTimeout(300);
     const now = await level(page);
     if (seen[seen.length - 1] !== now) seen.push(now);
   }
-  expect(await level(page)).toBe("D");
+  expect(await level(page)).toBe("node");
   expect(await tileWidth(page)).toBeGreaterThanOrEqual(34);
-  expect(seen.join("")).toMatch(/^A?B?C?D$/);
-  expect(seen).toContain("B");
-  expect(seen).toContain("C");
+  expect(seen.join("")).toMatch(/^machine(island)?node$/);
+  expect(seen).toContain("island");
 });
 
 test("a click on a spine pins its path to the core, and Esc clears it", async ({ page }) => {
   await open(page);
-  await zoomToGroup(page, /^GPU island 4 /);
+  await zoomToGroup(page, /^CPU island 2 /);
   const box = (await stage(page).boundingBox())!;
-  // The spine bars run along the top of the island: probe across them until the card names one.
+  // Spines are things to point at from the island level on: wheel in about the island's head, where
+  // they are, until the card names one.
+  const x = box.x + box.width / 2;
+  const y = box.y + 54;
+  await page.mouse.move(x, y);
+  const card = page.getByTestId("fabric-card");
   let found = false;
-  for (let y = box.y + 63; y < box.y + 83 && !found; y += 4) {
-    for (let x = box.x + 160; x < box.x + box.width - 60 && !found; x += 10) {
-      await page.mouse.move(x, y);
-      await page.waitForTimeout(130);
-      const card = page.getByTestId("fabric-card");
-      found = (await card.count()) > 0 && /spine switch/.test((await card.textContent()) ?? "");
-      if (found) await page.mouse.click(x, y);
+  for (let i = 0; i < 12 && !found; i++) {
+    for (let dx = -40; dx <= 40 && !found; dx += 8) {
+      await page.mouse.move(x + dx, y);
+      await page.waitForTimeout(30);
+      found = /spine switch/.test((await card.allTextContents()).join(""));
+      if (found) await page.mouse.click(x + dx, y);
     }
+    if (!found) await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(300);
   }
   expect(found).toBe(true);
+  // With the pointer gone the pinned path stays lit. A plain click selects nothing: Shift does.
+  await page.mouse.move(0, 0);
   await expect(stage(page)).toHaveAttribute("data-lit-kind", "pinned");
   expect(Number(await stage(page).getAttribute("data-lit"))).toBeGreaterThan(0);
-  // The spine's island is selected too.
-  await expect(page.getByLabel("Hostlist")).not.toHaveValue("");
+  await expect(page.getByText("Nothing selected")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(stage(page)).not.toHaveAttribute("data-lit-kind", "pinned");
   await expect(page.getByText("Nothing selected")).toBeVisible();
@@ -239,7 +256,8 @@ test("a node under the pointer shows its card, a click selects it, a rectangle s
 }) => {
   await open(page);
   const { cx, cy } = await zoomToLeaf(page);
-  expect(await level(page)).toBe("D");
+  // The whole leaf is in view; its nodes are things to point at.
+  expect(await tileWidth(page)).toBeGreaterThan(40);
   await page.mouse.move(cx, cy);
   const card = page.getByTestId("fabric-card");
   await expect(card).toBeVisible();
@@ -316,12 +334,12 @@ test("wheel from fit to a leaf and into a node shows the interior with no naviga
   });
   const box = (await stage(page).boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.58, box.y + box.height * 0.6);
-  for (let i = 0; i < 90 && (await level(page)) !== "D"; i++) {
+  for (let i = 0; i < 90 && (await level(page)) !== "node"; i++) {
     await page.mouse.wheel(0, -120);
     await page.waitForTimeout(90);
     expect(page.url()).toBe(url);
   }
-  expect(await level(page)).toBe("D");
+  expect(await level(page)).toBe("node");
   // Find a node tile under the pointer, then keep wheeling on it until the interior is there.
   let found: { x: number; y: number } | null = null;
   for (let r = 0; r < 14 && found === null; r++) {
@@ -338,12 +356,12 @@ test("wheel from fit to a leaf and into a node shows the interior with no naviga
   }
   expect(found).not.toBeNull();
   await page.mouse.move(found!.x, found!.y);
-  for (let i = 0; i < 30 && (await level(page)) !== "E"; i++) {
+  for (let i = 0; i < 30 && (await level(page)) !== "part"; i++) {
     await page.mouse.wheel(0, -120);
     await page.waitForTimeout(100);
     expect(page.url()).toBe(url);
   }
-  expect(await level(page)).toBe("E");
+  expect(await level(page)).toBe("part");
   expect(await tileWidth(page)).toBeGreaterThanOrEqual(110);
   // No view swap, no navigation, no spinner or loading line.
   expect(await page.locator("canvas.fm-canvas").getAttribute("data-mark")).toBe("same");
@@ -403,7 +421,7 @@ test("opening a node flies the camera, docks the panel, and Esc flies back; hove
   await expect(dock).toContainText(/node\d+/);
   expect(page.url()).not.toBe(url);
   expect(page.url()).toMatch(/node=/);
-  await expect(stage(page)).toHaveAttribute("data-level", "E");
+  await expect(stage(page)).toHaveAttribute("data-level", "part");
   expect(await tileWidth(page)).toBeGreaterThan(300);
   // Docked beside the map, not laid over it.
   const mapBox = (await page.locator(".fv-map").boundingBox())!;
@@ -468,8 +486,8 @@ for (const [width, height] of [
     await page.reload();
     await expect(stage(page)).toBeVisible();
     // A tile is a card at fit: wide enough to read, not so wide that the interior replaces it.
+    await expect.poll(() => tileWidth(page)).toBeGreaterThan(55);
     const fitted = await tileWidth(page);
-    expect(fitted).toBeGreaterThan(55);
     expect(fitted).toBeLessThan(100);
     // The described switch and one block per hardware class, GPU nodes first.
     const line = page.getByTestId("scene-switch");
@@ -546,12 +564,12 @@ test("a department cluster zooms from a group to the inside of a node", async ({
     await page.screenshot({ path: `${process.env.CRAB_SHOTS}/Q7-group.png` });
   }
   await page.mouse.move(box.x + box.width * 0.66, box.y + box.height * 0.55);
-  for (let i = 0; i < 14 && (await level(page)) !== "E"; i++) {
+  for (let i = 0; i < 14 && (await level(page)) !== "part"; i++) {
     await page.mouse.wheel(0, -240);
     await page.waitForTimeout(120);
   }
   await page.waitForTimeout(500);
-  expect(await level(page)).toBe("E");
+  expect(await level(page)).toBe("part");
   expect(await tileWidth(page)).toBeGreaterThan(before * 1.2);
   if (process.env.CRAB_SHOTS) {
     await page.screenshot({ path: `${process.env.CRAB_SHOTS}/Q7-interior.png` });
