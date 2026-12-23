@@ -169,7 +169,10 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
   };
   if (job === null) return below(y);
   const count = job.nodes === null ? "" : `${job.nodes} node${job.nodes === 1 ? "" : "s"}`;
-  const who = [`job ${job.id}`, job.user ?? ""].filter(Boolean).join(" · ");
+  const holder = (id: string) => [id, job.user ?? ""].filter(Boolean).join(" · ");
+  // On a small tile the word "job" would push the user's name off the end.
+  const named = holder(`job ${job.id}`);
+  const who = textWidth(named, fact, "ui") <= room ? named : holder(String(job.id));
   const rows: [string, string][] = [];
   const all = [who, count].filter(Boolean).join(" · ");
   if (textWidth(all, fact, "ui") <= room) rows.push(["face:job", all]);

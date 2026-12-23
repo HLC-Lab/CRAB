@@ -46,6 +46,12 @@ describe("faceOf", () => {
     expect(at240).toContain("4:18:35 of 1-00:00:00");
   });
 
+  it("drops the word job rather than cut the user's name", () => {
+    const long = facts({ job: { ...facts().job!, user: "frank" } });
+    expect(words(faceOf(long, 136))).toContain("1000128 · frank");
+    expect(words(faceOf(long, 240)).join("|")).toContain("job 1000128 · frank");
+  });
+
   it("writes the name large and from the left", () => {
     const name = (width: number) => texts(faceOf(facts(), width))[0];
     for (const [width, px] of [
