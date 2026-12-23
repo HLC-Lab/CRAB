@@ -76,7 +76,8 @@ export function linkWeights(spacings: Spacing, layout: StageLayout, k: number): 
     corePort: corePair < 1 ? 0 : opened(spacings.corePort, k),
     localPair,
     localPort: localPair < 1 ? 0 : opened(spacings.localPort, k),
-    drops: ramp(layout.tileW * k, 9, 22),
+    // Thousands of them: none until a tile is large enough to show where its cable goes.
+    drops: ramp(layout.tileW * k, 13, 24),
   };
 }
 

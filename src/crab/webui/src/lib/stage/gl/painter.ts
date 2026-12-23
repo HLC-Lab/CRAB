@@ -6,6 +6,8 @@ import { GlyphAtlas, GLYPH_FLOATS, type FontSpec } from "@/lib/stage/gl/atlas";
 import {
   bundlesOf,
   dropLines,
+  LINE_FLOATS,
+  NO_LANE,
   lineLoads,
   lineStates,
   type Bundles,
@@ -18,7 +20,7 @@ import {
   BOX_FS,
   BOX_VS,
   CABLE_FS,
-  CABLE_VERTICES,
+  cableVertices,
   CABLE_VS,
   GLYPH_FS,
   GLYPH_VS,
@@ -46,7 +48,9 @@ export { linkWeights, insideWeight } from "@/lib/stage/gl/levels";
 export type * from "@/lib/stage/gl/types";
 
 /** A tile narrower than this, css px, has no face. */
-const FACE_FROM = 30;
+const FACE_FROM = 44;
+/** A frame stops asking for faces of nodes not drawn yet after this long, ms. */
+const FACE_MS = 4;
 /** Text under this, css px, is not shown. */
 const TEXT_FROM = 11;
 /** Where the lit states sit: by texture unit. */
@@ -66,6 +70,9 @@ interface LineSet {
   load: Texels;
   /** The most cables one of its lines stands for. */
   most: number;
+  /** Segments of the curve and of the corner into the port. */
+  curve: number;
+  corner: number;
 }
 
 interface Programs {
@@ -121,6 +128,8 @@ export class StagePainter {
   private faces: FaceProvider | null = null;
   private labels: readonly StageLabel[] = [];
   private lastK = 0;
+  /** Nodes whose face has been made once. */
+  private seen = new Uint8Array(0);
   private lost = false;
 
   /** Scratch of one frame. */
@@ -190,15 +199,26 @@ export class StagePainter {
     this.spacing = spacingOf(this.bundles);
     this.paint = null;
     this.lit = null;
+    this.seen = new Uint8Array(scene.nodes.n);
     this.build();
   }
 
-  private lineSet(lines: Lines): LineSet {
+  private lineSet(lines: Lines, shape?: readonly [number, number]): LineSet {
     const batch = new Batch(this.gl, [4, 4, 3, 3]);
     batch.fill(lines.data, lines.n);
     let most = 1;
     for (const c of lines.count) if (c > most) most = c;
+    let straight = true;
+    let lanes = false;
+    for (let o = 0; o < lines.n * LINE_FLOATS; o += LINE_FLOATS) {
+      const d = lines.data;
+      if (d[o + 10] > NO_LANE) lanes = true;
+      if (d[o] !== d[o + 2] || d[o + 4] !== d[o + 6]) straight = false;
+    }
+    const [curve, corner] = shape ?? (lanes ? [14, 8] : straight ? [1, 0] : [20, 0]);
     return {
+      curve,
+      corner,
       lines,
       batch,
       lit: new Texels(this.gl, "u8x2", lines.n),
@@ -226,7 +246,7 @@ export class StagePainter {
     this.built = {
       core: tiers(bundles.core),
       local: tiers(bundles.local),
-      drops: this.lineSet(dropLines(scene, layout)),
+      drops: this.lineSet(dropLines(scene, layout), [6, 5]),
       frames: this.boxBatch(boxes.frames),
       bars: this.boxBatch(boxes.bars),
       switches: this.boxBatch(boxes.switches),
@@ -354,6 +374,7 @@ export class StagePainter {
 
   setFaces(provider: FaceProvider): void {
     this.faces = provider;
+    this.seen.fill(0);
   }
 
   setLabels(items: readonly StageLabel[]): void {
@@ -480,7 +501,9 @@ export class StagePainter {
     gl.uniform1f(p.at("uWidth"), width * dpr);
     gl.uniform1f(p.at("uPerCable"), perCable * dpr);
     gl.uniform1f(p.at("uMaxWidth"), 10 * dpr);
-    set.batch.draw(CABLE_VERTICES);
+    gl.uniform1i(p.at("uCurve"), set.curve);
+    gl.uniform1i(p.at("uCorner"), set.corner);
+    set.batch.draw(cableVertices(set.curve, set.corner));
   }
 
   /** The levels of one tier that show at its weights, each with how strong and how wide. */
@@ -558,6 +581,8 @@ export class StagePainter {
       const x1 = x0 + width / view.k;
       const y1 = y0 + height / view.k;
       const { nodes, leaves, tileW, tileH } = layout!;
+      const start = performance.now();
+      let late = false;
       for (const leaf of scene!.leaves) {
         const i = leaf.index;
         if (
@@ -570,6 +595,14 @@ export class StagePainter {
         for (let n = leaf.nodeStart; n < leaf.nodeEnd; n++) {
           const tile: Rect = { x: nodes.x[n], y: nodes.y[n], w: tileW, h: tileH };
           if (tile.x > x1 || tile.y > y1 || tile.x + tileW < x0 || tile.y + tileH < y0) continue;
+          // Thousands of tiles can come into reach at once: their faces follow over some frames.
+          if (!this.seen[n]) {
+            if (late || (late = performance.now() - start > FACE_MS)) {
+              this.atlas.pending = true;
+              continue;
+            }
+            this.seen[n] = 1;
+          }
           const inside = open > 0 ? faces.inside(n, tileCss) : null;
           const face = inside && open >= 1 ? null : faces.face(n, tileCss);
           if (face) addParts(sink, face, tile, n, inside ? 1 - open : 1, null);

@@ -39,7 +39,8 @@ interface Shelf {
 export class GlyphAtlas {
   readonly texture: WebGLTexture;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly glyphs = new Map<string, Glyph>();
+  /** By face and size, then by letter and quarter pixel. */
+  private readonly glyphs = new Map<string, Map<number, Glyph>>();
   private readonly faces = new Map<string, Face>();
   private shelves: Shelf[] = [];
   private bottom = 1;
@@ -119,7 +120,7 @@ export class GlyphAtlas {
     return { x: 0, y: shelf.y };
   }
 
-  private make(face: Face, ch: string, px: number, phase: number, key: string): Glyph | null {
+  private make(face: Face, ch: string, px: number, phase: number): Glyph {
     const t0 = performance.now();
     const { ctx, gl } = this;
     const adv = (face.metrics.advance(ch) * px) / MEASURE_PX;
@@ -146,7 +147,6 @@ export class GlyphAtlas {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, spot.x, spot.y, w, h, gl.RED, gl.UNSIGNED_BYTE, alpha);
     const glyph = { u: spot.x, v: spot.y, w, h, dx: -PAD, dy: -base };
-    this.glyphs.set(key, glyph);
     this.spent += performance.now() - t0;
     return glyph;
   }
@@ -198,6 +198,9 @@ export class GlyphAtlas {
     this.room(pen);
     // Small text is placed to a quarter of a pixel, so its letters are spaced as native text is.
     const phases = at <= 30 ? 4 : 1;
+    const size = `${face.key}|${at}`;
+    let glyphs = this.glyphs.get(size);
+    if (!glyphs) this.glyphs.set(size, (glyphs = new Map()));
     for (let i = 0; i < pen.chars.length; i++) {
       const ch = pen.chars[i];
       if (ch === " ") continue;
@@ -208,15 +211,18 @@ export class GlyphAtlas {
         phase = 0;
         whole++;
       }
-      const key = `${face.key}|${at}|${phase}|${ch}`;
-      let glyph = this.glyphs.get(key) ?? null;
+      const key = ch.codePointAt(0)! * 4 + phase;
+      let glyph = glyphs.get(key);
       if (!glyph) {
         if (mayWait && this.spent >= BUDGET_MS) {
           this.n = from;
           return false;
         }
-        glyph = this.make(face, ch, at, phase / phases, key);
-        if (!glyph) continue;
+        glyph = this.make(face, ch, at, phase / phases);
+        // A full texture started over: the map for this size is a new one.
+        glyphs = this.glyphs.get(size) ?? new Map();
+        this.glyphs.set(size, glyphs);
+        glyphs.set(key, glyph);
       }
       const o = this.n++ * GLYPH_FLOATS;
       const d = this.data;

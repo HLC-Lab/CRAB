@@ -135,10 +135,13 @@ void main() {
   o = c * clamp(0.5 - d, 0.0, 1.0);
 }`;
 
-/** Segments of one cable: the curve to the lane, the lane, the rounded turn into the port. */
-export const CURVE_SEGMENTS = 24;
-export const TURN_SEGMENTS = 9;
-export const CABLE_VERTICES = (CURVE_SEGMENTS + 1 + TURN_SEGMENTS + 1) * 2;
+/**
+ * Vertices of one cable drawn as `curve` segments to the lane, the lane, and `turn` segments round
+ * the corner into the port; without a lane all of them go to one curve.
+ */
+export function cableVertices(curve: number, turn: number): number {
+  return (curve + 1 + turn + 1) * 2;
+}
 
 export const CABLE_VS = `${HEAD}
 layout(location=0) in vec4 aFrom;  // upper end, lower end at weight 0
@@ -151,6 +154,7 @@ uniform vec4 uPal[${SLOTS}];
 uniform vec3 uHue[${HUES}];
 uniform float uMix, uAlpha, uLitAlpha, uWidth, uPerCable, uMaxWidth, uTurn, uDim, uDpr;
 uniform bool uAny, uHues, uTraffic, uLitPass;
+uniform int uCurve, uCorner;  // segments
 uniform vec3 uRamp[3];
 out float vD; flat out float vHalf; flat out vec4 vColor; flat out int vDash;
 void main() {
@@ -172,8 +176,8 @@ void main() {
   vec2 p0 = a, p3 = lane ? vec2(laneX, laneY) : b;
   float s;
   vec2 p, d;
-  int CS = ${CURVE_SEGMENTS};
-  int LAST = CS + 1 + ${TURN_SEGMENTS};
+  int CS = uCurve;
+  int LAST = CS + 1 + uCorner;
   if (!lane) {
     s = float(i) / float(LAST);
   } else if (i <= CS) {
@@ -189,7 +193,7 @@ void main() {
     d = 3.0*u*u*(c1 - p0) + 6.0*u*s*(c2 - c1) + 3.0*s*s*(p3 - c2);
   } else {
     // Down the lane, then round the corner into the port.
-    float t = float(i - CS - 1) / float(${TURN_SEGMENTS});
+    float t = float(i - CS - 1) / float(uCorner);
     vec2 q0 = vec2(laneX, b.y - turn), q3 = b;
     bool sideways = aInfo.z < -1.5;
     vec2 c1 = sideways ? vec2(laneX, b.y - turn * 0.45) : vec2(laneX, b.y - turn * 0.35);
