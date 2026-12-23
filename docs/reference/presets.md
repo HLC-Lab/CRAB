@@ -270,6 +270,7 @@ says the facts are documented: nothing here is measured.
 |---|---|
 | `source` | Required, non-empty text: where the facts come from (a user guide, a paper, a date). It is shown next to every fact. |
 | `kinds` | Required, non-empty list. Each entry describes one kind of switch group (next table). |
+| `joins` | Optional, non-empty list of links the documentation states (see [Joins](#joins)). |
 
 A kind is an object with these fields:
 
@@ -292,6 +293,42 @@ A group takes the first kind, in list order, whose level and selectors all match
 documented facts. A key that is not in the table, a value of the wrong type, `node_links` or
 `topology` on a level other than 0, or two kinds with the same name is refused when the preset loads, with a
 message that names the kind. See [`crab fabric`](cli.md#crab-fabric) for where the facts appear.
+
+### Joins
+
+From the counts above CRAB derives the plain links: each node to its leaf (`node_links`) and each
+group to the one above (`up_links`). `joins` states what the counts cannot: which switches meet
+which, and groups that are wired to each other with no switch over them. A join a preset writes
+replaces the derived one of the same ends.
+
+A machine of cells, each with leaf and spine switches, where every two cells are linked by 18
+cables:
+
+```json
+"joins": [
+  { "from": { "set": "switches", "level": 0 }, "to": { "set": "switches", "level": 1 },
+    "scope": "in", "level": 1, "pattern": "every", "links": 1, "total": 18, "gbps": 200 },
+  { "from": { "set": "groups", "level": 1 }, "to": { "set": "groups", "level": 1 },
+    "scope": "across", "level": 1, "pattern": "every", "links": 18, "total": 396, "gbps": 200 }
+]
+```
+
+A join `across` a level says there is no switch above those groups, even where Slurm prints one.
+
+| Field | Meaning |
+|---|---|
+| `from`, `to` | Required. `set` is `"nodes"`, `"switches"` or `"groups"`; `level` (a whole number, 0 or more, at most the join's `level`) is required for `switches` and `groups` and refused for `nodes`. `groups` means somewhere inside each group, when which switch is not known. |
+| `scope` | Required: `"in"` (both ends inside one group of `level`) or `"across"` (the ends are in different groups of `level`). |
+| `level` | Required whole number, 0 or more. |
+| `pattern` | Required: `"every"`, `"matched"` (the k-th with the k-th) or `"unknown"`. A torus is declared with [`fabric_hint`](cli.md#declared-layout), not here. |
+| `links` | Optional whole number, 1 or more: links between one element of `from` and one of `to`. |
+| `total` | Optional whole number, 1 or more: all the links of one node, or of all the switches of one `from` group. |
+| `gbps` | Optional number above 0: the rate of one link. |
+| `net` | Optional text, `"fabric"` by default: the network, such as `"nvlink"` for a second one. Only a `"fabric"` join across groups removes the switch above them. |
+| `kind` | Optional name of a kind in `kinds`: the join is for the `from` side of that kind only. |
+
+Leave out a number the documentation does not give. A wrong key or value, an end above the join's
+level, an unknown kind or two joins of the same ends are refused when the preset loads.
 
 ### Flat cluster with one switch
 

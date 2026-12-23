@@ -334,8 +334,10 @@ The [fabric](../glossary.md#fabric) is the tree of switches over the nodes, leve
 switches, plus one hardware profile for each distinct kind of node. It holds no node state: that is
 the separate `--state` answer.
 
-- With Slurm, CRAB runs `scontrol show topology` for the switch tree and one grouped `sinfo` for
-  the hardware profiles and the states. It never queries nodes one by one.
+- With Slurm, CRAB runs `scontrol show topology` for the switch tree and `sinfo` twice for the
+  fabric: one grouped `sinfo -a` for the hardware profiles of every node, and one plain `sinfo` to
+  learn which nodes are open to you (see `no_access`). `--state` is one `sinfo -a`. It never
+  queries nodes one by one.
 - When Slurm prints no switch tree, or one CRAB cannot read, the preset's `switches` map (host to
   leaf label) places the hosts in a one-level tree and `source` is `"preset-switches"`. Without
   such a map the whole cluster is one group named `all` and `source` is `"flat"`. Either way
@@ -383,13 +385,15 @@ The JSON of the fabric has the keys `schema`, `scheduler` (`"slurm"` or `"local"
 | `hash` | First 16 hex characters of a sha256 over the rest of the fabric, so a reader can tell that nothing changed. |
 | `source` | Where the tree came from: `"slurm-topology"`, `"preset-switches"` or `"flat"`. |
 | `levels` | The levels, leaf first: `index` and `name`. |
-| `groups` | One entry for each switch: `id`, `level`, `parent` (the switch one level up, `null` at the top), `hosts` (a host list such as `node[0001-0180]`) and `count`. With [`fabric_physical`](#documented-network) a group also has `physical`, the position of its kind in `physical.kinds`; a group no kind describes has no `physical` key. |
+| `groups` | One entry for each switch of the tree: `id`, `level`, `parent` (the switch one level up, `null` at the top), `hosts` (a host list such as `node[0001-0180]`), `count` and `switch`. `switch` is `true` for a leaf or a documented switch, `false` for a group that only holds others (they are linked to each other directly, so there is nothing above them), `null` when only the scheduler's tree names it. With [`fabric_physical`](#documented-network) a group also has `physical`, the position of its kind in `physical.kinds`; a group no kind describes has no `physical` key. |
 | `profiles` | One entry for each distinct hardware line: `id`, `hosts`, `cpus`, `memory_mb`, `gpus`, `gpu_type`, `features`, `partitions` and `source` (`"sinfo"` or `"preset"`). `cpus`, `memory_mb` and `gpu_type` can be `null`. |
 | `hosts` | Every host of the fabric, as one host list. |
+| `no_access` | The hosts you cannot count on using, as a host list: those a plain `sinfo` does not list, because they are only in hidden partitions or in partitions your group is not allowed in, or in none. Empty text when every host is open to you, `null` when it is not known. Limits by account or QOS are not seen. These hosts have profiles and states like the others. |
 | `unplaced` | The hosts the profiles list that no switch holds, as a host list (empty text when none). |
 | `notes` | Plain-text remarks about what CRAB could not read or had to choose. |
 | `layout_hint` | How to draw the machine: `"tree"` (the default), `"dragonfly"`, `"torus"`, or `"flat"` for a fabric that is one group with no switch tree. A preset declares the first three with [`fabric_hint`](#declared-layout); a fabric with no switch tree stays `"flat"` unless the hint is `"torus"`. |
-| `links` | Cables between groups that are not parent and child: `a` and `b` (group ids), `kind` (`"global"`), `mult` (how many cables, `1`) and `source` (`"preset"`). An empty list when there are none. |
+| `links` | Always an empty list, kept for older readers. See `joins`. |
+| `joins` | What is linked to what (see [Joins](#joins)). |
 | `coords` | `null` unless the layout is a torus; then `dims` (the grid, 2 or 3 sizes), `wrap` (`true`: each axis closes into a ring) and `at` (host to its position, such as `[0, 1, 3]`). |
 | `physical` | Present only when the preset has [`fabric_physical`](presets.md#fabric_physical): `source` (where the facts come from) and `kinds`, as the preset wrote them (see [Documented network](#documented-network)). |
 
@@ -433,22 +437,46 @@ kind:
 | `physical.kinds` | The kinds in the order the preset lists them, each with the fields of the [preset](presets.md#fabric_physical): `name`, `level`, `groups`, `hosts`, `switches`, `switch_groups`, `model`, `node_links`, `up_links`, `contention` and `topology`. A field the preset left out is absent. |
 | `groups[].physical` | The position, from 0, of the first kind whose level and selectors match the group. Absent when no kind matches: nothing is documented for that switch. |
 
-Without `fabric_physical` neither key appears and the answer is the same as before.
+Without `fabric_physical` neither key appears.
+
+### Joins
+
+A tree of switches says which nodes sit under which switch, not which cables there are. `joins`
+says that, as far as anybody has said it. A count nobody gave is `null`.
+
+| Field | Meaning |
+|-------|---------|
+| `from`, `to` | Each a `set` and a `level`: `"nodes"` (level `null`), the `"switches"` of the groups of a level, or the `"groups"` of a level (somewhere inside each, which switch is not known). |
+| `scope`, `level` | `"in"`: both ends inside one group of `level`. `"across"`: the ends are in different groups of `level`. |
+| `pattern` | `"every"`, `"matched"` (the k-th with the k-th), `"grid"` (neighbours on the grid in `coords`), `"list"` or `"unknown"`. |
+| `links`, `total` | `links` is between one element of `from` and one of `to`; `total` is all the links of one node, or of all the switches of one `from` group. |
+| `gbps` | The rate of one link. |
+| `net` | `"fabric"` for the machine's network, or the name of another one. |
+| `source` | `"scheduler"` (Slurm's tree or configuration), `"preset"` (written in the preset), `"derived"` (from the preset's counts) or `"probe"`. |
+| `kind` | The position in `physical.kinds` when the join is for the `from` side of one kind only. A join with `kind` `null` holds for the groups no join of the same ends names. |
+
+Without a preset a tree gives each node to its leaf switch and each switch to the one above, with
+no counts. Where a join runs across the groups of a level, the groups above are marked
+`switch: false` and nothing is joined to them.
 
 ### Declared layout
 
-Slurm's `scontrol show topology` prints only a containment tree, so a link or a torus position is
-never measured: the preset declares it, and the payload marks it with `source: "preset"`.
+Slurm's `scontrol show topology` prints only a containment tree, so a link between groups or a
+torus position is never measured: the preset declares it, and the payload marks it with
+`source: "preset"`. A dragonfly is the exception: Slurm tells such sites to set
+`TopologyParam=dragonfly`, so without a `fabric_hint` CRAB reads it from `scontrol show config`
+(`source: "scheduler"`).
 
 | Preset key | Meaning |
 |------------|---------|
 | `fabric_hint` | `"tree"`, `"dragonfly"` or `"torus"`; anything else is refused when the preset loads. Absent: `layout_hint` is `"tree"` (`"flat"` for a fabric with no switch tree). |
 | `fabric_torus_dims` | The torus grid as 2 or 3 positive integers, such as `[8, 8, 4]`. It is valid only with `fabric_hint: "torus"`, which needs it. |
 
-- `"dragonfly"` adds one `global` link for every two of the top-most groups under the root (the
-  groups one level under a single top switch, or the top groups when there are several): the
-  textbook all-to-all dragonfly. On a fabric with no switch tree it is ignored, with a note.
-- `"torus"` fills `coords.at` for the fabric's hosts in host order, row-major: the last axis
+- `"dragonfly"` adds one join across the top-most groups under the root (the groups one level
+  under a single top switch, or the top groups when there are several): every two are linked,
+  by how many links is not said. The preset's own `joins` across those groups replace it. On a
+  fabric with no switch tree the hint is ignored, with a note.
+- `"torus"` adds one `grid` join from the nodes to their neighbours and fills `coords.at` for the fabric's hosts in host order, row-major: the last axis
   changes fastest, so with `[8, 8, 4]` the first host is `[0, 0, 0]`, the second `[0, 0, 1]` and
   the fifth `[0, 1, 0]`. Dims that hold fewer slots than the fabric has hosts are an error answer
   naming both numbers; extra slots stay empty.
@@ -570,6 +598,10 @@ Shows what one node is made of and what it is doing: its Slurm profile, the pres
   probe always wins and no note is added. On a site that hides node details the profile then
   comes from the documented block too (`sources.profile` is `"documented"`, with the `cpus` and
   `gpus` it implies), and the answer is `available: true` instead of `available: false`.
+- A `topology` block, the preset's own or a kind's, is used only on a node it can describe: its
+  GPU count must be the node's, and the node's CPU number must be its logical or physical core
+  count. A block that does not fit is left out and `notes` says why. A fact the node does not
+  give contradicts nothing.
 - With a local preset no Slurm command runs: the profile comes from the preset's hosts (cores and
   the GPU count of its `topology`). A live probe runs only when `HOST` is this machine (the name up
   to the first dot matches); any other host answers from the cache.
@@ -618,7 +650,8 @@ crab jobs [-p PRESET] [--mine] [--usage] [--json]
 CRAB runs `squeue -a -h -t R,PD -o '%i|%u|%j|%T|%D|%N|%M|%l|%L|%r|%S|%Y|%P|%b'`: the id, user, name,
 state, node count, nodes, time used, time limit, time left, reason, start time, planned nodes,
 partition and GRES per node of every running and pending job. Without `--mine` it also reads
-`scontrol show config` once, to learn whether the site hides other users' jobs.
+`scontrol show config`, to learn whether the site hides other users' jobs; the answer is kept for
+an hour under `data/`, so polling the queue does not ask again.
 
 - `-a` makes `squeue` list every partition, so jobs in partitions you cannot submit to are not
   left out: they hold nodes too.
@@ -667,6 +700,7 @@ Each job has:
 | `nodes` | The hosts of a running job, as one compressed host list such as `node[0001-0004]`, as printed. Empty text for a pending job. |
 | `node_count` | The number of nodes the job holds or asks for. |
 | `elapsed`, `limit`, `left` | Time used, time limit and time left, as Slurm prints them (`1:02:03`, `1-00:00:00`). `null` when Slurm prints nothing for them: a pending job has no `left`. |
+| `tasks` | On a pending array, how many tasks the row stands for. Left out when the id does not give them all. |
 | `reason` | Why the job waits (`Resources`, `Priority`, ...), or `None` for a running job. |
 | `start` | The start time (a running job's real one, a pending job's estimate) as ISO 8601 with the cluster's UTC offset, such as `2026-01-01T10:00:00+01:00`. `null` when Slurm has no start time. |
 | `expected_nodes` | The hosts Slurm plans to give a pending job, as a host list. Empty text when it has not planned any. |

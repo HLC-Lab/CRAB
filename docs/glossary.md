@@ -27,7 +27,8 @@ edited, which blocks Pull until the edits are committed, stashed or moved to `lo
 A link drawn on the [cluster map](using/fabric.md): from a node to its port on a [leaf
 switch](#leaf-switch) (a node cable), or from a switch to the switch one level up (an uplink). Every
 [leaf switch](#leaf-switch) is the centre of a star: nodes are wired to their leaf, never to each
-other. A dragonfly adds links between groups, and a torus links neighbouring nodes. The map can
+other. A dragonfly adds links between groups, and a torus links neighbouring nodes. Which of these
+exist is what the fabric's [joins](#join) say. The map can
 colour the cables by [traffic](using/fabric.md#traffic-mode).
 
 ### Cell
@@ -117,6 +118,14 @@ The top-level container: a single `crab run` invocation: one config file, submit
 job (a Slurm job on a cluster), producing one output directory under `data/<system>/<name>_<timestamp>/`. Named by
 `global_options.name` (recorded as `job_name` in the registry). A job contains one or more
 [experiments](#experiment).
+
+### Join
+
+A statement that two sets of the [fabric](#fabric) are linked: nodes to their [leaf
+switches](#leaf-switch), switches to the switches above, or groups directly to each other. It
+carries link counts and rates only where somebody gave them, and says who did: the scheduler, the
+preset, or CRAB deriving it from the preset's counts. See
+[joins](reference/cli.md#joins).
 
 ### Launcher
 
