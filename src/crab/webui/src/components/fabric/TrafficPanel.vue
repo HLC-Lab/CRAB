@@ -29,8 +29,7 @@ const TAG: Record<TrafficSource, string> = {
 const WORDS: Record<TrafficSource, string> = {
   measured:
     "Counters read on the nodes of your running jobs, and the link loads an administrator publishes.",
-  estimated:
-    "From the running jobs, relative to the busiest cable, not Gb/s.",
+  estimated: "From the running jobs, relative to the busiest cable, not Gb/s.",
   none: "Nothing is measured and nothing can be estimated, so no cable carries a number.",
 };
 
