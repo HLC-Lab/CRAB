@@ -131,10 +131,15 @@ describe("the camera", () => {
     m.settle();
     const tile = m.ctl.tileWidth;
     const middle = m.ctl.pick(W / 2, H / 2, true)!;
+    // Another shape of leaf may put a node where the gap between two was: the leaf is what counts.
+    const groupOf = (p: typeof middle) =>
+      p.kind === "node"
+        ? m.scene.leaves[m.scene.nodes.leaf[p.node]].group
+        : "group" in p && p.group;
     const layout = layoutStage(m.scene, ASPECT / 2);
     m.ctl.setRig({ scene: m.scene, layout });
     expect(m.ctl.tileWidth).toBeCloseTo(tile, 3);
-    expect(m.ctl.pick(W / 2, H / 2, true)).toEqual(middle);
+    expect(groupOf(m.ctl.pick(W / 2, H / 2, true)!)).toBe(groupOf(middle));
     // A view at fit is fitted to the new layout.
     m.ctl.fit(false);
     m.ctl.setRig({ scene: m.scene, layout: m.layout });

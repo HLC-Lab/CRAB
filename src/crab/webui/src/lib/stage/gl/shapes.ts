@@ -266,24 +266,21 @@ export function coreMarks(
   return { landings: { ...trunk, data }, dots, trunkWidth };
 }
 
+/** A port's mark, as a share of a tile's height, and of the room between two ports of one side. */
+const PORT_SIZE = 0.13;
+const PORT_FILL = 0.56;
+
 function portBoxes(scene: Scene, layout: StageLayout): Boxes {
   const ports = new Boxes(scene.cables.n * 2 + scene.nodeCables.n);
   const { lower, upper } = layout.cables;
-  const xs = new Float32Array(scene.cables.n * 2);
-  const ys = new Float32Array(scene.cables.n * 2);
-  xs.set(lower.portX);
-  xs.set(upper.portX, scene.cables.n);
-  ys.set(lower.portY);
-  ys.set(upper.portY, scene.cables.n);
-  const gap = usualGap(
-    xs.length,
-    (i) => xs[i],
-    (i) => ys[i],
-  );
-  const pitch = Math.min(gap, layout.tileH);
-  if (!(pitch > 0)) return ports;
-  const size = pitch * 0.56;
-  const put = (x: number, y: number, kind: number, index: number) =>
+  // One size whatever is known: a switch with a single uncounted uplink must not grow a slab. Only a
+  // side crowded with ports shrinks its marks.
+  const { switches: model } = scene;
+  const sizeOf = (s: number, side: "up" | "dn") => {
+    const room = layout.switches.w[s] / Math.max(1, model[side][s]);
+    return Math.min(PORT_SIZE * layout.tileH, PORT_FILL * room);
+  };
+  const put = (x: number, y: number, size: number, kind: number, index: number) =>
     ports.add(
       x - size / 2,
       y - size / 2,
@@ -298,12 +295,15 @@ function portBoxes(scene: Scene, layout: StageLayout): Boxes {
   // Only a box has ports to mark: a cable that ends on a bar ends on nothing countable.
   const box = (s: number) => scene.switches.form[s] === FORM_BOX;
   for (let c = 0; c < scene.cables.n; c++) {
-    if (box(scene.cables.a[c])) put(lower.portX[c], lower.portY[c], KIND.port, c);
-    if (box(scene.cables.b[c])) put(upper.portX[c], upper.portY[c], KIND.port, c);
+    const { a, b } = scene.cables;
+    if (box(a[c])) put(lower.portX[c], lower.portY[c], sizeOf(a[c], "up"), KIND.port, c);
+    if (box(b[c])) put(upper.portX[c], upper.portY[c], sizeOf(b[c], "dn"), KIND.port, c);
   }
-  for (let i = 0; i < scene.nodeCables.n; i++)
-    if (box(scene.nodeCables.sw[i]))
-      put(layout.drops.portX[i], layout.drops.portY[i], KIND.dropPort, i);
+  for (let i = 0; i < scene.nodeCables.n; i++) {
+    const s = scene.nodeCables.sw[i];
+    if (box(s))
+      put(layout.drops.portX[i], layout.drops.portY[i], sizeOf(s, "dn"), KIND.dropPort, i);
+  }
   return ports;
 }
 

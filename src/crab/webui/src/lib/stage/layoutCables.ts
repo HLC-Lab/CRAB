@@ -2,7 +2,7 @@
 // their switch, except the trunk position, where the cables of two groups come together: on the bar
 // under the spines, under a core group, or on the group's lowest rail.
 
-import { CABLE_LEAF_SPINE, type Scene } from "@/lib/fabricSceneModel";
+import { CABLE_LEAF_SPINE, FORM_MESH, type Scene } from "@/lib/fabricSceneModel";
 import type { CableEnds, Rect, Rects, StageLayout, Trunk } from "@/lib/stage/types";
 
 /** Where each island's leaves and spines stand, as far as the cables care. */
@@ -159,7 +159,9 @@ export function placeCables(
     lower.trunkX[c] = bundleX(island, g, a);
     // Where one cable reaches its own core switch: the lower end's x, straight up to its rail.
     if (core?.mode === "bar") {
-      upper.portY[c] = upper.pairY[c] = upper.trunkY[c] = bFoot;
+      // The mesh is met on its outer line, a joint on its one line through the middle.
+      const met = switches.form[b] === FORM_MESH ? bFoot : sw.y[b] + sw.h[b] / 2;
+      upper.portY[c] = upper.pairY[c] = upper.trunkY[c] = met;
       upper.portX[c] = lower.portX[c];
       upper.pairX[c] = lower.pairX[c];
       upper.trunkX[c] = lower.trunkX[c];

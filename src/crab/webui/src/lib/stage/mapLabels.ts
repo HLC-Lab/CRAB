@@ -203,15 +203,17 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     const half = (text.length * px * LETTER) / 2;
     if (right > left && r.y < stage.height && r.y > -px) {
       const mid = clamp((left + right) / 2, Math.min(half, stage.width / 2), stage.width - half);
+      // Between the two lines of the mesh, which no trunk crosses; above it when they are close.
+      const between = r.h >= px + 6;
       add({
         text,
         x: mid,
-        y: r.y,
+        y: between ? r.y + r.h / 2 : r.y,
         screen: true,
-        dy: -6,
-        baseline: "bottom",
+        dy: between ? 0 : -6,
+        baseline: between ? "middle" : "bottom",
         size: px,
-        plate: true,
+        plate: !between,
       });
     }
   }

@@ -19,7 +19,8 @@ describe("mapLabels at the fit view", () => {
         const k = Math.min(width / bounds.w, height / bounds.h);
         const view = { k, x: -bounds.x * k, y: -bounds.y * k };
         const titles = mapLabels(scene, layout, { view, width, height }).filter((l) => l.strong);
-        const named = titles.filter((l) => l.baseline === "bottom");
+        // An island in the upper row of a wrapped map is named over its head.
+        const named = titles.filter((l) => l.baseline === "bottom" || l.baseline === "top");
         const wide = [...layout.islands.w].filter((w) => w * k >= 28);
         expect(named).toHaveLength(wide.length);
         for (const title of named) {

@@ -213,12 +213,21 @@ export interface Front {
 export const awkwardness = (s: IslandShape): number =>
   Math.abs(Math.log(s.leafW / s.leafH / 0.75)) + 5 * s.waste;
 
+/** How much width a ragged last row of leaves is worth: equal leaves read best in full rows. */
+const RAGGED_COST = 0.6;
+/** The share of an island's last row of leaves that stands empty. */
+export const raggedOf = (s: IslandShape, leaves: number): number =>
+  (s.cols * s.rows - leaves) / s.cols;
+
 /**
  * The width a shape costs: among shapes of one height a full grid wins over a somewhat narrower one
  * with holes, and near ties go to the compact leaf.
  */
-const cost = (s: IslandShape): number =>
-  s.width * (1 + 0.35 * Math.abs(Math.log(s.leafW / s.leafH / 0.75))) * (1 + 4 * s.waste);
+const cost = (s: IslandShape, leaves: number): number =>
+  s.width *
+  (1 + 0.35 * Math.abs(Math.log(s.leafW / s.leafH / 0.75))) *
+  (1 + 4 * s.waste) *
+  (1 + RAGGED_COST * raggedOf(s, leaves));
 
 export function frontOf(spec: IslandSpec, m: Metrics): Front {
   const all: IslandShape[] = [];
@@ -228,11 +237,12 @@ export function frontOf(spec: IslandSpec, m: Metrics): Front {
       all.push(shapeOf(spec, param, cols, leaf, m));
     }
   }
-  all.sort((a, b) => a.height - b.height || cost(a) - cost(b));
+  const n = spec.leaves.length;
+  all.sort((a, b) => a.height - b.height || cost(a, n) - cost(b, n));
   const front: Front = { heights: [], shapes: [] };
   let best = Infinity;
   for (const shape of all) {
-    const c = cost(shape);
+    const c = cost(shape, n);
     if (c < best - 1e-9) {
       best = c;
       front.heights.push(shape.height);
@@ -266,11 +276,21 @@ export function shortShape(
   return shapeOf(spec, param, 1, leafSize(spec, param, m), m);
 }
 
+/** Leaves this unlike in size stand largest first, so each row holds leaves of about one height. */
+const UNEVEN = 0.5;
+
+function bySize(scene: Scene, leaves: readonly number[]): number[] {
+  const size = (l: number) => scene.leaves[l].nodeEnd - scene.leaves[l].nodeStart;
+  const sizes = leaves.map(size);
+  const uneven = Math.min(...sizes) < UNEVEN * Math.max(...sizes);
+  return uneven ? leaves.slice().sort((a, b) => size(b) - size(a)) : leaves.slice();
+}
+
 /** The islands of a scene as the search sees them. */
 export function islandSpecs(scene: Scene): IslandSpec[] {
   const kinds = scene.index.physical?.kinds ?? [];
   return scene.islands.map((island) => {
-    const leaves = island.leaves;
+    const leaves = bySize(scene, island.leaves);
     const grouped = leaves.some((l) => scene.leaves[l].blocks.length > 0);
     const counts = leaves.map((l) => {
       const leaf = scene.leaves[l];
@@ -280,7 +300,7 @@ export function islandSpecs(scene: Scene): IslandSpec[] {
     });
     const shared = leaves.every((l) => kinds[scene.leaves[l].kind]?.node_links?.shared_by === 2);
     return {
-      leaves: leaves.slice(),
+      leaves,
       counts,
       spines: island.spines.length,
       joint: island.bus >= 0,

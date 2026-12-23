@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Fabric, FabricJoin } from "@/api/types";
 import { FORM_BOX, FORM_BUS, FORM_MESH, countedLinks, hasBoxCore } from "@/lib/fabricSceneModel";
+import { mapBoxes } from "@/lib/stage/gl/shapes";
 import { layoutStage } from "@/lib/stage/layout";
 import { expectSceneInvariants, sceneOf } from "./sceneHelpers";
 
@@ -178,5 +179,54 @@ describe("a scene from joins", () => {
     const turned = layout.flipped.filter((f) => f === 1).length;
     expect(turned).toBeGreaterThan(30);
     expect(turned).toBeLessThan(47);
+  });
+
+  it("wraps a tree with only a joint over it the same way, and meets the joint on its line", () => {
+    const joins = [up("nodes", 0, 0)];
+    const scene = sceneOf(machine({ groups: 60, leaves: 2, nodes: 64, joins }));
+    const layout = layoutStage(scene, 1.6);
+    expect(scene.mesh).toBeNull();
+    expect(scene.hasCore && !hasBoxCore(scene)).toBe(true);
+    expect(layout.flipped.some((f) => f === 1)).toBe(true);
+  });
+
+  it("keeps a port's size whether the uplinks are counted or not", () => {
+    const sizes = (fabric: Fabric) => {
+      const scene = sceneOf(fabric);
+      const layout = layoutStage(scene, 2);
+      const { ports } = mapBoxes(scene, layout);
+      const widths = Array.from({ length: ports.n }, (_, i) => ports.data[i * ports.floats + 2]);
+      return { most: Math.max(...widths), tile: layout.tileH };
+    };
+    // One uncounted uplink a leaf: no neighbour sets the size, and the mark must not fill the leaf.
+    const bare = machine({ groups: 4, leaves: 4, nodes: 10, joins: [up("nodes", 0, 0)] });
+    const { most, tile } = sizes(bare);
+    expect(most).toBeLessThanOrEqual(0.13 * tile + 1e-6);
+  });
+
+  it("puts leaves of very unlike sizes largest first", () => {
+    const fabric = machine({ groups: 1, leaves: 6, nodes: 24, joins: [up("nodes", 0, 0)] });
+    const small = [2, 24, 4, 24, 24, 24];
+    let next = 1;
+    const pad = (i: number) => String(i).padStart(5, "0");
+    for (const [i, count] of small.entries()) {
+      const g = fabric.groups[i];
+      g.hosts = `node[${pad(next)}-${pad(next + count - 1)}]`;
+      g.count = count;
+      next += count;
+    }
+    for (const g of fabric.groups.slice(6)) {
+      g.hosts = `node[${pad(1)}-${pad(next - 1)}]`;
+      g.count = next - 1;
+    }
+    fabric.hosts = `node[${pad(1)}-${pad(next - 1)}]`;
+    const scene = sceneOf(fabric);
+    const layout = layoutStage(scene, 1.5);
+    const cell = (l: number) => [layout.leaves.y[l], layout.leaves.x[l]] as const;
+    const order = scene.islands[0].leaves
+      .slice()
+      .sort((a, b) => cell(a)[0] - cell(b)[0] || cell(a)[1] - cell(b)[1]);
+    const read = order.map((l) => scene.leaves[l].nodeEnd - scene.leaves[l].nodeStart);
+    expect(read).toEqual([24, 24, 24, 24, 4, 2]);
   });
 });

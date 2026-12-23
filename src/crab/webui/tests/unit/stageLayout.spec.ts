@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 import {
   CABLE_LEAF_SPINE,
   FORM_BOX,
+  FORM_BUS,
   TIER_CORE,
   buildScene,
+  hasBoxCore,
   type Scene,
 } from "@/lib/fabricSceneModel";
 import { buildFabricIndex } from "@/lib/fabricIndex";
@@ -120,7 +122,9 @@ describe.each(cases)("$name", (c) => {
       const s = scene.nodeCables.sw[k];
       const n = scene.nodeCables.node[k];
       if (drops.portX[k] < switches.x[s] || drops.portX[k] > switches.x[s] + switches.w[s]) bad++;
-      if (!near(drops.portY[k], switches.y[s] + switches.h[s])) bad++;
+      // Upside down, the cable leaves the switch's top.
+      const turned = layout.flipped[scene.leaves[scene.nodes.leaf[n]].island] === 1;
+      if (!near(drops.portY[k], switches.y[s] + (turned ? 0 : switches.h[s]))) bad++;
       if (!near(drops.tileX[k], nodes.x[n]) || !near(drops.tileY[k], nodes.y[n] + layout.tileH / 2))
         bad++;
       if (drops.laneX[k] >= drops.tileX[k]) bad++;
@@ -169,6 +173,7 @@ function badEnds({ scene, layout }: Case): number {
     x >= switches.x[s] - 0.02 &&
     x <= switches.x[s] + switches.w[s] + 0.02;
   const isRail = (s: number) => near(switches.w[s], layout.bounds.w);
+  const boxed = hasBoxCore(scene);
   for (let c = 0; c < scene.cables.n; c++) {
     // In an island drawn upside down a cable leaves from the foot and arrives from below.
     const turned = layout.flipped[island[c]] === 1;
@@ -182,10 +187,11 @@ function badEnds({ scene, layout }: Case): number {
       [cables.upper.pairX[c], cables.upper.pairY[c]],
       [cables.upper.portX[c], cables.upper.portY[c]],
     ])
-      // A core rail takes its cable in its middle.
+      // A core rail takes its cable in its middle, and so does a joint over the groups.
       if (
-        !(isRail(b[c]) && scene.switches.form[b[c]] === FORM_BOX
-          ? onFoot(x, y + switches.h[b[c]] / 2, b[c])
+        !((isRail(b[c]) && scene.switches.form[b[c]] === FORM_BOX) ||
+        (kind[c] !== CABLE_LEAF_SPINE && !boxed && scene.switches.form[b[c]] === FORM_BUS)
+          ? near(y, switches.y[b[c]] + switches.h[b[c]] / 2)
           : to(x, y, b[c]))
       )
         bad++;
@@ -208,8 +214,9 @@ function badEnds({ scene, layout }: Case): number {
     if (kind[c] === CABLE_LEAF_SPINE) {
       if (on.length !== 1 || on[0].of !== i) bad++;
     } else if (scene.switches.form[scene.coreIds[0]] !== FORM_BOX) {
-      // The mesh bar or a joint: the trunk ends on its near edge.
-      if (!to(ux, uy, b[c])) bad++;
+      // The mesh bar is met on its near edge, a joint on its one line through the middle.
+      const joint = scene.switches.form[b[c]] === FORM_BUS;
+      if (joint ? !near(uy, switches.y[b[c]] + switches.h[b[c]] / 2) : !to(ux, uy, b[c])) bad++;
     } else {
       const g = group[c];
       const coreBar = layout.bars.find((bar) => bar.kind === "core" && bar.of === g);

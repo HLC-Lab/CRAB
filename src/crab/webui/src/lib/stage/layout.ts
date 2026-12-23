@@ -17,6 +17,7 @@ import {
   TILE_W,
   awkwardness,
   columnX,
+  raggedOf,
   fits,
   frontOf,
   islandSpecs,
@@ -47,10 +48,12 @@ const RAIL_FILL = 0.6;
 const RAIL_GROUP_GAP = 0.8;
 /** How much tile size a fully awkward leaf shape (e times too wide or tall) has to make up. */
 const SHAPE_WEIGHT = 0.15;
+/** And how much a ragged last row of leaves has to make up: full rows win a near tie. */
+const RAGGED_WEIGHT = 0.2;
 /** The core band is at most this share of what stands under it (about a fifth of the stage). */
 const BAND_SHARE = 0.28;
 
-/** Fewer islands than this stay in one row under the mesh bar. */
+/** Fewer islands than this stay in one row under the bar. */
 const WRAP_FROM = 6;
 /** Two rows must make the tiles this much bigger: one row is the easier read. */
 const WRAP_GAIN = 1.04;
@@ -157,17 +160,11 @@ function frameOf({ scene, rails, metrics, specs, shapes, rows }: FrameInput): Fr
   let barY = 0;
   let barH = 0;
   if (scene.hasCore && !boxCore) {
-    barH = clamp(0.014 * islandH, 6, 36);
-    const caption = scene.mesh ? clamp(0.035 * width, 16, 90) : 4;
+    // The mesh holds its caption between its two lines, where no trunk passes.
+    barH = scene.mesh ? clamp(0.016 * width, 20, 70) : clamp(0.014 * islandH, 6, 36);
     drop = clamp(0.07 * islandH, 24, 0.08 * width + 40);
-    if (rows > 1) {
-      drop = Math.max(drop, 1.2 * caption);
-      barY = rowH[0] + drop + barH / 2;
-      band = barY + barH / 2;
-    } else {
-      barY = caption + barH / 2;
-      band = caption + barH;
-    }
+    barY = rows > 1 ? rowH[0] + drop + barH / 2 : (scene.mesh ? 0 : 4) + barH / 2;
+    band = barY + barH / 2;
   } else if (scene.hasCore && rails) {
     const lanes = G * C + (G - 1) * RAIL_GROUP_GAP;
     pitch = clamp((BAND_SHARE * islandH) / lanes, 3, Math.max(10, 0.016 * islandH));
@@ -249,7 +246,8 @@ function choose(
     if (shapes.length < specs.length) continue;
     let frame = frameOf({ scene, rails, metrics, specs, shapes, rows: 1 });
     let wrapped = 1;
-    if (scene.mesh !== null && specs.length >= WRAP_FROM) {
+    // Whether the links are known or only the tree, the groups wrap the same way.
+    if (scene.hasCore && !hasBoxCore(scene) && specs.length >= WRAP_FROM) {
       const two = frameOf({ scene, rails, metrics, specs, shapes, rows: 2 });
       const gain =
         Math.min(aspect / two.width, 1 / two.height) /
@@ -261,18 +259,20 @@ function choose(
     const fill = (frame.width * frame.height) / Math.max(frame.width / aspect, frame.height) ** 2;
     // Bigger tiles are not worth awkward leaves: on a large machine a shape must earn them.
     let odd = 0;
+    let ragged = 0;
     let weight = 0;
     shapes.forEach((shape, i) => {
       if (scene.small || specs[i].blocks || specs[i].short) return;
       const nodes = specs[i].counts.reduce((s, c) => s + c[0], 0);
       odd += nodes * awkwardness(shape);
+      ragged += nodes * raggedOf(shape, specs[i].leaves.length);
       weight += nodes;
     });
     // A wrapped map pays its gain's threshold, so near ties stay in one row.
     const ranked =
       (score * (1 + 1e-3 * fill)) /
       (wrapped > 1 ? WRAP_GAIN : 1) /
-      (1 + (SHAPE_WEIGHT * odd) / Math.max(1, weight));
+      (1 + (SHAPE_WEIGHT * odd + RAGGED_WEIGHT * ragged) / Math.max(1, weight));
     if (ranked > bestScore) {
       bestScore = ranked;
       best = { shapes, frame };
@@ -521,11 +521,11 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     const rowTop = tops.slice(0, -1).map((t) => t - metrics.rowGap / 2);
     const areaTop = spines.length > 0 ? (spineY + SPINE_H + SPINE_BAR_H + rowY0) / 2 : islandY;
 
-    island.leaves.forEach((li, k) => {
+    spec.leaves.forEach((li, k) => {
       const leaf = leaves[li];
       const col = k % shape.cols;
       const at = Math.floor(k / shape.cols);
-      const lastInCol = k + shape.cols >= island.leaves.length;
+      const lastInCol = k + shape.cols >= spec.leaves.length;
       const left = cellX + col * shape.cellW + metrics.colGap / 2 + shape.laneW;
       const top = tops[at];
       const headed = leaf.switchId >= 0 && model.form[leaf.switchId] === FORM_BOX;
@@ -604,7 +604,7 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
       spineX,
       spineW,
       spines,
-      leaves: island.leaves,
+      leaves: spec.leaves,
       cols: shape.cols,
       laneX: cellX + metrics.colGap / 2,
       cellW: shape.cellW,
@@ -613,7 +613,7 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     });
     islandCells.push({
       x1: x + width + frame.gap / 2,
-      leaves: island.leaves,
+      leaves: spec.leaves,
       cellX,
       cellW: shape.cellW,
       rowTop,
