@@ -4,7 +4,8 @@
  */
 import { linkSpan } from "@/lib/fabricSceneLink";
 import { describe, expect, it } from "vitest";
-import { clampCamera, type TileSet } from "@/lib/fabricSceneCamera";
+import { zoomAt } from "@/lib/fabricMapView";
+import { clampCamera } from "@/lib/fabricSceneCamera";
 import {
   RectGrid,
   buildSceneGrids,
@@ -154,64 +155,60 @@ describe("segment against rectangle", () => {
 });
 
 describe("clampCamera", () => {
-  const tiles: TileSet = {
-    x: layout.nodes.x,
-    y: layout.nodes.y,
-    w: TILE_W,
-    h: TILE_H,
-    grid: grids.tiles,
-  };
   const vw = 1200;
   const vh = 800;
   const b = layout.bounds;
 
-  function tilesInView(v: { x: number; y: number; k: number }): number {
-    const r = [(0 - v.x) / v.k, (0 - v.y) / v.k, (vw - v.x) / v.k, (vh - v.y) / v.k];
-    return grids.tiles.query(r[0], r[1], r[2], r[3], []).length;
-  }
-
   it("leaves a sane view as it is", () => {
-    const view = { x: 100, y: 50, k: 0.12 };
-    expect(clampCamera(view, tiles, vw, vh)).toEqual(view);
+    const view = { x: 150, y: 200, k: 0.12 };
+    expect(clampCamera(view, b, vw, vh)).toEqual(view);
   });
 
-  it("brings back a view panned far away from the machine", () => {
-    for (const view of [
-      { x: 1e6, y: 0, k: 1 },
-      { x: -1e6, y: 0, k: 1 },
-      { x: 0, y: 1e6, k: 0.5 },
-      { x: 0, y: -1e6, k: 0.5 },
-      { x: -3 * (b.x1 - b.x0), y: -3 * (b.y1 - b.y0), k: 2 },
-    ]) {
-      const fixed = clampCamera(view, tiles, vw, vh);
-      expect(tilesInView(fixed)).toBeGreaterThan(0);
-    }
-  });
-
-  it("never loses every tile: random views at random zooms keep one on screen", () => {
+  it("keeps the middle of the stage on the machine: random views at random zooms", () => {
     const rand = seeded(5);
     for (let i = 0; i < 300; i++) {
       const k = Math.exp(Math.log(0.01) + rand() * Math.log(140 / 0.01));
       const view = { k, x: (rand() - 0.5) * 6e5, y: (rand() - 0.5) * 6e5 };
-      const fixed = clampCamera(view, tiles, vw, vh);
-      expect(tilesInView(fixed)).toBeGreaterThan(0);
+      const fixed = clampCamera(view, b, vw, vh);
+      const mx = (vw / 2 - fixed.x) / fixed.k;
+      const my = (vh / 2 - fixed.y) / fixed.k;
+      expect(mx).toBeGreaterThan(b.x0 - 1e-3);
+      expect(mx).toBeLessThan(b.x1 + 1e-3);
+      expect(my).toBeGreaterThan(b.y0 - 1e-3);
+      expect(my).toBeLessThan(b.y1 + 1e-3);
       // Idempotent.
-      expect(clampCamera(fixed, tiles, vw, vh)).toEqual(fixed);
+      expect(clampCamera(fixed, b, vw, vh)).toEqual(fixed);
+    }
+  });
+
+  it("zooms about any point of the machine: the core row and the cables too", () => {
+    const at = [
+      ...layout.coreBoxes.map((c) => ({ x: c.x + c.w / 2, y: c.y + c.h / 2 })),
+      // Between the core row and the islands: cables only.
+      { x: (b.x0 + b.x1) / 2, y: b.y0 + (b.y1 - b.y0) * 0.12 },
+    ];
+    expect(at.length).toBeGreaterThan(1);
+    const k0 = 0.8 * Math.min(vw / (b.x1 - b.x0), vh / (b.y1 - b.y0));
+    const fit = {
+      k: k0,
+      x: (vw - (b.x0 + b.x1) * k0) / 2,
+      y: (vh - (b.y0 + b.y1) * k0) / 2,
+    };
+    for (const p of at) {
+      let view = fit;
+      const px = p.x * view.k + view.x;
+      const py = p.y * view.k + view.y;
+      while (view.k < 60) {
+        view = clampCamera(zoomAt(view, px, py, 1.2, { min: 1e-4, max: 140 }), b, vw, vh);
+        expect(p.x * view.k + view.x).toBeCloseTo(px, 2);
+        expect(p.y * view.k + view.y).toBeCloseTo(py, 2);
+      }
     }
   });
 
   it("limits the zoom", () => {
-    const fixed = clampCamera({ x: 0, y: 0, k: 1e6 }, tiles, vw, vh, { minK: 0.01, maxK: 140 });
-    expect(fixed.k).toBe(140);
-    expect(clampCamera({ x: 0, y: 0, k: 1e-9 }, tiles, vw, vh, { minK: 0.01, maxK: 140 }).k).toBe(
-      0.01,
-    );
-  });
-
-  it("works with no grid and with no tiles", () => {
-    const noGrid: TileSet = { x: layout.nodes.x, y: layout.nodes.y, w: TILE_W, h: TILE_H };
-    expect(tilesInView(clampCamera({ x: 1e7, y: 1e7, k: 1 }, noGrid, vw, vh))).toBeGreaterThan(0);
-    const none: TileSet = { x: new Float32Array(0), y: new Float32Array(0), w: TILE_W, h: TILE_H };
-    expect(clampCamera({ x: 5, y: 5, k: 1 }, none, vw, vh)).toEqual({ x: 5, y: 5, k: 1 });
+    const limits = { minK: 0.01, maxK: 140 };
+    expect(clampCamera({ x: 0, y: 0, k: 1e6 }, b, vw, vh, limits).k).toBe(140);
+    expect(clampCamera({ x: 0, y: 0, k: 1e-9 }, b, vw, vh, limits).k).toBe(0.01);
   });
 });

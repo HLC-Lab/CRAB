@@ -1,5 +1,5 @@
 // The behaviour of the scene map, without Vue and without a DOM: pointer and key input become view
-// changes (camera moves are clamped so a tile stays on screen) and selection changes on the shared
+// changes (camera moves are clamped so the middle of the stage stays on the machine) and selection changes on the shared
 // node bitset. The same calls the old map's controller answers (wheel zoom about the cursor, drag pan,
 // click, shift or alt click, drag box, pinch, keys), so the component is a thin shell. A click on a
 // spine or core switch pins it: its up-cone stays lit until the selection changes or Esc.
@@ -241,14 +241,10 @@ export class SceneController {
   }
 
   private clamp(view: View): View {
-    const { layout, geo } = this.rig;
-    return clampCamera(
-      view,
-      { x: layout.nodes.x, y: layout.nodes.y, w: TILE_W, h: TILE_H, grid: geo.grids.tiles },
-      this.width,
-      this.height,
-      { minK: this.minK, maxK: CAMERA_MAX_K },
-    );
+    return clampCamera(view, this.rig.layout.bounds, this.width, this.height, {
+      minK: this.minK,
+      maxK: CAMERA_MAX_K,
+    });
   }
 
   /** The whole map in view; a small cluster is not blown up past `FIT_TILE_PX` per tile. */
