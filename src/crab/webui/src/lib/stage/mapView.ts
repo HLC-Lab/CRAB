@@ -9,8 +9,7 @@ import type { FabricMode } from "@/lib/fabricFacets";
 import type { FabricLayout } from "@/lib/fabricLayout";
 import type { Scene } from "@/lib/fabricSceneModel";
 import type { NodeSelection } from "@/lib/selection";
-import { bundlesOf } from "@/lib/stage/gl/bundles";
-import { linkWeights, spacingOf, type Spacing } from "@/lib/stage/gl/levels";
+import { linkWeights, type Spacing } from "@/lib/stage/gl/levels";
 import { StagePainter } from "@/lib/stage/gl/painter";
 import type { InternalsMode, StageOutline, StageTheme } from "@/lib/stage/gl/types";
 import { StageController, type Listener, type StageTarget } from "@/lib/stage/controller";
@@ -136,7 +135,7 @@ export class StageMap {
     this.layout = layout;
     await nextTask();
     if (run !== this.generation) return;
-    this.spacing = spacingOf(bundlesOf(this.scene, layout));
+    this.spacing = this.painter.spacing;
     const ctl = this.controller!;
     if (ctl.rig !== rig) ctl.setRig(rig);
     ctl.setSize(this.width, this.height);

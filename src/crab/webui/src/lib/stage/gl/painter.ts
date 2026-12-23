@@ -132,7 +132,8 @@ export class StagePainter {
   private scene: Scene | null = null;
   private layout: StageLayout | null = null;
   private bundles: Bundles | null = null;
-  private spacing: Spacing | null = null;
+  /** Read by the map view too: working it out again is a pass over every cable. */
+  spacing: Spacing | null = null;
   private paint: Paint | null = null;
   private lit: Lit | null = null;
   private theme: StageTheme | null = null;
