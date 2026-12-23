@@ -854,7 +854,8 @@ def gather_node_detail(
     and the live probe runs through the user's own running job on the node (never a new job),
     falling back to the probe cache under ``<data>/probes``. A local preset takes the profile from
     its hosts and probes live only when `host` is this machine. `topology` is the preset's own
-    `topology` block, or null. With no probe at all, the documented `topology` of the node's leaf
+    `topology` block, or null; a block whose GPU or CPU numbers the node's facts contradict is
+    left out with a note. With no probe at all, the documented `topology` of the node's leaf
     in the preset's `fabric_physical` answers instead, with source ``documented`` (one more
     ``scontrol show topology`` call on Slurm, to find the leaf).
 

@@ -1604,7 +1604,8 @@ export interface components {
      *
      *     `state` is a state bucket ("idle", "mixed", ...). `topology` is the preset's declared
      *     `topology` block and `probe` the node dict of ``crab probe --json`` (GPUs, NIC ports, CPU,
-     *     memory, `gpu_info`, `gpu_links`); both are free-form objects and null when absent.
+     *     memory, `gpu_info`, `gpu_links`); both are free-form objects and null when absent. A declared
+     *     block that the node's GPU or CPU numbers contradict is null too, and a note says so.
      *     `probed_at` is when the probe was taken (a cached probe keeps its own time). An
      *     `available: false` answer has only `host` and `notes`. `node_facts` is "hidden" when the site
      *     hides node details from users: the profile then comes from the probe (`sources.profile` is a
