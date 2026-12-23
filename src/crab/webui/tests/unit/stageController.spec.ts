@@ -190,6 +190,16 @@ describe("the levels", () => {
     expect(k).toBeCloseTo(m.ctl.fitTarget().k, 5);
   });
 
+  it("comes closer on a click on a core group, a band as wide as the machine", () => {
+    const m = mount();
+    const c = m.centre({ kind: "cores", of: 1 });
+    const before = m.ctl.view.k;
+    m.click(c.x, c.y);
+    expect(m.ctl.view.k).toBeGreaterThan(before * 2);
+    const after = m.centre({ kind: "cores", of: 1 });
+    expect(after.y).toBeCloseTo(H / 2);
+  });
+
   it("goes a level out on a click on bare stage and keeps the selection until the whole map", () => {
     const m = mount();
     const c = m.centre(m.island);

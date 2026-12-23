@@ -622,7 +622,7 @@ export class StageController {
     }
     const r = worldRect(layout, scene, target);
     if (r === null) return;
-    const to = this.closer(r);
+    const to = target.kind === "cores" ? this.along(r) : this.closer(r);
     if (to !== null) {
       this.fly(to);
       return;
@@ -649,6 +649,19 @@ export class StageController {
     const cy =
       r.h > seen ? Math.min(r.y + r.h - seen / 2, Math.max(r.y + seen / 2, py)) : r.y + r.h / 2;
     return { k, x: this.width / 2 - (r.x + r.w / 2) * k, y: this.height / 2 - cy * k };
+  }
+
+  /**
+   * The view one step into a band as wide as the machine (a core group): nearer around the
+   * pointer, until its switches are things to click.
+   */
+  private along(r: Rect): View | null {
+    const k = Math.min(TILE_MAX_PX / this.rig.layout.tileW, this.view.k * 4);
+    if (k < this.view.k * STEP) return null;
+    const x = this.at?.x ?? this.width / 2;
+    const half = this.width / (2 * k);
+    const cx = Math.min(r.x + r.w - half, Math.max(r.x + half, (x - this.view.x) / this.view.k));
+    return { k, x: this.width / 2 - cx * k, y: this.height / 2 - (r.y + r.h / 2) * k };
   }
 
   /** The island and leaf under the middle of the stage, outermost first. */

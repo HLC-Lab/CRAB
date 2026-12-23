@@ -101,10 +101,14 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     });
   });
 
+  // A core rail has room for its own name from this height, css px; it then says its group too.
+  const RAIL_NAMED = 16;
   const C = layout.cores;
   for (let g = 0; g < C.n; g++) {
     const r = onStage(C, g, stage);
     if (!seen(r, stage) || r.h < 8) continue;
+    const first = scene.coreIds[g * scene.coreWidth];
+    if (onStage(layout.switches, first, stage).h >= RAIL_NAMED) continue;
     const px = size(layout.tileH * 0.8);
     add({
       text: `core group ${g + 1} · ${countOf(scene.coreWidth, "switch", "switches")}`,
@@ -126,7 +130,7 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     const tier = scene.switches.tier[s];
     const rail = tier === TIER_CORE && S.w[s] > layout.bounds.w * 0.9;
     // A rail's name would sit on its group's: only when the rails are far enough apart.
-    if (rail && r.h < 16) continue;
+    if (rail && r.h < RAIL_NAMED) continue;
     let text = scene.labelOf(s);
     if (tier === TIER_SPINE) {
       const n = scene.switches.index[s] + 1;
