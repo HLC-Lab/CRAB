@@ -28,6 +28,7 @@ FIXED_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 TOPOLOGY_CMD = ("scontrol", "show", "topology")
 SINFO_CMD = ("sinfo", "-a", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T")
 OPEN_CMD = ("sinfo", "-h", "-o", "%N")
+CONFIG_CMD = ("scontrol", "show", "config")
 
 NODES = 50_000
 LEAVES = 5_000
@@ -58,7 +59,7 @@ RUNS = 3
 
 def _runner(topology: str, sinfo: str) -> Callable[[list[str]], str]:
     open_nodes = "".join(f"{line.split('|')[0]}\n" for line in sinfo.splitlines())
-    answers = {TOPOLOGY_CMD: topology, SINFO_CMD: sinfo, OPEN_CMD: open_nodes}
+    answers = {TOPOLOGY_CMD: topology, SINFO_CMD: sinfo, OPEN_CMD: open_nodes, CONFIG_CMD: ""}
 
     def run(cmd: list[str]) -> str:
         return answers[tuple(cmd)]

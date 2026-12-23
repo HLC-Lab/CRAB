@@ -41,6 +41,7 @@ LOADER = "crab.cli.orchestrator.load_environment_config"
 TOPOLOGY_CMD = ["scontrol", "show", "topology"]
 SINFO_CMD = ["sinfo", "-a", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T"]
 OPEN_CMD = ["sinfo", "-h", "-o", "%N"]
+CONFIG_CMD = ["scontrol", "show", "config"]
 FIXTURES = Path(__file__).resolve().parent.parent / "src/crab/webui/tests/fixtures/fabric"
 FIXED_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -53,6 +54,7 @@ class Recorder:
         topology: str | Exception,
         sinfo: str | Exception,
         open_nodes: str | Exception | None = None,
+        config: str | Exception = "TopologyParam = (null)\n",
     ) -> None:
         if open_nodes is None:  # every node sinfo -a lists is open to the user
             text = sinfo if isinstance(sinfo, str) else ""
@@ -61,6 +63,7 @@ class Recorder:
             tuple(TOPOLOGY_CMD): topology,
             tuple(SINFO_CMD): sinfo,
             tuple(OPEN_CMD): open_nodes,
+            tuple(CONFIG_CMD): config,
         }
         self.calls: list[list[str]] = []
 
@@ -97,7 +100,7 @@ def fabric_of(data: dict[str, Any]) -> dict[str, Any]:
     return fabric
 
 
-def test_slurm_without_a_preset_builds_the_fabric_from_its_three_calls() -> None:
+def test_slurm_without_a_preset_builds_the_fabric_from_its_four_calls() -> None:
     runner = synth("cells23")
     data = contract.gather_fabric(runner=runner)
 
@@ -112,7 +115,7 @@ def test_slurm_without_a_preset_builds_the_fabric_from_its_three_calls() -> None
     assert by_level == [396, 23, 1]
     assert sorted(profile["gpus"] for profile in fabric["profiles"]) == [0, 4]
     assert fabric["no_access"] == ""
-    assert runner.calls == [TOPOLOGY_CMD, SINFO_CMD, OPEN_CMD]
+    assert runner.calls == [TOPOLOGY_CMD, SINFO_CMD, OPEN_CMD, CONFIG_CMD]
 
 
 # Four nodes, two of them in a partition a plain `sinfo` does not list to this user.
@@ -175,6 +178,32 @@ def test_a_fabric_with_no_switch_tree_says_flat() -> None:
     fabric = fabric_of(contract.gather_fabric(runner=synth("lab4")))
 
     assert fabric["layout_hint"] == "flat"
+
+
+def test_slurm_configured_as_a_dragonfly_says_so_without_a_preset(tmp_path: Path) -> None:
+    config = "PrivateData             = none\nTopologyParam           = Dragonfly\n"
+    shape = SHAPES["dfly"]
+    runner = Recorder(topology_text(shape), sinfo_text(shape), config=config)
+
+    fabric = fabric_of(contract.gather_fabric(runner=runner, data_dir=tmp_path))
+
+    assert fabric["layout_hint"] == "dragonfly"
+    assert [j["source"] for j in fabric["joins"] if j["scope"] == "across"] == ["scheduler"]
+    # the answer is kept: the next call asks Slurm for its configuration no more
+    again = Recorder(topology_text(shape), sinfo_text(shape), config=AssertionError("asked"))
+    assert fabric_of(contract.gather_fabric(runner=again, data_dir=tmp_path)) == fabric
+    assert CONFIG_CMD not in again.calls
+
+
+def test_a_presets_hint_wins_over_slurms_configuration() -> None:
+    shape = SHAPES["dfly"]
+    runner = Recorder(topology_text(shape), sinfo_text(shape), config="TopologyParam=dragonfly\n")
+    preset = {"scheduler": "slurm", "fabric_hint": "tree"}
+    with patch(LOADER, return_value=_loaded(preset)):
+        data = contract.gather_fabric(runner=runner, preset="lab")
+
+    assert fabric_of(data)["layout_hint"] == "tree"
+    assert CONFIG_CMD not in runner.calls
 
 
 def test_a_dragonfly_preset_joins_the_cells_and_draws_no_switch_above_them() -> None:

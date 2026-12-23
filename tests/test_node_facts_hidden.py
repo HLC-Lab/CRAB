@@ -191,7 +191,9 @@ def test_the_hidden_fabric_asks_for_the_topology_and_the_nodes_once_each() -> No
 
     contract.gather_fabric(runner=runner)
 
-    assert sorted(runner.calls) == sorted([["scontrol", "show", "topology"], SINFO_CMD])
+    assert sorted(runner.calls) == sorted(
+        [["scontrol", "show", "topology"], SINFO_CMD, ["scontrol", "show", "config"]]
+    )
 
 
 @pytest.mark.parametrize("topology", [None, "", "SwitchName=x\n"])

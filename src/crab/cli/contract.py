@@ -24,9 +24,11 @@ import importlib.util
 import json
 import os
 import pwd
+import re
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -81,6 +83,7 @@ from crab.core.allocation.topology import (
     TopologyFacts,
     facts_from_switch_map,
     parse_slurm_topology,
+    says_dragonfly,
 )
 from crab.core.allocation.traffic import (
     DEFAULT_INTERVAL_S,
@@ -494,6 +497,56 @@ def gather_nodes(
 
 
 # --------------------------------------------------------------------------- #
+# slow facts of the cluster's configuration
+# --------------------------------------------------------------------------- #
+# `scontrol show config` is slow on a large cluster and changes with the administrators' hand
+# only, while the queue is polled every 30 seconds by a new `crab` process each time.
+_CONFIG_TTL_S = 3600
+_CONFIG_CACHE = "slurm_config.json"
+_CONFIG_LINE = re.compile(r"^\s*(?:PrivateData|TopologyParam)\s*=.*$", re.MULTILINE)
+
+
+def _config_cache_dir(runner: CommandRunner | None, data_dir: Path | None) -> Path | None:
+    """Where to keep the configuration lines: a caller with its own runner reads for itself."""
+    if data_dir is not None:
+        return Path(data_dir)
+    return data_root() if runner is None else None
+
+
+def _slurm_config(scheduler: SlurmScheduler, cache_dir: Path | None) -> str | None:
+    """The lines of ``scontrol show config`` CRAB reads, or None when it cannot be read.
+
+    A readable answer is kept for an hour in `cache_dir`, for this host only (a shared home may
+    serve two clusters). A cache that cannot be read or written is ignored.
+    """
+    path = cache_dir / _CONFIG_CACHE if cache_dir is not None else None
+    host = socket.gethostname()
+    if path is not None:
+        try:
+            kept = json.loads(path.read_text(encoding="utf-8"))
+            if kept["host"] == host and 0 <= time.time() - kept["read_at"] < _CONFIG_TTL_S:
+                return str(kept["lines"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    text = scheduler.config_text()
+    if text is None:
+        return None
+    lines = "\n".join(line.strip() for line in _CONFIG_LINE.findall(text))
+    if path is not None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            temporary.write_text(
+                json.dumps({"host": host, "read_at": time.time(), "lines": lines}),
+                encoding="utf-8",
+            )
+            os.replace(temporary, path)
+        except OSError:
+            pass
+    return lines
+
+
+# --------------------------------------------------------------------------- #
 # fabric (scontrol show topology + one grouped sinfo)
 # --------------------------------------------------------------------------- #
 def _fabric_unavailable(note: str) -> dict[str, Any]:
@@ -723,6 +776,7 @@ def gather_fabric(
     state: bool = False,
     now: Callable[[], datetime] | None = None,
     user: str | None = None,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """The cluster's switch tree and node profiles, or (`state`) its node states.
 
@@ -732,7 +786,8 @@ def gather_fabric(
     degrades to ``available: false`` (with a note) when ``sinfo`` is missing or fails. A local
     preset never runs a Slurm command: its hosts are the fabric (flat, or placed by its
     `switches` map). The preset's `fabric_hint` and `fabric_torus_dims` set the layout hint and
-    the torus coordinates; torus dims too small for the hosts give an error answer. `joins` and
+    the torus coordinates; torus dims too small for the hosts give an error answer. Without a
+    hint, ``TopologyParam=dragonfly`` in Slurm's configuration gives the dragonfly one. `joins` and
     each group's `switch` are worked out last (`crab.core.allocation.wiring`).
 
     With `state` the answer is ``{"schema", "fabric_version", "states", "taken_at"}``: one
@@ -798,6 +853,10 @@ def gather_fabric(
         except ValueError as exc:
             return {"schema": CONTRACT_SCHEMA, "error": _error_text(exc)}
         fabric = with_physical(fabric, settings.fabric_physical)
+    if fabric.source == "slurm-topology" and (settings is None or settings.fabric_hint is None):
+        config = _slurm_config(_slurm_scheduler(runner), _config_cache_dir(runner, data_dir))
+        if config is not None and says_dragonfly(config):
+            fabric = with_layout_hint(fabric, "dragonfly", source="scheduler")
     fabric = with_joins(fabric)
     answer: dict[str, Any] = {
         "schema": CONTRACT_SCHEMA,
@@ -969,11 +1028,11 @@ def _login_user() -> str:
         return ""
 
 
-def _queue_visibility(scheduler: SlurmScheduler, mine: bool) -> str:
+def _queue_visibility(scheduler: SlurmScheduler, mine: bool, cache_dir: Path | None) -> str:
     """What the queue call could see: "mine", "own" (site hides other users' jobs), "all", "unknown"."""
     if mine:
         return "mine"
-    config = scheduler.config_text()
+    config = _slurm_config(scheduler, cache_dir)
     hidden = private_data_hides_jobs(config) if config is not None else None
     if hidden is None:
         return "unknown"
@@ -988,6 +1047,7 @@ def gather_jobs(
     user: str | None = None,
     now: Callable[[], datetime] | None = None,
     usage: bool = False,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """The cluster's running and pending jobs from one ``squeue`` call.
 
@@ -995,8 +1055,9 @@ def gather_jobs(
     "pending", "counts", "skipped"}``; see `crab.core.allocation.queue` for the job fields.
     `user` is the current user (the login user by default): it marks the jobs that are `mine`,
     and with `mine` it narrows the ``squeue`` call to that user (visibility ``"mine"``).
-    Otherwise one ``scontrol show config`` call tells whether the site hides other users' jobs
-    (``PrivateData`` lists `jobs`: visibility ``"own"``; unreadable: ``"unknown"``; else ``"all"``).
+    Otherwise ``scontrol show config`` tells whether the site hides other users' jobs
+    (``PrivateData`` lists `jobs`: visibility ``"own"``; unreadable: ``"unknown"``; else
+    ``"all"``). The call is made once an hour and kept under `data_dir`, not on every poll.
 
     With `usage`, each of the user's own running jobs (at most 16) also gets ``usage`` (``steps``:
     ``step``, ``ave_cpu_s``, ``max_rss_bytes`` from ``sstat``) and ``energy_j`` (from ``sacct``).
@@ -1020,7 +1081,7 @@ def gather_jobs(
     text = scheduler.queue_text(current_user if mine else None)
     if text is None:
         return _fabric_unavailable("squeue is unavailable or failed.")
-    visibility = _queue_visibility(scheduler, mine)
+    visibility = _queue_visibility(scheduler, mine, _config_cache_dir(runner, data_dir))
     queue = parse_squeue(text, current_user)
     payload = queue_to_json(queue, current_user, visibility, _taken_at(now))
     if usage:

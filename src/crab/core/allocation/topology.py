@@ -7,9 +7,12 @@ switch their chains share, counted from the leaf.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from crab.core.allocation.hostlist import expand_hostlist
+
+_TOPOLOGY_PARAM = re.compile(r"^\s*TopologyParam\s*=\s*(.*?)\s*$", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -111,6 +114,18 @@ def parse_slurm_topology(text: str) -> TopologyFacts:
         for host in nodes[name]:
             chains.setdefault(host, tuple(chain))
     return TopologyFacts(chains)
+
+
+def says_dragonfly(config_text: str) -> bool:
+    """Whether ``TopologyParam`` in ``scontrol show config`` lists ``dragonfly``.
+
+    Slurm tells dragonfly sites to describe the machine as a tree and to set this, so the tree
+    alone cannot tell the two apart.
+    """
+    match = _TOPOLOGY_PARAM.search(config_text)
+    if match is None:
+        return False
+    return "dragonfly" in {value.strip().lower() for value in match.group(1).split(",")}
 
 
 def facts_from_switch_map(m: dict[str, str]) -> TopologyFacts:

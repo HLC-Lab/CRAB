@@ -420,3 +420,31 @@ def test_the_cells23_fixture_names_hosts_of_the_cells23_fabric() -> None:
 
     assert used and used <= known
     assert expected <= known
+
+
+def test_the_config_is_read_once_an_hour_not_on_every_poll(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def run(cmd: list[str]) -> str:
+        calls.append(cmd)
+        return "PrivateData             = jobs\n" if cmd[0] == "scontrol" else ""
+
+    answers = [
+        contract.gather_jobs(runner=run, user="alice", data_dir=tmp_path) for _ in range(3)
+    ]
+
+    assert [answer["visibility"] for answer in answers] == ["own", "own", "own"]
+    assert [cmd[0] for cmd in calls] == ["squeue", "scontrol", "squeue", "squeue"]
+
+
+def test_an_old_or_damaged_config_cache_is_read_again(tmp_path: Path) -> None:
+    def run(cmd: list[str]) -> str:
+        return "PrivateData = none\n" if cmd[0] == "scontrol" else ""
+
+    cache = tmp_path / "slurm_config.json"
+    for stale in ("not json", '{"host": "elsewhere", "read_at": 1e12, "lines": "PrivateData=jobs"}'):
+        cache.write_text(stale, encoding="utf-8")
+
+        answer = contract.gather_jobs(runner=run, user="alice", data_dir=tmp_path)
+
+        assert answer["visibility"] == "all"
