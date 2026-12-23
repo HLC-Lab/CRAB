@@ -43,6 +43,20 @@ describe("faceOf", () => {
     expect(at240).toContain("4 × 200 Gb/s");
   });
 
+  it("draws the hardware as blocks on a large tile, in place of the words", () => {
+    const parts = faceOf(facts(), 600);
+    const boxes = parts.filter((p) => p.type === "box").map((p) => p.id);
+    expect(boxes).toEqual(expect.arrayContaining(["face:cpu1", "face:memory0", "face:gpu3"]));
+    expect(boxes).toContain("face:link3");
+    expect(words(parts)).toContain("GPU 3 · H100");
+    expect(words(parts)).not.toContain("4 × H100 · 512 GB");
+    for (const p of parts) {
+      if (p.type !== "box") continue;
+      expect(p.x + p.w).toBeLessThanOrEqual(1.001);
+      expect(p.y + p.h).toBeLessThanOrEqual(1.001);
+    }
+  });
+
   it("keeps every text 11 px or more, inside the tile and clear of the lines around it", () => {
     for (const f of [facts(), facts({ job: null, state: null, hardware: null, links: null })]) {
       for (const tile of WIDTHS) {

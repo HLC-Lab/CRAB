@@ -167,14 +167,20 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
   if (step >= 4 && facts.links !== null) {
     foot.push(["face:links", linksText(facts.links, facts.sharedBy)]);
   }
-  let floor = h - pad;
-  for (let i = foot.length - 1; i >= 0; i -= 1) {
-    sheet.text(foot[i][0], foot[i][1], pad, floor - fact * 0.5, fact, room);
-    floor -= line;
-  }
-
   const job = facts.job;
-  if (job === null) return sheet.parts;
+  // The words at the foot, which the job's lines must not reach.
+  const floor = h - pad - foot.length * line;
+  const written = () =>
+    foot.forEach(([id, text], i) => {
+      sheet.text(id, text, pad, h - pad - (foot.length - i - 0.5) * line, fact, room);
+    });
+  /** From 360 px the hardware is drawn under the job's lines, in place of the words. */
+  const below = (from: number) => {
+    const top = from - line / 2 + pad;
+    if (step < 5 || !schematic(sheet, facts, fact, pad, top, h - pad - top)) written();
+    return sheet.parts;
+  };
+  if (job === null) return below(y);
   const count = job.nodes === null ? "" : `${job.nodes} node${job.nodes === 1 ? "" : "s"}`;
   const who = [`job ${job.id}`, job.user ?? ""].filter(Boolean).join(" · ");
   const rows: [string, string][] = [];
@@ -191,7 +197,87 @@ function drawFace(facts: FaceFacts, step: number): FacePart[] {
     sheet.text(id, text, pad, y, fact, room, id === "face:job" ? {} : { tone: "soft" });
     y += line;
   }
-  return sheet.parts;
+  return below(y);
+}
+
+/** A row of the schematic: boxes side by side, each with the first of its wordings that fits. */
+interface Row {
+  id: string;
+  /** Share of the schematic's height. */
+  weight: number;
+  fill: "panel" | "memory";
+  line: "edge" | "gpu" | "nic" | null;
+  boxes: string[][];
+}
+
+/** The most boxes a row draws; a node with more says its count in words. */
+const MOST = 8;
+
+function rowsOf({ hardware, links, sharedBy }: FaceFacts): Row[] {
+  if (hardware === null) return [];
+  const rows: Row[] = [];
+  const { sockets, cores, memGb, gpus, gpuName } = hardware;
+  const n = sockets !== null && sockets <= MOST && (cores ?? 0) % sockets === 0 ? sockets : 1;
+  if (cores !== null) {
+    const each = `${cores / n} cores`;
+    const boxes = Array.from({ length: n }, (_, i) =>
+      sockets === null ? [each] : [`socket ${i} · ${each}`, each, `${cores / n}`],
+    );
+    rows.push({ id: "face:cpu", weight: 1.3, fill: "panel", line: "edge", boxes });
+  }
+  if (memGb !== null) {
+    const memory = memoryText(memGb);
+    const boxes = [[`${memory} memory`, memory]];
+    rows.push({ id: "face:memory", weight: 1, fill: "memory", line: null, boxes });
+  }
+  if (gpus > 0) {
+    const kind = gpuName ?? "GPU";
+    const boxes =
+      gpus <= MOST
+        ? Array.from({ length: gpus }, (_, i) => [`GPU ${i} · ${kind}`, `GPU ${i}`, `${i}`])
+        : [[`${gpus} × ${kind}`]];
+    rows.push({ id: "face:gpu", weight: 1.6, fill: "panel", line: "gpu", boxes });
+  }
+  if (links !== null) {
+    const rate = links.gbps === null ? "link" : `${links.gbps} Gb/s`;
+    const shared = sharedBy !== null && sharedBy > 1 ? ` · shared by ${sharedBy}` : "";
+    const boxes =
+      links.count <= MOST
+        ? Array.from({ length: links.count }, () => [`${rate}${shared}`, rate, ""])
+        : [[linksText(links, sharedBy)]];
+    rows.push({ id: "face:link", weight: 1, fill: "panel", line: "nic", boxes });
+  }
+  return rows;
+}
+
+/** The node's hardware as blocks between `top` and `top + h`; false when there is no room. */
+function schematic(
+  sheet: Sheet,
+  facts: FaceFacts,
+  fact: number,
+  pad: number,
+  top: number,
+  h: number,
+): boolean {
+  const rows = rowsOf(facts);
+  const gap = Math.round(fact * 0.5);
+  const total = rows.reduce((sum, r) => sum + r.weight, 0);
+  const unit = (h - gap * (rows.length - 1)) / total;
+  if (rows.length === 0 || rows.some((r) => unit * r.weight < fact * 1.3)) return false;
+  let y = top;
+  for (const row of rows) {
+    const tall = unit * row.weight;
+    const w = (sheet.w - 2 * pad - gap * (row.boxes.length - 1)) / row.boxes.length;
+    row.boxes.forEach((words, i) => {
+      const x = pad + i * (w + gap);
+      sheet.box(`${row.id}${i}`, x, y, w, tall, row.fill, row.line, fact * 0.4);
+      const text = words.find((s) => textWidth(s, fact, "ui") <= w - 6) ?? "";
+      const centre = { align: "center" } as const;
+      sheet.text(`${row.id}${i}:text`, text, x + w / 2, y + tall / 2, fact, w - 4, centre);
+    });
+    y += tall + gap;
+  }
+  return true;
 }
 
 /** Faces drawn, by facts and step. A map draws a few hundred; the bound is for a long session. */
