@@ -65,6 +65,12 @@ _IPV4 = re.compile(r"[0-9]+(\.[0-9]+){3}")
 _LOOPBACK = ("localhost", "127.0.0.1", "::1")
 _ERROR_TAIL_CHARS = 200
 
+# What a note calls a description that does not fit the node it was written for.
+_PRESET_DESCRIPTION = "The preset's node description"
+_LEAF_DESCRIPTION = "The documented description of this node's leaf"
+# Hardware threads per core a CPU count may differ by when a description gives only one number.
+_SMT = (1, 2, 4)
+
 # `node_facts` value of an answer on a cluster that hides node details from users.
 NODE_FACTS_HIDDEN = "hidden"
 _HIDDEN = "This cluster hides node details from users"
@@ -482,16 +488,21 @@ def slurm_node_detail(
         timeout,
     )
     probe_source, notes = probed.source, probed.notes
+    profile = line.profile_json()
+    topology, misfit = _fitting(topology, profile, _PRESET_DESCRIPTION, "Slurm lists")
     if probed.node is None and documented is not None:
-        doc = documented()
+        doc, doc_misfit = _fitting(documented(), profile, _LEAF_DESCRIPTION, "Slurm lists")
+        misfit += doc_misfit
         if doc is not None:
             topology, probe_source, notes = doc, SOURCE_DOCUMENTED, [*notes, DOCUMENTED_NOTE]
+    if topology is None:  # a description that fits replaced the other: nothing to explain
+        notes = [*notes, *misfit]
     return _answer(
         schema,
         host,
         True,
         state=line.state,
-        profile=line.profile_json(),
+        profile=profile,
         job=job,
         topology=topology,
         probe=probed.node,
@@ -545,6 +556,66 @@ def _gpu_type(info: Any) -> str | None:
     if words and words[0].upper() in ("NVIDIA", "AMD", "INTEL"):
         words = words[1:]
     return "_".join(words).lower() or None
+
+
+def _cores_listed(topology: Mapping[str, Any], key: str) -> int | None:
+    """How many cores the `numa` or `physical` core lists of a topology hold, or None."""
+    domains = topology.get(key)
+    if not isinstance(domains, dict) or not domains:
+        return None
+    try:
+        return sum(len(parse_core_list(cores, key)) for cores in domains.values())
+    except ValueError:
+        return None
+
+
+def _cpu_counts(topology: Mapping[str, Any]) -> set[int]:
+    """The CPU numbers Slurm may give for the described node; empty when it describes no CPU.
+
+    Slurm counts hardware threads or physical cores, as the site configured it. When the
+    description has only one of the two, the other may differ from it by the threads per core
+    (1, 2 or 4).
+    """
+    cpu = topology.get("cpu")
+    cpu = cpu if isinstance(cpu, dict) else {}
+    sockets, cores = cpu.get("sockets"), cpu.get("cores_per_socket")
+    threads = cpu.get("threads_per_core")
+    logical = _cores_listed(topology, "numa")
+    physical = _cores_listed(topology, "physical")
+    if _is_count(sockets) and _is_count(cores):
+        physical = physical or sockets * cores
+        if logical is None and _is_count(threads):
+            logical = sockets * cores * threads
+    if logical is not None and physical is not None:
+        return {logical, physical}
+    if logical is not None:
+        return {logical // smt for smt in _SMT if logical % smt == 0}
+    return {physical * smt for smt in _SMT} if physical is not None else set()
+
+
+def _fitting(
+    topology: dict[str, Any] | None, facts: Mapping[str, Any], what: str, who: str
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """The described node if it can be this one, else None and a note saying why.
+
+    A preset's description is written for one kind of node: on a node of another kind it would
+    show GPUs and cores that are not there. `facts` is the node's profile (`cpus`, `gpus`), as
+    `who` reports it; a fact nobody gave contradicts nothing.
+    """
+    if topology is None:
+        return None, []
+    cpus, gpus, listed = facts.get("cpus"), facts.get("gpus"), topology.get("gpus")
+    reason: str | None = None
+    if gpus is not None and isinstance(listed, list) and len(listed) != gpus:
+        reason = f"it has {len(listed)} GPUs and {who} {gpus}"
+    else:
+        counts = _cpu_counts(topology)
+        if cpus is not None and counts and cpus not in counts:
+            described = _cores_listed(topology, "numa") or max(counts)
+            reason = f"it has {described} CPUs and {who} {cpus}"
+    if reason is None:
+        return topology, []
+    return None, [f"{what} is not used: {reason}."]
 
 
 def _profile_from_topology(topology: Mapping[str, Any]) -> dict[str, Any]:
@@ -649,15 +720,18 @@ def _hidden_node_detail(
                 node_facts=NODE_FACTS_HIDDEN,
             )
         node = cached.probe["node"]
+        profile = _profile_from_probe(node)
+        topology, misfit = _fitting(topology, profile, _PRESET_DESCRIPTION, "its probe shows")
         notes = [
             f"{_HIDDEN}: these facts come from a cached probe, taken at {cached.probed_at}.",
             *_probe_notes(cached.probe),
+            *misfit,
         ]
         return _answer(
             schema,
             host,
             True,
-            profile=_profile_from_probe(node),
+            profile=profile,
             topology=topology,
             probe=node,
             profile_source=SOURCE_CACHE_HOST,
@@ -694,19 +768,21 @@ def _hidden_node_detail(
         lead = f"{_HIDDEN}: these facts come from the probe in your job."
     else:
         lead = f"{_HIDDEN}: these facts come from a cached probe, taken at {probed.probed_at}."
+    profile = _profile_from_probe(probed.node)
+    topology, misfit = _fitting(topology, profile, _PRESET_DESCRIPTION, "its probe shows")
     return _answer(
         schema,
         host,
         True,
         state="allocated",
-        profile=_profile_from_probe(probed.node),
+        profile=profile,
         job=job,
         topology=topology,
         probe=probed.node,
         profile_source=probed.source,
         probe_source=probed.source,
         probed_at=probed.probed_at,
-        notes=[lead, *probed.notes],
+        notes=[lead, *probed.notes, *misfit],
         node_facts=NODE_FACTS_HIDDEN,
     )
 

@@ -501,7 +501,7 @@ def test_a_failing_sinfo_is_unavailable_and_names_the_host(tmp_path: Path) -> No
 # the payload
 # --------------------------------------------------------------------------- #
 def test_the_payload_has_exactly_the_documented_keys(tmp_path: Path) -> None:
-    block = {"gpu_vendor": "nvidia", "gpus": [], "nics": []}
+    block = {"gpu_vendor": "nvidia", "gpus": [{}, {}, {}, {}], "nics": []}
     answer = detail(FakeScheduler(), tmp_path, topology=block)
 
     assert list(answer) == [
@@ -523,6 +523,100 @@ def test_the_payload_has_exactly_the_documented_keys(tmp_path: Path) -> None:
     assert answer["topology"] == block
     assert answer["profile"]["gres"] == GPU_GRES
     assert json.loads(json.dumps(answer)) == answer
+
+
+# A described GPU node: 4 GPUs, 32 CPUs in two NUMA domains.
+GPU_NODE_BLOCK = {
+    "gpu_vendor": "nvidia",
+    "numa": {"0": "0-15", "1": "16-31"},
+    "gpus": [{"numa": 0}, {"numa": 0}, {"numa": 1}, {"numa": 1}],
+    "nics": [],
+}
+THREADED = {
+    "gpu_vendor": "nvidia",
+    "numa": {"0": "0-63"},
+    "physical": {"0": "0-31"},
+    "gpus": [{}, {}, {}, {}],
+    "nics": [],
+}
+
+
+def node_line(cpus: str, gres: str = "(null)") -> str:
+    return f"node0001|x|{gres}|{cpus}|256000|part|idle\n"
+
+
+@pytest.mark.parametrize(
+    "line, block, why",
+    [
+        (node_line("112"), GPU_NODE_BLOCK, "4 GPUs and Slurm lists 0"),
+        (node_line("112", "gpu:4"), GPU_NODE_BLOCK, "32 CPUs and Slurm lists 112"),
+        (node_line("48", "gpu:4"), THREADED, "64 CPUs and Slurm lists 48"),
+        (node_line("32", "gpu:2"), GPU_NODE_BLOCK, "4 GPUs and Slurm lists 2"),
+    ],
+)
+def test_a_description_of_another_node_is_dropped_with_a_note(
+    line: str, block: dict[str, Any], why: str, tmp_path: Path
+) -> None:
+    answer = detail(FakeScheduler(line=line), tmp_path, topology=block)
+
+    assert answer["topology"] is None
+    assert f"The preset's node description is not used: it has {why}." in answer["notes"]
+
+
+@pytest.mark.parametrize(
+    "line, block",
+    [
+        (node_line("32", "gpu:4"), GPU_NODE_BLOCK),
+        (node_line("16", "gpu:4"), GPU_NODE_BLOCK),  # could be the physical cores of 32 threads
+        (node_line("32", "gpu:4"), THREADED),
+        (node_line("64", "gpu:4"), THREADED),
+        (node_line("N/A", "gpu:4"), GPU_NODE_BLOCK),  # Slurm gave no CPU number
+        (node_line("7", "gpu:4"), {"gpu_vendor": "nvidia", "gpus": [{}, {}, {}, {}], "nics": []}),
+    ],
+)
+def test_a_description_nothing_contradicts_is_kept(
+    line: str, block: dict[str, Any], tmp_path: Path
+) -> None:
+    answer = detail(FakeScheduler(line=line), tmp_path, topology=block)
+
+    assert answer["topology"] == block
+    assert not any("is not used" in note for note in answer["notes"])
+
+
+def test_a_leaf_description_that_does_not_fit_is_not_used(tmp_path: Path) -> None:
+    scheduler = FakeScheduler(line=node_line("112"))
+
+    answer = slurm_node_detail(
+        "node0001",
+        scheduler,
+        tmp_path,
+        None,
+        NOW,
+        schema=2,
+        user="alice",
+        documented=lambda: GPU_NODE_BLOCK,
+    )
+
+    assert answer["topology"] is None and answer["sources"]["probe"] is None
+    assert any("leaf is not used: it has 4 GPUs" in note for note in answer["notes"])
+
+
+def test_a_leaf_description_that_fits_replaces_a_preset_one_that_does_not(tmp_path: Path) -> None:
+    cpu_block = {"gpu_vendor": "none", "numa": {"0": "0-111"}, "gpus": [], "nics": []}
+
+    answer = slurm_node_detail(
+        "node0001",
+        FakeScheduler(line=node_line("112")),
+        tmp_path,
+        GPU_NODE_BLOCK,
+        NOW,
+        schema=2,
+        user="alice",
+        documented=lambda: cpu_block,
+    )
+
+    assert answer["topology"] == cpu_block and answer["sources"]["probe"] == "documented"
+    assert not any("is not used" in note for note in answer["notes"])
 
 
 def test_the_unavailable_payload_has_the_same_keys(tmp_path: Path) -> None:
