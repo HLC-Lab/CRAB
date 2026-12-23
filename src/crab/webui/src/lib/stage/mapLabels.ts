@@ -82,7 +82,9 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
 
   scene.islands.forEach((island, i) => {
     const r = onStage(layout.islands, i, stage);
-    if (!seen(r, stage) || r.w < 28) return;
+    // The one group of a flat cluster ("all") has nothing to say: the header counts its nodes.
+    const whole = !scene.hasCore && !scene.hasMid && scene.islands.length === 1;
+    if (whole || !seen(r, stage) || r.w < 28) return;
     const name = islandName(scene, i);
     const count = countOf(nodesOfIsland(scene, i), "node");
     const px = size(layout.tileH * 1.5);
