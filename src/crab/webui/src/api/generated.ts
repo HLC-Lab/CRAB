@@ -1060,6 +1060,9 @@ export interface components {
      * @description `layout_hint` is "tree", "dragonfly", "torus" or "flat"; `links` and `coords` may be empty.
      *
      *     `physical` is present when the preset documents the real network (`fabric_physical`).
+     *     `no_access` is a hostlist of the nodes no partition open to the user holds: "" when every node
+     *     is reachable, null when the cluster's CRAB could not tell. Such a node has facts and a state,
+     *     but a layout must not choose it.
      */
     Fabric: {
       /** Fabric Version */
@@ -1084,6 +1087,8 @@ export interface components {
        * @default
        */
       unplaced: string;
+      /** No Access */
+      no_access?: string | null;
       /** Notes */
       notes?: string[];
       /** Links */

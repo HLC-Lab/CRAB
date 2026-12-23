@@ -26,7 +26,8 @@ from fabric_synth import SHAPES, sinfo_text, topology_text
 SHAPE = SHAPES["huge50k"]
 FIXED_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 TOPOLOGY_CMD = ("scontrol", "show", "topology")
-SINFO_CMD = ("sinfo", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T")
+SINFO_CMD = ("sinfo", "-a", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T")
+OPEN_CMD = ("sinfo", "-h", "-o", "%N")
 
 NODES = 50_000
 LEAVES = 5_000
@@ -34,7 +35,7 @@ CELLS = 250
 GROUPS = LEAVES + CELLS + 1  # leaves, cells, the top switch
 
 # Exact compact-JSON sizes (separators `,` and `:`, UTF-8). Change them on purpose, in one diff.
-FABRIC_BYTES = 441_069
+FABRIC_BYTES = 441_084
 STATE_BYTES = 69_436
 # The state mix of the seed-0 sinfo text, in nodes per state.
 STATE_NODES = {
@@ -44,7 +45,7 @@ STATE_NODES = {
     "drained": 1_500,
     "down": 500,
 }
-# Ceilings. D8 asks for 400 KB at 50k nodes; the payload is above it (441 069 bytes), so the
+# Ceilings. D8 asks for 400 KB at 50k nodes; the payload is above it (441 084 bytes), so the
 # fabric ceiling is the older 750 KB bound of test_cli_fabric.py until the payload shrinks.
 FABRIC_CEILING = 750_000
 STATE_CEILING = 100_000
@@ -56,7 +57,8 @@ RUNS = 3
 
 
 def _runner(topology: str, sinfo: str) -> Callable[[list[str]], str]:
-    answers = {TOPOLOGY_CMD: topology, SINFO_CMD: sinfo}
+    open_nodes = "".join(f"{line.split('|')[0]}\n" for line in sinfo.splitlines())
+    answers = {TOPOLOGY_CMD: topology, SINFO_CMD: sinfo, OPEN_CMD: open_nodes}
 
     def run(cmd: list[str]) -> str:
         return answers[tuple(cmd)]

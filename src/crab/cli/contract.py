@@ -28,7 +28,7 @@ import socket
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,7 @@ from crab.core.allocation.fabric import (
     fabric_from_facts,
     fabric_to_json,
     flat_fabric,
+    with_access,
     with_layout_hint,
     with_physical,
 )
@@ -544,18 +545,34 @@ def _unlisted_switch_hosts(
     return [f"The switches map lists {hosts} that the {lister} does not list."]
 
 
+_NO_ACCESS_UNKNOWN_NOTE = "Which nodes you may use is not known: a plain sinfo call failed."
+
+
+def _open_hosts(text: str | None) -> list[str] | None:
+    """The hosts of `sinfo -h -o %N` text, or None when there is none or it does not parse."""
+    if text is None:
+        return None
+    try:
+        return [host for line in text.split() for host in expand_hostlist(line)]
+    except ValueError:
+        return None
+
+
 def _local_fabric(settings: ExecutionSettings) -> Fabric:
     """The fabric of a local preset: its hosts flat, or placed by its `switches` map."""
     profiles = _local_profiles(settings)
     if settings.switches:
-        return fabric_from_facts(
+        fabric = fabric_from_facts(
             facts_from_switch_map(dict(settings.switches)),
             profiles,
             settings.fabric_levels,
             "preset-switches",
             _unlisted_switch_hosts(settings.switches, profiles, "preset"),
         )
-    return flat_fabric([host.name for host in settings.hosts], profiles)
+    else:
+        fabric = flat_fabric([host.name for host in settings.hosts], profiles)
+    # A local preset's hosts are the user's own; a switches map may name hosts it does not list.
+    return with_access(fabric, [host.name for host in settings.hosts])
 
 
 @dataclass(frozen=True)
@@ -588,6 +605,9 @@ _HIDDEN_NO_QUEUE_NOTE = (
 def _slurm_fabric(runner: CommandRunner | None, settings: ExecutionSettings | None) -> _SlurmFabric:
     """The fabric from `scontrol` and `sinfo`; with no fabric, why.
 
+    `sinfo` runs twice: once for every node's facts, once plain to learn which nodes are open
+    to the user.
+
     The switch tree comes from `scontrol`, else from the preset's `switches` map, else the
     cluster is one flat group with a note. When `sinfo` is refused by the site's `PrivateData`
     the fabric is the switch tree alone, with one unknown profile.
@@ -600,7 +620,13 @@ def _slurm_fabric(runner: CommandRunner | None, settings: ExecutionSettings | No
         return _hidden_fabric(topology_text, settings)
     if sinfo_text is None:
         return _SlurmFabric(None)
-    return _SlurmFabric(_fabric_from_texts(topology_text, sinfo_text, settings))
+    fabric = _fabric_from_texts(topology_text, sinfo_text, settings)
+    if fabric is None:
+        return _SlurmFabric(None)
+    open_hosts = _open_hosts(scheduler.open_nodes_text())
+    if open_hosts is None:
+        fabric = replace(fabric, notes=fabric.notes + (_NO_ACCESS_UNKNOWN_NOTE,))
+    return _SlurmFabric(with_access(fabric, open_hosts))
 
 
 def _hidden_fabric(topology_text: str | None, settings: ExecutionSettings | None) -> _SlurmFabric:

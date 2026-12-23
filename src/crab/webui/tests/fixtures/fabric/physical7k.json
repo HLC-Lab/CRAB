@@ -1411,6 +1411,7 @@
     ],
     "hosts": "node[0001-7612]",
     "unplaced": "",
+    "no_access": null,
     "notes": [
       "This cluster hides node details from users (Slurm PrivateData=nodes): the map has the switch tree only. Partitions, GPUs and node states are unknown."
     ],
@@ -1787,7 +1788,7 @@
         }
       ]
     },
-    "hash": "301ea0bfc9a4e9b9"
+    "hash": "e39f98ef542564be"
   },
   "node_facts": "hidden"
 }

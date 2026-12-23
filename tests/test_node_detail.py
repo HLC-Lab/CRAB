@@ -656,7 +656,7 @@ def test_node_line_asks_sinfo_for_one_node() -> None:
     runner = Runner(GPU_LINE)
 
     assert slurm_with(runner).node_line("node0001") == GPU_LINE
-    assert runner.calls == [["sinfo", "-N", "-n", "node0001", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"]]
+    assert runner.calls == [["sinfo", "-a", "-N", "-n", "node0001", "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"]]
 
 
 def test_node_line_is_none_when_sinfo_fails_and_empty_when_it_prints_nothing() -> None:

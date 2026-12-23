@@ -288,7 +288,7 @@ def _scheduler(runner: Callable[[list[str]], str]) -> SlurmScheduler:
 def test_node_facts_text_returns_the_sinfo_text() -> None:
     runner = _FakeRunner("node01|gpu|gpu:4|64|2000|batch|idle\n")
     assert _scheduler(runner).node_facts_text() == "node01|gpu|gpu:4|64|2000|batch|idle\n"
-    assert runner.calls == [["sinfo", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T"]]
+    assert runner.calls == [["sinfo", "-a", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T"]]
 
 
 @pytest.mark.parametrize(

@@ -338,7 +338,7 @@ def test_a_live_probe_wins_over_the_description(tmp_path: Path) -> None:
 def test_a_visible_slurm_node_with_no_probe_falls_back_to_the_description(tmp_path: Path) -> None:
     runner = Recorder(
         {
-            ("sinfo", "-N", "-n", GPU_HOST, "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"): SINFO_GPU_LINE,
+            ("sinfo", "-a", "-N", "-n", GPU_HOST, "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"): SINFO_GPU_LINE,
             tuple(SQUEUE_ME_CMD): "",
             ("scontrol", "show", "topology"): CAPTURE.read_text(),
         }
@@ -356,7 +356,7 @@ def test_a_visible_slurm_node_with_no_probe_falls_back_to_the_description(tmp_pa
 def test_a_visible_node_without_the_field_asks_for_no_topology(tmp_path: Path) -> None:
     runner = Recorder(
         {
-            ("sinfo", "-N", "-n", GPU_HOST, "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"): SINFO_GPU_LINE,
+            ("sinfo", "-a", "-N", "-n", GPU_HOST, "-h", "-o", "%N|%f|%G|%c|%m|%P|%T"): SINFO_GPU_LINE,
             tuple(SQUEUE_ME_CMD): "",
         }
     )
@@ -365,7 +365,7 @@ def test_a_visible_node_without_the_field_asks_for_no_topology(tmp_path: Path) -
 
     assert data["sources"] == {"profile": "slurm", "probe": None}
     assert data["topology"] is None
-    assert [call[:2] for call in runner.calls] == [["sinfo", "-N"], ["squeue", "-u"]]
+    assert [call[:2] for call in runner.calls] == [["sinfo", "-a"], ["squeue", "-u"]]
 
 
 def test_a_local_node_with_no_probe_falls_back_to_the_description(tmp_path: Path) -> None:

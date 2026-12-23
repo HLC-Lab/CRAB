@@ -346,7 +346,9 @@ class SlurmScheduler:
     def node_facts_text(self) -> str | None:
         """Node hardware and state from one grouped `sinfo` call, or None when unreadable.
 
-        `-e` keeps nodes that differ apart; without it one line would carry `257566+`.
+        `-e` keeps nodes that differ apart; without it one line would carry `257566+`. `-a` keeps the
+        nodes of hidden and group-only partitions: they are part of the machine, and without their
+        facts they would read as unknown. Which of them this user may use is `open_nodes_text`.
 
         The columns are `%N|%f|%G|%c|%m|%P|%T` (hostlist, features, GRES, CPUs, memory,
         partition, state). A missing `sinfo`, a non-zero exit or empty output gives None.
@@ -356,12 +358,24 @@ class SlurmScheduler:
                 node details from users, which is not the same as a broken `sinfo`.
         """
         try:
-            text = self._run_node_read(["sinfo", "-h", "-e", "-o", _NODE_FACTS_FORMAT])
+            text = self._run_node_read(["sinfo", "-a", "-h", "-e", "-o", _NODE_FACTS_FORMAT])
         except NodeFactsHidden:
             raise
         except (OSError, subprocess.SubprocessError):
             return None
         return text if text.strip() else None
+
+    def open_nodes_text(self) -> str | None:
+        """The nodes a plain `sinfo` lists to this user, as hostlists, or None when it fails.
+
+        Without `-a`, `sinfo` leaves out hidden partitions and partitions whose `AllowGroups`
+        excludes the user, so a node in none of the others is one the user cannot count on
+        reaching. Limits by account or QOS are not seen. Empty text is a real answer.
+        """
+        try:
+            return self._run(["sinfo", "-h", "-o", "%N"])
+        except (OSError, subprocess.SubprocessError):
+            return None
 
     def queue_text(self, user: str | None = None) -> str | None:
         """The running and pending jobs from one `squeue` call, or None when it fails.
@@ -386,14 +400,16 @@ class SlurmScheduler:
     def node_line(self, host: str) -> str | None:
         """What `sinfo -N -n HOST` says about one node, in the columns of `node_facts_text`.
 
-        One line per partition the node is in. An unknown node prints nothing (that is ``""``);
+        One line per partition the node is in, hidden partitions included (`-a`). An unknown node prints nothing (that is ``""``);
         a missing `sinfo` or a non-zero exit gives None.
 
         Raises:
             NodeFactsHidden: the site refused the call ("Access/permission denied").
         """
         try:
-            return self._run_node_read(["sinfo", "-N", "-n", host, "-h", "-o", _NODE_FACTS_FORMAT])
+            return self._run_node_read(
+                ["sinfo", "-a", "-N", "-n", host, "-h", "-o", _NODE_FACTS_FORMAT]
+            )
         except NodeFactsHidden:
             raise
         except (OSError, subprocess.SubprocessError):

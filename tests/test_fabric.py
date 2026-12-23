@@ -165,6 +165,7 @@ def test_json_round_trip_is_exact():
         "profiles",
         "hosts",
         "unplaced",
+        "no_access",
         "notes",
     }
     assert len(data["hash"]) == 16

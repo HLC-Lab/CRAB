@@ -35,9 +35,10 @@
     ],
     "hosts": "lab[01-04]",
     "unplaced": "",
+    "no_access": "",
     "notes": [],
     "links": [],
     "coords": null,
-    "hash": "5d40419e646da5b7"
+    "hash": "90d650d3faa0eb4c"
   }
 }

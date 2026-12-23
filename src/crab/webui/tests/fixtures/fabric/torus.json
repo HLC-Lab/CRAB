@@ -35,6 +35,7 @@
     ],
     "hosts": "tor[001-256]",
     "unplaced": "",
+    "no_access": "",
     "notes": ["The scheduler printed no switch tree."],
     "links": [],
     "coords": {
@@ -299,6 +300,6 @@
         "tor256": [7, 7, 3]
       }
     },
-    "hash": "b070bb086d333c0f"
+    "hash": "c33d191eace7e721"
   }
 }

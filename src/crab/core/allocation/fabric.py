@@ -95,6 +95,8 @@ class Fabric:
     `layout_hint` is "tree" (the default), "dragonfly", "torus", or "flat" for a fabric that is
     one group. `links` and `coords` stay empty unless a preset declared them. `physical` is the
     preset's documented description of the real network (see `with_physical`), else None.
+    `no_access` lists the hosts no partition open to this user holds (see `with_access`): "" when
+    every host is reachable, None when it is not known.
     """
 
     levels: tuple[Level, ...]
@@ -108,6 +110,7 @@ class Fabric:
     links: tuple[Link, ...] = ()
     coords: Coords | None = None
     physical: FabricPhysical | None = None
+    no_access: str | None = None
 
 
 def flat_fabric(
@@ -264,6 +267,18 @@ def with_layout_hint(
     return replace(f, layout_hint="dragonfly", links=_dragonfly_links(f))
 
 
+def with_access(f: Fabric, open_hosts: Sequence[str] | None) -> Fabric:
+    """Mark the hosts the user cannot reach: every host of the fabric outside `open_hosts`.
+
+    None means the scheduler did not say which hosts are open to the user; nothing is marked then.
+    """
+    if open_hosts is None:
+        return f
+    reachable = set(open_hosts)
+    closed = [host for host in expand_hostlist(f.hosts) if host not in reachable]
+    return replace(f, no_access=compress_hostlist(closed))
+
+
 def with_physical(f: Fabric, physical: FabricPhysical | None) -> Fabric:
     """Attach a preset's documented network to a fabric: each group gets its first matching kind.
 
@@ -357,6 +372,7 @@ def fabric_from_json(d: dict[str, Any]) -> Fabric:
             if d.get("physical") is not None
             else None
         ),
+        no_access=_optional_str({"no_access": d.get("no_access")}, "no_access", "fabric"),
     )
 
 
@@ -392,6 +408,7 @@ def _fabric_body(f: Fabric) -> dict[str, Any]:
         ],
         "hosts": f.hosts,
         "unplaced": f.unplaced,
+        "no_access": f.no_access,
         "notes": list(f.notes),
     }
     body["links"] = [

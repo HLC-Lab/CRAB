@@ -39,7 +39,8 @@ from fabric_synth import (
 
 LOADER = "crab.cli.orchestrator.load_environment_config"
 TOPOLOGY_CMD = ["scontrol", "show", "topology"]
-SINFO_CMD = ["sinfo", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T"]
+SINFO_CMD = ["sinfo", "-a", "-h", "-e", "-o", "%N|%f|%G|%c|%m|%P|%T"]
+OPEN_CMD = ["sinfo", "-h", "-o", "%N"]
 FIXTURES = Path(__file__).resolve().parent.parent / "src/crab/webui/tests/fixtures/fabric"
 FIXED_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -47,8 +48,20 @@ FIXED_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 class Recorder:
     """A Slurm runner that records its calls; an exception as an answer is raised."""
 
-    def __init__(self, topology: str | Exception, sinfo: str | Exception) -> None:
-        self.answers = {tuple(TOPOLOGY_CMD): topology, tuple(SINFO_CMD): sinfo}
+    def __init__(
+        self,
+        topology: str | Exception,
+        sinfo: str | Exception,
+        open_nodes: str | Exception | None = None,
+    ) -> None:
+        if open_nodes is None:  # every node sinfo -a lists is open to the user
+            text = sinfo if isinstance(sinfo, str) else ""
+            open_nodes = "".join(f"{line.split('|')[0]}\n" for line in text.splitlines() if "|" in line)
+        self.answers = {
+            tuple(TOPOLOGY_CMD): topology,
+            tuple(SINFO_CMD): sinfo,
+            tuple(OPEN_CMD): open_nodes,
+        }
         self.calls: list[list[str]] = []
 
     def __call__(self, cmd: list[str]) -> str:
@@ -84,7 +97,7 @@ def fabric_of(data: dict[str, Any]) -> dict[str, Any]:
     return fabric
 
 
-def test_slurm_without_a_preset_builds_the_fabric_from_the_two_calls() -> None:
+def test_slurm_without_a_preset_builds_the_fabric_from_its_three_calls() -> None:
     runner = synth("cells23")
     data = contract.gather_fabric(runner=runner)
 
@@ -98,7 +111,47 @@ def test_slurm_without_a_preset_builds_the_fabric_from_the_two_calls() -> None:
     by_level = [sum(1 for g in fabric["groups"] if g["level"] == i) for i in range(3)]
     assert by_level == [396, 23, 1]
     assert sorted(profile["gpus"] for profile in fabric["profiles"]) == [0, 4]
-    assert runner.calls == [TOPOLOGY_CMD, SINFO_CMD]
+    assert fabric["no_access"] == ""
+    assert runner.calls == [TOPOLOGY_CMD, SINFO_CMD, OPEN_CMD]
+
+
+# Four nodes, two of them in a partition a plain `sinfo` does not list to this user.
+HIDDEN_PART_TOPOLOGY = "SwitchName=sw001 Level=0 Nodes=node[0001-0004]\n"
+HIDDEN_PART_FACTS = (
+    "node[0001-0002]|(null)|(null)|64|512000|main|idle\n"
+    "node[0003-0004]|(null)|gpu:4|32|512000|staff|down\n"
+)
+
+
+def test_the_nodes_of_hidden_partitions_keep_their_facts_and_are_out_of_reach() -> None:
+    runner = Recorder(HIDDEN_PART_TOPOLOGY, HIDDEN_PART_FACTS, "node[0001-0002]\n")
+
+    fabric = fabric_of(contract.gather_fabric(runner=runner))
+
+    assert {p["hosts"]: (p["gpus"], p["partitions"]) for p in fabric["profiles"]} == {
+        "node[0001-0002]": (0, ["main"]),
+        "node[0003-0004]": (4, ["staff"]),
+    }
+    assert fabric["no_access"] == "node[0003-0004]"
+
+
+def test_a_node_in_no_partition_is_out_of_reach_too() -> None:
+    topology = "SwitchName=sw001 Level=0 Nodes=node[0001-0005]\n"
+
+    fabric = fabric_of(
+        contract.gather_fabric(runner=Recorder(topology, HIDDEN_PART_FACTS, "node[0001-0004]\n"))
+    )
+
+    assert fabric["no_access"] == "node0005"
+
+
+def test_without_the_plain_sinfo_who_may_use_a_node_is_not_known() -> None:
+    runner = Recorder(HIDDEN_PART_TOPOLOGY, HIDDEN_PART_FACTS, failing(OPEN_CMD))
+
+    fabric = fabric_of(contract.gather_fabric(runner=runner))
+
+    assert fabric["no_access"] is None
+    assert any("may use is not known" in note for note in fabric["notes"])
 
 
 def test_a_preset_names_the_levels() -> None:
