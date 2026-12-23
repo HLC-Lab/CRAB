@@ -35,7 +35,8 @@ export interface StageOptions {
   core?: "rails" | "boxes";
 }
 
-export const DEFAULT_ASPECT = 2;
+/** The stage assumed until the page knows its own. */
+const DEFAULT_ASPECT = 2;
 /** The widest a tile is fitted, in css px: a card needs room, not blow-up. */
 const FIT_TILE_PX = 150;
 const FIT_TILE_PX_GROUPED = 176;
@@ -464,7 +465,6 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
       laneTop: rowY0 - Math.min(5, frame.mesh / 2),
     });
     islandCells.push({
-      x0: x - frame.gap / 2,
       x1: x + width + frame.gap / 2,
       leaves: island.leaves,
       cellX,
@@ -525,10 +525,6 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
   const height = scene.hasCore ? frame.height : frame.islandH;
 
   const bounds: Rect = { x: 0, y: 0, w: Math.max(frame.width, 1), h: Math.max(height, 1) };
-  if (islandCells.length > 0) {
-    islandCells[0].x0 = bounds.x;
-    islandCells[islandCells.length - 1].x1 = bounds.x + bounds.w;
-  }
   const layout: StageLayout = {
     bounds,
     tileW: TILE_W,
@@ -556,7 +552,6 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     leaves: leafCells,
     core: core && {
       mode: core.mode,
-      y0: 0,
       cut: frame.band + frame.drop / 2,
       groupY,
       pitch: frame.pitch,

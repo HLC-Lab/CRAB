@@ -29,8 +29,10 @@ export interface LeafCells {
 }
 
 export interface IslandCells {
-  /** The island owns every x in `[x0, x1)`: the gap to a neighbour is split in half. */
-  x0: number;
+  /**
+   * The island owns every x from the one before it up to here: the gap between two is split in
+   * half, and the outer two reach the edges of the map.
+   */
   x1: number;
   /** Scene leaves of the island in display order, row by row. */
   leaves: number[];
@@ -51,8 +53,7 @@ export interface IslandCells {
 
 export interface CoreCells {
   mode: "rails" | "boxes";
-  /** Top of the band and the y that splits it from the islands. */
-  y0: number;
+  /** The y that splits the band from the islands. */
   cut: number;
   /** Top of core group `g`; rails stack with group 0 lowest, boxes sit side by side. */
   groupY: number[];

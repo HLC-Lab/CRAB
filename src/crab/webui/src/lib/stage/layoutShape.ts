@@ -29,7 +29,7 @@ export interface Metrics {
   minInner: number;
 }
 
-export const LARGE: Metrics = {
+const LARGE: Metrics = {
   gapX: 4.5,
   gapIn: 2.5,
   gapY: 3,
@@ -46,7 +46,7 @@ export const LARGE: Metrics = {
 };
 
 /** A small cluster: room for the cards, the trunk and the bus above each block. */
-export const SMALL: Metrics = {
+const SMALL: Metrics = {
   gapX: 6,
   gapIn: 4,
   gapY: 3,
@@ -76,7 +76,6 @@ export const SPINE_PITCH_MIN = 9;
 export const SPINE_BAR_H = 2;
 
 export interface IslandSpec {
-  index: number;
   /** Scene leaf indices, left to right. */
   leaves: number[];
   /** Nodes of each leaf by hardware block; a plain leaf is one block. */
@@ -121,7 +120,7 @@ export const columnX = (c: number, tray: number, m: Metrics): number => {
   return pair * (tray * TILE_W + (tray - 1) * m.gapIn + m.gapX) + (c % tray) * (TILE_W + m.gapIn);
 };
 
-export const rowsOf = (count: number, cols: number): number => Math.max(1, Math.ceil(count / cols));
+const rowsOf = (count: number, cols: number): number => Math.max(1, Math.ceil(count / cols));
 
 function leafSize(spec: IslandSpec, param: number, m: Metrics, hasSwitch: boolean) {
   let w = 0;
@@ -262,7 +261,6 @@ export function islandSpecs(scene: Scene): IslandSpec[] {
     });
     const shared = leaves.every((l) => kinds[scene.leaves[l].kind]?.node_links?.shared_by === 2);
     return {
-      index: island.index,
       leaves: leaves.slice(),
       counts,
       spines: island.spines.length,
