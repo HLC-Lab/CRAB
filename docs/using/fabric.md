@@ -137,20 +137,29 @@ A preset that does not use Slurm has no node states: every node shows `no state`
 
 ## Jobs mode
 
-Jobs mode colours each node by the running job that holds it. The side panel becomes the jobs
-rail:
+Jobs mode colours each node by the user whose job holds it. Your jobs have a colour of their own,
+and so do the six users holding the most nodes; everyone else shares one calm colour. Neighbouring
+jobs of one user differ a little in shade. A node several jobs share has its top right corner folded
+off. Its hover card names the first few jobs and counts the rest; the node view lists all of them,
+with the GPU share where Slurm reports one and the time left.
 
-- The running jobs, the largest first, then the pending jobs with how long they wait and why.
-- Four filters, **mine**, **crab** (jobs CRAB submitted), **running** and **pending**, and a search
-  box for the id, user or name.
-- A ring on a node marks a job of yours. A dashed outline marks the nodes Slurm plans to give a
-  pending job.
-- Hover a row, or a node on the map, to light that job's nodes and dim the rest. Click a running
-  job's row to select its nodes. Shift-click adds them to the selection, and Alt-click takes them
-  out.
+The side panel becomes the jobs rail. Above the list it says how many nodes are busy and how many of
+them are shared. It has three tabs:
+
+- **Running**, the largest jobs first. The tasks of an array job fold into one row with their number;
+  the arrow opens it.
+- **Pending**, with how long each job waits. The reasons are summed first in plain words (`wait on
+  priority`, `wait on another job`); click one to keep only those jobs.
+- **Users**, with the nodes, running jobs and pending jobs of each.
+
+**mine**, **crab** (jobs CRAB submitted) and a search box for the id, user or name narrow the list. A
+dashed outline on the map marks the nodes Slurm plans to give a pending job.
+
+Point at a job or a user, or at a node on the map, to light its nodes and dim the rest. Click a row to
+select its nodes. Shift-click adds them to the selection, and Alt-click takes them out.
 
 The queue is read every 30 seconds while this mode (or the Traffic mode, or an open node view) is
-showing.
+showing. A poll brings only the jobs that changed.
 
 **Your own running jobs** carry a second line in the rail: the CPU time of each step, the peak
 memory and the energy (for example `batch 00:12:05 · peak 3.1 GiB · 4.2 kJ`). The node view of one
