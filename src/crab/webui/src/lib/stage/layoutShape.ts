@@ -2,7 +2,7 @@
 // searched so that one row of islands fills the stage with the largest tiles. Everything comes from
 // counts and the stage's aspect; no number belongs to one machine.
 
-import type { Scene } from "@/lib/fabricSceneModel";
+import { FORM_BOX, type Scene } from "@/lib/fabricSceneModel";
 
 export const TILE_W = 16;
 export const TILE_H = 10;
@@ -86,6 +86,8 @@ export interface IslandSpec {
   up: number;
   /** Some leaf is drawn as hardware blocks: the free number is then rows, not node columns. */
   blocks: boolean;
+  /** The leaves have a switch box of their own over their nodes. */
+  head: boolean;
   short: boolean;
 }
 
@@ -106,6 +108,8 @@ export interface IslandShape {
   width: number;
   /** The height of the leaves, rows and the gaps between them. */
   height: number;
+  /** Height of each row of leaves: a row of small leaves takes less than a full one. */
+  rowHs: number[];
 }
 
 export const widthOfGrid = (cols: number, tray: number, m: Metrics): number => {
@@ -122,9 +126,10 @@ export const columnX = (c: number, tray: number, m: Metrics): number => {
 
 const rowsOf = (count: number, cols: number): number => Math.max(1, Math.ceil(count / cols));
 
-function leafSize(spec: IslandSpec, param: number, m: Metrics, hasSwitch: boolean) {
+function leafSize(spec: IslandSpec, param: number, m: Metrics) {
   let w = 0;
   let body = 0;
+  const bodies: number[] = [];
   for (const blocks of spec.counts) {
     if (spec.blocks) {
       let width = (blocks.length - 1) * m.blockGap;
@@ -137,18 +142,21 @@ function leafSize(spec: IslandSpec, param: number, m: Metrics, hasSwitch: boolea
     } else {
       const rows = rowsOf(blocks[0], param);
       w = Math.max(w, widthOfGrid(param, spec.tray, m));
-      body = Math.max(body, rows * TILE_H + (rows - 1) * m.gapY);
+      const tall = rows * TILE_H + (rows - 1) * m.gapY;
+      bodies.push(tall);
+      body = Math.max(body, tall);
     }
   }
-  const head = hasSwitch ? m.swH + m.swGap : 0;
-  return { w: w + 2 * m.leafPad, h: head + body };
+  const head = spec.head ? m.swH + m.swGap : 0;
+  const heads = spec.counts.map((_, i) => head + (spec.blocks ? body : bodies[i]));
+  return { w: w + 2 * m.leafPad, h: head + body, heights: heads };
 }
 
 function shapeOf(
   spec: IslandSpec,
   param: number,
   cols: number,
-  leaf: { w: number; h: number },
+  leaf: { w: number; h: number; heights: number[] },
   m: Metrics,
 ): IslandShape {
   const rows = Math.ceil(spec.leaves.length / cols);
@@ -156,6 +164,9 @@ function shapeOf(
   const cellW = laneW + leaf.w + m.colGap;
   const inner = Math.max(cols * cellW, spec.spines * SPINE_PITCH_MIN, m.minInner);
   const most = Math.max(...spec.counts.map((c) => c[0]));
+  const rowHs = Array.from({ length: rows }, (_, r) =>
+    Math.max(...leaf.heights.slice(r * cols, (r + 1) * cols)),
+  );
   return {
     param,
     waste: spec.blocks ? 0 : (param * rowsOf(most, param) - most) / most,
@@ -166,7 +177,8 @@ function shapeOf(
     laneW,
     cellW,
     width: inner + 2 * m.pad,
-    height: rows * leaf.h + (rows - 1) * m.rowGap,
+    height: rowHs.reduce((s, h) => s + h, (rows - 1) * m.rowGap),
+    rowHs,
   };
 }
 
@@ -200,10 +212,10 @@ export const awkwardness = (s: IslandShape): number =>
 const cost = (s: IslandShape): number =>
   s.width * (1 + 0.35 * Math.abs(Math.log(s.leafW / s.leafH / 0.75))) * (1 + 4 * s.waste);
 
-export function frontOf(spec: IslandSpec, m: Metrics, hasSwitch: boolean): Front {
+export function frontOf(spec: IslandSpec, m: Metrics): Front {
   const all: IslandShape[] = [];
   for (const param of params(spec)) {
-    const leaf = leafSize(spec, param, m, hasSwitch);
+    const leaf = leafSize(spec, param, m);
     for (let cols = 1; cols <= spec.leaves.length; cols++) {
       all.push(shapeOf(spec, param, cols, leaf, m));
     }
@@ -239,12 +251,11 @@ export function shortShape(
   spec: IslandSpec,
   peer: { spec: IslandSpec; shape: IslandShape } | null,
   m: Metrics,
-  hasSwitch: boolean,
 ): IslandShape | null {
   if (peer === null) return null;
   const count = spec.counts[0][0];
   const param = Math.min(peer.shape.param, Math.ceil(count / spec.tray) * spec.tray);
-  return shapeOf(spec, param, 1, leafSize(spec, param, m, hasSwitch), m);
+  return shapeOf(spec, param, 1, leafSize(spec, param, m), m);
 }
 
 /** The islands of a scene as the search sees them. */
@@ -264,6 +275,10 @@ export function islandSpecs(scene: Scene): IslandSpec[] {
       leaves: leaves.slice(),
       counts,
       spines: island.spines.length,
+      head: leaves.some((l) => {
+        const sw = scene.leaves[l].switchId;
+        return sw >= 0 && scene.switches.form[sw] === FORM_BOX;
+      }),
       tray: shared && !grouped ? 2 : 1,
       up: Math.max(0, ...leaves.map((l) => scene.leaves[l].up)),
       blocks: grouped,

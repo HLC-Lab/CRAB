@@ -1,7 +1,7 @@
 // The instance data of boxes and wires: the map's own rectangles from the layout, and the parts of a
 // node's face or inside placed on its tile.
 
-import { TIER_CORE, type Scene } from "@/lib/fabricSceneModel";
+import { FORM_BOX, FORM_MESH, hasBoxCore, TIER_CORE, type Scene } from "@/lib/fabricSceneModel";
 import { LINE_FLOATS, NO_LANE, type Lines, type Tiers } from "@/lib/stage/gl/bundles";
 import { usualGap } from "@/lib/stage/gl/gaps";
 import { KIND, SLOT } from "@/lib/stage/gl/shaders";
@@ -90,9 +90,11 @@ export interface MapBoxes {
 export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
   const unit = layout.tileH;
   const frames = new Boxes();
-  each(layout.cores, (i, r) =>
-    frames.add(r.x, r.y, r.w, r.h, unit * 0.5, SLOT.frame, SLOT.frameLine, KIND.core, i),
-  );
+  if (hasBoxCore(scene)) {
+    each(layout.cores, (i, r) =>
+      frames.add(r.x, r.y, r.w, r.h, unit * 0.5, SLOT.frame, SLOT.frameLine, KIND.core, i),
+    );
+  }
   each(layout.islands, (i, r) =>
     frames.add(r.x, r.y, r.w, r.h, unit * 0.6, SLOT.frame, SLOT.frameLine, KIND.island, i),
   );
@@ -100,20 +102,27 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
     frames.add(r.x, r.y, r.w, r.h, unit * 0.3, SLOT.bar, SLOT.none, KIND.plain, 0, 0.45),
   );
   const bars = new Boxes();
-  for (const b of layout.bars)
+  const meshed = scene.hasCore && scene.switches.form[scene.coreIds[0]] === FORM_MESH;
+  for (const b of layout.bars) {
+    // The mesh bar is two bright lines: it is a thing of its own, not a shelf under switches.
+    const wire = meshed && b.kind === "core";
     bars.add(
       b.x,
       b.y,
       b.w,
       b.h,
       b.h / 2,
-      SLOT.bar,
-      SLOT.barLine,
+      wire ? SLOT.switchLine : SLOT.bar,
+      wire ? SLOT.none : SLOT.barLine,
       b.kind === "core" ? KIND.core : KIND.island,
       b.of,
     );
+  }
+  if (meshed) trunkDots(scene, layout, bars);
   const switches = new Boxes();
   each(layout.switches, (i, r) => {
+    // Bars and joints are drawn as bars: a box would claim a switch.
+    if (scene.switches.form[i] !== FORM_BOX) return;
     // A core switch drawn as a rail across the whole machine stays quiet: there are dozens.
     const rail = isRail(scene, layout, i);
     switches.add(
@@ -145,6 +154,21 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
   return { frames, bars, switches, ports: portBoxes(scene, layout), nodes };
 }
 
+/** A dot where each group's trunk meets the mesh bar. */
+function trunkDots(scene: Scene, layout: StageLayout, into: Boxes): void {
+  const { trunkX, trunkY } = layout.cables.upper;
+  const size = layout.tileH * 1.1;
+  const seen = new Set<number>();
+  for (let c = 0; c < scene.cables.n; c++) {
+    const island = scene.cables.island[c];
+    if (scene.cables.group[c] < 0 || seen.has(island)) continue;
+    seen.add(island);
+    const x = trunkX[c] - size / 2;
+    const y = trunkY[c] - size / 2;
+    into.add(x, y, size, size, size / 2, SLOT.switchLine, SLOT.none, KIND.core, 0);
+  }
+}
+
 export interface Rails {
   /** Core switches drawn across the machine, named by group and place in it. */
   rows: { x: number; w: number; y: number; h: number; text: string }[];
@@ -154,7 +178,8 @@ export interface Rails {
 export const RAIL_NAMED = 16;
 
 function isRail(scene: Scene, layout: StageLayout, i: number): boolean {
-  return layout.switches.w[i] > layout.bounds.w / 2 && scene.switches.tier[i] === TIER_CORE;
+  if (scene.switches.tier[i] !== TIER_CORE || scene.switches.form[i] !== FORM_BOX) return false;
+  return layout.switches.w[i] > layout.bounds.w / 2;
 }
 
 export function railsOf(scene: Scene, layout: StageLayout): Rails {
@@ -183,6 +208,7 @@ export function railsOf(scene: Scene, layout: StageLayout): Rails {
 export function coreMarks(
   layout: StageLayout,
   core: Tiers,
+  plated = true,
 ): { landings: Lines; dots: Boxes; trunkWidth: number } {
   const { trunk, pair } = core;
   const t = trunk.data;
@@ -211,7 +237,7 @@ export function coreMarks(
     data[o + 12] = t[o + 12];
     data[o + 13] = g;
     // A trunk with nowhere to land keeps its place with no length, so the lines stay in step.
-    if (g < 0 || !straight(t, o) || !(layout.cores.h[g] > 0)) continue;
+    if (!plated || g < 0 || !straight(t, o) || !(layout.cores.h[g] > 0)) continue;
     const top = layout.cores.y[g] + layout.cores.h[g] * 0.07;
     const foot = top + layout.cores.h[g] * 0.86;
     for (const k of [o, o + 4]) data.set([t[o], top, t[o], foot], k);
@@ -269,12 +295,15 @@ function portBoxes(scene: Scene, layout: StageLayout): Boxes {
       kind,
       index,
     );
+  // Only a box has ports to mark: a cable that ends on a bar ends on nothing countable.
+  const box = (s: number) => scene.switches.form[s] === FORM_BOX;
   for (let c = 0; c < scene.cables.n; c++) {
-    put(lower.portX[c], lower.portY[c], KIND.port, c);
-    put(upper.portX[c], upper.portY[c], KIND.port, c);
+    if (box(scene.cables.a[c])) put(lower.portX[c], lower.portY[c], KIND.port, c);
+    if (box(scene.cables.b[c])) put(upper.portX[c], upper.portY[c], KIND.port, c);
   }
   for (let i = 0; i < scene.nodeCables.n; i++)
-    put(layout.drops.portX[i], layout.drops.portY[i], KIND.dropPort, i);
+    if (box(scene.nodeCables.sw[i]))
+      put(layout.drops.portX[i], layout.drops.portY[i], KIND.dropPort, i);
   return ports;
 }
 

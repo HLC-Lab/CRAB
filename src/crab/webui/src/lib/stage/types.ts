@@ -91,6 +91,8 @@ export interface StageLayout {
     tileX: Float32Array;
     tileY: Float32Array;
   };
+  /** By island: 1 when it is drawn upside down, over the mesh bar. */
+  flipped: Uint8Array;
   /** Css px the fit leaves free above the bounds for titles. */
   headroom: number;
   /** A tile is never fitted wider than this many css px. */

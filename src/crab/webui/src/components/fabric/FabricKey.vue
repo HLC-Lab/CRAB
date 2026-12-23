@@ -34,6 +34,8 @@ const KIND_LABEL: Record<string, string> = {
   node: "node cable",
   uplink: "uplink",
   core: "core link",
+  mesh: "direct links",
+  joint: "joint, not a switch",
   lit: "selected path",
   bundle: "uplink bundle",
   spine: "spine",
@@ -67,7 +69,13 @@ const shown = computed(() => {
       </span>
       <span class="fk-load">
         <s class="fk-dash"></s>
-        <span>{{ source === "none" ? "no data on any cable" : "no data" }}</span>
+        <span>{{
+          source === "none"
+            ? "no data on any cable"
+            : source === "estimated"
+              ? "share not known"
+              : "no data"
+        }}</span>
       </span>
     </template>
     <template v-else>
@@ -176,6 +184,12 @@ const shown = computed(() => {
 }
 .fk-cable s.k-lit {
   border-top: 2px solid var(--fab-select);
+}
+.fk-cable s.k-mesh {
+  border-top: 3px double var(--fab-frame-hot);
+}
+.fk-cable s.k-joint {
+  border-top: 1px solid var(--fab-bar-leaf);
 }
 .fk-cable s.k-spine {
   width: 14px;

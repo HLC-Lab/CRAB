@@ -3,7 +3,13 @@
 // per-group counts. Pure: no Vue, no fetch. Node indices follow `expandHostlist(fabric.hosts)`;
 // ranges are half-open `[start, end)` and merged, as `lib/selection.ts` expects.
 
-import type { Fabric, FabricLevel, FabricPhysicalKind, FabricProfile } from "@/api/types";
+import type {
+  Fabric,
+  FabricJoin,
+  FabricLevel,
+  FabricPhysicalKind,
+  FabricProfile,
+} from "@/api/types";
 import { expandHostlist } from "@/lib/hostlist";
 import { rangesFromIndices, type IndexRange } from "@/lib/selection";
 
@@ -68,6 +74,10 @@ export interface FabricIndex {
   profiles: FabricProfile[];
   /** Indices into `groups` of the groups without a parent. */
   roots: number[];
+  /** What is linked to what; absent from an older CRAB's answer. */
+  joins?: FabricJoin[];
+  /** By group: 1 a switch, 0 only a container, -1 not said (a name in the scheduler's tree). */
+  switchOf?: Int8Array;
 }
 
 export interface AppliedStates {
@@ -146,6 +156,8 @@ export function buildFabricIndex(fabric: Fabric): FabricIndex {
     hash: fabric.hash,
     source: fabric.source,
     physical,
+    joins: fabric.joins,
+    switchOf: Int8Array.from(fabric.groups, (g) => (g.switch == null ? -1 : g.switch ? 1 : 0)),
     hosts,
     indexOf,
     levels: fabric.levels,

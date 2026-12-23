@@ -16,18 +16,18 @@ import type { FabricLayout, LayoutInput } from "@/lib/fabricLayout";
 import { prefersReducedMotion } from "@/lib/fabricMapCanvas";
 import type { CardRow, HoverCard } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
-import { groupTitle } from "@/lib/fabricNames";
+import { groupTitle, nounHint } from "@/lib/fabricNames";
 import type { ZoomBox } from "@/lib/fabricNodeZoom";
 import { networkTag, rateText } from "@/lib/fabricPhysical";
 import { hardwareTitle } from "@/lib/fabricSceneGroups";
-import type { Scene } from "@/lib/fabricSceneModel";
+import { hasBoxCore, type Scene } from "@/lib/fabricSceneModel";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { NodeSelection } from "@/lib/selection";
 import type { TrafficSource } from "@/lib/trafficMeasured";
 import { describeTarget } from "@/lib/stage/card";
 import type { SelectionChange, StageTarget } from "@/lib/stage/controller";
 import type { FaceJob } from "@/lib/stage/face";
-import { switchName } from "@/lib/stage/mapLabels";
+import { coreName, switchName } from "@/lib/stage/mapLabels";
 import { stageTheme } from "@/lib/stage/mapPaint";
 import { StageMap, type MapData, type PartHover } from "@/lib/stage/mapView";
 import { stageScene } from "@/lib/stage/use";
@@ -191,8 +191,8 @@ function nameOf(target: StageTarget | null, part: PartHover | null): string {
   if (part !== null) return part.lines.title;
   if (target.kind === "node") return props.input.index.hosts[target.node] ?? "";
   if (target.kind === "switch") return switchName(s, target.sw);
-  if (target.kind === "cores") return `core group ${target.of + 1}`;
-  return groupTitle(s.index, target.group, null);
+  if (target.kind === "cores") return coreName(s, target.of);
+  return groupTitle(s.index, target.group, nounHint(s.kind));
 }
 
 function hovered(target: StageTarget | null, part: PartHover | null): void {
@@ -458,8 +458,8 @@ const keyKinds = computed(() => {
   if (s === null) return [];
   const kinds = ["node"];
   if (s.cables.n > 0 && s.hasMid) kinds.push("uplink");
-  if (s.hasCore) kinds.push("core");
-  if (s.hasMid) kinds.push("spine");
+  if (s.hasCore) kinds.push(hasBoxCore(s) ? "core" : s.mesh !== null ? "mesh" : "joint");
+  if (s.islands.some((i) => !i.short && i.spines.length > 0)) kinds.push("spine");
   if (props.input.index.physical != null && (props.selection?.count() ?? 0) > 0) kinds.push("lit");
   return kinds;
 });

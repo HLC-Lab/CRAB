@@ -193,7 +193,8 @@ export function dropLines(scene: Scene, layout: StageLayout): DropLines {
     const side = tileY[to] > layout.nodes.y[nodeOf[to]] + 0.5;
     // Never wider at the switch than the switch.
     const apart = Math.min(pitch, layout.switches.w[sw[k]] / (onSwitch[sw[k]] + 1));
-    const laneY = Math.min(tileY[to], portY[to] + layout.tileH * 0.35);
+    const reach = portY[to] + layout.tileH * (tileY[to] >= portY[to] ? 0.35 : -0.35);
+    const laneY = tileY[to] >= portY[to] ? Math.min(tileY[to], reach) : Math.max(tileY[to], reach);
     for (let i = 0; i < c; i++) {
       // The line that enters highest is the nearest to the tile, so none crosses another.
       const at = i - (c - 1) / 2;

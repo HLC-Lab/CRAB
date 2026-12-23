@@ -4,7 +4,7 @@
 // the documentation comes from and long host lists are the side panel's.
 
 import { countOf } from "@/lib/plural";
-import { groupTitle, levelNoun } from "@/lib/fabricNames";
+import { groupTitle, levelNoun, nounHint, pluralNoun } from "@/lib/fabricNames";
 import {
   describeNode,
   hostsOf,
@@ -16,7 +16,15 @@ import {
 import { contentionOf, kindOfGroup, nodeLinksText, upLinksText } from "@/lib/fabricPhysical";
 import { BUCKET_COUNT, STATE_ORDER, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { StageTarget } from "@/lib/stage/pick";
-import { TIER_CORE, TIER_LEAF, type Scene } from "@/lib/fabricSceneModel";
+import {
+  countedLinks,
+  FORM_BOX,
+  hasBoxCore,
+  TIER_CORE,
+  TIER_LEAF,
+  type Scene,
+} from "@/lib/fabricSceneModel";
+import { coreName, meshNoun } from "@/lib/stage/mapLabels";
 import type { NodeSelection } from "@/lib/selection";
 
 const DERIVED = "derived from uplinks";
@@ -44,18 +52,34 @@ function describeGroupCard(
   const kind = kindOfGroup(index, group);
   const sceneLeaf = scene.leaves.find((l) => l.group === group);
   const sw = sceneLeaf?.switchId ?? -1;
+  const island =
+    scene.islands[sceneLeaf?.island ?? scene.islands.findIndex((i) => i.group === group)];
+  const many = sw >= 0 && scene.switches.form[sw] !== FORM_BOX;
   // The one switch over a flat cluster is "the switch", not the group's name ("all").
   const alone = leaf && sw >= 0 && !scene.hasCore && !scene.hasMid;
   const rows: CardRow[] = [{ label: "nodes", value: String(g.count) }];
   rows.push({ label: "in use", value: states === null ? "not loaded" : inUse(states, group) });
   if (leaf) {
+    if (many) rows.push({ label: "switches", value: String(island.spines.length) });
     if (kind?.up_links) rows.push({ label: "uplinks", value: upLinksText(kind.up_links) });
-    else if (sw >= 0 && scene.switches.up[sw] > 0)
-      rows.push({ label: "uplinks", value: String(scene.switches.up[sw]) });
+    else if (sw >= 0 && scene.switches.up[sw] > 0) {
+      const up = countedLinks(scene, sw, "up");
+      rows.push({ label: "uplinks", value: up === null ? "not known" : String(up) });
+    }
     if (kind?.node_links) rows.push({ label: "node links", value: nodeLinksText(kind.node_links) });
   } else {
     rows.push({ label: "leaves", value: String(leavesUnder(index, group)) });
-    if (kind?.up_links) rows.push({ label: "cables to core", value: upLinksText(kind.up_links) });
+    if (kind?.up_links && scene.mesh === null)
+      rows.push({ label: "cables to core", value: upLinksText(kind.up_links) });
+  }
+  // What a group has towards the others, said once: per pair.
+  if (scene.mesh !== null && island !== undefined && (!leaf || island.short)) {
+    const { links, gbps } = scene.mesh;
+    const rate = gbps === null ? "" : ` × ${gbps} Gb/s`;
+    rows.push({
+      label: `to each other ${meshNoun(scene)}`,
+      value: links === null ? "linked, count not known" : `${countOf(links, "link")}${rate}`,
+    });
   }
   const contention = contentionOf(index, group);
   if (contention !== null) rows.push({ label: "contention", value: contention });
@@ -67,7 +91,8 @@ function describeGroupCard(
     rows.push({ label: "switch", value: "described, not measured" });
   }
   rows.push(...selectedRow(selection, g.ranges, g.count));
-  const title = alone ? "switch" : groupTitle(index, group, null);
+  const hint = nounHint(scene.kind);
+  const title = alone ? "switch" : groupTitle(index, group, hint);
   const hosts = hostsOf(index, g.ranges, g.count);
   return {
     kind: leaf ? "leaf" : "group",
@@ -77,7 +102,7 @@ function describeGroupCard(
       ? `over ${countOf(g.count, "node")}`
       : leaf
         ? "leaf switch"
-        : levelNoun(index, g.level, null),
+        : levelNoun(index, g.level, hint),
     rows,
     hosts: hosts.length > HOSTS_ON_CARD ? "" : hosts,
   };
@@ -85,12 +110,38 @@ function describeGroupCard(
 
 function switchName(scene: Scene, sw: number): string {
   const label = scene.labelOf(sw);
-  if (scene.switches.tier[sw] === TIER_CORE) return label;
+  if (scene.switches.tier[sw] === TIER_CORE)
+    return scene.switches.form[sw] === FORM_BOX ? label : coreName(scene, 0);
   const island = scene.switches.island[sw];
   const group = island >= 0 ? scene.islands[island].group : -1;
   return group >= 0
-    ? `${groupTitle(scene.index, group, null)} spine ${scene.switches.index[sw] + 1}`
+    ? `${groupTitle(scene.index, group, nounHint(scene.kind))} spine ${scene.switches.index[sw] + 1}`
     : label;
+}
+
+/** The card of the mesh bar. */
+function meshCard(scene: Scene): HoverCard {
+  const { links, gbps, total } = scene.mesh!;
+  const noun = meshNoun(scene);
+  const n = (v: number) => v.toLocaleString("en-US");
+  const rows: CardRow[] = [
+    { label: pluralNoun(noun), value: n(scene.islands.length) },
+    {
+      label: "per pair",
+      value:
+        links === null
+          ? "not known"
+          : `${countOf(links, "link")}${gbps === null ? "" : ` × ${gbps} Gb/s`}`,
+    },
+  ];
+  if (total !== null) rows.push({ label: "in all", value: `${n(total)} links` });
+  return {
+    kind: "group",
+    title: coreName(scene, 0),
+    subtitle: "direct, no switch between",
+    rows,
+    hosts: "",
+  };
 }
 
 /** What the card for a target says. */
@@ -119,12 +170,16 @@ export function describeTarget(
       const rows: CardRow[] = [];
       const island = scene.switches.island[sw];
       if (island >= 0)
-        rows.push({ label: "in", value: groupTitle(index, scene.islands[island].group, null) });
+        rows.push({
+          label: "in",
+          value: groupTitle(index, scene.islands[island].group, nounHint(scene.kind)),
+        });
       if (kinds[kind]?.model) rows.push({ label: "model", value: kinds[kind].model as string });
-      if (scene.switches.dn[sw] > 0)
-        rows.push({ label: "down ports", value: String(scene.switches.dn[sw]) });
-      if (scene.switches.up[sw] > 0)
-        rows.push({ label: "up ports", value: String(scene.switches.up[sw]) });
+      const down = scene.nodeCables.n > 0 && tier === TIER_LEAF ? scene.switches.dn[sw] : null;
+      const dn = down ?? countedLinks(scene, sw, "dn");
+      const up = countedLinks(scene, sw, "up");
+      if (dn) rows.push({ label: "down ports", value: String(dn) });
+      if (up) rows.push({ label: "up ports", value: String(up) });
       rows.push({ label: "wiring", value: DERIVED });
       return {
         kind: tier === TIER_LEAF ? "leaf" : "group",
@@ -135,6 +190,18 @@ export function describeTarget(
       };
     }
     case "cores": {
+      if (scene.mesh !== null) return meshCard(scene);
+      if (!hasBoxCore(scene)) {
+        const root = index.roots.length === 1 ? index.groups[index.roots[0]].id : "";
+        return {
+          kind: "group",
+          title: coreName(scene, 0),
+          titleId: root,
+          subtitle: "not a known switch",
+          rows: [{ label: "network up there", value: "not known" }],
+          hosts: "",
+        };
+      }
       const first = scene.coreIds[target.of * scene.coreWidth];
       const rows: CardRow[] = [
         { label: "switches", value: String(scene.coreWidth) },

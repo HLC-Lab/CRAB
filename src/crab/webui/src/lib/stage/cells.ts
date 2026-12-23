@@ -36,12 +36,15 @@ export interface IslandCells {
   x1: number;
   /** Scene leaves of the island in display order, row by row. */
   leaves: number[];
-  /** The leaf grid: column `c` starts at `cellX + c * cellW`, row `r` at `rowY + r * rowH`. */
+  /** The leaf grid: column `c` starts at `cellX + c * cellW`, row `r` at `rowTop[r]`. */
   cellX: number;
   cellW: number;
-  rowY: number;
-  rowH: number;
+  rowTop: number[];
   cols: number;
+  /** Bottom of the island's frame, before any mirroring. */
+  foot: number;
+  /** Drawn upside down around this y (NaN: upright): the pointer is mirrored the same way. */
+  flip: number;
   /** Above this y the pointer is on the spine row. */
   leafTop: number;
   /** The spine row: spine at display position `p` owns `spineX + p * pitch .. + pitch`. */
@@ -52,9 +55,11 @@ export interface IslandCells {
 }
 
 export interface CoreCells {
-  mode: "rails" | "boxes";
-  /** The y that splits the band from the islands. */
+  mode: "rails" | "boxes" | "bar";
+  /** The y that splits the band from the islands below it. */
   cut: number;
+  /** A bar between two rows of islands: the band's top; else the top of the map. */
+  from: number;
   /** Top of core group `g`; rails stack with group 0 lowest, boxes sit side by side. */
   groupY: number[];
   /** Height and pitch of one rail. */
@@ -74,6 +79,8 @@ export interface Cells {
   gapIn: number;
   gapY: number;
   islands: IslandCells[];
+  /** Island indices of each row, left to right: one row, or one over and one under the bar. */
+  rows: number[][];
   /** By scene leaf. */
   leaves: LeafCells[];
   core: CoreCells | null;

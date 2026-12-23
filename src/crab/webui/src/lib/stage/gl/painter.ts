@@ -1,7 +1,7 @@
 // The map's one painter: its own WebGL2, redrawn whole when the controller says something changed.
 // It holds the model so a lost context is built again from it. Nothing here moves by itself.
 
-import type { Scene } from "@/lib/fabricSceneModel";
+import { hasBoxCore, type Scene } from "@/lib/fabricSceneModel";
 import { GlyphAtlas, GLYPH_FLOATS, type FontSpec } from "@/lib/stage/gl/atlas";
 import {
   bundlesOf,
@@ -52,6 +52,8 @@ import type { FaceTone, Lit, Paint, Rect, StageLayout } from "@/lib/stage/types"
 export { linkWeights, insideWeight } from "@/lib/stage/gl/levels";
 export type * from "@/lib/stage/gl/types";
 
+/** The widest a trunk to the mesh bar is drawn, css px. */
+const MESH_TRUNK = 6;
 /** A tile narrower than this, css px, has no face. */
 const FACE_FROM = 44;
 /** A frame stops asking for faces of nodes not drawn yet after this long, ms. */
@@ -255,7 +257,7 @@ export class StagePainter {
     if (!scene || !layout || !bundles || this.lost) return;
     this.release();
     const boxes = mapBoxes(scene, layout);
-    const marks = coreMarks(layout, bundles.core);
+    const marks = coreMarks(layout, bundles.core, hasBoxCore(scene));
     this.rails = railsOf(scene, layout);
     this.trunkWidth = marks.trunkWidth;
     const tiers = (t: Bundles["core"]) => ({
@@ -589,7 +591,8 @@ export class StagePainter {
         core ? 1 : 0.55,
         core ? Math.max(2, per) : 1.2,
         per,
-        core ? 22 : 10,
+        // A trunk to the mesh bar is one of dozens side by side: a line, not a slab.
+        core ? (this.scene!.mesh ? MESH_TRUNK : 22) : 10,
       );
       // The plate a whole trunk lands on: wider than the band, lit in the same hue.
       if (core) set(this.built!.landings, 0, trunk, 0.8, Math.max(4, per * 1.8), per * 1.8, 40);

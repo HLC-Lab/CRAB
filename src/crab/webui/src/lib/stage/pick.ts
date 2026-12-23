@@ -3,7 +3,7 @@
 // big things come first; a held Shift or Ctrl asks for the deepest.
 
 import type { Hit } from "@/lib/fabricLayout";
-import type { Scene } from "@/lib/fabricSceneModel";
+import { hasBoxCore, type Scene } from "@/lib/fabricSceneModel";
 import { cellsOf, type Cells, type GridCells } from "./cells";
 import type { StageView } from "./gl/types";
 import { lookupOf } from "./lookup";
@@ -96,16 +96,16 @@ function pickInLeaf(scene: Scene, cells: Cells, li: number, x: number, y: number
   return { kind: "node", node: scene.nodes.host[nodeAt(cells, grid, x, y)] };
 }
 
-/** The island that owns `x`: the islands stand in one row, in order. */
-function islandAt(cells: Cells, x: number): number {
+/** The island that owns `x` in its row, where the islands stand in order. */
+function islandAt(cells: Cells, row: number[], x: number): number {
   let lo = 0;
-  let hi = cells.islands.length - 1;
+  let hi = row.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (x < cells.islands[mid].x1) hi = mid;
+    if (x < cells.islands[row[mid]].x1) hi = mid;
     else lo = mid + 1;
   }
-  return lo;
+  return row[lo];
 }
 
 export function pickStage(
@@ -122,27 +122,35 @@ export function pickStage(
   const y = (py - view.y) / view.k;
   if (x < cells.left || x >= cells.right || y < cells.top || y > cells.bottom) return null;
   const depth = options.deep ? 2 : TIERS.indexOf(tier);
-  if (cells.core !== null && y < cells.core.cut) return pickCore(scene, cells, x, y, depth);
+  const { core } = cells;
+  if (core !== null && y < core.cut && y >= core.from) {
+    // A bar is one target, at any zoom.
+    if (core.mode === "bar") return { kind: "cores", of: 0 };
+    return pickCore(scene, cells, x, y, depth);
+  }
   if (cells.islands.length === 0) return null;
 
-  const i = islandAt(cells, x);
+  const i = islandAt(cells, cells.rows[y < (core?.from ?? 0) ? 0 : cells.rows.length - 1], x);
   const isl = cells.islands[i];
   const island = scene.islands[i];
+  // An island drawn upside down is read upside down.
+  const v = Number.isNaN(isl.flip) ? y : 2 * isl.flip - y;
   // A short frame (a leaf standing alone) leaves bare stage under it.
-  if (y > layout.islands.y[i] + layout.islands.h[i]) return null;
+  if (v > isl.foot) return null;
   if (depth === 0) {
     return island.short ? leafTarget(scene, isl.leaves[0]) : { kind: "group", group: island.group };
   }
-  if (isl.spines.length > 0 && y < isl.leafTop) {
+  if (isl.spines.length > 0 && v < isl.leafTop) {
     const p = clampIndex(Math.floor((x - isl.spineX) / isl.spinePitch), isl.spines.length);
     return { kind: "switch", sw: isl.spines[p] };
   }
   const n = isl.leaves.length;
   const col = clampIndex(Math.floor((x - isl.cellX) / isl.cellW), isl.cols);
   const inColumn = Math.ceil((n - col) / isl.cols);
-  const row = clampIndex(Math.floor((y - isl.rowY) / isl.rowH), inColumn);
+  let row = 0;
+  while (row + 1 < inColumn && v >= isl.rowTop[row + 1]) row++;
   const li = isl.leaves[row * isl.cols + col];
-  return depth === 1 ? leafTarget(scene, li) : pickInLeaf(scene, cells, li, x, y);
+  return depth === 1 ? leafTarget(scene, li) : pickInLeaf(scene, cells, li, x, v);
 }
 
 /** A target's box in world units, or null when the map draws none. */
@@ -167,7 +175,10 @@ export function worldRect(layout: StageLayout, scene: Scene, target: StageTarget
     case "switch":
       return of(layout.switches, target.sw);
     case "cores":
-      return of(layout.cores, target.of);
+      // The mesh bar and a joint are outlined themselves; a core group by its frame.
+      return hasBoxCore(scene)
+        ? of(layout.cores, target.of)
+        : of(layout.switches, scene.coreIds[0]);
     default: {
       const i = look.islandOfGroup[target.group];
       if (i >= 0) return of(layout.islands, i);

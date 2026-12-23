@@ -4,10 +4,18 @@
 
 import { RAIL_NAMED } from "@/lib/stage/gl/shapes";
 import { countOf } from "@/lib/plural";
-import { groupTitle } from "@/lib/fabricNames";
+import { groupTitle, levelNoun, nounHint, pluralNoun } from "@/lib/fabricNames";
 import { hardwareParts } from "@/lib/fabricSceneGroups";
 import { rateText, upLinksText } from "@/lib/fabricPhysical";
-import { TIER_CORE, TIER_LEAF, TIER_SPINE, type Scene } from "@/lib/fabricSceneModel";
+import {
+  countedLinks,
+  FORM_BOX,
+  hasBoxCore,
+  TIER_CORE,
+  TIER_LEAF,
+  TIER_SPINE,
+  type Scene,
+} from "@/lib/fabricSceneModel";
 import type { StageLabel, StageView } from "@/lib/stage/gl/types";
 import type { Lit, Rect, Rects, StageLayout } from "@/lib/stage/types";
 
@@ -36,7 +44,7 @@ const seen = (r: Rect, s: Stage) =>
 export function islandName(scene: Scene, i: number): string {
   const island = scene.islands[i];
   const group = island.short ? scene.leaves[island.leaves[0]].group : island.group;
-  return groupTitle(scene.index, group, null);
+  return groupTitle(scene.index, group, nounHint(scene.kind));
 }
 
 function nodesOfIsland(scene: Scene, i: number): number {
@@ -46,9 +54,34 @@ function nodesOfIsland(scene: Scene, i: number): number {
   );
 }
 
+/** "cell", "group": what the groups under the mesh bar are called. */
+export function meshNoun(scene: Scene): string {
+  return levelNoun(scene.index, scene.mesh!.level, nounHint(scene.kind));
+}
+
+/** What the bar says: who reaches whom and, when somebody counted them, over how many links. */
+export function meshCaption(scene: Scene): string {
+  const { links, total } = scene.mesh!;
+  const who = `every ${meshNoun(scene)} to every other, directly`;
+  if (links === null) return who;
+  const n = (v: number) => v.toLocaleString("en-US");
+  return `${who} · ${n(links)} ${links === 1 ? "link" : "links"} per pair · ${n(total!)} links`;
+}
+
+/** The name of what stands for the whole core band. */
+export function coreName(scene: Scene, group: number): string {
+  if (hasBoxCore(scene)) return `core group ${group + 1}`;
+  if (scene.mesh !== null) return `links between ${pluralNoun(meshNoun(scene))}`;
+  return "joint over the groups";
+}
+
 /** "leaf 7.4", "CPU island 2, spine 7", "spine 3 of core group 2". */
 export function switchName(scene: Scene, sw: number): string {
   const s = scene.switches;
+  if (s.form[sw] !== FORM_BOX) {
+    if (s.tier[sw] === TIER_CORE) return coreName(scene, 0);
+    return islandName(scene, s.island[sw]);
+  }
   if (s.tier[sw] === TIER_CORE) return scene.labelOf(sw);
   if (s.tier[sw] === TIER_SPINE) {
     const island = s.island[sw];
@@ -56,7 +89,9 @@ export function switchName(scene: Scene, sw: number): string {
     return island >= 0 ? `${islandName(scene, island)}, ${name}` : name;
   }
   const leaf = scene.leaves.find((l) => l.switchId === sw);
-  return leaf ? groupTitle(scene.index, leaf.group, null) || "switch" : scene.labelOf(sw);
+  return leaf
+    ? groupTitle(scene.index, leaf.group, nounHint(scene.kind)) || "switch"
+    : scene.labelOf(sw);
 }
 
 /** The switch that stands alone over a flat cluster: what the preset says of it. */
@@ -91,8 +126,8 @@ function leafFactsText(scene: Scene, sw: number): string {
   const nodes = countOf(leaf.nodeEnd - leaf.nodeStart, "node");
   const up = scene.index.physical?.kinds[leaf.kind]?.up_links;
   if (up) return `${nodes}, ${upLinksText(up)} up`;
-  const uplinks = scene.switches.up[sw];
-  return uplinks > 0 ? `${nodes}, ${countOf(uplinks, "uplink")} up` : nodes;
+  const uplinks = countedLinks(scene, sw, "up");
+  return uplinks ? `${nodes}, ${countOf(uplinks, "uplink")} up` : nodes;
 }
 
 /** A leaf switch's name at its box's left, and beside it what it serves when there is room. */
@@ -141,20 +176,47 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     const count = countOf(nodesOfIsland(scene, i), "node");
     const px = size(layout.tileH * 1.5);
     const max = Math.max(r.w - 6, island.short ? 140 : 0);
+    // An island drawn upside down has its title over it.
+    const flipped = layout.flipped[i] === 1;
+    const out = island.short ? px : -4;
     add({
       text: islandTitle(name, count, max / (px * LETTER)),
       x: layout.islands.x[i] + layout.islands.w[i] / 2,
-      y: layout.islands.y[i] + layout.islands.h[i],
-      dy: island.short ? px : -4,
-      baseline: "bottom",
+      y: layout.islands.y[i] + (flipped ? 0 : layout.islands.h[i]),
+      dy: flipped ? -out : out,
+      baseline: flipped ? "top" : "bottom",
       size: px,
       strong: true,
       max,
     });
   });
 
+  if (scene.mesh !== null) {
+    const id = scene.coreIds[0];
+    const r = onStage(layout.switches, id, stage);
+    const px = clamp(layout.tileH * 2 * k, 11, 20);
+    // Kept in view while the bar runs past the edges.
+    const left = Math.max(0, r.x);
+    const right = Math.min(stage.width, r.x + r.w);
+    const text = meshCaption(scene);
+    const half = (text.length * px * LETTER) / 2;
+    if (right > left && r.y < stage.height && r.y > -px) {
+      const mid = clamp((left + right) / 2, Math.min(half, stage.width / 2), stage.width - half);
+      add({
+        text,
+        x: mid,
+        y: r.y,
+        screen: true,
+        dy: -6,
+        baseline: "bottom",
+        size: px,
+        plate: true,
+      });
+    }
+  }
+
   const C = layout.cores;
-  for (let g = 0; g < C.n; g++) {
+  for (let g = 0; g < (hasBoxCore(scene) ? C.n : 0); g++) {
     const r = onStage(C, g, stage);
     if (!seen(r, stage) || r.h < 8) continue;
     const first = scene.coreIds[g * scene.coreWidth];
@@ -175,6 +237,7 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
   const S = layout.switches;
   const alone = aloneSwitch(scene);
   for (let s = 0; s < S.n; s++) {
+    if (scene.switches.form[s] !== FORM_BOX) continue;
     const r = onStage(S, s, stage);
     if (r.h < 12 || r.w < 16 || !seen(r, stage)) continue;
     const tier = scene.switches.tier[s];
@@ -269,16 +332,20 @@ export function edgeLabels(scene: Scene, layout: StageLayout, lit: Lit, stage: S
     return inside[s] === 1;
   };
   const cables = new Map<number, number>();
-  const { a, b } = scene.cables;
+  const uncounted = new Set<number>();
+  const { a, b, counted } = scene.cables;
   for (let c = 0; c < scene.cables.n; c++) {
     if (lit.cable[c] === 0) continue;
     const lower = isIn(a[c]);
     if (lower === isIn(b[c])) continue;
     const far = lower ? b[c] : a[c];
-    cables.set(far, (cables.get(far) ?? 0) + 1);
+    // A strand over the mesh bar stands for the links of one pair.
+    const stands = scene.mesh?.links && scene.cables.partner[c] >= 0 ? scene.mesh.links : 1;
+    cables.set(far, (cables.get(far) ?? 0) + stands);
+    if (!counted[c]) uncounted.add(far);
   }
   // Many switches of one island or core group outside the view make one name.
-  const groups = new Map<string, { switches: number[]; cables: number }>();
+  const groups = new Map<string, { switches: number[]; cables: number; known: boolean }>();
   for (const [sw, count] of cables) {
     const { tier, island, group } = scene.switches;
     const key =
@@ -287,16 +354,17 @@ export function edgeLabels(scene: Scene, layout: StageLayout, lit: Lit, stage: S
         : tier[sw] === TIER_CORE
           ? `g${group[sw]}`
           : `s${sw}`;
-    const found = groups.get(key) ?? { switches: [], cables: 0 };
+    const found = groups.get(key) ?? { switches: [], cables: 0, known: true };
     found.switches.push(sw);
     found.cables += count;
+    found.known &&= !uncounted.has(sw);
     groups.set(key, found);
   }
   const out: (EdgeLabel & { half: number })[] = [];
   const found = [...groups.values()]
     .sort((p, q) => q.cables - p.cables || p.switches[0] - q.switches[0])
     .slice(0, MAX_EDGE_LABELS);
-  for (const { switches, cables: count } of found) {
+  for (const { switches, cables: count, known } of found) {
     const sw = switches[switches.length >> 1];
     let name = switchName(scene, sw);
     if (switches.length > 1) {
@@ -305,7 +373,7 @@ export function edgeLabels(scene: Scene, layout: StageLayout, lit: Lit, stage: S
           ? `${islandName(scene, scene.switches.island[sw])}, ${switches.length} spines`
           : `core group ${scene.switches.group[sw] + 1}, ${switches.length} switches`;
     }
-    const text = `${name}, ${countOf(count, "cable")}`;
+    const text = known ? `${name}, ${countOf(count, "cable")}` : name;
     // The type is monospaced: its width follows from the length.
     const half = text.length * 3.8 + 10;
     const r = onStage(S, sw, stage);

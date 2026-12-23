@@ -348,7 +348,8 @@ export class StageMap {
       weights: linkWeights(spacing, layout, ctl.view.k),
       outlines: this.outlines(),
       internals: this.internals,
-      hues: hover?.kind === "group" || hover?.kind === "cores",
+      // One hue per core group: the mesh bar has none, its trunks light in the accent.
+      hues: this.scene.mesh === null && (hover?.kind === "group" || hover?.kind === "cores"),
       part: this.partIds,
     });
     this.events.drawn();

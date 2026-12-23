@@ -182,6 +182,7 @@ export interface NodesResult {
 export type FabricAnswer = components["schemas"]["FabricAnswer"];
 export type Fabric = components["schemas"]["Fabric"];
 export type FabricGroup = components["schemas"]["FabricGroup"];
+export type FabricJoin = components["schemas"]["FabricJoin"];
 export type FabricLevel = components["schemas"]["FabricLevel"];
 export type FabricProfile = components["schemas"]["FabricProfile"];
 /** A declared cable between two groups that are not parent and child (a dragonfly global link). */

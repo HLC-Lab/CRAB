@@ -2,7 +2,7 @@
 // into arrays that are reused, so a hover allocates nothing. `SELF` is the thing itself, `PATH` what
 // it reaches; everything left at rest is drawn dimmed while anything is lit.
 
-import { CABLE_LEAF_SPINE, type Scene } from "@/lib/fabricSceneModel";
+import { CABLE_LEAF_SPINE, FORM_BOX, type Scene } from "@/lib/fabricSceneModel";
 import { cellsOf } from "./cells";
 import { lookupOf, type Lookup } from "./lookup";
 import type { StageTarget } from "./pick";
@@ -103,6 +103,14 @@ function node(ctx: Ctx, n: number, level: number): void {
   if (d >= 0) ctx.lit.drop[d] = PATH;
 }
 
+/** A leaf group of several switches: its row of boxes, and its links out. */
+function beyond(ctx: Ctx, i: number): void {
+  const isl = ctx.scene.islands[i];
+  if (!isl.short) return;
+  for (const s of isl.spines) raise(ctx.lit.sw, s, PATH);
+  if (isl.exit >= 0) uplinks(ctx, isl.exit);
+}
+
 /** A leaf as the thing: its nodes, its switch and the first hop up. */
 function leaf(ctx: Ctx, li: number): void {
   const l = ctx.scene.leaves[li];
@@ -110,6 +118,7 @@ function leaf(ctx: Ctx, li: number): void {
   if (l.switchId < 0) return;
   ctx.lit.sw[l.switchId] = SELF;
   uplinks(ctx, l.switchId);
+  beyond(ctx, l.island);
 }
 
 /** The cables up from a switch of a lit island: only those to the core light. */
@@ -124,14 +133,28 @@ function exitsOf({ scene, lit }: Ctx, s: number): void {
   }
 }
 
+/** Every group's way to the others: the bar and all trunks on it, `from`'s as the thing's own. */
+function bar({ scene, lit }: Ctx, from: number): void {
+  const { cables } = scene;
+  lit.core[0] = PATH;
+  lit.sw[scene.coreIds[0]] = from < 0 ? SELF : PATH;
+  for (let c = 0; c < cables.n; c++) {
+    if (cables.group[c] < 0) continue;
+    lit.cable[c] = cables.island[c] === from ? SELF : PATH;
+    raise(lit.sw, cables.a[c], PATH);
+  }
+}
+
 /**
  * An island as the thing: it and its ways to the core light, everything in it keeps its rest colours
- * (hundreds of lit switches and wires would say nothing).
+ * (hundreds of lit switches and wires would say nothing). Pointed at over the mesh bar, it lights
+ * every other group's trunk too: it reaches each of them in one hop.
  */
 function island(ctx: Ctx, i: number): void {
   const { scene, lit } = ctx;
   const isl = scene.islands[i];
   lit.island[i] = SELF;
+  if (isl.exit >= 0) exitsOf(ctx, isl.exit);
   for (const s of isl.spines) {
     if (s === undefined) continue;
     raise(lit.sw, s, KEPT);
@@ -148,6 +171,7 @@ function island(ctx: Ctx, i: number): void {
     raise(lit.sw, l.switchId, KEPT);
     exitsOf(ctx, l.switchId);
   }
+  if (scene.mesh !== null) bar(ctx, i);
 }
 
 function coreSwitch(ctx: Ctx, s: number): void {
@@ -162,12 +186,14 @@ function oneNode(ctx: Ctx, n: number): void {
   if (s < 0) return;
   raise(lit.sw, s, PATH);
   uplinks(ctx, s);
+  beyond(ctx, scene.leaves[scene.nodes.leaf[n]].island);
 }
 
 function oneSwitch(ctx: Ctx, s: number): void {
   const { scene, lit } = ctx;
   const li = ctx.look.leafOfSwitch[s];
   if (li >= 0) return leaf(ctx, li);
+  if (scene.mesh !== null && s === scene.coreIds[0]) return bar(ctx, -1);
   if (scene.switches.group[s] >= 0) {
     coreSwitch(ctx, s);
     raise(lit.core, scene.switches.group[s], PATH);
@@ -211,9 +237,10 @@ function nodeSet(ctx: Ctx, hosts: ArrayLike<number>): void {
   if (leaves < 2) return;
 
   const { upStart, upList } = scene.adj;
-  /** The switches an island leaves by: its spines, or the leaf that stands alone. */
+  /** The switches and bars an island leaves by: its exit, else its spines or its lone leaf. */
   const exits = (i: number): number[] => {
     const isl = scene.islands[i];
+    if (isl.exit >= 0) return [isl.exit];
     return isl.spines.length > 0 ? isl.spines : [scene.leaves[isl.leaves[0]].switchId];
   };
   if (islands > 1) {
@@ -236,14 +263,23 @@ function nodeSet(ctx: Ctx, hosts: ArrayLike<number>): void {
     if (inIsland[i] === 0) continue;
     raise(lit.island, i, PATH);
     for (const s of exits(i)) {
-      if (inIsland[i] > 1 && scene.islands[i].spines.length > 0) raise(lit.sw, s, PATH);
+      if (inIsland[i] > 1 && !scene.islands[i].short) raise(lit.sw, s, PATH);
       if (islands < 2) continue;
       for (let j = upStart[s]; j < upStart[s + 1]; j++) {
         const c = upList[j];
         if (scene.cables.group[c] < 0 || reach[scene.cables.b[c]] < 2) continue;
+        // Over the mesh bar only the strands to a group the job is in.
+        const to = scene.cables.partner[c];
+        if (to >= 0 && inIsland[to] === 0) continue;
         cable(ctx, c);
         raise(lit.sw, s, PATH);
       }
+    }
+    // Inside, every spine or the leaves' bar is on some shortest path.
+    const isl = scene.islands[i];
+    if (inIsland[i] > 1 || islands > 1) {
+      for (const s of isl.spines) if (scene.switches.form[s] === FORM_BOX) raise(lit.sw, s, PATH);
+      if (isl.bus >= 0) raise(lit.sw, isl.bus, PATH);
     }
     // Up from each involved leaf to the spines the paths pass.
     for (const li of scene.islands[i].leaves) {
@@ -296,6 +332,10 @@ export function litOf(
       oneSwitch(ctx, what.sw);
       break;
     case "cores":
+      if (scene.mesh !== null) {
+        bar(ctx, -1);
+        break;
+      }
       into.core[what.of] = SELF;
       for (let c = 0; c < scene.coreWidth; c++) {
         coreSwitch(ctx, scene.coreIds[what.of * scene.coreWidth + c]);

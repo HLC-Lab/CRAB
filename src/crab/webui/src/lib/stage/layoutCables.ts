@@ -23,7 +23,7 @@ export interface CableIsland {
 }
 
 export interface CoreShape {
-  mode: "rails" | "boxes";
+  mode: "rails" | "boxes" | "bar";
   /** Core groups' frames. */
   cores: Rects;
   /** Y of the trunk end under group `g`. */
@@ -102,6 +102,7 @@ export function placeCables(
   const leafOfSwitch = new Int32Array(switches.n).fill(-1);
   for (const leaf of scene.leaves) if (leaf.switchId >= 0) leafOfSwitch[leaf.switchId] = leaf.index;
 
+  /** `lone`: the switch or bar the cable leaves from, for an island without spine boxes. */
   const bundleX = (island: number, g: number, lone: number): number => {
     const isl = islands[island];
     if (isl.spines.length === 0) return sw.x[lone] + (sw.w[lone] * (g + 0.5)) / groups;
@@ -155,10 +156,14 @@ export function placeCables(
     // A cable to the core, from a spine or from a leaf that stands alone.
     const g = cables.group[c];
     trunk[c] = ribbon.get(island * groups + g) ?? -1;
-    const lone = scene.leaves[scene.islands[island].leaves[0]].switchId;
-    lower.trunkX[c] = bundleX(island, g, lone);
+    lower.trunkX[c] = bundleX(island, g, a);
     // Where one cable reaches its own core switch: the lower end's x, straight up to its rail.
-    if (core?.mode === "rails") {
+    if (core?.mode === "bar") {
+      upper.portY[c] = upper.pairY[c] = upper.trunkY[c] = bFoot;
+      upper.portX[c] = lower.portX[c];
+      upper.pairX[c] = lower.pairX[c];
+      upper.trunkX[c] = lower.trunkX[c];
+    } else if (core?.mode === "rails") {
       // It ends in the middle of its rail, where its landing mark sits.
       upper.portY[c] = upper.pairY[c] = bFoot - sw.h[b] / 2;
       upper.portX[c] = lower.portX[c];

@@ -17,7 +17,7 @@ import {
   type View,
 } from "@/lib/fabricMapView";
 import { TIER_CORE, TIER_LEAF, type Scene } from "@/lib/fabricSceneModel";
-import { groupLabel } from "@/lib/fabricNames";
+import { groupLabel, nounHint } from "@/lib/fabricNames";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import { clampCamera, CAMERA_MAX_K } from "@/lib/stage/camera";
 import { flightMs, flightTarget, flightView } from "@/lib/stage/flight";
@@ -792,7 +792,7 @@ export class StageController {
         (rect.w * this.view.k) / this.width,
         (rect.h * this.view.k) / this.height,
       );
-      const label = groupLabel(this.index, target.group, null);
+      const label = groupLabel(this.index, target.group, nounHint(this.rig.scene.kind));
       // A leaf is named once the view is well inside; an island once it fills the stage, or half
       // of it in a view that has come closer.
       const inIt =

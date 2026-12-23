@@ -6,7 +6,7 @@
 // the whole width, so a cable goes straight up from its spine port to its own rail and crosses no
 // other island's cables.
 
-import type { Scene } from "@/lib/fabricSceneModel";
+import { FORM_BOX, FORM_BUS, FORM_MESH, hasBoxCore, type Scene } from "@/lib/fabricSceneModel";
 import { setCells, type Cells, type GridCells, type IslandCells, type LeafCells } from "./cells";
 import { placeCables, trunksOf, type CableIsland, type CoreShape } from "./layoutCables";
 import {
@@ -50,6 +50,11 @@ const SHAPE_WEIGHT = 0.15;
 /** The core band is at most this share of what stands under it (about a fifth of the stage). */
 const BAND_SHARE = 0.28;
 
+/** Fewer islands than this stay in one row under the mesh bar. */
+const WRAP_FROM = 6;
+/** Two rows must make the tiles this much bigger: one row is the easier read. */
+const WRAP_GAIN = 1.04;
+
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 const rects = (n: number): Rects => ({
@@ -86,6 +91,13 @@ interface Frame {
   band: number;
   drop: number;
   height: number;
+  /** Islands in the first row: all of them, or those over the mesh bar. */
+  split: number;
+  /** The height of each row's island frames. */
+  rowH: number[];
+  /** Bar mode: the middle line of the bar and its height. */
+  barY: number;
+  barH: number;
 }
 
 interface FrameInput {
@@ -94,17 +106,38 @@ interface FrameInput {
   metrics: Metrics;
   specs: IslandSpec[];
   shapes: IslandShape[];
-  height: number;
+  /** One row, or two with the bar between. */
+  rows: number;
 }
 
-function frameOf({ scene, rails, metrics, specs, shapes, height }: FrameInput): Frame {
+/** Where to cut the islands into two rows: the cut with the narrowest wider row. */
+function splitOf(shapes: IslandShape[], gap: number): number {
+  const total = shapes.reduce((s, p) => s + p.width + gap, 0);
+  let best = shapes.length;
+  let widest = Infinity;
+  let sum = 0;
+  for (let k = 1; k < shapes.length; k++) {
+    sum += shapes[k - 1].width + gap;
+    const w = Math.max(sum, total - sum);
+    if (w < widest) {
+      widest = w;
+      best = k;
+    }
+  }
+  return best;
+}
+
+function frameOf({ scene, rails, metrics, specs, shapes, rows }: FrameInput): Frame {
+  const boxCore = hasBoxCore(scene);
   const n = shapes.length;
   const gap = n <= 12 ? 16 : Math.max(6, 16 * Math.sqrt(12 / n));
-  const row = shapes.reduce((s, p) => s + p.width + gap, -gap);
+  const split = rows > 1 ? splitOf(shapes, gap) : n;
+  const cuts = rows > 1 ? [shapes.slice(0, split), shapes.slice(split)] : [shapes];
+  const row = Math.max(0, ...cuts.map((c) => c.reduce((s, p) => s + p.width + gap, -gap)));
   const G = scene.coreGroups;
   const C = scene.coreWidth;
   const labelW = rails ? clamp(0.03 * row, 40, 220) : 0;
-  const coreMin = scene.hasCore && !rails ? G * (C * SPINE_PITCH_MIN + 24) : 0;
+  const coreMin = boxCore && !rails ? G * (C * SPINE_PITCH_MIN + 24) : 0;
   const width = Math.max(labelW + row, coreMin);
 
   const spined = specs.some((s) => s.spines > 0);
@@ -113,14 +146,29 @@ function frameOf({ scene, rails, metrics, specs, shapes, height }: FrameInput): 
   const leafTop = metrics.pad + (spined ? SPINE_H + SPINE_BAR_H + mesh : 0);
   const titled = scene.hasCore || n > 1;
   const title = titled ? clamp(0.018 * width, metrics.blockRoom + 8, 100) : metrics.pad;
-  const islandH = leafTop + height + title;
+  const rowH = cuts.map((c) => leafTop + Math.max(0, ...c.map((p) => p.height)) + title);
+  const islandH = Math.max(...rowH);
 
   let pitch = 0;
   let strip = 0;
   let boxGap = 0;
   let band = 0;
   let drop = 0;
-  if (scene.hasCore && rails) {
+  let barY = 0;
+  let barH = 0;
+  if (scene.hasCore && !boxCore) {
+    barH = clamp(0.014 * islandH, 6, 36);
+    const caption = scene.mesh ? clamp(0.035 * width, 16, 90) : 4;
+    drop = clamp(0.07 * islandH, 24, 0.08 * width + 40);
+    if (rows > 1) {
+      drop = Math.max(drop, 1.2 * caption);
+      barY = rowH[0] + drop + barH / 2;
+      band = barY + barH / 2;
+    } else {
+      barY = caption + barH / 2;
+      band = caption + barH;
+    }
+  } else if (scene.hasCore && rails) {
     const lanes = G * C + (G - 1) * RAIL_GROUP_GAP;
     pitch = clamp((BAND_SHARE * islandH) / lanes, 3, Math.max(10, 0.016 * islandH));
     band = lanes * pitch;
@@ -146,7 +194,11 @@ function frameOf({ scene, rails, metrics, specs, shapes, height }: FrameInput): 
     boxGap,
     band,
     drop,
-    height: band + drop + islandH,
+    height: band + drop + rowH[rowH.length - 1],
+    split,
+    rowH,
+    barY,
+    barH,
   };
 }
 
@@ -158,11 +210,10 @@ function choose(
   rails: boolean,
   aspect: number,
 ): { shapes: IslandShape[]; frame: Frame } {
-  const hasSwitch = scene.hasLeafSwitch;
   const known = new Map<string, Front>();
   const fronts = specs.map((s) => {
-    const key = JSON.stringify([s.counts, s.spines, s.tray, s.up, s.blocks]);
-    const front = known.get(key) ?? frontOf(s, metrics, hasSwitch);
+    const key = JSON.stringify([s.counts, s.spines, s.tray, s.up, s.blocks, s.head]);
+    const front = known.get(key) ?? frontOf(s, metrics);
     known.set(key, front);
     return front;
   });
@@ -192,20 +243,19 @@ function choose(
         continue;
       }
       const like = fits(fronts[peer], height);
-      const copy =
-        like && shortShape(specs[i], { spec: specs[peer], shape: like }, metrics, hasSwitch);
+      const copy = like && shortShape(specs[i], { spec: specs[peer], shape: like }, metrics);
       shapes.push(copy && copy.height <= height ? copy : own);
     }
     if (shapes.length < specs.length) continue;
-    const tallest = Math.max(0, ...shapes.map((s) => s.height));
-    const frame = frameOf({
-      scene,
-      rails,
-      metrics,
-      specs,
-      shapes,
-      height: tallest,
-    });
+    let frame = frameOf({ scene, rails, metrics, specs, shapes, rows: 1 });
+    let wrapped = 1;
+    if (scene.mesh !== null && specs.length >= WRAP_FROM) {
+      const two = frameOf({ scene, rails, metrics, specs, shapes, rows: 2 });
+      const gain =
+        Math.min(aspect / two.width, 1 / two.height) /
+        Math.min(aspect / frame.width, 1 / frame.height);
+      if (gain > WRAP_GAIN) [frame, wrapped] = [two, gain];
+    }
     // The bigger the fit the better; among equal fits the one that fills the other side more.
     const score = Math.min(aspect / frame.width, 1 / frame.height);
     const fill = (frame.width * frame.height) / Math.max(frame.width / aspect, frame.height) ** 2;
@@ -218,14 +268,18 @@ function choose(
       odd += nodes * awkwardness(shape);
       weight += nodes;
     });
-    const ranked = (score * (1 + 1e-3 * fill)) / (1 + (SHAPE_WEIGHT * odd) / Math.max(1, weight));
+    // A wrapped map pays its gain's threshold, so near ties stay in one row.
+    const ranked =
+      (score * (1 + 1e-3 * fill)) /
+      (wrapped > 1 ? WRAP_GAIN : 1) /
+      (1 + (SHAPE_WEIGHT * odd) / Math.max(1, weight));
     if (ranked > bestScore) {
       bestScore = ranked;
       best = { shapes, frame };
     }
   }
   if (best === null) {
-    const frame = frameOf({ scene, rails, metrics, specs: [], shapes: [], height: 0 });
+    const frame = frameOf({ scene, rails, metrics, specs: [], shapes: [], rows: 1 });
     return { shapes: [], frame };
   }
   return best;
@@ -245,16 +299,64 @@ function spend(frame: Frame, slack: number, rails: boolean, scene: Scene): void 
     frame.pitch = pitch;
     frame.band += grown;
     frame.height += grown;
-  } else {
+  } else if (frame.split >= scene.islands.length) {
     frame.drop += 0.5 * slack;
     frame.height += 0.5 * slack;
+  }
+}
+
+interface Mirrored {
+  sw: Rects;
+  leafRects: Rects;
+  islandRects: Rects;
+  tileY: Float32Array;
+  bars: Bar[];
+  cables: StageLayout["cables"];
+  drops: StageLayout["drops"];
+}
+
+/** Turn the flagged islands upside down around the bar's middle line `y`, cables and all. */
+function mirror(scene: Scene, y: number, flipped: Uint8Array, m: Mirrored): void {
+  const turn = (v: number) => 2 * y - v;
+  const box = (r: Rects, i: number) => (r.y[i] = turn(r.y[i] + r.h[i]));
+  scene.islands.forEach((island, i) => {
+    if (!flipped[i]) return;
+    box(m.islandRects, i);
+    for (const l of island.leaves) box(m.leafRects, l);
+  });
+  for (let s = 0; s < scene.switches.n; s++) {
+    const i = scene.switches.island[s];
+    if (i >= 0 && flipped[i]) box(m.sw, s);
+  }
+  const { nodes, leaves, nodeCables, cables } = scene;
+  for (let n = 0; n < nodes.n; n++) {
+    if (flipped[leaves[nodes.leaf[n]].island]) m.tileY[n] = turn(m.tileY[n] + TILE_H);
+  }
+  for (const bar of m.bars) {
+    if (bar.kind === "spine" && flipped[bar.of]) bar.y = turn(bar.y + bar.h);
+  }
+  const { lower, upper, laneY } = m.cables;
+  for (let c = 0; c < cables.n; c++) {
+    if (!flipped[cables.island[c]]) continue;
+    for (const side of [lower, upper]) {
+      side.trunkY[c] = turn(side.trunkY[c]);
+      side.pairY[c] = turn(side.pairY[c]);
+      side.portY[c] = turn(side.portY[c]);
+    }
+    laneY[c] = turn(laneY[c]);
+  }
+  for (let k = 0; k < nodeCables.n; k++) {
+    if (!flipped[leaves[nodes.leaf[nodeCables.node[k]]].island]) continue;
+    m.drops.portY[k] = turn(m.drops.portY[k]);
+    m.drops.tileY[k] = turn(m.drops.tileY[k]);
   }
 }
 
 export function layoutStage(scene: Scene, aspect: number, options: StageOptions = {}): StageLayout {
   const stage = aspect > 0 && Number.isFinite(aspect) ? aspect : DEFAULT_ASPECT;
   const metrics = metricsOf(scene);
-  const rails = scene.hasCore && (options.core ?? (scene.small ? "boxes" : "rails")) === "rails";
+  const boxCore = hasBoxCore(scene);
+  const rails = boxCore && (options.core ?? (scene.small ? "boxes" : "rails")) === "rails";
   const specs = islandSpecs(scene);
   const { shapes, frame } = choose(scene, specs, metrics, rails, stage);
   if (scene.hasCore) spend(frame, frame.width / stage - frame.height, rails, scene);
@@ -273,11 +375,14 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
   const G = scene.coreGroups;
   const C = scene.coreWidth;
   const islandY = frame.band + frame.drop;
+  const wrapped = frame.split < scene.islands.length;
+  // Under the bar every row starts at one y; the row over it is mirrored there afterwards.
+  const rowOf = (i: number) => (wrapped && i >= frame.split ? 1 : 0);
   let core: CoreShape | null = null;
   const groupY: number[] = [];
   let groupW = 0;
   let swPitch = 0;
-  if (scene.hasCore) {
+  if (boxCore) {
     const trunkEndY: number[] = [];
     const coreBars: Rect[] = [];
     if (rails) {
@@ -321,8 +426,13 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
   }
 
   // ---- islands: spines, leaves, tiles
-  const row = shapes.reduce((s, p) => s + p.width + frame.gap, -frame.gap);
-  let x = frame.labelW + Math.max(0, frame.width - frame.labelW - row) / 2;
+  const rows = [0, 1]
+    .slice(0, wrapped ? 2 : 1)
+    .map((r) => scene.islands.map((i) => i.index).filter((i) => rowOf(i) === r));
+  const rowX = rows.map((list) => {
+    const w = list.reduce((s, i) => s + shapes[i].width + frame.gap, -frame.gap);
+    return frame.labelW + Math.max(0, frame.width - frame.labelW - w) / 2;
+  });
   const cableIslands: CableIsland[] = [];
   const islandCells: IslandCells[] = [];
   const leafCells: LeafCells[] = new Array(leaves.length);
@@ -338,7 +448,9 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     const spec = specs[island.index];
     const width = shape.width;
     const alone = island.short && scene.hasMid;
-    const islandH = alone ? frame.leafTop + shape.height + frame.title : frame.islandH;
+    const r = rowOf(island.index);
+    const islandH = alone ? frame.leafTop + shape.height + frame.title : frame.rowH[r];
+    const x = rowX[r];
     put(islandRects, island.index, x, islandY, width, islandH);
     const inner = width - 2 * metrics.pad;
 
@@ -369,10 +481,44 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
       });
     }
 
+    // The bars: the leaves' when they reach no box, and the one links to the top leave from.
+    const barAt = (s: number, y: number, h: number) => put(sw, s, x + metrics.pad, y, inner, h);
+    if (island.bus >= 0) {
+      const y = spines.length > 0 ? spineY + SPINE_H : spineY + SPINE_H / 2;
+      barAt(island.bus, y, SPINE_BAR_H);
+      if (spines.length === 0) {
+        bars.push({
+          kind: "spine",
+          of: island.index,
+          x: x + metrics.pad,
+          y,
+          w: inner,
+          h: SPINE_BAR_H,
+        });
+      }
+    }
+    if (island.exit >= 0 && island.exit !== island.bus && model.form[island.exit] === FORM_BUS) {
+      const y = spineY - 2 * SPINE_BAR_H - 1;
+      barAt(island.exit, y, SPINE_BAR_H);
+      bars.push({
+        kind: "spine",
+        of: island.index,
+        x: x + metrics.pad,
+        y,
+        w: inner,
+        h: SPINE_BAR_H,
+      });
+    }
+    // Several switches in one leaf group meet on the bar under them.
+    const own = island.leaves.length === 1 ? leaves[island.leaves[0]].switchId : -1;
+    if (own >= 0 && model.form[own] === FORM_BUS) barAt(own, spineY + SPINE_H, SPINE_BAR_H);
+
     const cellX = x + metrics.pad + (inner - shape.cols * shape.cellW) / 2;
     const rowY0 = islandY + frame.leafTop;
-    const rowH = shape.leafH + metrics.rowGap;
     const rowY = rowY0 - metrics.rowGap / 2;
+    const tops = [rowY0];
+    for (const h of shape.rowHs) tops.push(tops[tops.length - 1] + h + metrics.rowGap);
+    const rowTop = tops.slice(0, -1).map((t) => t - metrics.rowGap / 2);
     const areaTop = spines.length > 0 ? (spineY + SPINE_H + SPINE_BAR_H + rowY0) / 2 : islandY;
 
     island.leaves.forEach((li, k) => {
@@ -381,16 +527,17 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
       const at = Math.floor(k / shape.cols);
       const lastInCol = k + shape.cols >= island.leaves.length;
       const left = cellX + col * shape.cellW + metrics.colGap / 2 + shape.laneW;
-      const top = rowY0 + at * rowH;
+      const top = tops[at];
+      const headed = leaf.switchId >= 0 && model.form[leaf.switchId] === FORM_BOX;
 
       const cellLeft = col === 0 ? x : cellX + col * shape.cellW;
       const cellRight = col === shape.cols - 1 ? x + width : cellX + (col + 1) * shape.cellW;
-      const cellTop = at === 0 ? areaTop : rowY + at * rowH;
-      const cellFoot = lastInCol ? islandY + islandH : rowY + (at + 1) * rowH;
+      const cellTop = at === 0 ? areaTop : rowTop[at];
+      const cellFoot = lastInCol ? islandY + islandH : (rowTop[at + 1] ?? rowY + islandH);
       put(leafRects, li, cellLeft, cellTop, cellRight - cellLeft, cellFoot - cellTop);
 
-      if (leaf.switchId >= 0) put(sw, leaf.switchId, left, top, shape.leafW, metrics.swH);
-      const under = top + (scene.hasLeafSwitch ? metrics.swH + metrics.swGap : 0);
+      if (headed) put(sw, leaf.switchId, left, top, shape.leafW, metrics.swH);
+      const under = top + (spec.head ? metrics.swH + metrics.swGap : 0);
 
       const grids: GridCells[] = [];
       if (spec.blocks) {
@@ -469,15 +616,33 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
       leaves: island.leaves,
       cellX,
       cellW: shape.cellW,
-      rowY,
-      rowH,
+      rowTop,
+      foot: islandY + islandH,
+      flip: wrapped && r === 0 ? frame.barY : NaN,
       cols: shape.cols,
       leafTop: areaTop,
       spineX: x + metrics.pad,
       spinePitch,
       spines,
     });
-    x += width + frame.gap;
+    rowX[r] = x + width + frame.gap;
+  }
+
+  // ---- a joint or the mesh bar: across the islands it joins
+  if (scene.hasCore && !boxCore) {
+    const id = scene.coreIds[0];
+    const mids = scene.islands.map((i) => islandRects.x[i.index] + islandRects.w[i.index] / 2);
+    const reach = 0.02 * frame.width;
+    const x0 = Math.max(0, Math.min(...mids) - reach);
+    const x1 = Math.min(frame.width, Math.max(...mids) + reach);
+    const y = frame.barY - frame.barH / 2;
+    put(sw, id, x0, y, x1 - x0, frame.barH);
+    put(coreRects, 0, x0, y - frame.drop / 2, x1 - x0, frame.barH + frame.drop);
+    const line = model.form[id] === FORM_MESH ? Math.max(1.5, frame.barH / 5) : frame.barH / 4;
+    // The mesh is two thin lines, a joint one: neither is a box.
+    const at = model.form[id] === FORM_MESH ? [y, y + frame.barH - line] : [frame.barY - line / 2];
+    for (const top of at) bars.push({ kind: "core", of: 0, x: x0, y: top, w: x1 - x0, h: line });
+    core = { mode: "bar", cores: coreRects, trunkEndY: [y + frame.barH], bars: [] };
   }
 
   // ---- node cables: from a port of the leaf switch to the left side of the tile
@@ -525,9 +690,22 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
   }
 
   const cables = placeCables(scene, sw, cableIslands, core);
+  const flipped = new Uint8Array(scene.islands.length);
+  if (wrapped) {
+    for (const i of rows[0]) flipped[i] = 1;
+    mirror(scene, frame.barY, flipped, {
+      sw,
+      leafRects,
+      islandRects,
+      tileY,
+      bars,
+      cables,
+      drops,
+    });
+  }
 
   // ---- bounds and the picker's grids
-  const height = scene.hasCore ? frame.height : frame.islandH;
+  const height = scene.hasCore ? frame.height : frame.rowH[0];
 
   const bounds: Rect = { x: 0, y: 0, w: Math.max(frame.width, 1), h: Math.max(height, 1) };
   const layout: StageLayout = {
@@ -544,6 +722,7 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     trunks: trunksOf(scene),
     cables,
     drops,
+    flipped,
     headroom: 0,
     fitTilePx: scene.grouped ? FIT_TILE_PX_GROUPED : FIT_TILE_PX,
   };
@@ -555,9 +734,14 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     gapY: metrics.gapY,
     islands: islandCells,
     leaves: leafCells,
+    rows,
     core: core && {
       mode: core.mode,
-      cut: frame.band + frame.drop / 2,
+      cut:
+        core.mode === "bar"
+          ? frame.barY + frame.barH / 2 + frame.drop / 2
+          : frame.band + frame.drop / 2,
+      from: wrapped ? frame.barY - frame.barH / 2 - frame.drop / 2 : 0,
       groupY,
       pitch: frame.pitch,
       groupX: 0,

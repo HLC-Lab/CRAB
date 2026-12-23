@@ -16,6 +16,16 @@
 
 import type { Fabric, FabricPhysicalKind } from "@/api/types";
 import type { FabricIndex } from "@/lib/fabricIndex";
+import {
+  CONTAINER,
+  IS_SWITCH,
+  NOT_SAID,
+  joinAcross,
+  joinUp,
+  joinWithin,
+  switchState,
+  type LinkFact,
+} from "@/lib/fabricJoins";
 import { hardwareClasses, type HardwareClasses } from "@/lib/fabricSceneGroups";
 /** The world sizes a hardware block takes: a node's pitch and the gap between blocks. */
 const PITCH_X = 22;
@@ -30,6 +40,13 @@ export const CABLE_LEAF_SPINE = 0;
 export const CABLE_SPINE_CORE = 1;
 /** A leaf that hangs straight under the core, with no spine switch of its own. */
 export const CABLE_LEAF_CORE = 2;
+
+/** A switch that is one real box. */
+export const FORM_BOX = 0;
+/** A bar that is no switch: "somewhere inside", or a joint only the scheduler's tree names. */
+export const FORM_BUS = 1;
+/** The bar of the groups that reach each other directly. */
+export const FORM_MESH = 2;
 
 /** Nodes of a leaf are laid in a grid of at most this many rows (80), or 3 when the cluster is small. */
 export const ROWS_MAX = 80;
@@ -48,6 +65,10 @@ export interface SceneIsland {
   short: boolean;
   /** Switch id of each spine, by spine index. Ids follow the display order (see `spineOrder`). */
   spines: number[];
+  /** The bar the leaves' cables end on when they reach no box, -1 without one. */
+  bus: number;
+  /** The switch or bar the island's cables to the top leave from, -1 when they leave the spines. */
+  exit: number;
   /** Indices into `Scene.leaves`. */
   leaves: number[];
 }
@@ -91,8 +112,17 @@ export interface Scene {
   kind: string;
   flat: boolean;
   small: boolean;
-  /** A top tier above the islands (a core band). */
+  /** A top tier above the islands (a core band): core switches, a joint or the mesh bar. */
   hasCore: boolean;
+  /** The groups that reach each other directly, with their counts where said. */
+  mesh: {
+    /** The level of the groups. */
+    level: number;
+    links: number | null;
+    gbps: number | null;
+    /** All links between all pairs, null when the count per pair is not said. */
+    total: number | null;
+  } | null;
   /** Some island has spine switches. */
   hasMid: boolean;
   /** Leaves have switch glyphs. */
@@ -120,6 +150,7 @@ export interface Scene {
     /** Position in its kind: core `c`, spine `j`, 0 for a leaf. */
     index: Int32Array;
     kind: Int16Array;
+    form: Uint8Array;
     /** Up and down port counts (the cables that end on each side). */
     up: Int32Array;
     dn: Int32Array;
@@ -151,6 +182,10 @@ export interface Scene {
     slotA: Int32Array;
     slotB: Int32Array;
     derived: Uint8Array;
+    /** 1 when the number of these cables is a documented count, not just "linked". */
+    counted: Uint8Array;
+    /** The island a mesh cable reaches, -1 elsewhere. */
+    partner: Int32Array;
     /** Index into `pairs`. */
     pair: Int32Array;
     island: Int32Array;
@@ -242,6 +277,11 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     return k >= 0 ? kinds[k] : EMPTY_KIND;
   };
 
+  /** How a leaf reaches the switches of its island, or the bar standing for them. */
+  const upFact = (leaf: number, island: number): LinkFact | null =>
+    joinUp(index, leaf, "switches", groups[island].level) ??
+    joinWithin(index, groups[island].level);
+
   const totalNodes = groups.reduce((s, g) => s + (g.level === 0 ? g.count : 0), 0);
   const small = totalNodes <= SMALL_NODES;
   const rowsMax = small ? ROWS_SMALL : ROWS_MAX;
@@ -249,8 +289,8 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
   // ---- tiers: the single root is the core when it is a switch of its own; else its children are islands
   const roots = index.roots;
   const root = roots.length === 1 ? roots[0] : -1;
-  const hasCore = root >= 0 && groups[root].level > 0 && !flat;
-  const islandGroups = (root >= 0 && groups[root].level > 0 ? groups[root].children : roots)
+  const under = root >= 0 && groups[root].level > 0;
+  const islandGroups = (under ? groups[root].children : roots)
     .slice()
     .sort((a, b) => groups[b].level - groups[a].level);
   const leavesOf = (g: number): number[] => (groups[g].level === 0 ? [g] : groups[g].children);
@@ -263,27 +303,35 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
       break;
     }
   }
-  const hasMid = islandGroups.some((g) => groups[g].level > 0);
-  // A flat cluster whose preset describes its switch (links to the nodes, or a switch count) draws
-  // that one switch; without the description it stays without one.
-  const leafSwitchWanted =
-    !flat &&
-    (hasCore ||
-      hasMid ||
-      groups.some(
-        (g, i) =>
-          g.level === 0 &&
-          (g.parent !== -1 ||
-            kindOf(i).up_links != null ||
-            kindOf(i).node_links != null ||
-            kindOf(i).switches != null),
-      ));
+  const islandLevel = islandGroups.reduce((top, g) => Math.max(top, groups[g].level), 0);
+  const across = islandGroups.length > 1 ? joinAcross(index, islandLevel) : null;
+  if (across !== null && across.pattern === "grid") supported = false;
+  // Above the islands: the mesh bar, real core switches, a joint, or nothing.
+  const meshed = across !== null;
+  const rootState = under && !flat ? switchState(index, root) : CONTAINER;
+  const meshBar = meshed && across.pattern === "every";
+  const joint = meshed ? !meshBar : rootState === NOT_SAID;
+  const boxCore = !meshed && rootState === IS_SWITCH;
+  const hasCore = meshBar || joint || boxCore;
+
+  const leafState = (g: number) => switchState(index, g);
+  // How many switches one leaf group stands for: several when a preset says so.
+  const boxesOfLeaf = (g: number) => Math.max(1, kindOf(g).switches ?? 1);
+  // A flat cluster whose preset describes its switch draws that one switch; without a description
+  // there is none to draw.
+  const leafSwitchWanted = islandGroups.some((g) =>
+    leavesOf(g).some((l) => leafState(l) === IS_SWITCH),
+  );
   const hardware = small ? hardwareClasses(index) : null;
   let grouped = false;
 
   const rootKind = root >= 0 ? kindOf(root) : EMPTY_KIND;
-  const coreSwitches = hasCore ? Math.max(1, rootKind.switches ?? 1) : 0;
-  const coreGroups = hasCore ? Math.max(1, Math.min(rootKind.switch_groups ?? 1, coreSwitches)) : 0;
+  const coreSwitches = boxCore ? Math.max(1, rootKind.switches ?? 1) : hasCore ? 1 : 0;
+  const coreGroups = boxCore
+    ? Math.max(1, Math.min(rootKind.switch_groups ?? 1, coreSwitches))
+    : hasCore
+      ? 1
+      : 0;
   const coreWidth = hasCore ? Math.max(1, Math.floor(coreSwitches / coreGroups)) : 0;
   const coreCount = coreGroups * coreWidth;
 
@@ -293,6 +341,7 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
   const swGroup: number[] = [];
   const swIndex: number[] = [];
   const swKind: number[] = [];
+  const swForm: number[] = [];
   const swLabel: Array<string | null> = [];
   const addSwitch = (
     tier: number,
@@ -301,12 +350,14 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     idx: number,
     kind: number,
     label: string | null,
+    form = FORM_BOX,
   ) => {
     swTier.push(tier);
     swIsland.push(island);
     swGroup.push(group);
     swIndex.push(idx);
     swKind.push(kind);
+    swForm.push(form);
     swLabel.push(label);
     return swTier.length - 1;
   };
@@ -319,8 +370,9 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
         -1,
         g,
         c,
-        kindIdxOf(root),
-        `core ${g + 1}.${c + 1}`,
+        boxCore ? kindIdxOf(root) : -1,
+        boxCore ? `core ${g + 1}.${c + 1}` : "",
+        boxCore ? FORM_BOX : meshBar ? FORM_MESH : FORM_BUS,
       );
     }
   }
@@ -361,12 +413,13 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
       kind,
       short,
       spines: [],
+      bus: -1,
+      exit: -1,
       leaves: [],
     };
-    if (!short) {
-      const ns = Math.max(1, kindOf(gi).switches ?? 1);
-      const order = spineOrder(ns, hasCore, coreWidth);
-      for (const j of order) {
+    const bar = (label: string) => addSwitch(TIER_SPINE, idx, -1, 0, kind, label, FORM_BUS);
+    const spineRow = (count: number) => {
+      for (const j of spineOrder(count, boxCore, coreWidth)) {
         island.spines[j] = addSwitch(
           TIER_SPINE,
           idx,
@@ -376,6 +429,19 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
           `${groups[gi].id} spine ${j + 1}`,
         );
       }
+    };
+    // Several switches in one leaf group stand in a row over its nodes, linked among themselves
+    // through the bar below them.
+    const many = short && leafState(gi) === IS_SWITCH && boxesOfLeaf(gi) > 1;
+    const state = short ? CONTAINER : switchState(index, gi);
+    if (many) spineRow(boxesOfLeaf(gi));
+    if (state === IS_SWITCH) spineRow(Math.max(1, kindOf(gi).switches ?? 1));
+    // Leaves that reach boxes they cannot name, or a joint, end on a bar.
+    const known = !short && leavesOf(gi).some((l) => upFact(l, gi)?.pattern === "unknown");
+    if (state === NOT_SAID || known) island.bus = bar("");
+    if (hasCore && !short && state !== CONTAINER) {
+      // Links that leave the island from nowhere known leave from its bar, over its switches.
+      island.exit = island.spines.length === 0 ? island.bus : boxCore ? -1 : bar("");
     }
     for (const lg of leavesOf(gi)) {
       const lk = kindOf(lg);
@@ -427,14 +493,20 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
           plan.flatMap((p) => p.hosts),
         );
       nodeCount += groups[lg].count;
-      if (leafSwitchWanted)
+      if (many) {
+        leaf.switchId = bar(groups[lg].id);
+        if (hasCore) island.exit = bar("");
+      } else if (leafState(lg) === IS_SWITCH) {
         leaf.switchId = addSwitch(TIER_LEAF, idx, -1, 0, leaf.kind, groups[lg].id);
+        if (short && hasCore && !boxCore) island.exit = leaf.switchId;
+      }
       leaves.push(leaf);
       island.leaves.push(leaf.index);
     }
     islands.push(island);
   });
   const nS = swTier.length;
+  const hasMid = islands.some((i) => !i.short && (i.spines.length > 0 || i.bus >= 0));
 
   // ---- nodes: leaf by leaf, column-major in the leaf's grid
   const nodes = {
@@ -480,6 +552,8 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
   const planKind: number[] = [];
   const planIsland: number[] = [];
   const planGroup: number[] = [];
+  const planCounted: number[] = [];
+  const planPartner: number[] = [];
   const plan = (
     lo: number,
     up: number,
@@ -487,6 +561,8 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     kind: number,
     island: number,
     group: number,
+    counted: boolean,
+    partner = -1,
   ) => {
     planLo.push(lo);
     planUp.push(up);
@@ -494,37 +570,86 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     planKind.push(kind);
     planIsland.push(island);
     planGroup.push(group);
+    planCounted.push(counted ? 1 : 0);
+    planPartner.push(partner);
+  };
+
+  /** Cables up from a leaf standing alone to real core switches, spread over the core groups. */
+  const leafToCore = (leaf: SceneLeaf, island: number) => {
+    const fact = joinUp(index, leaf.group, "switches", groups[root].level);
+    if (fact === null) return;
+    const u = Math.max(coreGroups, fact.total || coreGroups);
+    const m = Math.max(1, Math.floor(u / coreGroups));
+    for (let g = 0; g < coreGroups; g++) {
+      const to = coreAt(g, leaf.index);
+      plan(leaf.switchId, to, m, CABLE_LEAF_CORE, island, g, fact.total !== null);
+    }
   };
 
   for (const island of islands) {
-    const spines = island.spines;
+    const spines = island.spines.filter((s) => s !== undefined);
+    const level = groups[island.group].level;
     for (const li of island.leaves) {
       const leaf = leaves[li];
-      if (leaf.switchId < 0) continue;
-      if (spines.length > 0) {
-        const k = Math.max(1, Math.round((leaf.up || spines.length) / spines.length));
-        for (const sp of spines) plan(leaf.switchId, sp, k, CABLE_LEAF_SPINE, island.index, -1);
-      } else if (hasCore) {
-        const u = Math.max(coreGroups, leaf.up || coreGroups);
-        const m = Math.max(1, Math.floor(u / coreGroups));
-        for (let g = 0; g < coreGroups; g++) {
-          plan(leaf.switchId, coreAt(g, leaf.index), m, CABLE_LEAF_CORE, island.index, g);
+      if (leaf.switchId < 0 || island.short) continue;
+      const fact = upFact(leaf.group, island.group);
+      if (fact === null) continue;
+      if (spines.length > 0 && fact.pattern !== "unknown") {
+        const said = fact.links ?? (fact.total === null ? null : fact.total / spines.length);
+        const k = Math.max(1, Math.round(said ?? 1));
+        for (const sp of spines) {
+          plan(leaf.switchId, sp, k, CABLE_LEAF_SPINE, island.index, -1, said !== null);
         }
+      } else if (island.bus >= 0) {
+        plan(leaf.switchId, island.bus, 1, CABLE_LEAF_SPINE, island.index, -1, false);
       }
     }
-    if (spines.length === 0 || !hasCore) continue;
-    const total = kindOf(island.group).up_links?.count || spines.length;
+    if (!hasCore) continue;
+    if (island.short) {
+      const leaf = leaves[island.leaves[0]];
+      if (boxCore && leaf.switchId >= 0) leafToCore(leaf, island.index);
+    }
+    const from = island.exit;
+    const kind = island.short ? CABLE_LEAF_CORE : CABLE_SPINE_CORE;
+    if (meshBar) {
+      if (from < 0) continue;
+      const links = across!.links;
+      if (links === null) plan(from, coreIds[0], 1, kind, island.index, 0, false);
+      else {
+        for (const other of islands) {
+          if (other === island) continue;
+          plan(from, coreIds[0], 1, kind, island.index, 0, true, other.index);
+        }
+      }
+      continue;
+    }
+    if (joint) {
+      if (from >= 0) plan(from, coreIds[0], 1, kind, island.index, 0, false);
+      continue;
+    }
+    if (island.short || level === 0) continue;
+    const fact = joinUp(index, island.group, "switches", groups[root].level);
+    if (fact === null) continue;
+    if (spines.length === 0) {
+      for (let g = 0; g < coreGroups && from >= 0; g++) {
+        plan(from, coreAt(g, island.index), 1, CABLE_SPINE_CORE, island.index, g, false);
+      }
+      continue;
+    }
+    const total = fact.total || spines.length;
     const u = Math.max(1, Math.round(total / spines.length));
     const m = Math.max(1, Math.floor(u / coreGroups));
     const groupsReached = u >= coreGroups ? coreGroups : u;
+    const counted = fact.total !== null;
     spines.forEach((sp, j) => {
       for (let gi = 0; gi < groupsReached; gi++) {
         const g = u >= coreGroups ? gi : (gi + j) % coreGroups;
         const extra = u >= coreGroups && gi < u - m * coreGroups ? 1 : 0;
-        plan(sp, coreAt(g, j), m, CABLE_SPINE_CORE, island.index, g);
+        plan(sp, coreAt(g, j), m, CABLE_SPINE_CORE, island.index, g, counted);
         // A leftover link shifts to the next core switch of the group (the same one when it is alone).
         if (extra) {
-          if (coreWidth > 1) plan(sp, coreAt(g, j + 1), 1, CABLE_SPINE_CORE, island.index, g);
+          if (coreWidth > 1)
+            plan(sp, coreAt(g, j + 1), 1, CABLE_SPINE_CORE, island.index, g, counted);
           else planCnt[planCnt.length - 1] += 1;
         }
       }
@@ -539,7 +664,7 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     dn[planUp[p]] += planCnt[p];
   }
   for (const leaf of leaves)
-    if (leaf.switchId >= 0) dn[leaf.switchId] = leaf.nodeEnd - leaf.nodeStart;
+    if (leaf.switchId >= 0) dn[leaf.switchId] += leaf.nodeEnd - leaf.nodeStart;
 
   const planIds = Array.from({ length: planLo.length }, (_, p) => p);
   const upStart = new Int32Array(planLo.length);
@@ -568,6 +693,8 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     slotA: new Int32Array(cableCount),
     slotB: new Int32Array(cableCount),
     derived: new Uint8Array(cableCount),
+    counted: new Uint8Array(cableCount),
+    partner: new Int32Array(cableCount),
     pair: new Int32Array(cableCount),
     island: new Int32Array(cableCount),
     group: new Int32Array(cableCount),
@@ -591,6 +718,8 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
       cables.slotB[c] = dnStart[p] + i;
       // The preset gives only the total uplinks of a kind: every switch cable is derived.
       cables.derived[c] = 1;
+      cables.counted[c] = planCounted[p];
+      cables.partner[c] = planPartner[p];
       cables.pair[c] = p;
       cables.island[c] = planIsland[p];
       cables.group[c] = planGroup[p];
@@ -598,9 +727,10 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
   }
 
   // ---- node cables: one per node of a leaf that has a switch
+  const cabled = leaves.map((l) => l.switchId >= 0 && joinUp(index, l.group, "nodes", 0) !== null);
   let nodeCableCount = 0;
   for (const leaf of leaves)
-    if (leaf.switchId >= 0) nodeCableCount += leaf.nodeEnd - leaf.nodeStart;
+    if (cabled[leaf.index]) nodeCableCount += leaf.nodeEnd - leaf.nodeStart;
   const nodeCables = {
     n: nodeCableCount,
     sw: new Int32Array(nodeCableCount),
@@ -610,7 +740,7 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
   };
   let nc = 0;
   for (const leaf of leaves) {
-    if (leaf.switchId < 0) continue;
+    if (!cabled[leaf.index]) continue;
     // One drawn cable per node is documented only when the kind says one link per node.
     const documented = kinds[leaf.kind]?.node_links?.count === 1;
     for (let n = leaf.nodeStart; n < leaf.nodeEnd; n++, nc++) {
@@ -664,7 +794,7 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
 
   // ---- core switches no cable reaches
   const unwiredCores: number[] = [];
-  for (const id of coreIds) {
+  for (const id of boxCore ? coreIds : []) {
     if (dn[id] === 0) {
       unwiredCores.push(id);
       notes.push(`${swLabel[id]}: core switch with no link`);
@@ -676,6 +806,17 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     flat,
     small,
     hasCore,
+    mesh: meshBar
+      ? {
+          level: islandLevel,
+          links: across.links,
+          gbps: across.gbps,
+          total:
+            across.links === null
+              ? null
+              : (across.links * islands.length * (islands.length - 1)) / 2,
+        }
+      : null,
     hasMid,
     hasLeafSwitch: leafSwitchWanted,
     supported,
@@ -693,6 +834,7 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
       group: Int32Array.from(swGroup),
       index: Int32Array.from(swIndex),
       kind: Int16Array.from(swKind),
+      form: Uint8Array.from(swForm),
       up,
       dn,
     },
@@ -709,3 +851,18 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     hostOf: (node) => index.hosts[nodes.host[node]] ?? "",
   };
 }
+
+/**
+ * How many links a switch has up or down, or null when some of them are only known to exist: then
+ * no number may be shown.
+ */
+export function countedLinks(scene: Scene, sw: number, side: "up" | "dn"): number | null {
+  const { adj, cables } = scene;
+  const [start, list] = side === "up" ? [adj.upStart, adj.upList] : [adj.dnStart, adj.dnList];
+  for (let j = start[sw]; j < start[sw + 1]; j++) if (!cables.counted[list[j]]) return null;
+  return start[sw + 1] - start[sw];
+}
+
+/** The core band is real switches: not the mesh bar, not a joint. */
+export const hasBoxCore = (scene: Scene): boolean =>
+  scene.hasCore && scene.switches.form[scene.coreIds[0]] === FORM_BOX;

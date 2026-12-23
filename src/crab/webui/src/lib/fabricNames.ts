@@ -11,6 +11,9 @@ export function layoutHint(layout: FabricLayout): string | null {
   return layout.strategy === "ring" ? "dragonfly" : null;
 }
 
+/** The same hint from the fabric's own word, for the scene map. */
+export const nounHint = (kind: string): string | null => (kind === "dragonfly" ? kind : null);
+
 /** A name that says nothing: empty, or just the level's number (`level1`). */
 export function isGenericName(name: string | null | undefined): boolean {
   const text = (name ?? "").trim();
@@ -97,7 +100,8 @@ export function groupLabel(index: FabricIndex, group: number, hint?: string | nu
   if (g === undefined) return "";
   const ord = ordinalsOf(index);
   if (g.level === 0) {
-    if (g.parent === -1) return "";
+    if (g.parent === -1 && index.roots.length === 1) return "";
+    if (g.parent === -1) return `${leafNoun(index)} ${ord.inLevel[group] + 1}`;
     const parent = index.groups[g.parent];
     if (parent.level === 1 && hasCells(index)) {
       return `${leafNoun(index)} ${ord.inLevel[g.parent] + 1}.${ord.inParent[group] + 1}`;

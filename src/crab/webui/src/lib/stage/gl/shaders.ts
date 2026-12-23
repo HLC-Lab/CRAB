@@ -72,6 +72,7 @@ uniform bool uAny;
 uniform float uDim, uDpr;
 uniform vec2 uCard;
 out vec2 vP; flat out vec2 vHalf; flat out vec4 vFill; flat out vec4 vLine; flat out vec2 vEdge;
+flat out vec4 vFold;  // of a shared node: the corner's colour and size
 void main() {
   int fill = int(aStyle.y), line = int(aStyle.z), kind = int(aRef.x), index = int(aRef.y);
   vec2 a = aRect.xy * uView.z + uView.xy, b = (aRect.xy + aRect.zw) * uView.z + uView.xy;
@@ -119,12 +120,15 @@ void main() {
   // Corners stay corners however large a box grows.
   float radius = min(aStyle.x * uView.z, 10.0 * uDpr);
   vEdge = vec2(min(radius, min(vHalf.x, vHalf.y)), l.a == 0.0 ? 0.0 : min(width, vHalf.x));
+  // A node that runs several jobs (the paint's alpha byte) has its top right corner folded off.
+  bool shared = kind == 1 && fill == 1 && texelFetch(uNodeColor, at(index), 0).a < 0.9;
+  vFold = vec4(uPal[2].rgb, shared ? min(min(vHalf.x, vHalf.y) * 1.3, 14.0 * uDpr) : 0.0);
   gl_Position = clip(p);
 }`;
 
 export const BOX_FS = `#version 300 es
 precision highp float;
-in vec2 vP; flat in vec2 vHalf; flat in vec4 vFill; flat in vec4 vLine; flat in vec2 vEdge;
+in vec2 vP; flat in vec2 vHalf; flat in vec4 vFill; flat in vec4 vLine; flat in vec2 vEdge; flat in vec4 vFold;
 out vec4 o;
 void main() {
   vec2 q = abs(vP) - vHalf + vEdge.x;
@@ -133,6 +137,10 @@ void main() {
   if (vEdge.y > 0.0) {
     float e = clamp(d + vEdge.y + 0.5, 0.0, 1.0) * vLine.a;
     c = vec4(vLine.rgb, 1.0) * e + c * (1.0 - e);
+  }
+  if (vFold.a > 0.0) {
+    float past = vFold.a - (vHalf.x - vP.x) - (vP.y + vHalf.y);
+    c = mix(c, vec4(vFold.rgb, 1.0), clamp(past + 0.5, 0.0, 1.0));
   }
   o = c * clamp(0.5 - d, 0.0, 1.0);
 }`;
@@ -174,7 +182,8 @@ void main() {
 
   int i = gl_VertexID >> 1;
   float side = float(gl_VertexID & 1) * 2.0 - 1.0;
-  float turn = lane ? min(min(uTurn * uView.z, 28.0 * uDpr), max(0.0, b.y - laneY)) : 0.0;
+  // A lane runs up to its port in an island drawn upside down.
+  float turn = lane ? min(min(uTurn * uView.z, 28.0 * uDpr), abs(b.y - laneY)) * sign(b.y - laneY) : 0.0;
   vec2 p0 = a, p3 = lane ? vec2(laneX, laneY) : b;
   float s;
   vec2 p, d;
