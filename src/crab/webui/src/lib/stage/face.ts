@@ -1,0 +1,218 @@
+// The face of a closed node tile: the more room the tile has, the more it says. Each size step is
+// laid out at its own width in css px and only grows from there, so no text is ever under 11 px.
+// Pure: no DOM, no canvas.
+
+import { Sheet, TILE_ASPECT, shortName, stepOf, textWidth } from "@/lib/stage/faceText";
+import type { FacePart } from "@/lib/stage/types";
+import type { NodeModel } from "@/lib/nodeLayout";
+
+export interface FaceJob {
+  id: string;
+  name: string | null;
+  user: string | null;
+  /** How many nodes the job has. */
+  nodes: number | null;
+  /** Slurm's run time and time limit, as written (`4:18:35`, `1-00:00:00`). */
+  elapsed: string | null;
+  limit: string | null;
+}
+
+export interface FaceHardware {
+  sockets: number | null;
+  /** Physical cores; Slurm's CPUs when nothing better is known. */
+  cores: number | null;
+  memGb: number | null;
+  gpus: number;
+  gpuName: string | null;
+}
+
+export interface FaceLinks {
+  /** Cables to the fabric. */
+  count: number;
+  gbps: number | null;
+}
+
+/** What is known of one node. A `null` is unknown and is not drawn. */
+export interface FaceFacts {
+  name: string;
+  state: string | null;
+  job: FaceJob | null;
+  hardware: FaceHardware | null;
+  links: FaceLinks | null;
+  /** Nodes that use the same network card (CPU trays). */
+  sharedBy: number | null;
+  /** Width over height of the tile, from the layout. */
+  aspect?: number;
+}
+
+export function hardwareOf(model: NodeModel): FaceHardware {
+  const cores = model.domains.reduce((sum, d) => sum + d.cores, 0);
+  return {
+    sockets: model.sockets.length || null,
+    cores: cores || model.cpus,
+    memGb: model.totalMemKb === null ? null : Math.round(model.totalMemKb / 1048576),
+    gpus: model.gpus.length,
+    gpuName: model.gpus[0]?.name ?? null,
+  };
+}
+
+/** The node's ports on the fabric (InfiniBand), or null when the node's cards are not known. */
+export function linksOf(model: NodeModel): FaceLinks | null {
+  const ports = model.nics.flatMap((c) => c.ports).filter((p) => p.layer === "InfiniBand");
+  if (ports.length === 0) return null;
+  const rate = ports[0].rateMbps;
+  return { count: ports.length, gbps: rate === null ? null : Math.round(rate / 100) / 10 };
+}
+
+export function memoryText(gb: number): string {
+  return gb >= 1024 ? `${Math.round((gb / 1024) * 10) / 10} TB` : `${gb} GB`;
+}
+
+/** `4 × H100 · 512 GB`, or `2 × 56 cores · 256 GB`. */
+export function hardwareText(h: FaceHardware): string {
+  const bits: string[] = [];
+  if (h.gpus > 0) bits.push(`${h.gpus} × ${h.gpuName ?? "GPU"}`);
+  else if (h.cores !== null) {
+    bits.push(
+      h.sockets !== null && h.sockets > 1 && h.cores % h.sockets === 0
+        ? `${h.sockets} × ${h.cores / h.sockets} cores`
+        : `${h.cores} cores`,
+    );
+  }
+  if (h.memGb !== null) bits.push(memoryText(h.memGb));
+  return bits.join(" · ");
+}
+
+export function linksText(links: FaceLinks, sharedBy: number | null): string {
+  const rate = links.gbps === null ? "links" : `${links.gbps} Gb/s`;
+  const shared = sharedBy !== null && sharedBy > 1 ? ` · shared by ${sharedBy}` : "";
+  return `${links.count} × ${rate}${shared}`;
+}
+
+interface Step {
+  /** Css px of the tile this step is laid out at. */
+  w: number;
+  name: number;
+  fact: number;
+}
+
+/** 44 the number, 80 the name, 120 the state, 170 the job, 240 and up the hardware too. */
+export const FACE_STEPS: readonly Step[] = [
+  { w: 44, name: 11, fact: 11 },
+  { w: 80, name: 11, fact: 11 },
+  { w: 120, name: 13, fact: 11 },
+  { w: 170, name: 16, fact: 11 },
+  { w: 240, name: 20, fact: 12 },
+  { w: 360, name: 24, fact: 14 },
+  { w: 540, name: 28, fact: 16 },
+  { w: 800, name: 34, fact: 18 },
+];
+const STEP_WIDTHS = FACE_STEPS.map((s) => s.w);
+
+function drawFace(facts: FaceFacts, step: number): FacePart[] {
+  const { w, name, fact } = FACE_STEPS[step];
+  const sheet = new Sheet(w, w / (facts.aspect ?? TILE_ASPECT));
+  const h = sheet.h;
+  const state = facts.state ?? "state unknown";
+
+  if (step === 0 || step === 1) {
+    const text = step === 0 ? shortName(facts.name) : facts.name;
+    sheet.text("face:name", text, w / 2, h / 2, name, w - 6, {
+      font: "mono",
+      strong: true,
+      align: "center",
+    });
+    return sheet.parts;
+  }
+  if (step === 2) {
+    const top = h / 2 - (name + fact) * 0.65;
+    sheet.text("face:name", facts.name, w / 2, top + name * 0.65, name, w - 10, {
+      font: "mono",
+      strong: true,
+      align: "center",
+    });
+    sheet.text("face:state", state, w / 2, top + name * 1.3 + fact * 0.65, fact, w - 10, {
+      align: "center",
+      tone: "soft",
+    });
+    return sheet.parts;
+  }
+
+  const pad = Math.round(fact * 0.8);
+  const line = Math.round(fact * 1.4);
+  const room = w - 2 * pad;
+  let y = pad + name * 0.6;
+  // The state sits right of the name; under it when the two do not fit one line.
+  const nameWide = textWidth(facts.name, name, "mono", true);
+  const stateWide = textWidth(state, fact, "ui") + fact * 1.1;
+  const oneLine = step >= 4 && nameWide + stateWide + fact <= room;
+  sheet.text("face:name", facts.name, pad, y, name, oneLine ? room - stateWide : room, {
+    font: "mono",
+    strong: true,
+  });
+  if (!oneLine) y += name * 0.6 + line / 2 + 1;
+  const dot = Math.round(fact * 0.6);
+  const stateX = oneLine ? w - pad - stateWide : pad;
+  sheet.box("face:dot", stateX, y - dot / 2, dot, dot, "state", null, dot / 2);
+  sheet.text("face:state", state, stateX + dot + fact * 0.4, y, fact, room - dot - fact * 0.4, {
+    tone: "soft",
+  });
+  y += oneLine ? name * 0.6 + line / 2 + fact * 0.2 : line;
+
+  // From the bottom up: hardware and links, which the job's lines must not reach.
+  const foot: [string, string][] = [];
+  if (step >= 4 && facts.hardware !== null) {
+    foot.push(["face:hardware", hardwareText(facts.hardware)]);
+  }
+  if (step >= 4 && facts.links !== null) {
+    foot.push(["face:links", linksText(facts.links, facts.sharedBy)]);
+  }
+  let floor = h - pad;
+  for (let i = foot.length - 1; i >= 0; i -= 1) {
+    sheet.text(foot[i][0], foot[i][1], pad, floor - fact * 0.5, fact, room);
+    floor -= line;
+  }
+
+  const job = facts.job;
+  if (job === null) return sheet.parts;
+  const count = job.nodes === null ? "" : `${job.nodes} node${job.nodes === 1 ? "" : "s"}`;
+  const who = [`job ${job.id}`, job.user ?? ""].filter(Boolean).join(" · ");
+  const rows: [string, string][] = [];
+  const all = [who, count].filter(Boolean).join(" · ");
+  if (textWidth(all, fact, "ui") <= room) rows.push(["face:job", all]);
+  else rows.push(["face:job", who], ["face:nodes", count]);
+  if (step >= 5 && job.name !== null) rows.push(["face:jobname", job.name]);
+  if (step >= 4 && job.elapsed !== null) {
+    const limit = job.limit === null ? "" : ` of ${job.limit}`;
+    rows.push(["face:time", `${job.elapsed}${limit}`]);
+  }
+  for (const [id, text] of rows) {
+    if (text === "" || y + fact * 0.5 > floor - 2) continue;
+    sheet.text(id, text, pad, y, fact, room, id === "face:job" ? {} : { tone: "soft" });
+    y += line;
+  }
+  return sheet.parts;
+}
+
+/** Faces drawn, by facts and step. A map draws a few hundred; the bound is for a long session. */
+const drawn = new Map<string, FacePart[]>();
+const byFacts = new WeakMap<FaceFacts, FacePart[][]>();
+const KEPT = 4096;
+
+/** The parts of a closed tile `tileCssPx` wide. The same facts and step give the same array. */
+export function faceOf(facts: FaceFacts, tileCssPx: number): FacePart[] {
+  const step = stepOf(STEP_WIDTHS, tileCssPx);
+  let own = byFacts.get(facts);
+  if (own === undefined) byFacts.set(facts, (own = []));
+  const known = own[step];
+  if (known !== undefined) return known;
+  // Below the step that shows a fact, two nodes that differ only in it share a face.
+  const key = `${step}|${JSON.stringify(facts)}`;
+  let parts = drawn.get(key);
+  if (parts === undefined) {
+    if (drawn.size >= KEPT) drawn.clear();
+    drawn.set(key, (parts = drawFace(facts, step)));
+  }
+  own[step] = parts;
+  return parts;
+}
