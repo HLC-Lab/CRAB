@@ -171,6 +171,17 @@ describe("insideOf", () => {
     }
   });
 
+  it("lays out a node in a few milliseconds", () => {
+    const model = modelOf("nvswitch");
+    const spent = Array.from({ length: 30 }, (_, i) => {
+      const facts = factsFor(model, { name: `node${i}` });
+      const from = performance.now();
+      insideOf(model, facts, 1400);
+      return performance.now() - from;
+    }).sort((a, b) => a - b);
+    expect(spent[15]).toBeLessThan(8);
+  });
+
   it("lays a node out once per size step", () => {
     const model = modelOf("documented");
     const facts = factsFor(model);
@@ -209,6 +220,7 @@ describe("pointing inside a node", () => {
       "sw1",
       "nic1",
       "numa1",
+      "head:name",
     ]) {
       expect(lit.ids.has(id), id).toBe(true);
     }

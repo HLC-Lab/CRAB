@@ -40,7 +40,8 @@ export function linesOf(parts: readonly FacePart[], id: string): PartLines | nul
   const info = infos.get(parts);
   const card = info?.cards.get(id);
   if (info === undefined || card === undefined) return null;
-  const owners = new Set<string>([id]);
+  // The title block never steps back: the node stays named while a part of it is pointed at.
+  const owners = new Set<string>([id, "head"]);
   const wires = new Set<string>();
   /** Light every wire of `part` whose other end passes, and give those ends back. */
   const follow = (part: string, keep: (other: string) => boolean = () => true): string[] => {
