@@ -211,10 +211,11 @@ export class StagePainter {
     };
   }
 
-  setLayout(scene: Scene, layout: StageLayout): void {
+  /** `bundles` may come ready, so that working them out and uploading are two tasks. */
+  setLayout(scene: Scene, layout: StageLayout, bundles = bundlesOf(scene, layout)): void {
     this.scene = scene;
     this.layout = layout;
-    this.bundles = bundlesOf(scene, layout);
+    this.bundles = bundles;
     this.spacing = spacingOf(this.bundles);
     this.paint = null;
     this.lit = null;
@@ -425,7 +426,12 @@ export class StagePainter {
       this.canvas.height = ph;
     }
     if (!layout || !palette || !built) return false;
-    for (const p of Object.values(programs) as Program[]) if (!p.ready(this.parallel)) return true;
+    // Without parallel compile, asking about a program waits for its link: one a frame.
+    const unlinked = (Object.values(programs) as Program[]).find((p) => !p.linked);
+    if (unlinked) {
+      unlinked.ready(this.parallel);
+      return true;
+    }
 
     const { view, dpr } = frame;
     const moving = this.lastK !== 0 && Math.abs(view.k - this.lastK) > 1e-9;

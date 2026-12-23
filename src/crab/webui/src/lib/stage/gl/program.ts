@@ -27,6 +27,10 @@ export class Program {
   }
 
   /** False while the driver still works on it (where it can say so); throws when it failed. */
+  get linked(): boolean {
+    return this.checked;
+  }
+
   ready(parallel: KHR_parallel_shader_compile | null): boolean {
     if (this.checked) return true;
     const { gl, handle } = this;

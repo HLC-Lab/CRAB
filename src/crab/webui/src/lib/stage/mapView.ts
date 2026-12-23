@@ -11,6 +11,7 @@ import type { FabricLayout } from "@/lib/fabricLayout";
 import { FORM_BUS, FORM_MESH, type Scene } from "@/lib/fabricSceneModel";
 import { acrossKey, type EstimatedLoad } from "@/lib/trafficEstimate";
 import type { NodeSelection } from "@/lib/selection";
+import { bundlesOf } from "@/lib/stage/gl/bundles";
 import { linkWeights, type Spacing } from "@/lib/stage/gl/levels";
 import { StagePainter } from "@/lib/stage/gl/painter";
 import type { InternalsMode, StageOutline, StageTheme } from "@/lib/stage/gl/types";
@@ -157,8 +158,11 @@ export class StageMap {
     }
     await nextTask();
     if (run !== this.generation) return;
+    const bundles = bundlesOf(this.scene, layout);
+    await nextTask();
+    if (run !== this.generation) return;
     this.painter.setTheme(this.theme);
-    this.painter.setLayout(this.scene, layout);
+    this.painter.setLayout(this.scene, layout, bundles);
     this.layout = layout;
     await nextTask();
     if (run !== this.generation) return;
