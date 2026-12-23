@@ -9,6 +9,8 @@ export interface GridCells {
   /** Top-left of the first tile. */
   x0: number;
   y0: number;
+  /** From the left of the first tile to the right of the last column. */
+  w: number;
   cols: number;
   rows: number;
   /** First scene node of the grid and how many it holds. */

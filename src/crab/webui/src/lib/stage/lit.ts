@@ -1,0 +1,290 @@
+// What lights up for the thing under the pointer, a selection or a job: one byte a thing, written
+// into arrays that are reused, so a hover allocates nothing. `SELF` is the thing itself, `PATH` what
+// it reaches; everything left at rest is drawn dimmed while anything is lit.
+
+import { CABLE_LEAF_SPINE, type Scene } from "@/lib/fabricSceneModel";
+import { cellsOf } from "./cells";
+import { lookupOf, type Lookup } from "./lookup";
+import type { StageTarget } from "./pick";
+import { CHOSEN, PATH, SELF, type Lit, type StageLayout } from "./types";
+
+export function createLit(scene: Scene): Lit {
+  return {
+    any: false,
+    node: new Uint8Array(scene.nodes.n),
+    sw: new Uint8Array(scene.switches.n),
+    cable: new Uint8Array(scene.cables.n),
+    drop: new Uint8Array(scene.nodeCables.n),
+    island: new Uint8Array(scene.islands.length),
+    core: new Uint8Array(scene.coreGroups),
+  };
+}
+
+export function clearLit(lit: Lit): Lit {
+  lit.any = false;
+  lit.node.fill(0);
+  lit.sw.fill(0);
+  lit.cable.fill(0);
+  lit.drop.fill(0);
+  lit.island.fill(0);
+  lit.core.fill(0);
+  return lit;
+}
+
+/** Scratch for the paths of a job, one set per scene. */
+interface Scratch {
+  leaf: Uint8Array;
+  /** Involved leaves of each island. */
+  island: Int32Array;
+  /** How many involved islands reach each core switch, and the last one counted. */
+  reach: Int32Array;
+  last: Int32Array;
+}
+
+const SCRATCH = new WeakMap<Scene, Scratch>();
+
+function scratchOf(scene: Scene): Scratch {
+  let s = SCRATCH.get(scene);
+  if (s === undefined) {
+    s = {
+      leaf: new Uint8Array(scene.leaves.length),
+      island: new Int32Array(scene.islands.length),
+      reach: new Int32Array(scene.switches.n),
+      last: new Int32Array(scene.switches.n),
+    };
+    SCRATCH.set(scene, s);
+  }
+  return s;
+}
+
+interface Ctx {
+  scene: Scene;
+  lit: Lit;
+  look: Lookup;
+  dropOfNode: Int32Array;
+}
+
+/** A switch at least as bright as `level`. */
+function raise(of: Uint8Array, i: number, level: number): void {
+  if (of[i] < level) of[i] = level;
+}
+
+/** A cable and, when it goes to the core, the switch and the group it reaches. */
+function cable({ scene, lit }: Ctx, c: number): void {
+  lit.cable[c] = PATH;
+  const b = scene.cables.b[c];
+  raise(lit.sw, b, PATH);
+  const g = scene.cables.group[c];
+  if (g >= 0) raise(lit.core, g, PATH);
+}
+
+function uplinks(ctx: Ctx, s: number): void {
+  const { upStart, upList } = ctx.scene.adj;
+  for (let j = upStart[s]; j < upStart[s + 1]; j++) cable(ctx, upList[j]);
+}
+
+/** The cables that end on a switch from below, and the switches they come from. */
+function downlinks(ctx: Ctx, s: number): void {
+  const { scene, lit } = ctx;
+  const { dnStart, dnList } = scene.adj;
+  for (let j = dnStart[s]; j < dnStart[s + 1]; j++) {
+    const c = dnList[j];
+    lit.cable[c] = PATH;
+    const a = scene.cables.a[c];
+    raise(lit.sw, a, PATH);
+    const island = scene.switches.island[a];
+    if (island >= 0) raise(lit.island, island, PATH);
+  }
+}
+
+function node(ctx: Ctx, n: number, level: number): void {
+  ctx.lit.node[n] = level;
+  const d = ctx.dropOfNode[n];
+  if (d >= 0) ctx.lit.drop[d] = PATH;
+}
+
+/** A leaf as the thing: its nodes, its switch and the first hop up. */
+function leaf(ctx: Ctx, li: number): void {
+  const l = ctx.scene.leaves[li];
+  for (let n = l.nodeStart; n < l.nodeEnd; n++) node(ctx, n, SELF);
+  if (l.switchId < 0) return;
+  ctx.lit.sw[l.switchId] = SELF;
+  uplinks(ctx, l.switchId);
+}
+
+function island(ctx: Ctx, i: number): void {
+  const isl = ctx.scene.islands[i];
+  ctx.lit.island[i] = SELF;
+  for (const s of isl.spines) {
+    if (s === undefined) continue;
+    ctx.lit.sw[s] = SELF;
+    uplinks(ctx, s);
+  }
+  for (const li of isl.leaves) leaf(ctx, li);
+}
+
+function coreSwitch(ctx: Ctx, s: number): void {
+  ctx.lit.sw[s] = SELF;
+  downlinks(ctx, s);
+}
+
+function oneNode(ctx: Ctx, n: number): void {
+  const { scene, lit } = ctx;
+  node(ctx, n, SELF);
+  const s = scene.leaves[scene.nodes.leaf[n]].switchId;
+  if (s < 0) return;
+  raise(lit.sw, s, PATH);
+  uplinks(ctx, s);
+}
+
+function oneSwitch(ctx: Ctx, s: number): void {
+  const { scene, lit } = ctx;
+  const li = ctx.look.leafOfSwitch[s];
+  if (li >= 0) return leaf(ctx, li);
+  if (scene.switches.group[s] >= 0) {
+    coreSwitch(ctx, s);
+    raise(lit.core, scene.switches.group[s], PATH);
+    return;
+  }
+  lit.sw[s] = SELF;
+  raise(lit.island, scene.switches.island[s], PATH);
+  uplinks(ctx, s);
+  downlinks(ctx, s);
+}
+
+/**
+ * The nodes of a job or a selection and every cable a shortest path between two of them may take:
+ * inside a leaf nothing above its switch, inside an island its spines, between islands the core
+ * switches that two of them reach.
+ */
+function nodeSet(ctx: Ctx, hosts: ArrayLike<number>): void {
+  const { scene, lit, look } = ctx;
+  const scratch = scratchOf(scene);
+  const { leaf: seen, island: inIsland, reach, last } = scratch;
+  seen.fill(0);
+  inIsland.fill(0);
+  for (let i = 0; i < hosts.length; i++) {
+    const n = look.nodeOfHost[hosts[i]];
+    if (n < 0) continue;
+    node(ctx, n, SELF);
+    const li = scene.nodes.leaf[n];
+    if (seen[li]) continue;
+    seen[li] = 1;
+    const l = scene.leaves[li];
+    inIsland[l.island] += 1;
+    if (l.switchId >= 0) raise(lit.sw, l.switchId, PATH);
+  }
+  let islands = 0;
+  let leaves = 0;
+  for (let i = 0; i < inIsland.length; i++) {
+    if (inIsland[i] === 0) continue;
+    islands += 1;
+    leaves += inIsland[i];
+  }
+  if (leaves < 2) return;
+
+  const { upStart, upList } = scene.adj;
+  /** The switches an island leaves by: its spines, or the leaf that stands alone. */
+  const exits = (i: number): number[] => {
+    const isl = scene.islands[i];
+    return isl.spines.length > 0 ? isl.spines : [scene.leaves[isl.leaves[0]].switchId];
+  };
+  if (islands > 1) {
+    reach.fill(0);
+    last.fill(-1);
+    for (let i = 0; i < inIsland.length; i++) {
+      if (inIsland[i] === 0) continue;
+      for (const s of exits(i)) {
+        for (let j = upStart[s]; j < upStart[s + 1]; j++) {
+          const c = upList[j];
+          const b = scene.cables.b[c];
+          if (scene.cables.group[c] < 0 || last[b] === i) continue;
+          last[b] = i;
+          reach[b] += 1;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < inIsland.length; i++) {
+    if (inIsland[i] === 0) continue;
+    raise(lit.island, i, PATH);
+    for (const s of exits(i)) {
+      if (inIsland[i] > 1 && scene.islands[i].spines.length > 0) raise(lit.sw, s, PATH);
+      if (islands < 2) continue;
+      for (let j = upStart[s]; j < upStart[s + 1]; j++) {
+        const c = upList[j];
+        if (scene.cables.group[c] < 0 || reach[scene.cables.b[c]] < 2) continue;
+        cable(ctx, c);
+        raise(lit.sw, s, PATH);
+      }
+    }
+    // Up from each involved leaf to the spines the paths pass.
+    for (const li of scene.islands[i].leaves) {
+      const s = scene.leaves[li].switchId;
+      if (!seen[li] || s < 0) continue;
+      for (let j = upStart[s]; j < upStart[s + 1]; j++) {
+        const c = upList[j];
+        if (scene.cables.kind[c] === CABLE_LEAF_SPINE && lit.sw[scene.cables.b[c]] !== 0) {
+          lit.cable[c] = PATH;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Write what `what` lights into `into`: a target under the pointer, or the host indices of a job or a
+ * selection. Null, and the whole machine as a target, leave everything at rest.
+ */
+export function litOf(
+  scene: Scene,
+  layout: StageLayout,
+  what: StageTarget | ArrayLike<number> | null,
+  into: Lit,
+): Lit {
+  clearLit(into);
+  if (what === null) return into;
+  const look = lookupOf(scene);
+  const ctx: Ctx = { scene, lit: into, look, dropOfNode: cellsOf(layout).dropOfNode };
+  if (!("kind" in what)) {
+    nodeSet(ctx, what);
+    into.any = what.length > 0;
+    return into;
+  }
+  into.any = true;
+  switch (what.kind) {
+    case "node": {
+      const n = look.nodeOfHost[what.node];
+      if (n >= 0) oneNode(ctx, n);
+      else into.any = false;
+      break;
+    }
+    case "leaf": {
+      const li = look.leafOfGroup[what.group];
+      if (li >= 0) leaf(ctx, li);
+      else into.any = false;
+      break;
+    }
+    case "switch":
+      oneSwitch(ctx, what.sw);
+      break;
+    case "cores":
+      into.core[what.of] = SELF;
+      for (let c = 0; c < scene.coreWidth; c++) {
+        coreSwitch(ctx, scene.coreIds[what.of * scene.coreWidth + c]);
+      }
+      break;
+    default: {
+      const i = look.islandOfGroup[what.group];
+      if (i >= 0) island(ctx, i);
+      else into.any = false;
+    }
+  }
+  return into;
+}
+
+/** Mark the selected nodes (a mask over host indices) on top of whatever is lit. */
+export function markChosen(scene: Scene, into: Lit, mask: ArrayLike<number>): void {
+  const { host } = scene.nodes;
+  for (let n = 0; n < into.node.length; n++) if (mask[host[n]]) into.node[n] = CHOSEN;
+}

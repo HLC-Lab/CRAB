@@ -320,12 +320,13 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
       });
       spineX = sw.x[spines[0]];
       spineW = sw.x[spines[spines.length - 1]] + w - spineX;
+      // As wide as the island, not only the spines: every leaf's trunk ends on it from below.
       bars.push({
         kind: "spine",
         of: island.index,
-        x: spineX,
+        x: x + metrics.pad,
         y: spineY + SPINE_H,
-        w: spineW,
+        w: inner,
         h: SPINE_BAR_H,
       });
     }
@@ -371,6 +372,7 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
           grids.push({
             x0: bx,
             y0,
+            w: widthOfGrid(cols[b], 1, metrics),
             cols: cols[b],
             rows,
             start,
@@ -401,6 +403,7 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
         grids.push({
           x0,
           y0: under,
+          w: widthOfGrid(cols, spec.tray, metrics),
           cols,
           rows: Math.ceil(count / cols),
           start: leaf.nodeStart,
