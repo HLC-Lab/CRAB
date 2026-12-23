@@ -1,9 +1,7 @@
 /**
- * Group names on the real canvas: every tile whose width fits its name gets it, and no two names
- * overlap or run off the map. The text is read back by watching `fillText` (the canvas has no DOM),
- * with the width the browser measured for the real font. The fixtures are the real hidden7k (three
- * big cells, seven small ones, a lone leaf), cells23, dfly and torus answers, served through
- * `page.route`: no cluster is needed.
+ * Group names on the 2D canvas of the torus and dragonfly map: no two overlap or run off the map.
+ * The text is read back by watching `fillText` (the canvas has no DOM). The scene map's names are
+ * drawn in WebGL: stageMapLabels.spec.ts checks them.
  *
  * With CRAB_SHOTS_DIR set, it saves screenshots there (render-verify).
  */
@@ -14,7 +12,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const SHOTS = process.env.CRAB_SHOTS_DIR;
 
-type Name = "hidden7k" | "cells23" | "dfly" | "torus";
+type Name = "dfly" | "torus";
 
 const WIDTHS = [
   { name: "w1440", width: 1440, height: 900 },
@@ -165,26 +163,7 @@ async function expectClean(page: Page, label: string): Promise<Drawn[]> {
 }
 
 test.describe("group names at the fit view", () => {
-  for (const view of WIDTHS) {
-    test(`hidden7k at ${view.name}: names are clean, big cells always named`, async ({ page }) => {
-      await open(page, "hidden7k", view.width, view.height);
-      const found = await expectClean(page, `hidden7k ${view.name}`);
-      const texts = found.map((t) => t.text);
-      for (const n of [1, 2, 3]) expect(texts, `cell ${n}`).toContain(`cell ${n}`);
-      if (view.width >= 1024) {
-        // The small cells are about 125 px wide at 1440: their names fit and are drawn.
-        for (let n = 4; n <= 10; n++) expect(texts, `cell ${n}`).toContain(`cell ${n}`);
-      }
-      await shot(page, `M13f-hidden7k-${view.name}-dark`);
-      if (view.name === "w1440") {
-        await theme(page, "light");
-        await expectClean(page, "hidden7k w1440 light");
-        await shot(page, "M13f-hidden7k-w1440-light");
-      }
-    });
-  }
-
-  for (const name of ["cells23", "dfly", "torus"] as const) {
+  for (const name of ["dfly", "torus"] as const) {
     test(`${name} at w1440: names are clean`, async ({ page }) => {
       await open(page, name, 1440, 900);
       const found = await expectClean(page, `${name} w1440`);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { applyRanges } from "@/lib/fabricMapHit";
 // The scene map: core switches, islands, leaves and node tiles on one WebGL canvas that pans and
 // zooms from the whole machine down to the inside of a node, with hover cards, lit paths and
 // selection on the shared node bitset. Same props, emits and exposed methods as `FabricMap.vue`.
@@ -491,12 +492,26 @@ watch(
   },
 );
 
+function toggleGroup(group: number): void {
+  if (map?.controller) return map.controller.toggleGroup(group);
+  // Without WebGL 2 there is no map to ask, and the group list is still how nodes are picked.
+  const { selection, input } = props;
+  if (selection === null) return;
+  const g = input.index.groups[group];
+  const action = selection.groupState(g.ranges) === "all" ? "subtract" : "add";
+  const before = selection.version;
+  applyRanges(selection, g.ranges, action, g.id);
+  if (selection.version !== before) {
+    emit("select", { action, selected: selection.count(), label: g.id });
+  }
+}
+
 defineExpose({
   fit: () => {
     resize();
     map?.controller?.fit();
   },
-  toggleGroup: (group: number) => map?.controller?.toggleGroup(group),
+  toggleGroup,
   zoomToGroup: (group: number) => map?.controller?.zoomToGroup(group),
   frameNodes: (nodes: ArrayLike<number> | null) => {
     map?.controller?.frameNodes(nodes);

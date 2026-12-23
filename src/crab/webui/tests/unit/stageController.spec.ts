@@ -215,6 +215,24 @@ describe("the levels", () => {
     expect(m.ctl.view.k).toBeGreaterThan(before * 1.2);
   });
 
+  it("flies back to the view before the click that went to the node", () => {
+    const m = mount();
+    const host = m.scene.nodes.host[500];
+    const leaf = { kind: "leaf", group: m.scene.leaves[m.scene.nodes.leaf[500]].group } as const;
+    m.ctl.zoomToGroup(leaf.group);
+    m.settle();
+    const at = () => m.centre({ kind: "node", node: host });
+    while (m.ctl.pick(at().x, at().y)?.kind !== "node") m.click(at().x, at().y);
+    const before = { ...m.ctl.view };
+    const c = at();
+    m.click(c.x, c.y);
+    m.ctl.flyToNode(host);
+    m.settle();
+    m.ctl.flyBack();
+    m.settle();
+    expect(m.ctl.view.k).toBeCloseTo(before.k);
+  });
+
   it("goes a level out on a click on bare stage and keeps the selection until the whole map", () => {
     const m = mount();
     const c = m.centre(m.island);

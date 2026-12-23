@@ -65,6 +65,19 @@ function aloneSwitch(scene: Scene): string | null {
   return `switch · ${scene.switches.dn[leaf.switchId]} ports · ${rateText(links.gbps)}`;
 }
 
+/** The mean letter of a strong name, per px of its size. */
+export const LETTER = 0.58;
+
+/**
+ * The most of an island's name that fits in `letters`: "GPU island 4 · 160 nodes", then without the
+ * count, then "GPU 4", then "4". A name cut to "GP…" says nothing.
+ */
+function islandTitle(name: string, count: string, letters: number): string {
+  const full = `${name} · ${count}`;
+  const forms = [full, name, name.replace(/ (island|cell)\b/, "")];
+  return forms.find((f) => f.length <= letters) ?? name.split(" ").pop()!;
+}
+
 export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): StageLabel[] {
   const out: StageLabel[] = [];
   const { view } = stage;
@@ -88,16 +101,16 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     const name = islandName(scene, i);
     const count = countOf(nodesOfIsland(scene, i), "node");
     const px = size(layout.tileH * 1.5);
-    const wide = `${name}  ${count}`.length * px * 0.55 <= r.w;
+    const max = Math.max(r.w - 6, island.short ? 140 : 0);
     add({
-      text: wide ? `${name} · ${count}` : name,
+      text: islandTitle(name, count, max / (px * LETTER)),
       x: layout.islands.x[i] + layout.islands.w[i] / 2,
       y: layout.islands.y[i] + layout.islands.h[i],
       dy: island.short ? px : -4,
       baseline: "bottom",
       size: px,
       strong: true,
-      max: Math.max(r.w - 6, island.short ? 140 : 0),
+      max,
     });
   });
 

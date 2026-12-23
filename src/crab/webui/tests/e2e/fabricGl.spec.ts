@@ -1,7 +1,6 @@
 /**
- * The scene map drawn with WebGL2. Headless Chromium only has software WebGL, which the map refuses
- * for the faster 2D path, so this spec takes that refusal out and checks the GPU picture: it draws,
- * follows the camera, hover and selection, leaves the input canvas empty, and survives a lost context.
+ * The scene map's WebGL picture: it draws, follows the camera, hover, selection and theme, takes a
+ * drag box, comes back after a lost context, and says so when there is no WebGL 2 at all.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,13 +29,6 @@ const REMOTE = {
 async function open(page: Page, name: string, query = "") {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.addInitScript(() => {
-    const get = HTMLCanvasElement.prototype.getContext as (...a: unknown[]) => unknown;
-    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) {
-      if (a[0] === "webgl2") a[1] = { ...(a[1] as object), failIfMajorPerformanceCaveat: false };
-      return get.apply(this, a);
-    } as typeof HTMLCanvasElement.prototype.getContext;
-  });
   const optional = (file: string) => {
     try {
       return fixture(file);
@@ -89,15 +81,6 @@ const stage = (page: Page) => page.getByTestId("scene-map");
 /** The stage as pixels, to see that something changed. */
 const picture = (page: Page) => stage(page).screenshot();
 
-/** Whether the input canvas holds nothing: WebGL drew the map, not the 2D path. */
-const overlayEmpty = (page: Page) =>
-  page.evaluate(() => {
-    const c = document.querySelector<HTMLCanvasElement>("canvas.fm-canvas")!;
-    const data = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
-    for (let i = 3; i < data.length; i += 4) if (data[i] !== 0) return false;
-    return true;
-  });
-
 async function shot(page: Page, name: string) {
   await page.waitForTimeout(700);
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `R1-${name}.png`) });
@@ -118,7 +101,6 @@ test.describe.configure({ timeout: 180_000 });
 
 test("WebGL draws the map and follows zoom, hover, selection and theme", async ({ page }) => {
   const errors = await open(page, "cells23");
-  expect(await overlayEmpty(page)).toBe(true);
   const fit = await picture(page);
   await shot(page, "chromium-machine-dark");
 
@@ -128,9 +110,9 @@ test("WebGL draws the map and follows zoom, hover, selection and theme", async (
   expect(await picture(page)).not.toEqual(fit);
   await shot(page, "chromium-island-dark");
 
-  await zoomTo(page, "C");
-  await shot(page, "chromium-leaf-dark");
-  await zoomTo(page, "D");
+  await zoomTo(page, "island");
+  await shot(page, "chromium-island-near-dark");
+  await zoomTo(page, "node");
   await shot(page, "chromium-tiles-dark");
 
   // The zoom left the pointer on the map: take it off, so the next picture has no hover.
@@ -165,62 +147,75 @@ test("WebGL draws the map and follows zoom, hover, selection and theme", async (
   expect(errors).toEqual([]);
 });
 
-test("zooming into a node draws its inside as a texture, and a drag box sits on the input canvas", async ({
+test("a node zoomed to its parts draws, and a Shift drag selects the nodes it covers", async ({
   page,
 }) => {
   const errors = await open(page, "physical7k");
-  await zoomTo(page, "E", 0.3, 0.75);
-  await page.mouse.wheel(0, -500);
-  await page.waitForTimeout(800);
+  await zoomTo(page, "part", 0.3, 0.75);
   await shot(page, "chromium-node-dark");
-  expect(await overlayEmpty(page)).toBe(true);
+  await page.getByRole("button", { name: "Fit" }).click();
+  await page.waitForTimeout(800);
   const box = (await stage(page).boundingBox())!;
   await page.keyboard.down("Shift");
-  await page.mouse.move(box.x + 100, box.y + 100);
+  await page.mouse.move(box.x + 100, box.y + box.height * 0.5);
   await page.mouse.down();
-  await page.mouse.move(box.x + 400, box.y + 300, { steps: 3 });
-  await page.waitForTimeout(400);
-  expect(await overlayEmpty(page)).toBe(false);
+  await page.mouse.move(box.x + 500, box.y + box.height * 0.8, { steps: 3 });
   await page.mouse.up();
   await page.keyboard.up("Shift");
-  await page.waitForTimeout(400);
-  expect(await overlayEmpty(page)).toBe(true);
+  await expect(page.getByLabel("Hostlist")).toHaveValue(/node/);
   expect(errors).toEqual([]);
 });
 
-test("a lost context falls back to the 2D picture and comes back when it is restored", async ({
-  page,
-}) => {
+test("a lost context is drawn again when it is restored", async ({ page }) => {
   const errors = await open(page, "cells23");
+  await page.mouse.move(5, 5);
+  const drawn = await picture(page);
   await page.evaluate(() => {
-    const gl = document.querySelector<HTMLCanvasElement>("canvas.fm-gl")!.getContext("webgl2")!;
+    const gl = document.querySelector<HTMLCanvasElement>("canvas.fm-canvas")!.getContext("webgl2")!;
     const lose = gl.getExtension("WEBGL_lose_context")!;
     (window as unknown as { __lose: typeof lose }).__lose = lose;
     lose.loseContext();
   });
-  await expect.poll(() => overlayEmpty(page), { timeout: 20_000 }).toBe(false);
+  await expect.poll(async () => (await picture(page)).equals(drawn)).toBe(false);
   await page.evaluate(() =>
     (window as unknown as { __lose: { restoreContext(): void } }).__lose.restoreContext(),
   );
-  await expect.poll(() => overlayEmpty(page), { timeout: 20_000 }).toBe(true);
+  await expect
+    .poll(async () => (await picture(page)).equals(drawn), { timeout: 20_000 })
+    .toBe(true);
   expect(errors).toEqual([]);
 });
 
-test("jobs, traffic and small clusters draw with WebGL", async ({ page }) => {
+test("jobs, traffic and small clusters draw", async ({ page }) => {
   const errors = await open(page, "cells23", "?mode=jobs");
-  expect(await overlayEmpty(page)).toBe(true);
+  const jobs = await picture(page);
   await shot(page, "chromium-jobs-dark");
   await page.getByRole("button", { name: "Traffic", exact: true }).click();
   await page.waitForTimeout(800);
-  await shot(page, "chromium-traffic-dark");
+  expect(await picture(page)).not.toEqual(jobs);
   for (const name of ["dept31", "lab4"]) {
     await open(page, name);
-    expect(await overlayEmpty(page)).toBe(true);
+    await expect(page.locator("canvas.fm-canvas")).toHaveCount(1);
     await shot(page, `chromium-${name}-dark`);
-    // A small cluster may fit past the card level already.
-    if ((await stage(page).getAttribute("data-level")) < "D") await zoomTo(page, "D", 0.4, 0.55);
-    await shot(page, `chromium-${name}-cards-dark`);
   }
+  expect(errors).toEqual([]);
+});
+
+test("without WebGL 2 the page says so and the group list still selects", async ({ page }) => {
+  await page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext as (...a: unknown[]) => unknown;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) {
+      return a[0] === "webgl2" ? null : get.apply(this, a);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+  const errors = await open(page, "cells23");
+  await expect(page.getByTestId("no-webgl")).toBeVisible();
+  const row = page
+    .getByRole("tree", { name: "Groups" })
+    .getByRole("treeitem", { name: /^cell 7 / });
+  await row.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByLabel("Hostlist")).toHaveValue(/node/);
   expect(errors).toEqual([]);
 });
 

@@ -117,7 +117,7 @@ export class StagePainter {
   onRedraw: (() => void) | null = null;
 
   private readonly gl: WebGL2RenderingContext;
-  private readonly parallel: KHR_parallel_shader_compile | null;
+  private parallel: KHR_parallel_shader_compile | null = null;
   private programs!: Programs;
   private atlas!: GlyphAtlas;
   private built: Built | null = null;
@@ -175,7 +175,6 @@ export class StagePainter {
     });
     if (!gl) throw new Error("WebGL2 is not available");
     this.gl = gl;
-    this.parallel = gl.getExtension("KHR_parallel_shader_compile");
     this.init();
     canvas.addEventListener("webglcontextlost", this.onLost);
     canvas.addEventListener("webglcontextrestored", this.onRestored);
@@ -184,6 +183,8 @@ export class StagePainter {
 
   private init(): void {
     const { gl } = this;
+    // Extensions are lost with the context: without this one a restored map waits forever.
+    this.parallel = gl.getExtension("KHR_parallel_shader_compile");
     this.programs = {
       box: new Program(gl, BOX_VS, BOX_FS),
       cable: new Program(gl, CABLE_VS, CABLE_FS),
