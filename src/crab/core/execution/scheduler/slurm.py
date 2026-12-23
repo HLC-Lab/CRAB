@@ -34,10 +34,10 @@ CapturedRunner = Callable[[list[str], float], tuple[int, str, str]]
 # The `sinfo -o` columns of the node facts: hostlist, features, GRES, CPUs, memory, partition, state.
 _NODE_FACTS_FORMAT = "%N|%f|%G|%c|%m|%P|%T"
 
-# sinfo marks a node state with a trailing flag: `*` not responding, `~` power save,
-# `#` powering up, `!` pending, `%` reboot, `$` powered down, `@` powering down,
-# `^` powered up, `-` not responding for another reason. They do not change the state.
-_STATE_FLAGS = "*~#!%$@^-"
+# sinfo may put a flag after a node state: `*` not responding, `~` powered off, `#` powering up,
+# `!` pending power down, `%` powering down, `$` in a maintenance reservation, `@` pending reboot,
+# `^` reboot issued, `-` planned by backfill for a higher priority job, `?` degraded.
+_STATE_FLAGS = "*~#!%$@^-?"
 # States (and their longer forms) whose nodes cannot host work. Compared on a lower-case
 # state with `_` and `-` removed, so `pow_dn`, `power_down` and `powered-down` all match `pow`.
 _UNUSABLE_PREFIXES = ("down", "drain", "drng", "fail", "maint", "resv", "unk", "boot", "pow")

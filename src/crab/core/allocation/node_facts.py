@@ -23,7 +23,7 @@ SINFO_FIELDS = 7
 # What `sinfo` and `scontrol show node` print on stderr when the site's `PrivateData` hides nodes.
 _DENIED_TEXT = "Access/permission denied"
 
-_FLAG_CHARS = "*~#!%$@^-+"
+_FLAG_CHARS = "*~#!%$@^-+?"
 _PAREN = re.compile(r"\([^)]*\)")
 
 _BUCKET_BY_NAME = {
@@ -37,8 +37,9 @@ _BUCKET_BY_NAME = {
     "reserved": "reserved",
     "resv": "reserved",
     "maint": "reserved",
-    "planned": "reserved",
-    "plnd": "reserved",
+    # backfill keeps an idle node for a waiting job: nothing runs on it and nobody reserved it
+    "planned": "idle",
+    "plnd": "idle",
     "drained": "drained",
     "drain": "drained",
     "draining": "drained",
