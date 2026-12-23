@@ -112,7 +112,7 @@ export class Sheet {
 
   /** A dashed frame: what is in it is not known. */
   unknownFrame(id: string, x: number, y: number, w: number, h: number): void {
-    this.wire(id, [x, y, x + w, y, x + w, y + h, x, y + h, x, y], "edge", 1.5, true);
+    this.wire(id, [x, y, x + w, y, x + w, y + h, x, y + h, x, y], "pcie", 1.5, true);
   }
 }
 
