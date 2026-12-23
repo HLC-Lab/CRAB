@@ -460,7 +460,14 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     const li = nodes.leaf[n];
     const grid = leafCells[li].grids.find((g) => n >= g.start && n < g.start + g.count)!;
     const ports = model.dn[s];
-    let slot = nodeCables.slot[k];
+    // Ports go to the columns in turn, left to right, so no two drops cross.
+    const at = n - grid.start;
+    let slot = at;
+    if (!grid.byColumn) {
+      const col = at % grid.cols;
+      const full = Math.floor(grid.count / grid.cols);
+      slot = col * full + Math.min(col, grid.count % grid.cols) + Math.floor(at / grid.cols);
+    }
     if (specs[leaves[li].island].blocks) {
       // Every node of a block leaves the switch from one port over it: the painter's turns then
       // draw the block's trunk, its bus and a lane down each column.

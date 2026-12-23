@@ -122,6 +122,30 @@ describe.each(cases)("$name", (c) => {
   });
 });
 
+it("orders a leaf's ports by column, so no two node cables cross", () => {
+  for (const c of cases) {
+    const { drops } = c.layout;
+    const bySwitch = new Map<number, number[]>();
+    c.scene.nodeCables.sw.forEach((s, k) => {
+      const list = bySwitch.get(s);
+      if (list) list.push(k);
+      else bySwitch.set(s, [k]);
+    });
+    let crossed = 0;
+    for (const leaf of c.scene.leaves) {
+      const own = bySwitch.get(leaf.switchId);
+      if (own === undefined || leaf.blocks.length > 0) continue;
+      own.sort((a, b) => drops.portX[a] - drops.portX[b]);
+      for (let i = 1; i < own.length; i++) {
+        if (drops.laneX[own[i]] < drops.laneX[own[i - 1]] - 0.01) crossed += 1;
+      }
+      // A node cable a port: no two on the same one.
+      if (new Set(own.map((k) => drops.portX[k])).size !== own.length) crossed += 1;
+    }
+    expect(crossed, c.name).toBe(0);
+  }
+});
+
 /** The ends of the cables that are not where the contract puts them. */
 function badEnds({ scene, layout }: Case): number {
   const { cables, switches } = layout;
