@@ -163,7 +163,8 @@ test("Jobs mode with 1,900 jobs keeps only the rows near the view in the page", 
 }) => {
   await open(page, "?mode=jobs", bigQueue());
   const rail = page.getByTestId("jobs-rail");
-  await expect(rail.getByTestId("jobs-summary")).toContainText("1000 running · 900 pending");
+  await expect(rail.getByTestId("jobs-tab-running")).toContainText("1,000");
+  await expect(rail.getByTestId("jobs-tab-pending")).toContainText("900");
   expect(await page.evaluate(() => document.querySelectorAll("*").length)).toBeLessThan(2000);
   // Scrolling the panel brings the later rows in, each knowing its place in the list.
   await rail.locator('[aria-posinset="1"]').first().hover();

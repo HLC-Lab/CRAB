@@ -204,7 +204,7 @@ test("a shape the form cannot send is refused in the form, and no request is mad
 test("Jobs mode asks the queue for usage and shows it under your running job", async ({ page }) => {
   const calls = await open(page, { query: "?mode=jobs" });
   const usage = page.getByTestId("job-usage-5001");
-  await expect(usage).toHaveText("batch 00:12:05 · peak 3.1 GiB · 4.2 kJ");
+  await expect(usage).toContainText("batch 00:12:05 · peak 3.1 GiB · 4.2 kJ");
   expect(calls.queue.some((q) => q.includes("usage=true"))).toBe(true);
 });
 

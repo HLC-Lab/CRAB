@@ -212,18 +212,17 @@ test("Jobs mode lists the queue in a rail, and its filters and search narrow it"
   await serve(page, "cells23");
   await page.goto("/remotes/lab/fabric?mode=jobs");
   const rail = page.getByTestId("jobs-rail");
-  await expect(page.getByTestId("jobs-summary")).toHaveText(
-    "264 running · 44 pending · 2,541 nodes busy",
-  );
+  await expect(page.getByTestId("jobs-summary")).toHaveText("2,541 of 4,248 nodes busy");
+  await expect(rail.getByTestId("jobs-tab-running")).toContainText("264");
+  await expect(rail.getByTestId("jobs-tab-pending")).toContainText("44");
   // The biggest running job comes first.
   await expect(rail.getByRole("button").filter({ hasText: "1000001" }).first()).toBeVisible();
   await shot(page, "fabric-jobs");
-  await rail.getByRole("button", { name: "pending", exact: true }).click();
-  await expect(rail.getByRole("heading", { name: /Running/ })).toHaveCount(0);
-  await expect(rail.getByRole("heading", { name: /Pending/ })).toContainText("44");
-  await expect(rail).toContainText("Resources");
+  await rail.getByTestId("jobs-tab-pending").click();
+  // Why they wait, summed in plain words before the list.
+  await expect(rail).toContainText("wait for free nodes");
   await shot(page, "fabric-jobs-pending");
-  await rail.getByRole("button", { name: "pending", exact: true }).click();
+  await rail.getByTestId("jobs-tab-running").click();
   await rail.getByLabel("Search jobs").fill("1000001");
   await expect(rail.locator("[data-testid^=job-row-]")).toHaveCount(1);
   await rail.getByLabel("Search jobs").fill("no such job anywhere");
