@@ -11,7 +11,8 @@ import {
   type StageTarget,
 } from "@/lib/stage/controller";
 import { worldRect } from "@/lib/stage/pick";
-import { dept31, physical } from "./stageHelpers";
+import { layoutStage } from "@/lib/stage/layout";
+import { ASPECT, dept31, physical } from "./stageHelpers";
 
 const W = 1600;
 const H = 800;
@@ -121,6 +122,23 @@ describe("the camera", () => {
     expect(share).toBeGreaterThan(0.6);
     m.settle();
     expect((300 - m.ctl.view.x) / m.ctl.view.k).toBeCloseTo((300 - before.x) / before.k, 1);
+  });
+
+  it("stays on the node it shows when the map is laid out again for another stage shape", () => {
+    const m = mount();
+    const c = m.centre(m.island);
+    for (let i = 0; i < 24; i++) m.ctl.wheel(m.at(c.x, c.y), -100, 0);
+    m.settle();
+    const tile = m.ctl.tileWidth;
+    const middle = m.ctl.pick(W / 2, H / 2, true)!;
+    const layout = layoutStage(m.scene, ASPECT / 2);
+    m.ctl.setRig({ scene: m.scene, layout });
+    expect(m.ctl.tileWidth).toBeCloseTo(tile, 3);
+    expect(m.ctl.pick(W / 2, H / 2, true)).toEqual(middle);
+    // A view at fit is fitted to the new layout.
+    m.ctl.fit(false);
+    m.ctl.setRig({ scene: m.scene, layout: m.layout });
+    expect(m.ctl.view).toEqual(m.ctl.fitTarget());
   });
 
   it("pans with a drag, coasts after a flick and stops at the next press", () => {

@@ -169,19 +169,55 @@ export class StageController {
     this.moved();
   }
 
-  /** The map was laid out again (another stage shape or other data of the same fabric). */
+  /** The node nearest the middle of the stage, where the middle is from it (in tiles), how big. */
+  private place(): { node: number; dx: number; dy: number; tile: number } | null {
+    const { layout } = this.rig;
+    const { x, y, k } = this.view;
+    const cx = (this.width / 2 - x) / k - layout.tileW / 2;
+    const cy = (this.height / 2 - y) / k - layout.tileH / 2;
+    let node = -1;
+    let best = Infinity;
+    for (let n = 0; n < layout.nodes.x.length; n++) {
+      const d = (layout.nodes.x[n] - cx) ** 2 + (layout.nodes.y[n] - cy) ** 2;
+      if (d < best) {
+        best = d;
+        node = n;
+      }
+    }
+    if (node < 0) return null;
+    return {
+      node,
+      dx: (cx - layout.nodes.x[node]) / layout.tileW,
+      dy: (cy - layout.nodes.y[node]) / layout.tileH,
+      tile: layout.tileW * k,
+    };
+  }
+
+  /**
+   * The map was laid out again (another stage shape or other data of the same fabric). A zoomed
+   * view stays on the node it was on: only a view at fit follows the new fit.
+   */
   setRig(rig: Rig): void {
     this.still();
     this.flight = null;
+    const held = this.fitted || this.width <= 0 ? null : this.place();
     this.rig = rig;
     this.returnView = null;
     this.pinned = null;
     this.hover = null;
     if (this.width <= 0) return;
     const at = this.opened !== null ? this.nodeView(this.opened) : null;
-    this.fitted = at === null;
     this.atNode = at !== null;
-    this.view = at ?? this.fitTarget();
+    const { layout } = rig;
+    if (at === null && held !== null && held.node < layout.nodes.x.length) {
+      const k = held.tile / layout.tileW;
+      const cx = layout.nodes.x[held.node] + (held.dx + 0.5) * layout.tileW;
+      const cy = layout.nodes.y[held.node] + (held.dy + 0.5) * layout.tileH;
+      this.view = this.clamp({ k, x: this.width / 2 - cx * k, y: this.height / 2 - cy * k });
+    } else {
+      this.fitted = at === null;
+      this.view = at ?? this.fitTarget();
+    }
     this.listener.hover(null);
     this.moved();
   }

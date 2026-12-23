@@ -111,14 +111,7 @@ export class StageMap {
     this.dpr = dpr;
     const layout = layoutStage(this.scene, aspect);
     const rig = { scene: this.scene, layout };
-    await nextTask();
-    if (run !== this.generation) return;
-    this.painter.setTheme(this.theme);
-    this.painter.setLayout(this.scene, layout);
-    this.layout = layout;
-    await nextTask();
-    if (run !== this.generation) return;
-    this.spacing = spacingOf(bundlesOf(this.scene, layout));
+    // The camera answers from the first moment: a wheel turned while the painter gets ready counts.
     if (this.controller === null) {
       this.controller = new StageController(
         rig,
@@ -132,11 +125,19 @@ export class StageMap {
         },
         this.reducedMotion,
       );
-      this.controller.setSize(this.width, this.height);
-    } else {
-      this.controller.setRig(rig);
-      this.controller.setSize(this.width, this.height);
+      this.controller.setSize(width, height);
     }
+    await nextTask();
+    if (run !== this.generation) return;
+    this.painter.setTheme(this.theme);
+    this.painter.setLayout(this.scene, layout);
+    this.layout = layout;
+    await nextTask();
+    if (run !== this.generation) return;
+    this.spacing = spacingOf(bundlesOf(this.scene, layout));
+    const ctl = this.controller!;
+    if (ctl.rig !== rig) ctl.setRig(rig);
+    ctl.setSize(this.width, this.height);
     this.setData(this.data);
     this.refreshFaces();
   }
