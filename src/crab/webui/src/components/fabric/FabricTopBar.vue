@@ -101,9 +101,6 @@ const PANEL_TITLES: Record<FabricMode, string> = {
           {{ crumb.label }}
         </button>
       </template>
-      <span v-if="readout" class="fv-readout" data-testid="map-readout" aria-hidden="true">
-        {{ readout }}
-      </span>
       <!-- On a phone only the last crumb is shown, with a way back out one level. -->
       <button
         v-if="path.length > 0"
@@ -115,6 +112,9 @@ const PANEL_TITLES: Record<FabricMode, string> = {
         &larr;
       </button>
     </h1>
+    <span v-if="readout" class="fv-readout" data-testid="map-readout" aria-hidden="true">
+      {{ readout }}
+    </span>
     <div class="fv-facts">
       <p v-if="summary" class="fv-summary" data-testid="fabric-summary">{{ summary }}</p>
       <!-- The whole machine in one line (running, waiting, the scheduler's cycle); each partition's totals on hover. -->

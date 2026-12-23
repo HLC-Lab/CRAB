@@ -335,7 +335,11 @@ export class StageController {
     const r = worldRect(this.rig.layout, this.rig.scene, { kind: "group", group });
     const leaf = lookupOf(this.rig.scene).leafOfGroup[group];
     const at = leaf >= 0 ? worldRect(this.rig.layout, this.rig.scene, { kind: "leaf", group }) : r;
-    if (at !== null) this.fly(this.fitOf(at), animate);
+    // A group as tall as the machine is already whole in view: come closer, as a click does.
+    if (at === null) return;
+    this.at = null;
+    // Measured from the whole map, so the same row lands on the same view from anywhere.
+    this.fly(this.closer(at, this.fitTarget().k) ?? this.fitOf(at), animate);
   }
 
   /** Bring every one of these nodes into view (a job's), keeping them lit. */
@@ -461,7 +465,8 @@ export class StageController {
 
   pointerDown(p: Pointer): void {
     this.still();
-    this.flight = null;
+    // The second press of a double click lets the flight the first one started go on.
+    if (!this.again(p)) this.flight = null;
     this.samples = [];
     if (p.button !== 0) return;
     this.pointers.set(p.id, { x: p.x, y: p.y });
@@ -503,6 +508,7 @@ export class StageController {
     }
     if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) < CLICK_SLOP) return;
     drag.moved = true;
+    this.flight = null;
     this.samples.push({ x: p.x, y: p.y, t: p.t });
     if (this.samples.length > 8) this.samples.shift();
     if (drag.box) {
@@ -569,12 +575,18 @@ export class StageController {
 
   // Going in and out
 
+  /** A press close in time and place to the last click: a double click's second. */
+  private again(p: Pointer): boolean {
+    const last = this.clicked;
+    return (
+      last !== null &&
+      p.t - last.t < DOUBLE_MS &&
+      Math.hypot(p.x - last.x, p.y - last.y) < 2 * CLICK_SLOP
+    );
+  }
+
   private click(p: Pointer): void {
-    const again =
-      this.clicked !== null &&
-      p.t - this.clicked.t < DOUBLE_MS &&
-      Math.hypot(p.x - this.clicked.x, p.y - this.clicked.y) < 2 * CLICK_SLOP;
-    if (again) return;
+    if (this.again(p)) return;
     const target = this.pick(p.x, p.y, p.ctrl);
     this.clicked = { x: p.x, y: p.y, t: p.t, target };
     if (p.shift || p.alt) {
@@ -608,6 +620,14 @@ export class StageController {
       this.pinned = target;
       this.pinVersion = this.selection?.version ?? -1;
       this.listener.redraw();
+      // A leaf switch is the head of its leaf: a click on it goes into the leaf.
+      const leaf = lookupOf(scene).leafOfSwitch[target.sw];
+      if (leaf >= 0) {
+        const box = worldRect(layout, scene, { kind: "leaf", group: scene.leaves[leaf].group });
+        const to = box && this.closer(box);
+        if (to) this.fly(to);
+        return;
+      }
       const s = scene.switches;
       const island = s.island[target.sw];
       const around: StageTarget | null =
@@ -637,12 +657,12 @@ export class StageController {
    * The view one step into a box: the whole of it, or, for a box as tall as the stage (an island),
    * its full width around the pointer. Null when neither would bring it closer.
    */
-  private closer(r: Rect): View | null {
+  private closer(r: Rect, from = this.view.k): View | null {
     const whole = this.fitOf(r);
-    if (whole.k >= this.view.k * STEP * STEP) return whole;
+    if (whole.k >= from * STEP * STEP) return whole;
     const max = TILE_MAX_PX / this.rig.layout.tileW;
-    const k = Math.min(max, (this.width - 2 * DEFAULT_MARGIN) / Math.max(1, r.w), this.view.k * 4);
-    if (k < this.view.k * STEP) return whole.k >= this.view.k * STEP ? whole : null;
+    const k = Math.min(max, (this.width - 2 * DEFAULT_MARGIN) / Math.max(1, r.w), from * 4);
+    if (k < from * STEP) return whole.k >= from * STEP ? whole : null;
     const at = this.at ?? { x: this.width / 2, y: this.height / 2 };
     const py = (at.y - this.view.y) / this.view.k;
     const seen = this.height / k;
@@ -706,7 +726,10 @@ export class StageController {
 
   /** The groups the view is zoomed into, outermost first: the header's path. */
   path(): ZoomCrumb[] {
-    if (this.width <= 0 || this.view.k < 1.8 * this.fitTarget().k) return [];
+    if (this.width <= 0) return [];
+    // An island is as tall as the machine: going into one comes only a little closer.
+    const nearer = this.view.k / this.fitTarget().k;
+    if (nearer < 1.01) return [];
     const crumbs: ZoomCrumb[] = [];
     for (const { target, rect } of this.around()) {
       if (target.kind !== "group" && target.kind !== "leaf") continue;
@@ -715,7 +738,13 @@ export class StageController {
         (rect.h * this.view.k) / this.height,
       );
       const label = groupLabel(this.index, target.group, null);
-      if (share >= 0.25 && label !== "") crumbs.push({ group: target.group, label });
+      // A leaf is named once the view is well inside; an island once it fills the stage, or half
+      // of it in a view that has come closer.
+      const inIt =
+        target.kind === "leaf"
+          ? nearer >= 1.8 && share >= 0.25
+          : share >= 0.9 || (nearer >= 1.15 && share >= 0.5);
+      if (inIt && label !== "") crumbs.push({ group: target.group, label });
     }
     return crumbs;
   }

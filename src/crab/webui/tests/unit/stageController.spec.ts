@@ -200,6 +200,21 @@ describe("the levels", () => {
     expect(after.y).toBeCloseTo(H / 2);
   });
 
+  it("arrives though the second press of a double click lands during the flight", () => {
+    const m = mount();
+    const c = m.centre(m.island);
+    const before = m.ctl.view.k;
+    const first = m.at(c.x, c.y);
+    m.ctl.pointerDown(first);
+    m.ctl.pointerUp(first);
+    m.ctl.step(16);
+    const second = { ...first, t: first.t + 120 };
+    m.ctl.pointerDown(second);
+    m.ctl.pointerUp(second);
+    m.settle();
+    expect(m.ctl.view.k).toBeGreaterThan(before * 1.2);
+  });
+
   it("goes a level out on a click on bare stage and keeps the selection until the whole map", () => {
     const m = mount();
     const c = m.centre(m.island);
