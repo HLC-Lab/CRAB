@@ -1,0 +1,1 @@
+const o=new Intl.NumberFormat("en-US");function u(t){return o.format(t)}function m(t,e,n=`${e}s`){const r=typeof t=="string"&&t.trim()!==""?Number(t):t;return typeof r!="number"||Number.isNaN(r)?`${t} ${n}`:`${u(r)} ${r===1?e:n}`}export{m as c,u as n};
