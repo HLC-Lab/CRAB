@@ -41,12 +41,14 @@ nodes:
 | On the map | What it means |
 |------------|---------------|
 | Box | A real switch, from the preset or from the scheduler's leaf switches. |
-| Thin bar | A joint: the scheduler's tree names something there, but nothing says it is a switch. A link ends on the bar because which switch it uses is not known. It carries no counts. |
-| Double line with a dot for each group | The groups reach each other directly, with no switch between them. The caption gives the links between each pair and in all, when the preset says them. |
+| Thin bar with a dot under each link | A joint: the scheduler's tree names something there, but nothing says it is a switch. A link ends on the bar because which switch it uses is not known. It carries no counts. |
+| Double line with a dot for each group | The groups reach each other directly, with no switch between them. The caption between the two lines gives the links between each pair and in all, when the preset says them. |
 
 Pointing at a group lights its own links to the double line and every other group's, and its card
-gives the links between each pair once. The double line has a card of its own. When there are many
-groups they are set in two rows, with the line between them.
+gives the links between each pair once. The double line has a card of its own. When two rows of
+groups make the nodes larger, the groups are set in two rows with the bar or double line between
+them, whether their links are counted or not. Leaves of very unlike sizes in one group stand largest
+first.
 
 A group that only holds switches, such as a dragonfly group, is a frame and never a box. A number
 is shown only when the preset or the scheduler gives it.
