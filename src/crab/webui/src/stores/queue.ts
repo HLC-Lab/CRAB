@@ -91,9 +91,7 @@ export const useQueueStore = defineStore("queue", () => {
 
   function ask(name: string, since: string | null) {
     const opts = { ...(usage ? { usage: true } : {}), ...(since === null ? {} : { since }) };
-    return Object.keys(opts).length > 0
-      ? api.remotes.queue(name, opts)
-      : api.remotes.queue(name);
+    return Object.keys(opts).length > 0 ? api.remotes.queue(name, opts) : api.remotes.queue(name);
   }
 
   async function poll() {
