@@ -93,7 +93,8 @@ void main() {
     l = vec4(f.rgb, uCard.x);
     f = mix(f, uPal[17], mix(uCard.x * 0.62, 0.91, uCard.y));
   }
-  bool dimmed = uAny && state < 2 && kind != 0 && kind != 5;
+  // The boxes of a node's face step back with its tile: kind 5 carries the node's own state.
+  bool dimmed = uAny && state < 2 && kind != 0;
   // State 3 is every member of what is pointed at, a whole island too: they show in full, and the
   // frame round the thing itself comes as an outline. Only a selection and the frames are ringed.
   if (kind == 8) {
