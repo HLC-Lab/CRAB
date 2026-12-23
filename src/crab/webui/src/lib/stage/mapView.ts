@@ -63,6 +63,8 @@ export class StageMap {
   edges: EdgeLabel[] = [];
   part: PartHover | null = null;
   internals: InternalsMode = "auto";
+  /** What floats over the stage, css px. */
+  avoid: readonly Rect[] = [];
 
   private readonly models: NodeModels;
   private spacing: Spacing | null = null;
@@ -334,7 +336,7 @@ export class StageMap {
     const { controller: ctl, layout, spacing } = this;
     if (ctl === null || layout === null || spacing === null) return;
     const moving = ctl.step(now);
-    const stage = { view: ctl.view, width: this.width, height: this.height };
+    const stage = { view: ctl.view, width: this.width, height: this.height, avoid: this.avoid };
     this.painter.setLabels(mapLabels(this.scene, layout, stage));
     this.edges = edgeLabels(this.scene, layout, this.lit, stage);
     if (ctl.tileWidth >= WANT_FROM) this.wantVisible();

@@ -84,6 +84,8 @@ const hoverTarget = shallowRef<StageTarget | null>(null);
 const hoverPart = shallowRef<PartHover | null>(null);
 const hoverBox = shallowRef<Rect | null>(null);
 const edges = shallowRef<{ sw: number; text: string; x: number; y: number }[]>([]);
+/** What floats over the stage (tag, tools, key), css px of the stage. */
+const floating = shallowRef<Rect[]>([]);
 const internals = ref<"auto" | "on">("auto");
 const announcement = ref("");
 const tick = ref(0);
@@ -195,6 +197,21 @@ function hovered(target: StageTarget | null, part: PartHover | null): void {
   );
 }
 
+/** Where the tag, the tools and the key stand, for the names and the card to keep off. */
+function keepClear(): void {
+  const stage = host.value?.getBoundingClientRect();
+  const over = root.value?.parentElement?.querySelectorAll(".fm-tag, .fm-tools, .fabric-key");
+  if (!stage || !over) return;
+  floating.value = Array.from(over, (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left - stage.left, y: r.top - stage.top, w: r.width, h: r.height };
+  });
+  if (map) {
+    map.avoid = floating.value;
+    map.request();
+  }
+}
+
 /** The stage's size; the layout is made again only when its shape moved a lot. */
 function measure(): { w: number; h: number; dpr: number } {
   const el = host.value!;
@@ -215,6 +232,7 @@ function resize(): void {
     aspect = next;
     void map.setup(w, h, dpr, aspect);
   } else map.resize(w, h, dpr);
+  keepClear();
 }
 
 function build(): void {
@@ -267,6 +285,7 @@ function build(): void {
   const { w, h, dpr } = measure();
   if (w > 0 && h > 0) {
     aspect = w / h;
+    keepClear();
     void map.setup(w, h, dpr, aspect).then(() => {
       if (map?.controller) map.controller.jobOf = jobOf();
     });
@@ -460,6 +479,7 @@ onBeforeUnmount(() => {
 });
 
 watch(scene, build);
+watch([() => props.mode, keyKinds, totals, tag], keepClear, { flush: "post" });
 watch(summary, (text) => canvas?.setAttribute("aria-label", text));
 watch(
   () => [
@@ -591,7 +611,7 @@ defineExpose({
 
       <p v-if="tag" class="fm-tag" data-testid="network-tag">{{ tag }}</p>
 
-      <FabricHoverCard :card="card" :box="hoverBox" :stage="size" />
+      <FabricHoverCard :card="card" :box="hoverBox" :stage="size" :avoid="floating" />
     </div>
 
     <FabricKey

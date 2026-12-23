@@ -14,6 +14,8 @@ const props = defineProps<{
   card: HoverCard | null;
   box?: Box | null;
   stage?: { w: number; h: number };
+  /** What floats over the stage: the card keeps off it. */
+  avoid?: readonly Box[];
   left?: number;
   top?: number;
 }>();
@@ -31,7 +33,12 @@ watch(
   () => {
     const el = element.value;
     if (props.card === null || el === null || !props.box || !props.stage) return;
-    placed.value = placeCard(props.box, { w: el.offsetWidth, h: el.offsetHeight }, props.stage);
+    placed.value = placeCard(
+      props.box,
+      { w: el.offsetWidth, h: el.offsetHeight },
+      props.stage,
+      props.avoid,
+    );
   },
   { flush: "post" },
 );

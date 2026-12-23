@@ -15,6 +15,8 @@ export interface Stage {
   view: StageView;
   width: number;
   height: number;
+  /** What floats over the stage (the key, the tag, the tools), css px: no name goes under it. */
+  avoid?: readonly Rect[];
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -271,7 +273,12 @@ export function edgeLabels(scene: Scene, layout: StageLayout, lit: Lit, stage: S
     let y = clamp(r.y + r.h / 2, EDGE_PAD.top, stage.height - EDGE_PAD.bottom);
     // Two names at one place step apart, down from the top and up from the bottom.
     const step = y < stage.height / 2 ? 26 : -26;
-    while (out.some((o) => Math.abs(o.x - x) < o.half + half && Math.abs(o.y - y) < 26)) y += step;
+    const taken = () =>
+      out.some((o) => Math.abs(o.x - x) < o.half + half && Math.abs(o.y - y) < 26) ||
+      (stage.avoid ?? []).some(
+        (a) => x + half > a.x && x - half < a.x + a.w && y + 13 > a.y && y - 13 < a.y + a.h,
+      );
+    for (let tries = 0; tries < 40 && taken(); tries++) y += step;
     out.push({ sw, x, y, text, half });
   }
   return out;
