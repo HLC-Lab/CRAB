@@ -517,6 +517,11 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     drops.laneX[k] = tileX[n] - (second ? metrics.gapIn : metrics.gapX) / 2;
     drops.tileX[k] = tileX[n];
     drops.tileY[k] = tileY[n] + TILE_H / 2;
+    // The two nodes of a tray share one card: one line comes down and reaches both.
+    if (second) {
+      drops.portX[k] = drops.portX[k - 1];
+      drops.laneX[k] = drops.laneX[k - 1];
+    }
   }
 
   const cables = placeCables(scene, sw, cableIslands, core);

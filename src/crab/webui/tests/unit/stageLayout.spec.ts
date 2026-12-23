@@ -140,8 +140,10 @@ it("orders a leaf's ports by column, so no two node cables cross", () => {
       for (let i = 1; i < own.length; i++) {
         if (drops.laneX[own[i]] < drops.laneX[own[i - 1]] - 0.01) crossed += 1;
       }
-      // A node cable a port: no two on the same one.
-      if (new Set(own.map((k) => drops.portX[k])).size !== own.length) crossed += 1;
+      // A card a port: only the two nodes of a tray, on one lane, share one.
+      const ports = new Set(own.map((k) => drops.portX[k])).size;
+      if (new Set(own.map((k) => `${drops.portX[k]} ${drops.laneX[k]}`)).size !== ports)
+        crossed += 1;
     }
     expect(crossed, c.name).toBe(0);
   }

@@ -3,6 +3,7 @@
 // come from the layout's geometry alone, so what is drawn is always the true sum of the cables in it.
 
 import type { Scene } from "@/lib/fabricSceneModel";
+import { CABLE_PITCH } from "@/lib/stage/faceText";
 import { PATH, type CableEnds, type StageLayout } from "@/lib/stage/types";
 
 /** Floats per line: ends at weight 0, ends at weight 1, lane x at 0 and 1, lane y, id, count, group. */
@@ -139,31 +140,78 @@ export function bundlesOf(scene: Scene, layout: StageLayout): Bundles {
   };
 }
 
+/** No node shows more network cables than this. */
+const MOST_CABLES = 8;
+
+export interface DropLines extends Lines {
+  /** By line: the node cable (`scene.nodeCables`) it is one of. */
+  cable: Int32Array;
+}
+
+/** Network cables of a node, as its kind of leaf documents; one where nothing is said. */
+function cablesOf(scene: Scene, node: number): number {
+  const kind = scene.leaves[scene.nodes.leaf[node]].kind;
+  const count = scene.index.physical?.kinds[kind]?.node_links?.count ?? 1;
+  return Math.min(MOST_CABLES, Math.max(1, count));
+}
+
 /**
- * The node cables, one line each: from the port on the leaf switch, down the lane beside the tile,
- * into the tile. A group of -2 says it turns in from the side.
+ * The node cables, as many lines a node as it has network cards: from the port on the leaf switch,
+ * down the lane beside the tile, into the tile. At weight 0 the lines of a node lie on each other
+ * as one as wide as all of them; at weight 1 they are apart. A group of -2 says a line turns in
+ * from the side.
+ *
+ * Where two nodes share a card (same port, lane and row) the second node's line is the first one's,
+ * so it lights with it, and goes on from the first tile's far side to its own.
  */
-export function dropLines(scene: Scene, layout: StageLayout): Lines {
-  const n = scene.nodeCables.n;
+export function dropLines(scene: Scene, layout: StageLayout): DropLines {
   const { portX, portY, laneX, tileX, tileY } = layout.drops;
+  const { node: nodeOf, sw } = scene.nodeCables;
+  const counts = Array.from({ length: scene.nodeCables.n }, (_, k) => cablesOf(scene, nodeOf[k]));
+  const onSwitch = new Int32Array(layout.switches.n);
+  counts.forEach((c, k) => (onSwitch[sw[k]] += c));
+  const first = counts.map((_, k) =>
+    k > 0 &&
+    sw[k] === sw[k - 1] &&
+    portX[k] === portX[k - 1] &&
+    laneX[k] === laneX[k - 1] &&
+    tileY[k] === tileY[k - 1]
+      ? k - 1
+      : k,
+  );
+  const n = counts.reduce((sum, c, k) => sum + (first[k] === k ? c : 2 * c), 0);
   const data = new Float32Array(n * LINE_FLOATS);
-  for (let i = 0; i < n; i++) {
-    const node = scene.nodeCables.node[i];
-    const side = tileY[i] > layout.nodes.y[node] + 0.5;
-    const laneY = Math.min(tileY[i], portY[i] + layout.tileH * 0.35);
-    const o = i * LINE_FLOATS;
-    data[o] = data[o + 4] = portX[i];
-    data[o + 1] = data[o + 5] = portY[i];
-    data[o + 2] = data[o + 6] = tileX[i];
-    data[o + 3] = data[o + 7] = tileY[i];
-    data[o + 8] = data[o + 9] = laneX[i];
-    data[o + 10] = laneY;
-    data[o + 11] = i;
-    data[o + 12] = 1;
-    data[o + 13] = side ? SIDE_ENTRY : -1;
-  }
+  const cable = new Int32Array(n);
+  const pitch = CABLE_PITCH * layout.tileH;
+  let line = 0;
+  const put = (k: number, of: number, from: number[], to: number[], lane: number[]) => {
+    data.set([...from, ...to, ...lane, line, counts[k], of], line * LINE_FLOATS);
+    cable[line++] = k;
+  };
+  counts.forEach((c, k) => {
+    const to = first[k];
+    const side = tileY[to] > layout.nodes.y[nodeOf[to]] + 0.5;
+    // Never wider at the switch than the switch.
+    const apart = Math.min(pitch, layout.switches.w[sw[k]] / (onSwitch[sw[k]] + 1));
+    const laneY = Math.min(tileY[to], portY[to] + layout.tileH * 0.35);
+    for (let i = 0; i < c; i++) {
+      // The line that enters highest is the nearest to the tile, so none crosses another.
+      const at = i - (c - 1) / 2;
+      const y = tileY[to] + at * pitch;
+      put(
+        k,
+        side ? SIDE_ENTRY : -1,
+        [portX[to], portY[to], tileX[to], tileY[to]],
+        [portX[to] - at * apart, portY[to], tileX[to], y],
+        [laneX[to], laneX[to] - at * pitch, laneY],
+      );
+      if (to === k) continue;
+      const left = tileX[to] + layout.tileW;
+      put(k, -1, [left, tileY[k], tileX[k], tileY[k]], [left, y, tileX[k], y], [0, 0, NO_LANE]);
+    }
+  });
   const of = Int32Array.from({ length: n }, (_, i) => i);
-  return { n, data, of, count: new Int32Array(n).fill(1) };
+  return { n, data, of, count: new Int32Array(n).fill(1), cable };
 }
 
 /**

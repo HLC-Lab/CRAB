@@ -64,9 +64,57 @@ describe("cable lines", () => {
 
   it("take a node cable from the switch into the side of its tile", () => {
     const drops = dropLines(scene, layout);
-    expect(drops.n).toBe(scene.nodeCables.n);
     expect(drops.data[13]).toBe(SIDE_ENTRY);
     expect(drops.data[10]).toBeGreaterThan(NO_LANE);
+  });
+
+  it("draw as many node cables as the kind of leaf documents, one on another until they part", () => {
+    const drops = dropLines(scene, layout);
+    const { kinds } = scene.index.physical!;
+    const counts = new Int32Array(scene.nodeCables.n);
+    // The straight piece across a tray is not a cable of its own.
+    drops.cable.forEach(
+      (k, i) => (counts[k] += drops.data[i * LINE_FLOATS + 10] > NO_LANE ? 1 : 0),
+    );
+    for (let k = 0; k < scene.nodeCables.n; k++) {
+      const node = scene.nodeCables.node[k];
+      expect(counts[k]).toBe(
+        kinds[scene.leaves[scene.nodes.leaf[node]].kind]?.node_links?.count ?? 1,
+      );
+    }
+    const four = drops.cable.indexOf(counts.indexOf(4));
+    const at = (line: number, f: number) => drops.data[line * LINE_FLOATS + f];
+    // At weight 0 the lines of a node are one line, as wide as all of them.
+    for (const f of [0, 1, 2, 3, 8]) expect(at(four + 3, f)).toBe(at(four, f));
+    expect(at(four, 12)).toBe(4);
+    // Apart, each enters at its own height and keeps its own lane, the highest nearest the tile.
+    expect(at(four + 1, 7)).toBeGreaterThan(at(four, 7));
+    expect(at(four + 1, 9)).toBeLessThan(at(four, 9));
+    expect(at(four + 3, 7) + at(four, 7)).toBeCloseTo(2 * at(four, 3), 3);
+  });
+
+  it("bring one line down to the two nodes that share a card", () => {
+    const { laneX, portX, tileX } = layout.drops;
+    const shared = scene.leaves.find(
+      (l) => scene.index.physical!.kinds[l.kind]?.node_links?.shared_by === 2,
+    )!;
+    const first = scene.nodeCables.node.indexOf(shared.nodeStart);
+    expect(portX[first + 1]).toBe(portX[first]);
+    expect(laneX[first + 1]).toBe(laneX[first]);
+    expect(tileX[first + 1]).toBeGreaterThan(tileX[first]);
+    expect(portX[first + 2]).not.toBe(portX[first]);
+    const drops = dropLines(scene, layout);
+    const of = (k: number) => [...drops.cable.keys()].filter((i) => drops.cable[i] === k);
+    const [a] = of(first);
+    const [down, across] = of(first + 1);
+    const floats = (i: number, from: number, n: number) => [
+      ...drops.data.subarray(i * LINE_FLOATS + from, i * LINE_FLOATS + from + n),
+    ];
+    // The second node's line is the first one's, then a straight piece to its own tile.
+    expect(floats(down, 0, 11)).toEqual(floats(a, 0, 11));
+    expect(floats(across, 1, 1)).toEqual(floats(across, 3, 1));
+    expect(floats(across, 10, 1)[0]).toBe(NO_LANE);
+    expect(floats(across, 2, 1)[0]).toBeCloseTo(tileX[first + 1], 3);
   });
 });
 

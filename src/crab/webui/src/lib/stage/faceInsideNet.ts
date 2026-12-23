@@ -19,7 +19,7 @@ import {
   type TextRow,
 } from "@/lib/stage/faceInsideDrawing";
 import { stemOf } from "@/lib/stage/faceInsideGpu";
-import { fitting } from "@/lib/stage/faceText";
+import { CABLE_PITCH, fitting } from "@/lib/stage/faceText";
 
 /** `200 Gb/s InfiniBand`, shorter wordings after it; two ports are `2 × 200 Gb/s IB`. */
 function rates(c: NicPart): string[] {
@@ -293,7 +293,7 @@ export function drawDrops(
 /**
  * The cables, from the foot of the row to the left edge: the rightmost takes the lowest track, the
  * leftmost upright and the lowest way out, so none crosses another. They leave side by side about
- * the middle of the edge, where the node's drop arrives.
+ * the middle of the edge, where the node's cables on the map arrive.
  */
 export function drawCables(d: Drawing, row: Map<string, Box>, floor: number, track: number): void {
   const { sheet, info, model, facts } = d;
@@ -319,7 +319,7 @@ export function drawCables(d: Drawing, row: Map<string, Box>, floor: number, tra
   cables.forEach((c, i) => {
     const under = floor + gap * 0.5 + track * (i + 0.5);
     const up = f * 0.8 + (n - 1 - i) * track;
-    const out = sheet.h / 2 + (i - (n - 1) / 2) * track;
+    const out = sheet.h * (0.5 + (i - (n - 1) / 2) * CABLE_PITCH);
     const points = [c.x, c.y, c.x, under, up, under, up, out, 0, out];
     const width = Math.max(2, f * 0.17);
     if (c.fact !== null) wire(d, c.fact, points, width, c.down);

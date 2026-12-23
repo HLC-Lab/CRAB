@@ -6,6 +6,7 @@ import { GlyphAtlas, GLYPH_FLOATS, type FontSpec } from "@/lib/stage/gl/atlas";
 import {
   bundlesOf,
   dropLines,
+  type DropLines,
   LINE_FLOATS,
   NO_LANE,
   lineLoads,
@@ -54,6 +55,9 @@ export type * from "@/lib/stage/gl/types";
 const FACE_FROM = 44;
 /** A frame stops asking for faces of nodes not drawn yet after this long, ms. */
 const FACE_MS = 4;
+/** Tile widths, css px, over which the cables of a node part. */
+const APART_FROM = 80;
+const APART_TO = 100;
 /** Text under this, css px, is not shown. */
 const TEXT_FROM = 11;
 /** Where the lit states sit: by texture unit. */
@@ -121,6 +125,7 @@ export class StagePainter {
   private programs!: Programs;
   private atlas!: GlyphAtlas;
   private built: Built | null = null;
+  private drops: DropLines | null = null;
   private dynamic!: { boxes: Batch; wires: Batch; glyphs: Batch; outlines: Batch; plates: Batch };
 
   private scene: Scene | null = null;
@@ -259,7 +264,7 @@ export class StagePainter {
     this.built = {
       core: tiers(bundles.core),
       local: tiers(bundles.local),
-      drops: this.lineSet(dropLines(scene, layout), [6, 5]),
+      drops: this.lineSet((this.drops = dropLines(scene, layout)), [6, 5]),
       frames: this.boxBatch(boxes.frames),
       bars: this.boxBatch(boxes.bars),
       switches: this.boxBatch(boxes.switches),
@@ -319,12 +324,17 @@ export class StagePainter {
     if (!b || !paint) return;
     b.colors.set(paint.node);
     for (const s of this.lineSets()) {
-      const load = s === b.drops ? paint.dropLoad : paint.load;
+      const load = s === b.drops ? paint.dropLoad && this.perDrop(paint.dropLoad) : paint.load;
       if (!load) continue;
       const out = new Uint8Array(s.lines.n);
       lineLoads(s.lines, load, out);
       s.load.set(out);
     }
+  }
+
+  /** A value by node cable, as one by line of the node cables. */
+  private perDrop(by: Float32Array): Float32Array {
+    return Float32Array.from(this.drops!.cable, (k) => by[k]);
   }
 
   setLit(lit: Lit): void {
@@ -341,7 +351,9 @@ export class StagePainter {
     );
     for (const s of this.lineSets()) {
       const out = new Uint8Array(s.lines.n * 2);
-      lineStates(s.lines, s === b.drops ? lit.drop : lit.cable, out);
+      const states =
+        s === b.drops ? Uint8Array.from(this.drops!.cable, (k) => lit.drop[k]) : lit.cable;
+      lineStates(s.lines, states, out);
       s.lit.set(out);
     }
   }
@@ -614,9 +626,12 @@ export class StagePainter {
     const set = this.built!.drops;
     const p = this.useCables(frame, view, pw, ph, this.layout!.tileH * 0.45);
     const width = Math.min(2, Math.max(1, this.layout!.tileH * frame.view.k * 0.012));
+    // A node's cables part once a tile has room for them; before that one line as wide as all.
+    const apart = ramp(this.layout!.tileW * frame.view.k, APART_FROM, APART_TO);
+    const each = width * (1 - apart);
     const traffic = this.paint?.dropLoad != null;
     for (const pass of [false, true])
-      this.drawSet(p, set, pass, 0, a, width, 0, frame.dpr, traffic, 0.92, 0.7);
+      this.drawSet(p, set, pass, apart, a, width, each, frame.dpr, traffic, 0.92, 0.7);
   }
 
   /** The faces (or insides) of the tiles in sight: boxes and wires uploaded, texts left to set. */

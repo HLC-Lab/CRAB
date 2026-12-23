@@ -8,6 +8,11 @@ export type FaceFont = "ui" | "mono";
 
 /** Width over height of a tile, when the facts do not say. */
 export const TILE_ASPECT = 1.6;
+/**
+ * Between two network cables of one node where they reach its left edge, as a share of its height:
+ * the map draws them this far apart and the inside of an open node takes them over there.
+ */
+export const CABLE_PITCH = 0.05;
 
 /** Average glyph width as a share of the font size: generous, so a text that fits is never cut. */
 const ADVANCE: Record<FaceFont, number> = { ui: 0.57, mono: 0.61 };
