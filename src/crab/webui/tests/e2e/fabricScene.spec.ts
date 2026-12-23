@@ -109,9 +109,7 @@ async function zoomToLeaf(page: Page): Promise<{ cx: number; cy: number }> {
   throw new Error("no node near the middle of the leaf");
 }
 
-test("a tree fabric uses the scene map in every mode; a dragonfly keeps the old one", async ({
-  page,
-}) => {
+test("a tree and a dragonfly use the scene map, the tree in every mode", async ({ page }) => {
   await open(page);
   await expect(stage(page)).toBeVisible();
   await expect(stage(page)).toHaveAttribute("data-level", "machine");
@@ -133,16 +131,12 @@ test("a tree fabric uses the scene map in every mode; a dragonfly keeps the old 
     .click();
   await expect(stage(page)).toBeVisible();
   await expect(stage(page)).toHaveAttribute("data-mode", "state");
-
-  await open(page, "dfly.json");
-  await expect(page.locator("canvas.fm-canvas")).toBeVisible();
-  await expect(stage(page)).toHaveCount(0);
 });
 
-test("a dragonfly keeps the old map", async ({ page }) => {
+test("a dragonfly uses the scene map", async ({ page }) => {
   await open(page, "dfly.json");
-  await expect(page.locator("canvas.fm-canvas")).toBeVisible();
-  await expect(stage(page)).toHaveCount(0);
+  await expect(stage(page)).toBeVisible();
+  await expect(stage(page)).toHaveAttribute("data-level", "machine");
 });
 
 test("Traffic mode draws load on the scene map and names it in a hovered bundle's card", async ({

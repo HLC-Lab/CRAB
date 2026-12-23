@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { onOldMap } from "./oldMap";
 import { keepPixels } from "./pixels";
 
 const SHOTS = process.env.CRAB_SHOTS_DIR;
@@ -48,7 +49,11 @@ async function serve(page: Page, name: Name): Promise<void> {
   await page.route(/\/api\/remotes$/, (route) => route.fulfill({ json: [REMOTE] }));
   await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) =>
     route.fulfill({
-      json: { ...fixture(`${name}.json`), cached_at: "2026-01-01T00:00:00Z", from_cache: false },
+      json: {
+        ...onOldMap(name, fixture(`${name}.json`)),
+        cached_at: "2026-01-01T00:00:00Z",
+        from_cache: false,
+      },
     }),
   );
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/state$/, (route) =>

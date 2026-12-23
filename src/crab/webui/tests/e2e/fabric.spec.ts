@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { onOldMap } from "./oldMap";
 
 const SHOTS = process.env.CRAB_SHOTS_DIR;
 
@@ -359,6 +360,10 @@ test("a host that is not on the map opens nothing", async ({ page }) => {
 test("on a narrow window the node view is a full-screen sheet", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await serve(page, "dfly");
+  // The full-screen sheet with the diagram is the old map's: the scene map draws the node itself.
+  await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) =>
+    route.fulfill({ json: onOldMap("dfly", fixture("dfly.json")) }),
+  );
   await page.goto("/remotes/lab/fabric?node=node0001");
   const sheet = page.getByTestId("fabric-node");
   await expect(sheet.getByRole("heading", { name: "node0001" })).toBeVisible();

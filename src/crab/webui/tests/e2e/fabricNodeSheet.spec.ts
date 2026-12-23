@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { onOldMap } from "./oldMap";
 
 function fixture(name: string): Record<string, unknown> {
   const url = new URL(`../fixtures/fabric/${name}`, import.meta.url);
@@ -33,7 +34,11 @@ async function open(page: Page, node: string, width: number, height: number): Pr
   await page.route(/\/api\/remotes$/, (route) => route.fulfill({ json: [REMOTE] }));
   await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) =>
     route.fulfill({
-      json: { ...fixture("dfly.json"), cached_at: "2026-01-01T00:00:00Z", from_cache: false },
+      json: {
+        ...onOldMap("dfly", fixture("dfly.json")),
+        cached_at: "2026-01-01T00:00:00Z",
+        from_cache: false,
+      },
     }),
   );
   await page.route(/\/api\/remotes\/[^/]+\/fabric\/state$/, (route) =>
