@@ -180,6 +180,8 @@ export type FacePart =
       strong: boolean;
       /** The text is cut with an ellipsis past this share of the tile's width. */
       max: number;
+      /** An open node's words: they fade in with the rest of the sheet, never hidden by size. */
+      keep?: boolean;
     };
 
 export type FaceTone =
