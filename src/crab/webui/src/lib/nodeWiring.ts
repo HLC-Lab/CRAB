@@ -84,14 +84,24 @@ export function socketLinkName(cpuModel: string | null): string {
   return "socket link";
 }
 
+/**
+ * The link layer of the node's high speed network: InfiniBand, or on a node with no InfiniBand
+ * port, the Ethernet ports the probe lists (RDMA ones only). The engine counts cables by the same.
+ */
+export function fabricLayer(model: NodeModel): "InfiniBand" | "Ethernet" {
+  const ib = model.nics.some((c) => c.ports.some((p) => p.layer === "InfiniBand"));
+  return ib ? "InfiniBand" : "Ethernet";
+}
+
 export function nodeWiring(model: NodeModel): Wiring {
   const facts: WiringFact[] = [];
   const unlinked = new Set<string>();
   const switches = switchGroups(model);
+  const fabric = fabricLayer(model);
 
   model.nics.forEach((c, i) => {
     c.ports.forEach((p, port) => {
-      const onFabric = p.layer === "InfiniBand";
+      const onFabric = p.layer === fabric;
       const rate = [formatRate(p.rateMbps), p.layer ?? ""].join(" ").trim();
       facts.push({
         from: `nic${i}`,

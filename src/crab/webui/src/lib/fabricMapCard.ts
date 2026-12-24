@@ -16,6 +16,7 @@ import { type FabricLayout, type LayoutCable, type LayoutInput } from "@/lib/fab
 import { groupTitle, layoutHint, levelNoun } from "@/lib/fabricNames";
 import { coreSpreadNote, coreWiring } from "@/lib/fabricCoreWiring";
 import { bundleCard, kindRows, nodeLinkRows, upLinksText } from "@/lib/fabricPhysical";
+import { cablesOfNode } from "@/lib/nodeCables";
 import { compressHostlist } from "@/lib/hostlist";
 import { NodeSelection, type IndexRange } from "@/lib/selection";
 import { cacheOf, type HoverTarget } from "@/lib/fabricMapHit";
@@ -129,7 +130,9 @@ export function describeNode(
   const links = nodeLinkRows(index, node);
   rows.push(...links);
   // A document's count, not a measured one: said, as the cards of its switches say it.
-  if (links.length > 0) rows.push({ label: "node links from", value: "documentation" });
+  if (links.length > 0 && cablesOfNode(index, node).source === "documented") {
+    rows.push({ label: "node links from", value: "documentation" });
+  }
   if (selection) rows.push({ label: "selected", value: selection.has(node) ? "yes" : "no" });
   return {
     kind: "node",

@@ -18,11 +18,12 @@ import type { CardRow, HoverCard } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import { groupTitle, nounHint } from "@/lib/fabricNames";
 import type { ZoomBox } from "@/lib/stage/types";
-import { networkTag, rateText } from "@/lib/fabricPhysical";
+import { networkTag } from "@/lib/fabricPhysical";
 import { hardwareTitle } from "@/lib/fabricSceneGroups";
 import { hasBoxCore, type Scene } from "@/lib/fabricSceneModel";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { NodeSelection } from "@/lib/selection";
+import { cablesOfNode, cablesOnSwitch, ratesText } from "@/lib/nodeCables";
 import type { TrafficSource } from "@/lib/trafficMeasured";
 import { describeTarget } from "@/lib/stage/card";
 import type { SelectionChange, StageTarget } from "@/lib/stage/controller";
@@ -439,7 +440,11 @@ const switchLine = computed(() => {
   const leaf = s.leaves.find((l) => l.switchId >= 0);
   const links = leaf ? s.index.physical?.kinds[leaf.kind]?.node_links : undefined;
   if (!leaf || !links) return "";
-  return `switch, ${s.switches.dn[leaf.switchId]} ports, ${rateText(links.gbps)} per node, described by the preset and not measured`;
+  const cables = cablesOfNode(s.index, s.nodes.host[leaf.nodeStart], leaf.kind);
+  const head = `switch, ${cablesOnSwitch(s, leaf.switchId)} ports, ${ratesText(cables.gbps)} per node`;
+  return cables.source === "measured"
+    ? `${head} measured, the switch described by the preset`
+    : `${head}, described by the preset and not measured`;
 });
 
 const totals = computed(() =>

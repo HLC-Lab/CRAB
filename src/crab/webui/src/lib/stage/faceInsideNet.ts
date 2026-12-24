@@ -67,7 +67,7 @@ export function netParts(d: Drawing): Parts {
   });
   model.disks.forEach((k, i) => (onDomain(k.numa) ? between : row).push(`disk${i}`));
   const noNics = model.nics.length === 0;
-  const assumed = noNics ? Math.min(8, facts.links?.count ?? 0) : 0;
+  const assumed = noNics ? Math.min(8, facts.links?.rates.length ?? 0) : 0;
   return { row, between, noNics, cables: factsOf(d, "cable").length + assumed };
 }
 
@@ -315,7 +315,8 @@ export function drawDrops(
 /**
  * The cables, from the foot of the row to the left edge: the rightmost takes the lowest track, the
  * leftmost upright and the lowest way out, so none crosses another. They leave side by side about
- * the middle of the edge, where the node's cables on the map arrive.
+ * the middle of the edge, where the node's cables on the map arrive. A port that is down stops
+ * short under its card: the map draws no line for it.
  */
 export function drawCables(d: Drawing, row: Map<string, Box>, floor: number, bottom: number): void {
   const { sheet, info, model, facts } = d;
@@ -325,11 +326,13 @@ export function drawCables(d: Drawing, row: Map<string, Box>, floor: number, bot
     const c = model.nics[indexOf(fact.from)];
     const port = fact.port ?? 0;
     const x = box.x + (box.w * (port + 1)) / (c.ports.length + 1);
-    cables.push({ fact, x, y: box.y + box.h, down: c.ports[port].up === false });
+    const y = box.y + box.h;
+    if (c.ports[port].up === false) wire(d, fact, [x, y, x, floor + 3], 2, true);
+    else cables.push({ fact, x, y, down: false });
   }
   const unknown = row.get("nicx");
   if (unknown !== undefined) {
-    const n = Math.min(8, facts.links?.count ?? 0);
+    const n = Math.min(8, facts.links?.rates.length ?? 0);
     for (let i = 0; i < n; i += 1) {
       const x = unknown.x + (unknown.w * (i + 1)) / (n + 1);
       cables.push({ fact: null, x, y: unknown.y + unknown.h, down: true });

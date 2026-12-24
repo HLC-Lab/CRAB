@@ -2,7 +2,14 @@
 // node's face or inside placed on its tile.
 
 import { FORM_BOX, FORM_MESH, hasBoxCore, TIER_CORE, type Scene } from "@/lib/fabricSceneModel";
-import { LINE_FLOATS, NO_LANE, type Lines, type Tiers } from "@/lib/stage/gl/bundles";
+import {
+  dropLines,
+  LINE_FLOATS,
+  NO_LANE,
+  type DropLines,
+  type Lines,
+  type Tiers,
+} from "@/lib/stage/gl/bundles";
 import { usualGap } from "@/lib/stage/gl/gaps";
 import { KIND, SLOT, WIRE } from "@/lib/stage/gl/shaders";
 import type { FacePart, FaceTone, Rect, Rects, StageLayout } from "@/lib/stage/types";
@@ -85,12 +92,17 @@ export interface MapBoxes {
   frames: Boxes;
   bars: Boxes;
   switches: Boxes;
-  /** Marks where the cables sit on their switches. */
-  ports: Boxes;
+  /** Marks where the cables sit on their switches: a set for each set of lines that ends on them,
+   * so each shows when its lines are there. */
+  ports: { local: Boxes; core: Boxes; drops: Boxes };
   nodes: Boxes;
 }
 
-export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
+export function mapBoxes(
+  scene: Scene,
+  layout: StageLayout,
+  drops = dropLines(scene, layout),
+): MapBoxes {
   const unit = layout.tileH;
   const frames = new Boxes();
   if (hasBoxCore(scene)) {
@@ -161,7 +173,7 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
       KIND.node,
       i,
     );
-  return { frames, bars, switches, ports: portBoxes(scene, layout), nodes };
+  return { frames, bars, switches, ports: portBoxes(scene, layout, drops), nodes };
 }
 
 /** A dot where each group's trunk meets the mesh bar or the joint. */
@@ -279,11 +291,15 @@ export function coreMarks(
 }
 
 /** A port's mark, as a share of a tile's height, and of the room between two ports of one side. */
-const PORT_SIZE = 0.13;
+export const PORT_SIZE = 0.13;
 const PORT_FILL = 0.56;
+/** Of the room of one of a node's several cables, what its narrow mark takes. */
+const CABLE_FILL = 0.8;
 
-function portBoxes(scene: Scene, layout: StageLayout): Boxes {
-  const ports = new Boxes(scene.cables.n * 2 + scene.nodeCables.n);
+function portBoxes(scene: Scene, layout: StageLayout, drops: DropLines): MapBoxes["ports"] {
+  const local = new Boxes(scene.cables.n * 2);
+  const core = new Boxes();
+  const node = new Boxes(scene.nodeCables.n);
   const { lower, upper } = layout.cables;
   // One size whatever is known: a switch with a single uncounted uplink must not grow a slab. Only a
   // side crowded with ports shrinks its marks.
@@ -292,31 +308,41 @@ function portBoxes(scene: Scene, layout: StageLayout): Boxes {
     const room = layout.switches.w[s] / Math.max(1, model[side][s]);
     return Math.min(PORT_SIZE * layout.tileH, PORT_FILL * room);
   };
-  const put = (x: number, y: number, size: number, kind: number, index: number) =>
-    ports.add(
-      x - size / 2,
-      y - size / 2,
-      size,
-      size,
-      size * 0.25,
-      SLOT.cable,
-      SLOT.none,
-      kind,
-      index,
-    );
+  const put = (
+    into: Boxes,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    kind: number,
+    index: number,
+  ) => into.add(x - w / 2, y - h / 2, w, h, w * 0.25, SLOT.cable, SLOT.none, kind, index);
   // Only a box has ports to mark: a cable that ends on a bar ends on nothing countable.
   const box = (s: number) => scene.switches.form[s] === FORM_BOX;
   for (let c = 0; c < scene.cables.n; c++) {
-    const { a, b } = scene.cables;
-    if (box(a[c])) put(lower.portX[c], lower.portY[c], sizeOf(a[c], "up"), KIND.port, c);
-    if (box(b[c])) put(upper.portX[c], upper.portY[c], sizeOf(b[c], "dn"), KIND.port, c);
+    const { a, b, kind } = scene.cables;
+    // Kind 0 is leaf to spine, as `bundlesOf` splits them.
+    const into = kind[c] === 0 ? local : core;
+    const low = sizeOf(a[c], "up");
+    const high = sizeOf(b[c], "dn");
+    if (box(a[c])) put(into, lower.portX[c], lower.portY[c], low, low, KIND.port, c);
+    if (box(b[c])) put(into, upper.portX[c], upper.portY[c], high, high, KIND.port, c);
   }
-  for (let i = 0; i < scene.nodeCables.n; i++) {
-    const s = scene.nodeCables.sw[i];
-    if (box(s))
-      put(layout.drops.portX[i], layout.drops.portY[i], sizeOf(s, "dn"), KIND.dropPort, i);
-  }
-  return ports;
+  // A mark a cable: a node's several stand side by side, each under its own line.
+  const several = new Uint8Array(scene.nodeCables.n);
+  drops.port.forEach((room, line) => {
+    if (room > 0) several[drops.cable[line]] += 1;
+  });
+  drops.port.forEach((room, line) => {
+    const k = drops.cable[line];
+    const s = scene.nodeCables.sw[k];
+    if (room <= 0 || !box(s)) return;
+    const size = sizeOf(s, "dn");
+    const w = several[k] > 1 ? Math.min(size, CABLE_FILL * room) : size;
+    const o = line * LINE_FLOATS + 4;
+    put(node, drops.data[o], drops.data[o + 1], w, size, KIND.dropPort, k);
+  });
+  return { local, core, drops: node };
 }
 
 const TONE: Record<FaceTone, number> = {
