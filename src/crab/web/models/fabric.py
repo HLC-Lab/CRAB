@@ -8,7 +8,7 @@ pydantic model method. Responses are serialized by alias, so the key on the wire
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
@@ -21,9 +21,11 @@ def _without_absent_joins(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _drop_absent_physical(data: dict[str, Any]) -> dict[str, Any]:
-    """Leave out `physical` when it is null, so an undocumented fabric serializes as it always did."""
-    if data.get("physical") is None:
-        data.pop("physical", None)
+    """Leave out `physical` when it is null, so an undocumented fabric serializes as it always did,
+    and `facts` when the cluster's CRAB sends none."""
+    for key in ("physical", "facts"):
+        if data.get(key) is None:
+            data.pop(key, None)
     return data
 
 
@@ -165,6 +167,33 @@ class FabricPhysical(BaseModel):
         return _without_absent_joins(handler(self))
 
 
+class FabricFact(BaseModel):
+    """Where one thing the fabric shows comes from, and in plain words what said so."""
+
+    source: Literal["scheduler", "measured", "preset", "none"]
+    detail: str
+
+
+class FabricInternalsFact(FabricFact):
+    """The inside of the nodes: `measured` of `total` node kinds (`total` null when unknown)."""
+
+    measured: int = 0
+    total: int | None = None
+
+
+class FabricFacts(BaseModel):
+    """The source of the switch tree, the layout's shape, the node kinds, the inside of the nodes
+    and the switch and cable numbers."""
+
+    tree: FabricFact
+    shape: FabricFact
+    node_kinds: FabricFact
+    node_internals: FabricInternalsFact
+    switch_counts: FabricFact
+    link_counts: FabricFact
+    link_speeds: FabricFact
+
+
 class Fabric(BaseModel):
     """`layout_hint` is "tree", "dragonfly", "torus" or "flat"; `links` and `coords` may be empty.
 
@@ -188,6 +217,7 @@ class Fabric(BaseModel):
     joins: list[FabricJoin] = Field(default_factory=list)
     coords: FabricCoords | None = None
     physical: FabricPhysical | None = None
+    facts: FabricFacts | None = None
     hash: str
 
     @model_serializer(mode="wrap")
@@ -256,7 +286,8 @@ class NodeDetailJob(BaseModel):
 class NodeDetailSources(BaseModel):
     """Where each part came from: `profile` is "slurm", "preset", "documented" (node details hidden
     and no probe) or (node details hidden) a probe source; `probe` is "probe-live",
-    "probe-cache-host", "probe-cache-profile", "documented" (no probe: `topology` is the preset's
+    "probe-cache-host", "probe-cache-profile", "probe-cache-hardware" (another node with the same
+    CPUs, memory and GRES, other features), "documented" (no probe: `topology` is the preset's
     documented description, not measured) or null (no probe)."""
 
     profile: str | None = None

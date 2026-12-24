@@ -29,6 +29,9 @@ import type {
   Profile,
   ProgressResponse,
   PullResult,
+  ProbeKindsAnswer,
+  ProbeSubmitAnswer,
+  ProbeSubmitRequest,
   PulseAnswer,
   QueueAnswer,
   ReceiptImport,
@@ -156,6 +159,16 @@ export const api = {
       request<NodeDetailAnswer>(
         `/api/remotes/${encodeURIComponent(name)}/fabric/node/${encodeURIComponent(host)}`,
       ),
+    // The cluster's hardware kinds and which of them a probe has measured (live).
+    probeKinds: (name: string) =>
+      request<ProbeKindsAnswer>(`/api/remotes/${encodeURIComponent(name)}/probe`),
+    // One 2-minute job of 1 node per unmeasured kind (`kinds` picks some). It spends node time:
+    // `confirm` is required unless `dry_run`, which only returns the scripts.
+    probeSubmit: (name: string, body: ProbeSubmitRequest) =>
+      request<ProbeSubmitAnswer>(`/api/remotes/${encodeURIComponent(name)}/probe`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
     // The cluster's running and pending jobs (live, never cached); `mine` asks for your own only,
     // `usage` adds the live CPU, memory and energy of your own running jobs where the site allows it.
     // `since` is the `rev` of the answer held: the answer then lists only the differences.

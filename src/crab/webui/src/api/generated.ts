@@ -668,6 +668,33 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/remotes/{name}/probe": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Remote Probe Kinds
+     * @description `crab probe --missing --json`: the cluster's hardware kinds and which were measured.
+     */
+    get: operations["remote_probe_kinds_api_remotes__name__probe_get"];
+    put?: never;
+    /**
+     * Remote Probe Submit
+     * @description `crab probe --submit --json`: one job of 1 node for 2 minutes per kind.
+     *
+     *     It spends node time, so it needs `confirm: true`; `dry_run` submits nothing and returns the
+     *     scripts, to show what a confirm would do.
+     */
+    post: operations["remote_probe_submit_api_remotes__name__probe_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/jobs/submit": {
     parameters: {
       query?: never;
@@ -1098,6 +1125,7 @@ export interface components {
       joins?: components["schemas"]["FabricJoin"][];
       coords?: components["schemas"]["FabricCoords"] | null;
       physical?: components["schemas"]["FabricPhysical"] | null;
+      facts?: components["schemas"]["FabricFacts"] | null;
       /** Hash */
       hash: string;
     };
@@ -1140,6 +1168,33 @@ export interface components {
       };
     };
     /**
+     * FabricFact
+     * @description Where one thing the fabric shows comes from, and in plain words what said so.
+     */
+    FabricFact: {
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "scheduler" | "measured" | "preset" | "none";
+      /** Detail */
+      detail: string;
+    };
+    /**
+     * FabricFacts
+     * @description The source of the switch tree, the layout's shape, the node kinds, the inside of the nodes
+     *     and the switch and cable numbers.
+     */
+    FabricFacts: {
+      tree: components["schemas"]["FabricFact"];
+      shape: components["schemas"]["FabricFact"];
+      node_kinds: components["schemas"]["FabricFact"];
+      node_internals: components["schemas"]["FabricInternalsFact"];
+      switch_counts: components["schemas"]["FabricFact"];
+      link_counts: components["schemas"]["FabricFact"];
+      link_speeds: components["schemas"]["FabricFact"];
+    };
+    /**
      * FabricGroup
      * @description One switch of the tree.
      *
@@ -1163,6 +1218,26 @@ export interface components {
       physical?: number | null;
       /** Switch */
       switch?: boolean | null;
+    };
+    /**
+     * FabricInternalsFact
+     * @description The inside of the nodes: `measured` of `total` node kinds (`total` null when unknown).
+     */
+    FabricInternalsFact: {
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "scheduler" | "measured" | "preset" | "none";
+      /** Detail */
+      detail: string;
+      /**
+       * Measured
+       * @default 0
+       */
+      measured: number;
+      /** Total */
+      total?: number | null;
     };
     /**
      * FabricJoin
@@ -1738,7 +1813,8 @@ export interface components {
      * NodeDetailSources
      * @description Where each part came from: `profile` is "slurm", "preset", "documented" (node details hidden
      *     and no probe) or (node details hidden) a probe source; `probe` is "probe-live",
-     *     "probe-cache-host", "probe-cache-profile", "documented" (no probe: `topology` is the preset's
+     *     "probe-cache-host", "probe-cache-profile", "probe-cache-hardware" (another node with the same
+     *     CPUs, memory and GRES, other features), "documented" (no probe: `topology` is the preset's
      *     documented description, not measured) or null (no probe).
      */
     NodeDetailSources: {
@@ -1784,6 +1860,157 @@ export interface components {
       pre_commands: string[];
       /** Steps */
       steps: components["schemas"]["BootstrapStep"][];
+    };
+    /**
+     * ProbeJob
+     * @description One probe job: 1 node for 2 minutes. `script` is on a dry run only.
+     */
+    ProbeJob: {
+      /** Kind */
+      kind: string;
+      /** Node */
+      node: string;
+      /** Partition */
+      partition?: string | null;
+      /** Job Id */
+      job_id?: string | null;
+      /** Script */
+      script?: string | null;
+    };
+    /**
+     * ProbeKind
+     * @description One hardware kind of the cluster: every node with the same CPUs, memory, GRES and features.
+     *
+     *     `state` is "measured", "queued" (`job` is its probe job in the queue) or "missing". `example`
+     *     is a node to measure it on, idle when `example_idle`; null when every node of the kind is
+     *     closed to the user or down, so no job can measure it now.
+     */
+    ProbeKind: {
+      /** Id */
+      id: string;
+      /** Key */
+      key: string;
+      /** Cpus */
+      cpus?: number | null;
+      /** Memory Mb */
+      memory_mb?: number | null;
+      /**
+       * Gres
+       * @default
+       */
+      gres: string;
+      /**
+       * Gpus
+       * @default 0
+       */
+      gpus: number;
+      /** Gpu Type */
+      gpu_type?: string | null;
+      /** Features */
+      features?: string[];
+      /** Partitions */
+      partitions?: string[];
+      /** Nodes */
+      nodes: number;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "measured" | "queued" | "missing";
+      measured?: components["schemas"]["ProbeMeasured"] | null;
+      /** Job */
+      job?: string | null;
+      /** Example */
+      example?: string | null;
+      /**
+       * Example Idle
+       * @default false
+       */
+      example_idle: boolean;
+    };
+    /**
+     * ProbeKindsAnswer
+     * @description The kinds of a cluster, or `available: false` with a note (no Slurm, or it hides nodes).
+     */
+    ProbeKindsAnswer: {
+      /** Schema */
+      schema: number;
+      /**
+       * Available
+       * @default true
+       */
+      available: boolean;
+      /** Note */
+      note?: string | null;
+      /** Kinds */
+      kinds?: components["schemas"]["ProbeKind"][];
+      /**
+       * Missing
+       * @default 0
+       */
+      missing: number;
+    };
+    /**
+     * ProbeMeasured
+     * @description The saved probe that describes a kind: the node it was taken on and when.
+     *
+     *     `other_features` is true when that node has the same CPUs, memory and GRES but other features.
+     */
+    ProbeMeasured: {
+      /** Host */
+      host: string;
+      /** Probed At */
+      probed_at: string;
+      /**
+       * Other Features
+       * @default false
+       */
+      other_features: boolean;
+    };
+    /** ProbeSkipped */
+    ProbeSkipped: {
+      /** Kind */
+      kind: string;
+      /** Reason */
+      reason: string;
+    };
+    /**
+     * ProbeSubmitAnswer
+     * @description What was submitted (or would be), what was skipped, and the node minutes it costs.
+     */
+    ProbeSubmitAnswer: {
+      /** Schema */
+      schema: number;
+      /** Dry Run */
+      dry_run: boolean;
+      /** Jobs */
+      jobs?: components["schemas"]["ProbeJob"][];
+      /** Skipped */
+      skipped?: components["schemas"]["ProbeSkipped"][];
+      /**
+       * Node Minutes
+       * @default 0
+       */
+      node_minutes: number;
+    };
+    /**
+     * ProbeSubmitRequest
+     * @description `kinds` null means every missing kind. Jobs are submitted only with `confirm`; `dry_run`
+     *     returns the scripts and submits nothing.
+     */
+    ProbeSubmitRequest: {
+      /** Kinds */
+      kinds?: string[] | null;
+      /**
+       * Dry Run
+       * @default false
+       */
+      dry_run: boolean;
+      /**
+       * Confirm
+       * @default false
+       */
+      confirm: boolean;
     };
     /**
      * Profile
@@ -3647,6 +3874,72 @@ export interface operations {
           "application/json": {
             [key: string]: unknown;
           };
+        };
+      };
+    };
+  };
+  remote_probe_kinds_api_remotes__name__probe_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProbeKindsAnswer"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remote_probe_submit_api_remotes__name__probe_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProbeSubmitRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProbeSubmitAnswer"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
