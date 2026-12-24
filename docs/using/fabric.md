@@ -57,8 +57,8 @@ as a ring, from three groups on. The groups stand in order, clockwise, on two fa
 chord joins every pair across the middle. Each group turns its inner side to the middle: its spine
 switches when the preset gives their number, otherwise a joint.
 
-- At rest the chords are faint. Above 40 groups they can no longer be told apart and read as one
-  even fill, with a caption in the middle.
+- At rest the chords are faint. With more than 40 groups they can no longer be told apart and read
+  as one even fill, with a caption in the middle.
 - Pointing at a group lights its chords. Its card stands in the middle and gives the links to each
   other group, or says that the count is not known.
 - Choosing the nodes of two groups lights their chord, with its count beside it.
