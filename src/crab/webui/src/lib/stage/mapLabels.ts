@@ -519,5 +519,28 @@ export function edgeLabels(scene: Scene, layout: StageLayout, lit: Lit, stage: S
     for (let tries = 0; tries < 40 && taken(); tries++) y += step;
     out.push({ sw, x, y, text, half });
   }
+  // One pair of groups lit on a ring: its chord says the count, where both ends are in sight.
+  if (layout.ring) {
+    const lone = new Set<string>();
+    let c = -1;
+    for (let i = 0; i < scene.cables.n; i++) {
+      if (lit.cable[i] === 0 || partner[i] < 0) continue;
+      lone.add(`${Math.min(home[i], partner[i])}:${Math.max(home[i], partner[i])}`);
+      c = i;
+    }
+    const twin = c >= 0 ? pair.get(`${partner[c]}:${home[c]}`) : undefined;
+    if (lone.size === 1 && twin !== undefined && isIn(a[c]) && isIn(a[twin])) {
+      const { view } = stage;
+      const x = layout.cables.upper.trunkX[c] * view.k + view.x;
+      const y = layout.cables.upper.trunkY[c] * view.k + view.y;
+      const [i, j] = [home[c], partner[c]].sort((p, q) => p - q);
+      const links = scene.mesh?.links;
+      const count = links ? countOf(links, "link") : "linked, count not known";
+      const text = `${islandName(scene, i)} and ${islandName(scene, j)}: ${count}`;
+      const half = text.length * 3.8 + 10;
+      if (x > 0 && x < stage.width && y > 0 && y < stage.height)
+        out.push({ sw: a[c], x, y, text, half });
+    }
+  }
   return out;
 }

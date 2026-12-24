@@ -249,4 +249,26 @@ describe("the ring", () => {
     expect(out.length).toBeGreaterThan(0);
     for (const e of out) expect(e.text).toMatch(/^cell [2-8], 4 cables$/);
   });
+
+  it("says the count on the chord of two chosen groups", () => {
+    for (const [links, words] of [
+      [4, "4 links"],
+      [null, "linked, count not known"],
+    ] as const) {
+      const { scene, layout } = ringOf(8, links);
+      const hosts = scene.islands.slice(0, 2).flatMap((island) =>
+        island.leaves.flatMap((l) => {
+          const nodes = scene.leaves[l];
+          const length = nodes.nodeEnd - nodes.nodeStart;
+          return Array.from({ length }, (_, n) => scene.nodes.host[nodes.nodeStart + n]);
+        }),
+      );
+      const lit = litOf(scene, layout, hosts, createLit(scene));
+      const r = layout.islands;
+      const k = 1600 / (Math.max(...r.x.map((x, i) => x + r.w[i])) + 1);
+      const view = { k, x: 0, y: 0 };
+      const out = edgeLabels(scene, layout, lit, { view, width: 1600, height: 800 });
+      expect(out.map((e) => e.text)).toEqual([`cell 1 and cell 2: ${words}`]);
+    }
+  });
 });
