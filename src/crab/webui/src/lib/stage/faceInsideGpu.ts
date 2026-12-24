@@ -200,7 +200,8 @@ export function drawNvlink(d: Drawing, gpus: Box[], band: Box, stems: number[]):
     const lane = y + 5 + lanes.of.get(`${a}:${b}`)! * step;
     const xa = foot(a, b);
     const xb = foot(b, a);
-    const width = 1.4 + (fact.links ?? 1) / 4;
+    // Never so wide that two lanes touch.
+    const width = Math.min(1.4 + (fact.links ?? 1) / 4, step * 0.6);
     wire(d, fact, [xa, y, xa, lane, xb, lane, xb, y], width);
   }
   title(meshWords(model), "nvlink");

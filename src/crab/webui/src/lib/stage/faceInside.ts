@@ -39,7 +39,7 @@ export { INSIDE_WIDTH } from "@/lib/stage/faceInsideDrawing";
 const CHIP_GAP = 28;
 const GPU_GAP = 7;
 const GPU_HEIGHT = 78;
-const NVLINK_HEIGHT = 32;
+const NVLINK_HEIGHT = 40;
 const SWITCH_HEIGHT = 17;
 const ROW_HEIGHT = 56;
 /** Under the row: the cable tracks, then the line that says where the facts come from. */

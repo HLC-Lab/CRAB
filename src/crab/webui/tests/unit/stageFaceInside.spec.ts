@@ -206,6 +206,20 @@ describe("insideOf", () => {
     }
   });
 
+  it("keeps the NVLink lines of a node apart from each other", () => {
+    for (const name of ["documented", "live", "hidden", "split"] as const) {
+      const model = modelOf(name);
+      const links = only(insideOf(model, factsFor(model)), "wire").filter(
+        (w) => w.tone === "nvlink",
+      );
+      expect(links.length).toBeGreaterThan(1);
+      const lanes = [...new Set(links.map((w) => w.points[3]))].sort((a, b) => a - b);
+      const gaps = lanes.slice(1).map((y, i) => y - lanes[i]);
+      const widest = Math.max(...links.map((w) => w.w));
+      for (const gap of gaps) expect(gap).toBeGreaterThan(widest * 1.4);
+    }
+  });
+
   it("lays out a node in a few milliseconds", () => {
     const model = modelOf("nvswitch");
     const spent = Array.from({ length: 30 }, (_, i) => {
