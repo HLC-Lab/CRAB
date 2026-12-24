@@ -653,6 +653,13 @@ export class StagePainter {
     };
     // Local lines are many and close: much less ink than the few core ones.
     const core = strength === 1;
+    const ring = core ? this.layout!.ring : undefined;
+    if (ring) {
+      // Chords are thin lines, faint at rest; too many to be told apart, they are one calm fill.
+      const rest = ring.calm ? 0.1 : 0.34;
+      set(tier.port, 0, 1, pass ? 1 : rest, pass ? 1.5 : 1, 0);
+      return;
+    }
     if (trunk > 0) {
       // A core trunk is a band as wide as its cables; a local one a slim lane.
       const per = core

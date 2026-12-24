@@ -229,9 +229,12 @@ const cost = (s: IslandShape, leaves: number): number =>
   (1 + 4 * s.waste) *
   (1 + RAGGED_COST * raggedOf(s, leaves));
 
-export function frontOf(spec: IslandSpec, m: Metrics): Front {
+export function frontOf(spec: IslandSpec, m: Metrics, keep?: (param: number) => boolean): Front {
   const all: IslandShape[] = [];
-  for (const param of params(spec)) {
+  const free = params(spec);
+  // A wish for tidy leaves that no number meets leaves every number open.
+  const kept = keep ? free.filter(keep) : free;
+  for (const param of kept.length > 0 ? kept : free) {
     const leaf = leafSize(spec, param, m);
     for (let cols = 1; cols <= spec.leaves.length; cols++) {
       all.push(shapeOf(spec, param, cols, leaf, m));

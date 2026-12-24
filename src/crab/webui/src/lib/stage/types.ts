@@ -104,6 +104,11 @@ export interface StageLayout {
   headroom: number;
   /** A tile is never fitted wider than this many css px. */
   fitTilePx: number;
+  /**
+   * Set when the groups stand on a ring with a chord between every two (see layoutRing): the middle
+   * of the ring, and `calm` when the chords are too many to be told apart at rest.
+   */
+  ring?: { calm: boolean; x: number; y: number };
 }
 
 export type LayoutStage = (scene: Scene, aspect: number) => StageLayout;

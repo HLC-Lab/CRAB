@@ -1,0 +1,203 @@
+// The ring of a machine whose groups all reach each other directly: where the groups stand, what the
+// chords cross, and that the leaves stay whole blocks.
+
+import { describe, expect, it } from "vitest";
+import type { Fabric } from "@/api";
+import type { Scene } from "@/lib/fabricSceneModel";
+import { layoutStage } from "@/lib/stage/layout";
+import { isRing } from "@/lib/stage/layoutRing";
+import { pickStage } from "@/lib/stage/pick";
+import type { StageLayout } from "@/lib/stage/types";
+import { sceneOf } from "./sceneHelpers";
+
+const pad = (n: number) => `node${String(n).padStart(5, "0")}`;
+
+/** `n` groups of `leaves` leaves of `per` nodes; `links` per pair, null when nobody says. */
+function dragonfly(n: number, links: number | null, leaves = 18, per = 10): Fabric {
+  const groups: Record<string, unknown>[] = [];
+  let host = 1;
+  for (let g = 0; g < n; g++) {
+    const first = host;
+    for (let l = 0; l < leaves; l++) {
+      const hosts = `node[${pad(host).slice(4)}-${pad(host + per - 1).slice(4)}]`;
+      groups.push({ id: `l${g}-${l}`, level: 0, parent: `c${g}`, hosts, count: per, switch: true });
+      host += per;
+    }
+    const hosts = `node[${pad(first).slice(4)}-${pad(host - 1).slice(4)}]`;
+    groups.push({ id: `c${g}`, level: 1, parent: "top", hosts, count: leaves * per, switch: null });
+  }
+  const all = `node[00001-${pad(host - 1).slice(4)}]`;
+  groups.push({ id: "top", level: 2, parent: null, hosts: all, count: host - 1, switch: false });
+  const end = (set: string, level: number | null) => ({ set, level });
+  const join = (from: object, to: object, scope: string, level: number, n: number | null) => ({
+    from,
+    to,
+    scope,
+    level,
+    pattern: "every",
+    links: n,
+    total: null,
+    gbps: null,
+    net: "fabric",
+    source: "scheduler",
+    kind: null,
+  });
+  return {
+    fabric_version: 1,
+    source: "slurm-topology",
+    layout_hint: "dragonfly",
+    levels: [
+      { index: 0, name: "leaf" },
+      { index: 1, name: "cell" },
+      { index: 2, name: "system" },
+    ],
+    groups,
+    profiles: [],
+    hosts: all,
+    unplaced: "",
+    no_access: "",
+    notes: [],
+    links: [],
+    joins: [
+      join(end("nodes", null), end("switches", 0), "in", 0, null),
+      join(end("switches", 0), end("switches", 1), "in", 1, null),
+      join(end("groups", 1), end("groups", 1), "across", 1, links),
+    ],
+    coords: null,
+    hash: "test",
+  } as unknown as Fabric;
+}
+
+interface Case {
+  scene: Scene;
+  layout: StageLayout;
+}
+
+function ringOf(n: number, links: number | null = null, leaves = 18, per = 10): Case {
+  const scene = sceneOf(dragonfly(n, links, leaves, per));
+  return { scene, layout: layoutStage(scene, 2.4) };
+}
+
+/** The frames a chord passes over, the two it ends on left out near their ends. */
+function crossings({ scene, layout }: Case): number {
+  const { lower, upper, bend } = layout.cables;
+  const r = layout.islands;
+  let bad = 0;
+  for (let c = 0; c < scene.cables.n; c++) {
+    if (scene.cables.partner[c] < 0) continue;
+    const a = [upper.portX[c], upper.portY[c]];
+    const b = [lower.portX[c], lower.portY[c]];
+    const h = bend!.subarray(c * 4, c * 4 + 4);
+    const p = [a, [a[0] + h[0], a[1] + h[1]], [b[0] + h[2], b[1] + h[3]], b];
+    for (let s = 1; s < 40; s++) {
+      const t = s / 40;
+      const w = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
+      const x = w.reduce((sum, k, i) => sum + k * p[i][0], 0);
+      const y = w.reduce((sum, k, i) => sum + k * p[i][1], 0);
+      const hit = scene.islands.some(
+        (_, i) =>
+          x > r.x[i] + 1 && x < r.x[i] + r.w[i] - 1 && y > r.y[i] + 1 && y < r.y[i] + r.h[i] - 1,
+      );
+      if (hit) {
+        bad++;
+        break;
+      }
+    }
+  }
+  return bad;
+}
+
+describe("the ring", () => {
+  it("is for three groups or more that all reach each other", () => {
+    expect(isRing(sceneOf(dragonfly(3, null)))).toBe(true);
+    expect(isRing(sceneOf(dragonfly(2, null)))).toBe(false);
+  });
+
+  it("runs clockwise from the left, both arcs on one middle", () => {
+    const { layout } = ringOf(23, 18);
+    const r = layout.islands;
+    const mid = layout.ring!.y;
+    const above = Array.from({ length: 23 }, (_, i) => i).filter((i) => r.y[i] + r.h[i] <= mid);
+    const below = Array.from({ length: 23 }, (_, i) => i).filter((i) => r.y[i] >= mid);
+    expect(above.length + below.length).toBe(23);
+    expect(above).toEqual(above.map((_, k) => k));
+    for (let k = 1; k < above.length; k++) expect(r.x[above[k]]).toBeGreaterThan(r.x[above[k - 1]]);
+    for (let k = 1; k < below.length; k++) expect(r.x[below[k]]).toBeLessThan(r.x[below[k - 1]]);
+    const centre = (ids: number[]) =>
+      (Math.min(...ids.map((i) => r.x[i])) + Math.max(...ids.map((i) => r.x[i] + r.w[i]))) / 2;
+    expect(centre(above) / layout.bounds.w).toBeCloseTo(0.5, 2);
+    expect(centre(below) / layout.bounds.w).toBeCloseTo(0.5, 2);
+    // The middle of an arc stands farther from the centre line than its ends.
+    const gapOf = (i: number) => (r.y[i] >= mid ? r.y[i] - mid : mid - r.y[i] - r.h[i]);
+    expect(gapOf(above[above.length >> 1])).toBeGreaterThan(gapOf(above[0]) + 5);
+  });
+
+  it.each([3, 8, 23])("draws %i groups without a chord over a group", (n) => {
+    for (const links of [null, 4]) {
+      const c = ringOf(n, links);
+      expect(c.scene.cables.partner.filter((p) => p >= 0).length).toBe(n * (n - 1));
+      expect(crossings(c)).toBe(0);
+    }
+  });
+
+  it("joins the two halves of a chord in one point", () => {
+    const { scene, layout } = ringOf(8, 4);
+    const { island, partner } = scene.cables;
+    const { upper } = layout.cables;
+    const at = new Map<string, number[]>();
+    for (let c = 0; c < scene.cables.n; c++) {
+      if (partner[c] < 0) continue;
+      const key = [island[c], partner[c]].sort((a, b) => a - b).join("-");
+      const point = [upper.portX[c], upper.portY[c]];
+      const first = at.get(key);
+      if (!first) at.set(key, point);
+      else expect(Math.hypot(first[0] - point[0], first[1] - point[1])).toBeLessThan(0.01);
+    }
+    expect(at.size).toBe(28);
+  });
+
+  it("keeps every leaf of ten nodes a whole block", () => {
+    const { scene, layout } = ringOf(23);
+    for (const leaf of scene.leaves) {
+      const xs = new Set<number>();
+      const ys = new Set<number>();
+      for (let n = leaf.nodeStart; n < leaf.nodeEnd; n++) {
+        xs.add(layout.nodes.x[n]);
+        ys.add(layout.nodes.y[n]);
+      }
+      expect(xs.size * ys.size).toBe(10);
+    }
+  });
+
+  it("picks a node of a group and nothing in the open middle", () => {
+    const { scene, layout } = ringOf(23);
+    const view = { x: 0, y: 0, k: 1 };
+    const at = (x: number, y: number) => pickStage(layout, scene, view, x, y, "node");
+    expect(at(layout.ring!.x, layout.ring!.y)).toBeNull();
+    for (const n of [0, 1999, scene.nodes.n - 1]) {
+      const got = at(layout.nodes.x[n] + layout.tileW / 2, layout.nodes.y[n] + layout.tileH / 2);
+      expect(got).toEqual({ kind: "node", node: scene.nodes.host[n] });
+    }
+  });
+
+  it.each([77, 175])("fits %i groups, calm at rest", (n) => {
+    const scene = sceneOf(dragonfly(n, null));
+    const from = performance.now();
+    const layout = layoutStage(scene, 2.4);
+    console.log(`ring of ${n}: ${Math.round(performance.now() - from)} ms`);
+    expect(layout.ring!.calm).toBe(true);
+    const r = layout.islands;
+    for (let a = 0; a < n; a++) {
+      expect(r.x[a]).toBeGreaterThanOrEqual(0);
+      expect(r.y[a] + r.h[a]).toBeLessThanOrEqual(layout.bounds.h + 1);
+      for (let b = a + 1; b < n; b++) {
+        const apart =
+          r.x[a] + r.w[a] <= r.x[b] + 0.01 ||
+          r.x[b] + r.w[b] <= r.x[a] + 0.01 ||
+          r.y[a] + r.h[a] <= r.y[b] + 0.01 ||
+          r.y[b] + r.h[b] <= r.y[a] + 0.01;
+        expect(apart).toBe(true);
+      }
+    }
+  });
+});

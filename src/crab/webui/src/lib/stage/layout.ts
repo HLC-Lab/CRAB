@@ -38,6 +38,7 @@ import {
 } from "./layoutShape";
 import { layoutGrid } from "./grid";
 import { layoutDeep } from "./deep";
+import { isRing, layoutRing } from "./layoutRing";
 import type { Bar, Rect, Rects, StageLayout } from "./types";
 
 export interface StageOptions {
@@ -325,39 +326,47 @@ interface Mirrored {
 }
 
 /** Turn the flagged islands upside down around the bar's middle line `y`, cables and all. */
-function mirror(scene: Scene, y: number, flipped: Uint8Array, m: Mirrored): void {
-  const turn = (v: number) => 2 * y - v;
-  const box = (r: Rects, i: number) => (r.y[i] = turn(r.y[i] + r.h[i]));
+export function mirror(
+  scene: Scene,
+  line: (island: number) => number,
+  flipped: Uint8Array,
+  m: Mirrored,
+): void {
+  const turn = (v: number, i: number) => 2 * line(i) - v;
+  const box = (r: Rects, at: number, i: number) => (r.y[at] = turn(r.y[at] + r.h[at], i));
   scene.islands.forEach((island, i) => {
     if (!flipped[i]) return;
-    box(m.islandRects, i);
-    for (const l of island.leaves) box(m.leafRects, l);
+    box(m.islandRects, i, i);
+    for (const l of island.leaves) box(m.leafRects, l, i);
   });
   for (let s = 0; s < scene.switches.n; s++) {
     const i = scene.switches.island[s];
-    if (i >= 0 && flipped[i]) box(m.sw, s);
+    if (i >= 0 && flipped[i]) box(m.sw, s, i);
   }
   const { nodes, leaves, nodeCables, cables } = scene;
   for (let n = 0; n < nodes.n; n++) {
-    if (flipped[leaves[nodes.leaf[n]].island]) m.tileY[n] = turn(m.tileY[n] + TILE_H);
+    const i = leaves[nodes.leaf[n]].island;
+    if (flipped[i]) m.tileY[n] = turn(m.tileY[n] + TILE_H, i);
   }
   for (const bar of m.bars) {
-    if (bar.kind === "spine" && flipped[bar.of]) bar.y = turn(bar.y + bar.h);
+    if (bar.kind === "spine" && flipped[bar.of]) bar.y = turn(bar.y + bar.h, bar.of);
   }
   const { lower, upper, laneY } = m.cables;
   for (let c = 0; c < cables.n; c++) {
-    if (!flipped[cables.island[c]]) continue;
+    const i = cables.island[c];
+    if (!flipped[i]) continue;
     for (const side of [lower, upper]) {
-      side.trunkY[c] = turn(side.trunkY[c]);
-      side.pairY[c] = turn(side.pairY[c]);
-      side.portY[c] = turn(side.portY[c]);
+      side.trunkY[c] = turn(side.trunkY[c], i);
+      side.pairY[c] = turn(side.pairY[c], i);
+      side.portY[c] = turn(side.portY[c], i);
     }
-    laneY[c] = turn(laneY[c]);
+    laneY[c] = turn(laneY[c], i);
   }
   for (let k = 0; k < nodeCables.n; k++) {
-    if (!flipped[leaves[nodes.leaf[nodeCables.node[k]]].island]) continue;
-    m.drops.portY[k] = turn(m.drops.portY[k]);
-    m.drops.tileY[k] = turn(m.drops.tileY[k]);
+    const i = leaves[nodes.leaf[nodeCables.node[k]]].island;
+    if (!flipped[i]) continue;
+    m.drops.portY[k] = turn(m.drops.portY[k], i);
+    m.drops.tileY[k] = turn(m.drops.tileY[k], i);
   }
 }
 
@@ -638,6 +647,9 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
   if (scene.grid) return layoutGrid(scene, aspect);
   // A tree deeper than core, islands and leaves nests its frames.
   if (scene.frames.length > 0) return layoutDeep(scene, aspect);
+  // Groups all joined to each other stand on a ring.
+  if (isRing(scene))
+    return layoutRing(scene, aspect > 0 && Number.isFinite(aspect) ? aspect : DEFAULT_ASPECT);
   const stage = aspect > 0 && Number.isFinite(aspect) ? aspect : DEFAULT_ASPECT;
   const metrics = metricsOf(scene);
   const boxCore = hasBoxCore(scene);
@@ -790,7 +802,7 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
   const flipped = new Uint8Array(scene.islands.length);
   if (wrapped) {
     for (const i of rows[0]) flipped[i] = 1;
-    mirror(scene, frame.barY, flipped, {
+    mirror(scene, () => frame.barY, flipped, {
       sw,
       leafRects,
       islandRects,

@@ -713,13 +713,11 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     const kind = island.short ? CABLE_LEAF_CORE : CABLE_SPINE_CORE;
     if (meshBar) {
       if (from < 0) continue;
-      const links = across!.links;
-      if (links === null) plan(from, coreIds[0], 1, kind, island.index, 0, false);
-      else {
-        for (const other of islands) {
-          if (other === island) continue;
-          plan(from, coreIds[0], 1, kind, island.index, 0, true, other.index);
-        }
+      // One strand to each other group: the join says they all meet, with or without a count.
+      const counted = across!.links !== null;
+      for (const other of islands) {
+        if (other === island) continue;
+        plan(from, coreIds[0], 1, kind, island.index, 0, counted, other.index);
       }
       continue;
     }

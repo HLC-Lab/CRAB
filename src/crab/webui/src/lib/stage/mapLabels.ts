@@ -223,7 +223,21 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     });
   });
 
-  if (scene.mesh !== null) {
+  if (scene.mesh !== null && layout.ring) {
+    // Too many chords to tell apart: the middle of the ring says what they are.
+    if (layout.ring.calm) {
+      add({
+        text: meshCaption(scene),
+        x: layout.ring.x * k + view.x,
+        y: layout.ring.y * k + view.y,
+        screen: true,
+        dy: 0,
+        baseline: "middle",
+        size: 13,
+        plate: false,
+      });
+    }
+  } else if (scene.mesh !== null) {
     const id = scene.coreIds[0];
     const r = onStage(layout.switches, id, stage);
     const px = clamp(layout.tileH * 2 * k, 11, 20);

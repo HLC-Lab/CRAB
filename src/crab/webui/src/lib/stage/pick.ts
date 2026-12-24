@@ -145,6 +145,13 @@ export function pickStage(
     if (hit === null) return null;
     if ("target" in hit) return hit.target;
     i = hit.island;
+  } else if (layout.ring) {
+    // The ring's groups stand at their own heights, with open space between and among them.
+    const r = layout.islands;
+    i = scene.islands.findIndex(
+      (_, k) => x >= r.x[k] && x < r.x[k] + r.w[k] && y >= r.y[k] && y < r.y[k] + r.h[k],
+    );
+    if (i < 0) return null;
   } else {
     i = islandAt(cells, cells.rows[y < (core?.from ?? 0) ? 0 : cells.rows.length - 1], x);
   }

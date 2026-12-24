@@ -174,7 +174,10 @@ function bar({ scene, lit }: Ctx, from: number): void {
   lit.sw[scene.coreIds[0]] = from < 0 ? SELF : PATH;
   for (let c = 0; c < cables.n; c++) {
     if (cables.group[c] < 0) continue;
-    lit.cable[c] = cables.island[c] === from ? SELF : PATH;
+    // Of the other groups' strands only those to `from` are its links.
+    const other = cables.partner[c] === from;
+    if (from >= 0 && cables.partner[c] >= 0 && cables.island[c] !== from && !other) continue;
+    lit.cable[c] = cables.island[c] === from || other ? SELF : PATH;
     raise(lit.sw, cables.a[c], PATH);
   }
 }
