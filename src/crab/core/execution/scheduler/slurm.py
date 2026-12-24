@@ -7,12 +7,12 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from crab.core.allocation.hostlist import expand_hostlist
+from crab.core.allocation.hostlist import compress_hostlist, expand_hostlist
 from crab.core.allocation.node_detail import NodeJob
 from crab.core.allocation.node_facts import NodeFactsHidden, is_denied
 from crab.core.allocation.queue import SQUEUE_FORMAT, QueueJob, parse_squeue
@@ -233,12 +233,45 @@ class SlurmScheduler:
         # 4. Rendering: the complete directive strings
         return [f"#SBATCH {v}" for v in directives_map.values()]
 
+    def job_script(
+        self,
+        job_dir: str,
+        global_opts: dict[str, Any],
+        tasks_per_node: int | None = None,
+        command: str | None = None,
+    ) -> str:
+        """The text of `crab_job.sh` for `job_dir`; `command` None runs the CRAB worker on it."""
+        lines = ["#!/bin/bash", ""]
+        lines += self.generate_header(global_opts, job_dir, tasks_per_node)
+
+        venv = os.path.join(sys.prefix, "bin", "activate")
+        if sys.prefix != sys.base_prefix and os.path.exists(venv):
+            lines += ["", f"source {venv}"]
+
+        # The setup lines passed by the orchestrator in the config
+        system_header = global_opts.get("system_header", [])
+        if system_header:
+            lines += ["", "# --- System Setup (Modules & Environment) ---"]
+            for line in system_header:
+                if "\n" in str(line) or "\r" in str(line):
+                    self.log.warning(f"Skipping system_header line containing newlines: {line!r}")
+                    continue
+                lines.append(str(line))
+
+        lines += ["", command if command is not None else worker_command(job_dir)]
+        return "\n".join(lines) + "\n"
+
     def submit(
-        self, job_dir: str, global_opts: dict[str, Any], tasks_per_node: int | None = None
+        self,
+        job_dir: str,
+        global_opts: dict[str, Any],
+        tasks_per_node: int | None = None,
+        command: str | None = None,
     ) -> str | None:
         """Write `crab_job.sh` into `job_dir`, submit it with `sbatch` and return the job id.
 
-        `tasks_per_node` sizes `--ntasks-per-node`; None keeps the global `ppn`.
+        `tasks_per_node` sizes `--ntasks-per-node`; None keeps the global `ppn`. `command` is what
+        the script runs, instead of the CRAB worker (`crab probe --submit`).
 
         An interrupt after sbatch accepted the job cancels it with `scancel`.
 
@@ -246,35 +279,10 @@ class SlurmScheduler:
             RuntimeError: if sbatch refuses the job; the message carries Slurm's reason.
         """
         job_dir = os.path.abspath(job_dir)
-        sbatch_headers = self.generate_header(global_opts, job_dir, tasks_per_node)
-
         script_path = os.path.join(job_dir, "crab_job.sh")
-        cmd = worker_command(job_dir)
-
+        script = self.job_script(job_dir, global_opts, tasks_per_node, command)
         with open(script_path, "w") as f:
-            f.write("#!/bin/bash\n\n")
-
-            # Write the computed directives
-            for line in sbatch_headers:
-                f.write(f"{line}\n")
-
-            venv = os.path.join(sys.prefix, "bin", "activate")
-            if sys.prefix != sys.base_prefix and os.path.exists(venv):
-                f.write(f"\nsource {venv}\n")
-
-            # The setup lines passed by the orchestrator in the config
-            system_header = global_opts.get("system_header", [])
-            if system_header:
-                f.write("\n# --- System Setup (Modules & Environment) ---\n")
-                for line in system_header:
-                    if "\n" in str(line) or "\r" in str(line):
-                        self.log.warning(
-                            f"Skipping system_header line containing newlines: {line!r}"
-                        )
-                        continue
-                    f.write(f"{line}\n")
-
-            f.write(f"\n{cmd}\n")
+            f.write(script)
 
         self.log.info(f"Submitting: sbatch {script_path}")
         job_id = None
@@ -379,6 +387,16 @@ class SlurmScheduler:
         except (OSError, subprocess.SubprocessError):
             return None
 
+    def partition_nodes_text(self) -> str | None:
+        """The partitions and nodes a plain `sinfo` lists to this user (``%P|%N`` lines, the
+        default partition marked `*`), or None when it fails. See `open_nodes_text`.
+        """
+        hide = ["--hide"] if "SINFO_ALL" in os.environ else []
+        try:
+            return self._run(["sinfo", *hide, "-h", "-o", "%P|%N"])
+        except (OSError, subprocess.SubprocessError):
+            return None
+
     def queue_text(self, user: str | None = None) -> str | None:
         """The running and pending jobs from one `squeue` call, or None when it fails.
 
@@ -414,6 +432,17 @@ class SlurmScheduler:
             )
         except NodeFactsHidden:
             raise
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    def node_lines(self, hosts: Sequence[str], timeout: float) -> str | None:
+        """What `sinfo -N` says about several nodes, in the columns of `node_facts_text`, or
+        None when it fails or takes more than `timeout` seconds."""
+        names = compress_hostlist(hosts)
+        try:
+            return self._run_timed(
+                ["sinfo", "-a", "-N", "-n", names, "-h", "-o", _NODE_FACTS_FORMAT], timeout
+            )
         except (OSError, subprocess.SubprocessError):
             return None
 

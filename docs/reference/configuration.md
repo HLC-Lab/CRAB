@@ -99,6 +99,7 @@ Settings applied to the whole run. An experiment can override most of these in i
 |-----|------|---------|---------|
 | `numnodes` | int | required; sum of `layout.groups` when every group gives `nodes` | Total nodes: allocated for the Slurm job, or the first `numnodes` hosts of a local preset. When every group in `global_options.layout` gives `nodes`, it is optional and defaults to their sum; with a `share` group it is required. |
 | `ppn` | int | `1` | Ranks per node, for every app that does not set its own. Drives the launcher's total task count. See [Ranks per node](#ranks-per-node-ppn). |
+| `measure_nodes` | bool | `true` | Before the first application of a Slurm job, probe one node of each hardware kind of the job that has no saved probe, for the dashboard (see [Measure a cluster](cli.md#measure-a-cluster)). It costs a few seconds once per kind and never fails the run. `false` turns it off. |
 | `name` | string | `""` | Human-readable run name; prefixes the output directory (`<name>_<timestamp>`). |
 | `datapath` | string | `<CRAB_ROOT>/data` | Root directory for results. `~` and `$VAR` are expanded; a relative path is relative to CRAB's home (the repository root in a checkout), not to the folder you run `crab` from. |
 | `layout` | object | none | Named node groups and where their hosts sit, plus `order`, `cores` and switch rules. Without any layout, each chain head gets an even, disjoint, linear block of nodes. See [Layout](#layout). |

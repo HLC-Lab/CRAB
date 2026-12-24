@@ -58,3 +58,4 @@ deleted.
 | [051](adr-051-fabric-facts-as-a-tree-of-levels.md) | Fabric facts are a tree of typed levels from declared sources | accepted |
 | [052](adr-052-node-selection-becomes-an-abstract-layout.md) | A node selection becomes an abstract layout by default; exact hosts are an explicit pin | accepted |
 | [053](adr-053-the-fabric-states-its-joins.md) | The fabric states its joins, and what is not known stays unknown | accepted |
+| [054](adr-054-measured-first.md) | Measure the hardware first, and say where every fact comes from | accepted |

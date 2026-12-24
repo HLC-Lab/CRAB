@@ -77,6 +77,9 @@ const APART_FROM = 80;
 const APART_TO = 100;
 /** Text under this, css px, is not shown. */
 const TEXT_FROM = 11;
+/** In the change from a node's face to its inside: the face is gone, the sheet starts to show. */
+const FACE_GONE = 0.55;
+const SHEET_FROM = 0.35;
 /** Where the lit states sit: by texture unit. */
 const LIT_UNITS = ["uLitNode", "uLitSwitch", "uLitIsland", "uLitCore", "uLitCable", "uLitDrop"];
 const UNIT_COLOR = 6;
@@ -764,7 +767,7 @@ export class StagePainter {
       perCable: width * (1 - apart),
       maxWidth: 10,
       traffic: this.paint?.dropLoad != null,
-      open: insideWeight(this.layout!, frame.view, frame.height, frame.internals),
+      open: insideWeight(this.layout!, frame.view, frame.width, frame.height),
     });
     for (const pass of [false, true]) this.drawSet(p, set, pass, apart, style, frame, turn);
   }
@@ -779,7 +782,7 @@ export class StagePainter {
     const tileCss = layout!.tileW * view.k;
     const { x: ox, y: oy } = this.origin;
     if (faces && tileCss >= FACE_FROM) {
-      const open = insideWeight(layout!, view, height, frame.internals);
+      const open = insideWeight(layout!, view, width, height);
       const x0 = -view.x / view.k;
       const y0 = -view.y / view.k;
       const x1 = x0 + width / view.k;
@@ -807,14 +810,17 @@ export class StagePainter {
             }
             this.seen[n] = 1;
           }
-          const inside = open > 0 ? faces.inside(n, tileCss) : null;
+          const inside = open > 0 ? faces.inside(n) : null;
           const face = inside && open >= 1 ? null : faces.face(n, tileCss);
+          // The closed face is all but gone when the sheet shows, so no words print over words.
+          const shut = inside ? Math.max(0, 1 - open / FACE_GONE) : 1;
+          const shown = Math.max(0, (open - SHEET_FROM) / (1 - SHEET_FROM));
           const placed = { x: tile.x - ox, y: tile.y - oy, w: tileW, h: tileH };
-          if (face) addParts(sink, face, placed, n, inside ? 1 - open : 1, null);
+          if (face && shut > 0) addParts(sink, face, placed, n, shut, null);
           if (!inside) continue;
           const part = frame.part?.node === n ? frame.part.ids : null;
           const cable = frame.weights.drops > 0 ? (v: number) => this.cableAt(n, v) : undefined;
-          addParts(sink, inside, placed, n, open, part, cable);
+          addParts(sink, inside, placed, n, shown, part, cable);
         }
       }
     }
@@ -988,7 +994,7 @@ export class StagePainter {
     const { view, dpr, width, height } = frame;
     const place = (t: PlacedText) => {
       const css = t.size * view.k;
-      if (css < TEXT_FROM - 0.05) return;
+      if (css < TEXT_FROM - 0.05 && !t.keep) return;
       const x = (t.x + origin.x) * view.k + view.x;
       const y = (t.y + origin.y) * view.k + view.y;
       const max = t.max * view.k;

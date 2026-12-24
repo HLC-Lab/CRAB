@@ -1,4 +1,5 @@
-"""Parsers for what `nvidia-smi` prints about a node's GPUs: the link matrix and the GPU list.
+"""Parsers for what `nvidia-smi` prints about a node's GPUs: the link matrix, the GPU list and the
+NVLink speeds (`nvidia-smi nvlink -s`).
 
 Pure text in, dicts out: nothing here runs a command. `crab probe` calls `nvidia-smi` on a live node
 and passes the text in. The matrix is the output of `nvidia-smi topo -m`:
@@ -128,3 +129,23 @@ def parse_gpu_query(text: str) -> list[dict[str, Any]]:
             }
         )
     return gpus
+
+
+def parse_nvlink_status(text: str) -> list[dict[str, Any]]:
+    """Parse `nvidia-smi nvlink -s` into `{"gpu", "links", "gb_s"}` rows.
+
+    One row per GPU and speed: `links` active links of `gb_s` GB/s each. An inactive link or a
+    line that does not parse counts for nothing; no active link gives an empty list.
+    """
+    found: dict[tuple[int, float], int] = {}
+    gpu: int | None = None
+    for line in ANSI.sub("", text).splitlines():
+        header = re.match(r"\s*GPU\s+(\d+):", line)
+        if header:
+            gpu = int(header.group(1))
+            continue
+        link = re.match(r"\s*Link\s+\d+:\s*([\d.]+)\s*GB/s", line)
+        if link and gpu is not None:
+            key = (gpu, float(link.group(1)))
+            found[key] = found.get(key, 0) + 1
+    return [{"gpu": g, "links": n, "gb_s": rate} for (g, rate), n in found.items()]

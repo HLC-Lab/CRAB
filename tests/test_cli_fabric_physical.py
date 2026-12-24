@@ -45,7 +45,10 @@ CAPTURE = FIXTURE_DIR / "three_level_161_leaves_topology.txt"
 DESCRIPTION = FIXTURE_DIR / "three_level_161_leaves_physical.json"
 WEB_FIXTURES = Path(__file__).resolve().parent.parent / "src/crab/webui/tests/fixtures/fabric"
 FIXED_NOW = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
-NOTE = "From the preset's documented description, not measured on this node."
+NOTE = (
+    "This comes from the site's documentation. Nobody has measured a node of this kind yet: "
+    "`crab probe --submit` on the cluster measures one."
+)
 GPU_HOST = "node6481"  # under leaf sw091, a GPU leaf with a documented topology
 CPU_HOST = "node0001"  # under leaf sw001, a CPU leaf with no topology
 SINFO_GPU_LINE = f"{GPU_HOST}|gpu,h100|gpu:h100:4|160|512000|gpu_part|idle\n"
@@ -168,8 +171,9 @@ def test_adding_the_field_only_adds_keys() -> None:
     added = ("physical", "switch")
     rich_groups = [{k: v for k, v in g.items() if k not in added} for g in rich["groups"]]
     assert rich_groups == [{k: v for k, v in g.items() if k != "switch"} for g in plain["groups"]]
-    stripped = {k: v for k, v in rich.items() if k not in ("physical", "groups", "joins", "hash")}
-    base = {k: v for k, v in plain.items() if k not in ("groups", "joins", "hash")}
+    differs = ("physical", "groups", "joins", "hash", "facts")
+    stripped = {k: v for k, v in rich.items() if k not in differs}
+    base = {k: v for k, v in plain.items() if k not in differs}
     assert stripped == base
 
 

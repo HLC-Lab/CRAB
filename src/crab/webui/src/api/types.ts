@@ -197,6 +197,15 @@ export type FabricPhysicalKind = components["schemas"]["FabricPhysicalKind"];
 export type FabricNodeLinks = components["schemas"]["FabricNodeLinks"];
 /** All the links from one group of a kind to its parent group: count and rate. */
 export type FabricUpLinks = components["schemas"]["FabricUpLinks"];
+/** Where each thing the fabric shows comes from (`Fabric.facts`): absent from an older CRAB. */
+export type FabricFacts = components["schemas"]["FabricFacts"];
+export type FabricFact = components["schemas"]["FabricFact"];
+/** GET /api/remotes/{name}/probe: the hardware kinds and which of them were measured. */
+export type ProbeKindsAnswer = components["schemas"]["ProbeKindsAnswer"];
+export type ProbeKind = components["schemas"]["ProbeKind"];
+/** POST /api/remotes/{name}/probe: one 2-minute job of 1 node per kind; needs `confirm`. */
+export type ProbeSubmitRequest = components["schemas"]["ProbeSubmitRequest"];
+export type ProbeSubmitAnswer = components["schemas"]["ProbeSubmitAnswer"];
 /** GET /api/remotes/{name}/fabric/state: a compressed hostlist per node state (live). */
 export type FabricStateAnswer = components["schemas"]["FabricStateAnswer"];
 /**

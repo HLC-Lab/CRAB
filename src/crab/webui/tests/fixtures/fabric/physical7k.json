@@ -2114,7 +2114,39 @@
         }
       ]
     },
-    "hash": "c0895d92fe1abdcc"
+    "hash": "c0895d92fe1abdcc",
+    "facts": {
+      "tree": {
+        "source": "scheduler",
+        "detail": "`scontrol show topology`"
+      },
+      "shape": {
+        "source": "scheduler",
+        "detail": "drawn as the switch tree reads"
+      },
+      "node_kinds": {
+        "source": "none",
+        "detail": "this cluster hides node details from users"
+      },
+      "node_internals": {
+        "source": "preset",
+        "detail": "Vendor user guide and paper, read 2026-12-20; no node has been measured",
+        "measured": 0,
+        "total": null
+      },
+      "switch_counts": {
+        "source": "preset",
+        "detail": "Vendor user guide and paper, read 2026-12-20"
+      },
+      "link_counts": {
+        "source": "preset",
+        "detail": "Vendor user guide and paper, read 2026-12-20"
+      },
+      "link_speeds": {
+        "source": "preset",
+        "detail": "Vendor user guide and paper, read 2026-12-20"
+      }
+    }
   },
   "node_facts": "hidden"
 }

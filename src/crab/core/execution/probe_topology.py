@@ -12,7 +12,7 @@ from typing import Any
 
 from crab.core.execution.topology import DISTANCES, cores_text, parse_core_list, parse_topology
 
-PROBE_VERSION = "1"
+PROBE_VERSION = "2"
 NIC_ENV = "UCX_NET_DEVICES"
 LINK_LAYERS = ("InfiniBand", "Ethernet")
 

@@ -3,7 +3,8 @@
 No vendor tool is called: everything comes from files under `/sys` (or a copy of that tree), and a
 missing file is recorded as `None`. The result is a JSON-ready dict that `probe_topology` turns into a
 preset `topology` block. Hostnames stay in this dict and never go into a preset. The CPU and memory
-keys (`cpu`, `memory`) are extra detail for a node view: absent when their files cannot be read.
+keys (`cpu`, `memory`, `numa_distances`) are extra detail for a node view, as are each device's
+`pcie` and the CPU's `l3`: each is absent when its files cannot be read.
 """
 
 from __future__ import annotations
@@ -79,6 +80,21 @@ def _is_gpu(vendor: str | None, device_class: str | None) -> bool:
     return not (GPU_VENDORS[vendor] == "intel" and device_class.startswith("0x0300"))
 
 
+def _pcie(device: Path) -> dict[str, Any]:
+    """The link a PCI device can train at, as `gt_s` per lane and `width`, or {} when unread.
+
+    The `max_*` files: the current ones drop on an idle device.
+    """
+    match = re.match(r"\s*([\d.]+)\s*GT/s", _read(device / "max_link_speed") or "")
+    width = _read_int(device / "max_link_width")
+    link: dict[str, Any] = {}
+    if match:
+        link["gt_s"] = float(match.group(1))
+    if width:
+        link["width"] = width
+    return {"pcie": link} if link else {}
+
+
 def _collect_gpus(sysfs: Path) -> list[dict[str, Any]]:
     root = sysfs / "bus" / "pci" / "devices"
     gpus = []
@@ -92,6 +108,7 @@ def _collect_gpus(sysfs: Path) -> list[dict[str, Any]]:
                     "vendor": GPU_VENDORS[str(vendor)],
                     "numa": _read_int(base / "numa_node"),
                     "pci_path": _pci_path(base, sysfs),
+                    **_pcie(base),
                 }
             )
     return gpus
@@ -115,6 +132,7 @@ def _collect_nics(sysfs: Path) -> list[dict[str, Any]]:
                     "pci": pci_path[-1] if pci_path else None,
                     "numa": _read_int(base / "device" / "numa_node"),
                     "pci_path": pci_path,
+                    **_pcie(base / "device"),
                 }
             )
     return nics
@@ -153,6 +171,38 @@ def _collect_numa(sysfs: Path) -> dict[str, str | None]:
         for entry in sorted(_list_dir(root), key=_natural_key)
         if re.fullmatch(r"node\d+", entry)
     }
+
+
+def _collect_numa_distances(sysfs: Path) -> dict[str, list[int]]:
+    """Each NUMA domain's distance to every domain, in domain order (the kernel's table)."""
+    root = sysfs / "devices" / "system" / "node"
+    found: dict[str, list[int]] = {}
+    for entry in sorted(_list_dir(root), key=_natural_key):
+        if not re.fullmatch(r"node\d+", entry):
+            continue
+        words = (_read(root / entry / "distance") or "").split()
+        if words and all(word.isdigit() for word in words):
+            found[entry[4:]] = [int(word) for word in words]
+    return found
+
+
+def _collect_l3(sysfs: Path) -> list[dict[str, Any]]:
+    """Each level 3 cache once: its size in kB and the CPUs that share it."""
+    root = sysfs / "devices" / "system" / "cpu"
+    found: dict[str, int] = {}
+    for entry in _list_dir(root):
+        if not re.fullmatch(r"cpu\d+", entry):
+            continue
+        for index in _list_dir(root / entry / "cache"):
+            cache = root / entry / "cache" / index
+            if _read(cache / "level") != "3":
+                continue
+            size = re.fullmatch(r"(\d+)K", _read(cache / "size") or "")
+            shared = _read(cache / "shared_cpu_list")
+            if size and shared:
+                found[shared] = int(size.group(1))
+    ordered = sorted(found, key=lambda text: _parse_cpulist(text)[:1])
+    return [{"size_kb": found[cpus], "cpus": cpus} for cpus in ordered]
 
 
 def _format_cpulist(cpus: list[int]) -> str:
@@ -208,6 +258,9 @@ def collect_cpu(sysfs: Path, cpuinfo: Path | None = DEFAULT_CPUINFO) -> dict[str
         cpu["socket_cpulists"] = {
             str(package): _format_cpulist(sorted(cpus)) for package, cpus in sorted(cpus_of.items())
         }
+    l3 = _collect_l3(sysfs)
+    if l3:
+        cpu["l3"] = l3
     return cpu
 
 
@@ -238,7 +291,11 @@ def collect_node(
         "numa_cpulists": _collect_numa(sysfs),
         "core_threads": _collect_core_threads(sysfs),
     }
-    for key, detail in (("cpu", collect_cpu(sysfs, cpuinfo)), ("memory", collect_memory(sysfs))):
+    for key, detail in (
+        ("cpu", collect_cpu(sysfs, cpuinfo)),
+        ("memory", collect_memory(sysfs)),
+        ("numa_distances", _collect_numa_distances(sysfs)),
+    ):
         if detail:
             node[key] = detail
     return node

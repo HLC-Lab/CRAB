@@ -399,6 +399,21 @@ The JSON of the fabric has the keys `schema`, `scheduler` (`"slurm"` or `"local"
 
 A reader ignores keys it does not know: `fabric_version` stays `1` when a key is added.
 
+The fabric also carries `facts`, which says where each thing it shows comes from. It is not part of
+`hash`. Each entry has a `source` (`"scheduler"`: a Slurm command said it; `"measured"`: `crab probe`
+read it on a node; `"preset"`: the site's documentation, written into the preset; `"none"`: nobody said)
+and a `detail` in plain words (the command read, or the document the preset names):
+
+| Entry | About |
+|-------|-------|
+| `tree` | The switch tree. |
+| `shape` | The layout (tree, dragonfly, torus or flat). |
+| `node_kinds` | Which nodes are alike. |
+| `node_internals` | The inside of the nodes; also `measured` and `total`, the node kinds with a saved probe out of all of them (`total` is `null` when not known). |
+| `switch_counts` | How many switches there are. |
+| `link_counts` | How many cables link them. |
+| `link_speeds` | How fast the cables are; `"measured"` here means the nodes' network ports only. |
+
 ### Documented network
 
 Slurm's tree has no link counts or rates, and one Slurm switch can stand for a whole island of
@@ -580,8 +595,8 @@ Shows what one node is made of and what it is doing: its Slurm profile, the pres
   runs. A job that holds only some of the node's GPUs shows only those; the probe's warning says so.
 - A live probe is saved to the probe cache, `data/probes/<host>.json` under the CRAB root (one
   file for each node). When the live probe is not possible or fails, the answer uses the newest
-  cached probe of the same node, else the newest of another node with the same hardware profile.
-  `notes` says why. `crab probe --save` adds a probe to the cache by hand.
+  cached probe of the same node, else the newest of another node with the same hardware profile,
+  else of one with the same CPUs, memory and GRES under other features. `notes` says why. `crab probe --save` adds a probe to the cache by hand.
 - On a site that hides node details (`PrivateData=nodes`, see [`crab fabric`](#crab-fabric)) the
   `sinfo` line is refused, so the profile comes from the probe instead. With your own running job on
   the node the live probe runs the same way, the state is `"allocated"`, and the profile is the
@@ -593,8 +608,8 @@ Shows what one node is made of and what it is doing: its Slurm profile, the pres
 - With no probe at all (no job of yours on the node, and nothing cached), the preset's
   [`fabric_physical`](presets.md#fabric_physical) can still describe the node: when the node's leaf
   switch matches a kind that has a `topology`, that block is the answer's `topology`, `sources.probe`
-  is `"documented"` and `notes` says: "From the preset's documented description, not measured on
-  this node." This reads `scontrol show topology` once, to find the node's leaf. A live or cached
+  is `"documented"` and `notes` says: "This comes from the site's documentation. Nobody has measured
+  a node of this kind yet: `crab probe --submit` on the cluster measures one." This reads `scontrol show topology` once, to find the node's leaf. A live or cached
   probe always wins and no note is added. On a site that hides node details the profile then
   comes from the documented block too (`sources.profile` is `"documented"`, with the `cpus` and
   `gpus` it implies), and the answer is `available: true` instead of `available: false`.
@@ -623,7 +638,7 @@ The JSON has these keys, always all of them:
 | `job` | `{id, name, user}` of your running job on the node (the one the live probe ran through), else `null`. |
 | `topology` | The preset's declared [`topology`](presets.md#topology) block, else `null`. With no probe, the documented `topology` of the node's kind in [`fabric_physical`](presets.md#fabric_physical) when there is one. |
 | `probe` | The `node` of `crab probe --json` (GPUs, NIC ports, `cpu`, `memory`, `gpu_info`, `gpu_links`), else `null`. |
-| `sources` | Where each part came from: `profile` is `"slurm"`, `"preset"` or `"documented"` (on a site that hides node details, the probe's source, or `"documented"` when no probe exists); `probe` is `"probe-live"`, `"probe-cache-host"`, `"probe-cache-profile"`, `"documented"` (no probe: `topology` is the preset's documented description) or `null`. |
+| `sources` | Where each part came from: `profile` is `"slurm"`, `"preset"` or `"documented"` (on a site that hides node details, the probe's source, or `"documented"` when no probe exists); `probe` is `"probe-live"`, `"probe-cache-host"`, `"probe-cache-profile"`, `"probe-cache-hardware"` (another node with the same CPUs, memory and GRES, other features), `"documented"` (no probe: `topology` is the preset's documented description) or `null`. |
 | `probed_at` | When the probe was taken, such as `2026-01-01T00:00:00Z`; a cached probe keeps its own time. `null` without a probe. |
 | `notes` | Plain-text remarks: why there is no live probe, why a cached probe stands in, the probe's own warnings. |
 
@@ -1199,6 +1214,8 @@ paste the block into a preset override.
 
 ```bash
 crab probe [--sysfs DIR] [--node-file FILE] [--save] [--json]
+crab probe --missing [-p PRESET] [--json]
+crab probe --submit -p PRESET [--kind ID ...] [--dry-run] [--json]
 crab probe --check (-p PRESET | --topology-file FILE) [--sysfs DIR] [--node-file FILE] [--json]
 ```
 
@@ -1208,7 +1225,11 @@ crab probe --check (-p PRESET | --topology-file FILE) [--sysfs DIR] [--node-file
 | `--node-file FILE` | Rebuild the block from a file saved with `crab probe --json`, without reading sysfs. Use it to build a block on another machine. | none |
 | `--save` | Also keep the answer in the probe cache, `data/probes/<host>.json` under the CRAB root, where [`crab fabric --node`](#crab-fabric-node) finds it. The file also holds the time and the node's hardware profile (one `sinfo` call; left out when `sinfo` is missing), so the probe can stand in for other nodes of the same hardware. A failed write prints a message on stderr and does not fail the probe. | off |
 | `--check` | Check this node against a topology instead of describing it (see [`crab probe --check`](#crab-probe-check)). | off |
-| `-p`, `--preset` | With `--check`: the preset whose `topology` to check against. | none |
+| `--missing` | List the cluster's hardware kinds and which of them were measured (see [Measure a cluster](#measure-a-cluster)). Run it on a login node. | off |
+| `--submit` | Submit one short job for each hardware kind that was not measured. Needs `-p`. | off |
+| `--kind ID` | With `--submit`: measure this kind, by the id `--missing` prints. Repeat it for several. A kind named here is measured even if it already was. | every unmeasured kind |
+| `--dry-run` | With `--submit`: print each job script and the node minutes, submit nothing and write nothing. | off |
+| `-p`, `--preset` | With `--check`: the preset whose `topology` to check against. With `--missing` and `--submit`: the preset whose account and partition rules the jobs use. | none |
 | `--topology-file FILE` | With `--check`: a topology block, or a `crab probe --json` file, to check against. | none |
 | `--json` | Print `{"node": ..., "topology": ..., "warnings": [...]}` as JSON. `node` is the raw data and holds the hostname; `topology` does not. | off |
 
@@ -1218,6 +1239,13 @@ and each key is left out when its source cannot be read:
 - `cpu`: `model`, `sockets`, `cores_per_socket`, `threads_per_core` and `socket_cpulists` (the cores of each
   socket). The counts come from sysfs; the model name from `/proc/cpuinfo`, read only on a live run.
 - `memory`: `total_kb` and `numa_kb` (per NUMA domain), from sysfs.
+- `numa_distances`: for each NUMA domain, its distance to every domain (`node*/distance` in sysfs).
+- `cpu.l3`: each level 3 cache once, with its `size_kb` and the `cpus` that share it.
+- On each entry of `gpus` and `nics`, `pcie`: the link the device can train at, `gt_s` (GT/s for each lane)
+  and `width` (lanes), from `max_link_speed` and `max_link_width`. The current values are not read: an idle
+  device lowers them.
+- `nvlink`, on a live run with NVIDIA GPUs: `nvidia-smi nvlink -s` as `gpu`, `links` (active links) and
+  `gb_s` (GB/s of each link), one entry for each GPU and speed.
 - `gpu_info` and `gpu_links`, on a live run on a node with NVIDIA GPUs and `nvidia-smi`: `gpu_info` lists each
   GPU's `index`, `name`, `memory_mib` and `pci` address; `gpu_links` is the `nvidia-smi topo -m` matrix
   (`NV#` for NVLink counts, `PIX`, `PXB`, `PHB`, `NODE`, `SYS` for PCIe distance) between GPUs and between
@@ -1256,6 +1284,57 @@ in `--json`:
 Exit codes: 0 on a valid block, also for a node with no GPU or no active port, which is a valid thing to
 describe (a warning names it); 1 when the sysfs folder or the node file cannot be read or does not
 parse, with a one-line message; 2 for bad arguments. `--check` exits 1 on any problem.
+
+### Measure a cluster
+
+The dashboard can only draw the inside of a node that was measured, or one the site's documentation
+describes. A *hardware kind* is every node with the same CPUs, memory, GRES and features; a saved
+probe of one node stands for its kind. There are three ways to get one:
+
+1. **Nothing to do.** When a CRAB job starts on Slurm, before its first application, it probes one node
+   of each kind of the job that has no saved probe yet: `srun --overlap --jobid JOB -w NODE -N1 -n1
+   timeout -k 2 20 python -m crab probe --json` (`--overlap` shares the job's resources, `-w NODE` picks
+   the node, `-N1 -n1` is one task, `timeout -k 2 20` ends it after 20 s and kills it 2 s later). No new probe starts after 30 s. It
+   logs one line and never fails the run. A kind with GPUs is measured only by a job that was given all
+   of them. Set `global_options.measure_nodes` to `false` to turn it off.
+2. **`crab probe --submit`** submits the jobs for the kinds nobody ran on (see the end of this section).
+3. **`crab probe --save`**, run by hand on a node.
+
+`crab probe --missing` lists the kinds:
+
+```text
+$ crab probe --missing -p mylab
+3b1f0c9a  180 nodes  64 CPUs, 250 GB  measured on node0012, 2026-03-01T10:00:00Z
+7d22a4e1  16 nodes  128 CPUs, 500 GB, 4 x a100  not measured; e.g. node0181 (idle)
+1 kinds not measured: crab probe --submit -p PRESET
+```
+
+A kind counts as measured when the cache holds a probe of the same kind, of one of its nodes, or of a
+node with the same CPUs, memory and GRES but other features (the line says so). With `--json` the answer
+is `{"schema", "available", "kinds", "missing"}`; each kind has `id`, `key`, `cpus`, `memory_mb`, `gres`,
+`gpus`, `gpu_type`, `features`, `partitions`, `nodes` (how many), `state` (`"measured"`, `"queued"` when
+its probe job is in the queue, or `"missing"`), `measured` (`host`, `probed_at`, `other_features`), `job`,
+`example` (a node to measure, `null` when every node of the kind is closed to you or down) and
+`example_idle`. A site that hides node details, or a local preset, gives `available: false` and a `note`.
+
+`crab probe --submit -p mylab` submits one job for each kind in state `missing`: one whole node
+(`--exclusive`, plus `--gres=gpu:N` on GPU nodes) for 2 minutes (`--time=00:02:00`), named
+`crab_probe_<id>`, pinned with `--nodelist` to an idle node of the kind (or one that will free up). It
+runs `crab probe --json --save` and is written and submitted the way CRAB submits a run, with its script
+and logs under `data/probes/jobs/`. The preset's `header` and its account and other `sbatch` directives
+are used; those that set the job's size, time, memory, placement or name are dropped. If the preset's
+partition does not hold the node, the job names a partition that does and that a plain `sinfo` shows you,
+and drops the preset's QOS. A kind with a probe job already queued, or with no node open to you, is
+skipped and the output says why. The cost is at most 2 node minutes for each job.
+
+```bash
+crab probe --submit -p mylab --dry-run   # print the scripts and the node minutes, submit nothing
+crab probe --submit -p mylab             # submit them
+```
+
+`-p mylab` names the preset. `--submit --json` answers `{"schema", "dry_run", "jobs", "skipped",
+"node_minutes"}`: each job has `kind`, `node`, `partition` (`null` when the preset's or the default one
+serves), `job_id` and, on a dry run, `script`; each skipped kind has `kind` and `reason`.
 
 ### `crab probe --check`
 

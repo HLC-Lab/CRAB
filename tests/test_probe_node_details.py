@@ -15,7 +15,11 @@ from typing import Any
 import pytest
 
 from crab.cli import probe
-from crab.core.execution.probe_gpu_links import parse_gpu_query, parse_topo_matrix
+from crab.core.execution.probe_gpu_links import (
+    parse_gpu_query,
+    parse_nvlink_status,
+    parse_topo_matrix,
+)
 from crab.core.execution.probe_sysfs import collect_cpu, collect_memory, collect_node
 from crab.core.execution.probe_topology import build_topology
 from crab.core.execution.topology import parse_topology, topology_sha256
@@ -334,3 +338,50 @@ def test_the_topology_block_and_its_hash_are_unchanged_by_the_new_node_keys() ->
         topology_sha256(parse_topology(new, "probed"))
         == "e0f7cfd1b2dbf15cab673f6f8aff5753463b3e72cbb75c3898c02d7509492aa1"
     )
+
+
+def test_numa_distances_pcie_links_and_l3_caches_come_from_sysfs(tmp_path: Path) -> None:
+    fs = four_by_four(tmp_path)
+    write(tmp_path / "devices" / "system" / "node" / "node0" / "distance", "10 21\n")
+    write(tmp_path / "devices" / "system" / "node" / "node1" / "distance", "21 10\n")
+    for gpu in (tmp_path / "bus" / "pci" / "devices").iterdir():
+        write(gpu / "max_link_speed", "16.0 GT/s PCIe\n")
+        write(gpu / "max_link_width", "16\n")
+    for cpu, shared in ((0, "0-1"), (1, "0-1"), (2, "2-3")):
+        cache = tmp_path / "devices" / "system" / "cpu" / f"cpu{cpu}" / "cache" / "index3"
+        write(cache / "level", "3\n")
+        write(cache / "size", "32768K\n")
+        write(cache / "shared_cpu_list", shared + "\n")
+
+    node = collect_node(fs.root, hostname="n1")
+
+    assert node["numa_distances"] == {"0": [10, 21], "1": [21, 10]}
+    assert node["gpus"][0]["pcie"] == {"gt_s": 16.0, "width": 16}
+    assert node["nics"][0]["pcie"] == {"gt_s": 16.0, "width": 16}
+    assert node["cpu"]["l3"] == [
+        {"size_kb": 32768, "cpus": "0-1"},
+        {"size_kb": 32768, "cpus": "2-3"},
+    ]
+
+
+def test_a_tree_without_those_files_leaves_the_keys_out(tmp_path: Path) -> None:
+    node = collect_node(four_by_four(tmp_path).root, hostname="n1")
+    assert "numa_distances" not in node and "pcie" not in node["gpus"][0]
+    assert "l3" not in node.get("cpu", {})
+
+
+NVLINK = """GPU 0: NVIDIA A100-SXM4-80GB (UUID: GPU-x)
+\t Link 0: 25.781 GB/s
+\t Link 1: 25.781 GB/s
+\t Link 2: <inactive>
+GPU 1: NVIDIA A100-SXM4-80GB (UUID: GPU-y)
+\t Link 0: 25.781 GB/s
+"""
+
+
+def test_nvlink_status_gives_active_links_and_their_speed_per_gpu() -> None:
+    assert parse_nvlink_status(NVLINK) == [
+        {"gpu": 0, "links": 2, "gb_s": 25.781},
+        {"gpu": 1, "links": 1, "gb_s": 25.781},
+    ]
+    assert parse_nvlink_status("NVIDIA-SMI has failed") == []

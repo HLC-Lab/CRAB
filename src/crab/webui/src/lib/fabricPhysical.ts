@@ -127,8 +127,8 @@ export function fitLine(options: string[], fits: (text: string) => boolean): str
 
 /** The map's corner tag: where the picture of the network comes from; null when it is no switch tree. */
 export function networkTag(index: FabricIndex): string | null {
-  if (index.physical != null) return "network: documented (preset)";
-  return index.source === "slurm-topology" ? "network: Slurm tree" : null;
+  if (index.physical != null) return "Network from: site documentation";
+  return index.source === "slurm-topology" ? "Network from: Slurm" : null;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -322,6 +322,38 @@
         "tor256": [7, 7, 3]
       }
     },
-    "hash": "df1a4719f42d597c"
+    "hash": "df1a4719f42d597c",
+    "facts": {
+      "tree": {
+        "source": "none",
+        "detail": "the scheduler gave no switch tree"
+      },
+      "shape": {
+        "source": "preset",
+        "detail": "the preset's `fabric_hint` and `fabric_torus_dims`"
+      },
+      "node_kinds": {
+        "source": "scheduler",
+        "detail": "CPUs, memory, GPUs and features from `sinfo`"
+      },
+      "node_internals": {
+        "source": "none",
+        "detail": "no node has been measured: `crab probe --submit`",
+        "measured": 0,
+        "total": 1
+      },
+      "switch_counts": {
+        "source": "none",
+        "detail": "nobody says how many switches there are"
+      },
+      "link_counts": {
+        "source": "none",
+        "detail": "the scheduler does not count cables"
+      },
+      "link_speeds": {
+        "source": "none",
+        "detail": "nobody gave the speed of any cable"
+      }
+    }
   }
 }

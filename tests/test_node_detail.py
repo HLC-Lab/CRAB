@@ -23,6 +23,7 @@ from crab.core.allocation import node_detail
 from crab.core.allocation.node_detail import (
     NodeJob,
     find_profile_probe,
+    hardware_part,
     load_probe,
     local_node_detail,
     parse_node_line,
@@ -993,3 +994,23 @@ def test_probe_without_save_writes_nothing(
 
     capsys.readouterr()
     assert not (tmp_path / "data").exists()
+
+
+def test_the_same_cpus_memory_and_gres_with_other_features_answer_last(tmp_path: Path) -> None:
+    cpus, memory, gres, _ = GPU_KEY.split("|")
+    other = four_gpu_probe("node0009")
+    save_probe(tmp_path, "node0009", other, LATER, f"{cpus}|{memory}|{gres}|admin,extra")
+    save_probe(tmp_path, "node0008", four_gpu_probe("node0008"), LATER, f"{cpus}|1|{gres}|admin")
+    scheduler = FakeScheduler(job=None, probe=AssertionError("srun must not run"))
+
+    answer = detail(scheduler, tmp_path)
+
+    assert answer["sources"]["probe"] == "probe-cache-hardware"
+    assert answer["probe"] == other["node"]
+    assert any("node0009" in note and "other features" in note for note in answer["notes"])
+
+
+def test_unknown_cpus_or_memory_are_never_the_same_hardware() -> None:
+    assert hardware_part("64|256000|(null)|cpu") == "64|256000|(null)"
+    assert hardware_part("None|256000|(null)|cpu") is None
+    assert hardware_part("64|None|(null)|") is None

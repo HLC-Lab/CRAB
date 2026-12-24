@@ -3,7 +3,9 @@
 import type { Bundles, Lines } from "@/lib/stage/gl/bundles";
 import { LINE_FLOATS, NO_LANE } from "@/lib/stage/gl/bundles";
 import { usualGap } from "@/lib/stage/gl/gaps";
-import type { InternalsMode, LinkWeights, StageView } from "@/lib/stage/gl/types";
+import { INSIDE_WIDTH } from "@/lib/stage/faceInsideDrawing";
+import { flightTarget } from "@/lib/stage/flight";
+import type { LinkWeights, StageView } from "@/lib/stage/gl/types";
 import type { StageLayout } from "@/lib/stage/types";
 
 /** Lines open when they would be this far apart, css px, over a zoom of this factor. */
@@ -83,13 +85,25 @@ export function linkWeights(spacings: Spacing, layout: StageLayout, k: number): 
   };
 }
 
-/** 0: tiles show their face; 1: the inside of the node. */
+/** The inside fades in from this share of the width it is fully open at. */
+const OPENS_AT = 0.84;
+
+/**
+ * 0: tiles show their face; 1: the inside of the node, whole. It is whole once a tile is as wide as
+ * the sheet was drawn, so its smallest words can be read; on a stage too small for that, once the
+ * tile is as large as the camera's flight to a node makes it.
+ */
 export function insideWeight(
   layout: StageLayout,
   view: StageView,
+  width: number,
   height: number,
-  internals: InternalsMode,
 ): number {
-  if (internals === "on") return ramp(layout.tileW * view.k, 200, 260);
-  return ramp((layout.tileH * view.k) / height, 0.4, 0.5);
+  const full = Math.min(
+    INSIDE_WIDTH,
+    flightTarget(tileBox(layout), width, height).k * layout.tileW,
+  );
+  return ramp(layout.tileW * view.k, full * OPENS_AT, full - 0.5);
 }
+
+const tileBox = (layout: StageLayout) => ({ x: 0, y: 0, w: layout.tileW, h: layout.tileH });

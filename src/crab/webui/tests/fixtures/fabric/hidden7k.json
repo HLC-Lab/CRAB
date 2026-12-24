@@ -1496,7 +1496,39 @@
       }
     ],
     "coords": null,
-    "hash": "4cc90e4e057e6eab"
+    "hash": "4cc90e4e057e6eab",
+    "facts": {
+      "tree": {
+        "source": "scheduler",
+        "detail": "`scontrol show topology`"
+      },
+      "shape": {
+        "source": "scheduler",
+        "detail": "drawn as the switch tree reads"
+      },
+      "node_kinds": {
+        "source": "none",
+        "detail": "this cluster hides node details from users"
+      },
+      "node_internals": {
+        "source": "none",
+        "detail": "no node has been measured: run `crab probe --save` on a node",
+        "measured": 0,
+        "total": null
+      },
+      "switch_counts": {
+        "source": "scheduler",
+        "detail": "switches as `scontrol show topology` names them; one may stand for several"
+      },
+      "link_counts": {
+        "source": "none",
+        "detail": "the scheduler does not count cables"
+      },
+      "link_speeds": {
+        "source": "none",
+        "detail": "nobody gave the speed of any cable"
+      }
+    }
   },
   "node_facts": "hidden"
 }
