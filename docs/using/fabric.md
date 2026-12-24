@@ -42,13 +42,33 @@ nodes:
 |------------|---------------|
 | Box | A real switch, from the preset or from the scheduler's leaf switches. |
 | Thin bar with a dot under each link | A joint: the scheduler's tree names something there, but nothing says it is a switch. A link ends on the bar because which switch it uses is not known. It carries no counts. |
-| Double line with a dot for each group | The groups reach each other directly, with no switch between them. The caption between the two lines gives the links between each pair and in all, when the preset says them. |
+| Chord between two groups | The two groups reach each other directly, with no switch between them. Used when the groups stand [on a ring](#groups-that-all-reach-each-other). |
+| Double line with a dot for each group | The same, where there is no ring: two groups, or groups nested inside larger ones. The caption between the two lines gives the links between each pair and in all, when the preset says them. |
 
-Pointing at a group lights its own links to the double line and every other group's, and its card
-gives the links between each pair once. The double line has a card of its own. When two rows of
-groups make the nodes larger, the groups are set in two rows with the bar or double line between
-them, whether their links are counted or not. Leaves of very unlike sizes in one group stand largest
-first.
+Where there is a double line, pointing at a group lights its own links to it and every other
+group's, and its card gives the links between each pair once. The double line has a card of its own.
+When two rows of groups make the nodes larger, the groups are set in two rows with the bar or double
+line between them. Leaves of very unlike sizes in one group stand largest first.
+
+### Groups that all reach each other
+
+A dragonfly, a dragonfly+ or a Slingshot machine whose groups are all joined to each other is drawn
+as a ring, from three groups on. The groups stand in order, clockwise, on two facing arcs, and one
+chord joins every pair across the middle. Each group turns its inner side to the middle: its spine
+switches when the preset gives their number, otherwise a joint.
+
+- At rest the chords are faint. Above 40 groups they can no longer be told apart and read as one
+  even fill, with a caption in the middle.
+- Pointing at a group lights its chords. Its card stands in the middle and gives the links to each
+  other group, or says that the count is not known.
+- Choosing the nodes of two groups lights their chord, with its count beside it.
+- Zoomed into a group, a lit chord that leaves the window is named after the group at its other end.
+- In the Jobs mode a job spread over several groups lights the chords between them. In the Traffic
+  mode a chord takes the estimate for its pair of groups where there is one.
+- With the arrow keys, left and right step along an arc, up and down cross to the other one.
+
+CRAB draws a chord for every pair because the join says every pair is linked. How many links a pair
+has, and which spine each one ends on, is shown only when the preset says it.
 
 A group that only holds switches, such as a dragonfly group, is a frame and never a box. A number
 is shown only when the preset or the scheduler gives it.
@@ -106,7 +126,8 @@ The layout follows the cluster's shape, as the preset declares it (see
 [`fabric_hint`](../reference/cli.md#declared-layout)):
 
 - A tree, the default, is drawn as cells and leaves.
-- A dragonfly is drawn the same way, with its groups joined by the double line.
+- A dragonfly is drawn as a ring of groups, see
+  [Groups that all reach each other](#groups-that-all-reach-each-other).
 - A tree with more than cells, leaves and nodes is drawn as frames inside frames, one for each level,
   and the levels need not be equally deep.
 - A torus or a mesh, of one to six dimensions, is drawn as a grid of nodes, with one panel for each
@@ -132,7 +153,7 @@ the colours, glyphs and cables mean.
 |-------|------------|
 | node cable | From a node to its port on a leaf switch. |
 | switch uplink | From a switch to the switch one level up. |
-| direct link | From a group to the double line, towards the other groups. |
+| direct link | From a group towards the other groups: a chord of the ring, or a strand to the double line. |
 | local link | A link between two leaf switches of one group, drawn as an arc over the leaves. |
 | global link | A link between two groups of a dragonfly, declared by the preset. |
 | torus link | A link between neighbouring nodes of a torus. |
@@ -332,7 +353,7 @@ screen readers each time a selection changes on it.
 | `-` | Zoom out. |
 | `0` | Fit the whole map. |
 | `i` | Turn **Internals** on or off. |
-| Arrow keys | Pan. |
+| Arrow keys | Step to the neighbouring group, leaf or node; the map follows. |
 | Enter | Open the node view of the node under the pointer, else of the one selected node. |
 | Esc | Clear the selection; with nothing selected, go one level out. |
 | Ctrl-Z, Ctrl-Y, Ctrl-Shift-Z | Undo and redo. |
