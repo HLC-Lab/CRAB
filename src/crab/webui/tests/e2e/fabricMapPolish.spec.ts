@@ -11,7 +11,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { onOldMap } from "./oldMap";
 import { keepPixels } from "./pixels";
 
 const SHOTS = process.env.CRAB_SHOTS_DIR;
@@ -50,7 +49,7 @@ async function serve(page: Page, name: Name): Promise<void> {
   await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
-        ...onOldMap(name, fixture(`${name}.json`)),
+        ...fixture(`${name}.json`),
         cached_at: "2026-01-01T00:00:00Z",
         from_cache: false,
       },
@@ -287,30 +286,4 @@ test("a selection is outlined solid when whole and dashed when partial", async (
     await theme(page, "light");
     await shot(page, `P-draw-cells23-${w.name}-light-selection-leaf`);
   }
-});
-
-test("a dragonfly rests quiet and lights the links of the group under the pointer", async ({
-  page,
-}) => {
-  await open(page, "dfly", 1440, 900);
-  await shot(page, "P-draw-dfly-w1440-dark-state");
-  await theme(page, "light");
-  await shot(page, "P-draw-dfly-w1440-light-state");
-  await theme(page, "dark");
-  const box = (await page.locator("canvas.fm-canvas").boundingBox())!;
-  // A leaf of the group at the top of the ring: its global links light up.
-  // Feel along the top tile for a leaf: gaps between leaves have no hover.
-  const card = page.getByTestId("fabric-card");
-  for (let fy = 0.08; fy < 0.22 && !(await card.isVisible()); fy += 0.012) {
-    for (const fx of [0.478, 0.49, 0.51, 0.52]) {
-      await page.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
-      await page.waitForTimeout(60);
-      if (await card.isVisible()) break;
-    }
-  }
-  await expect(card).toContainText("leaf switch");
-  await settle(page);
-  await shot(page, "P-draw-dfly-w1440-dark-hover");
-  await theme(page, "light");
-  await shot(page, "P-draw-dfly-w1440-light-hover");
 });

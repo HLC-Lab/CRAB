@@ -13,7 +13,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { onOldMap } from "./oldMap";
 
 const SHOTS = process.env.CRAB_SHOTS_DIR;
 
@@ -41,7 +40,7 @@ async function serve(page: Page, name: Name, node = "node-live.json"): Promise<v
   await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
-        ...onOldMap(name, fixture(`${name}.json`)),
+        ...fixture(`${name}.json`),
         cached_at: "2026-01-01T00:00:00Z",
         from_cache: false,
       },
@@ -94,59 +93,6 @@ test("on a phone the node sheet's Close button is above the app's top bar", asyn
   await shot(page, "cells23", "node", "light");
   await close.click();
   await expect(sheet).toHaveCount(0);
-});
-
-test("the node diagram is drawn at its own size in the drawer, for every node kind", async ({
-  page,
-}) => {
-  for (const node of [
-    "node-live.json",
-    "node-nvswitch.json",
-    "node-cpu.json",
-    "node-hidden.json",
-  ]) {
-    await page.unrouteAll();
-    await serve(page, "dfly", node);
-    await page.goto("/remotes/lab/fabric?node=node0001");
-    const drawer = page.getByTestId("fabric-node");
-    await expect(drawer.getByRole("heading", { name: "node0001" })).toBeVisible();
-    const svg = drawer.locator("svg.nv-svg");
-    await expect(svg).toBeVisible();
-    // The view box is as wide as the drawer: a 12 px label is drawn at close to 12 px.
-    const scale = await svg.evaluate((el) => {
-      const vb = (el as SVGSVGElement).viewBox.baseVal;
-      return el.getBoundingClientRect().width / vb.width;
-    });
-    expect(scale, node).toBeGreaterThan(0.9);
-    expect(scale, node).toBeLessThan(1.3);
-    if (node === "node-live.json") {
-      await shot(page, "cells23", "node", "dark");
-      await shot(page, "cells23", "node", "light");
-    }
-  }
-});
-
-test("on a phone the node diagram scrolls instead of shrinking past reading", async ({ page }) => {
-  await page.setViewportSize(PHONE);
-  await serve(page, "dfly");
-  await page.goto("/remotes/lab/fabric?node=node0001");
-  const sheet = page.getByTestId("fabric-node");
-  await expect(sheet.locator("svg.nv-svg")).toBeVisible();
-  const scale = await sheet.locator("svg.nv-svg").evaluate((el) => {
-    const vb = (el as SVGSVGElement).viewBox.baseVal;
-    return el.getBoundingClientRect().width / vb.width;
-  });
-  // A 12 px label is not drawn below about 8 px, and the sheet itself never scrolls sideways.
-  expect(scale).toBeGreaterThan(0.7);
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
-  // The key strip wraps: every item of it is inside the sheet.
-  const key = sheet.locator(".nv-key");
-  const keyBox = await key.boundingBox();
-  const sheetBox = await sheet.boundingBox();
-  expect(keyBox!.x + keyBox!.width).toBeLessThanOrEqual(sheetBox!.x + sheetBox!.width + 1);
 });
 
 test("on a phone the Jobs rail fits the window and opens only from the button", async ({

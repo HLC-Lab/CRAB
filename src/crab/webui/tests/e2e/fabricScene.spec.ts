@@ -1,6 +1,5 @@
 /**
- * The fat-tree map (`FabricSceneMap`) on the physical7k fixture: a tree fabric uses it, a dragonfly
- * and the Jobs mode keep the old map, a wheel zoom walks the levels from the whole machine down to
+ * The fat-tree map (`FabricSceneMap`) on the physical7k fixture: a wheel zoom walks the levels from the whole machine down to
  * the nodes, a spine lights its path to the core, and a node is hovered, selected by click and by
  * rectangle, and cleared with Esc. The fabric answer is served through `page.route`.
  */

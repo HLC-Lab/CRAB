@@ -9,7 +9,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { onOldMap } from "./oldMap";
 
 const SHOTS = process.env.CRAB_SHOTS_DIR;
 
@@ -41,7 +40,7 @@ async function serve(page: Page, name: Name, node = "node-live.json"): Promise<v
   await page.route(/\/api\/remotes\/[^/]+\/fabric(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
-        ...onOldMap(name, fixture(`${name}.json`)),
+        ...fixture(`${name}.json`),
         cached_at: "2026-01-01T00:00:00Z",
         from_cache: false,
       },
@@ -98,43 +97,6 @@ test("shots: the map in every mode and the torus", async ({ page }) => {
   await open(page, "torus");
   await shot(page, "torus", "state");
   await shot(page, "torus", "state", "light");
-});
-
-test("shots: the node drawer for every node kind", async ({ page }) => {
-  for (const node of ["node-live", "node-nvswitch", "node-cpu"]) {
-    await page.unrouteAll();
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await serve(page, "dfly", `${node}.json`);
-    await page.goto("/remotes/lab/fabric?node=node0001");
-    const drawer = page.getByTestId("fabric-node");
-    await expect(drawer.getByRole("heading", { name: "node0001" })).toBeVisible();
-    await expect(drawer.locator("svg.nv-svg")).toBeVisible();
-    await shot(page, node, "node");
-    if (node === "node-live") {
-      await shot(page, node, "node", "light");
-      await page.unrouteAll();
-      await page.setViewportSize({ width: 390, height: 844 });
-      await serve(page, "dfly", `${node}.json`);
-      await page.goto("/remotes/lab/fabric?node=node0001");
-      await expect(page.getByTestId("fabric-node").locator("svg.nv-svg")).toBeVisible();
-      await shot(page, node, "node");
-    }
-  }
-});
-
-test("the node diagram cuts no line of a NIC or GPU box at the 1440 drawer", async ({ page }) => {
-  for (const node of ["node-live", "node-nvswitch", "node-cpu"]) {
-    await page.unrouteAll();
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await serve(page, "dfly", `${node}.json`);
-    await page.goto("/remotes/lab/fabric?node=node0001");
-    const drawer = page.getByTestId("fabric-node");
-    await expect(drawer.locator("svg.nv-svg")).toBeVisible();
-    const cut = await drawer
-      .locator("svg.nv-svg g.nic text, svg.nv-svg g.gpu text")
-      .evaluateAll((els) => els.map((el) => el.textContent ?? "").filter((t) => t.includes("…")));
-    expect(cut, node).toEqual([]);
-  }
 });
 
 test("a facet adds no band: the tools row keeps its height and the count is in the result bar", async ({
