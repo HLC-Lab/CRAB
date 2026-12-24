@@ -67,7 +67,7 @@ How much you see depends on the zoom:
 | Whole machine | One frame for each cell (or group, on a dragonfly), with its leaves and nodes as small tiles. |
 | A cell | Its leaf switches, their uplinks and the cables to the core. A leaf switch is named, with how many nodes and uplinks it has when there is room. |
 | Nodes | Each node's name and state, from a somewhat larger size the job and user on it, and larger still its hardware and links. |
-| One node, filling almost half the height of the map | The inside of the node: its CPUs, memory, GPUs and network cards, and how they are wired. |
+| One node, large enough to read its smallest text | The inside of the node: its CPUs, memory, GPUs and network cards, and how they are wired. |
 
 A node shows every network cable it has. From far out they are drawn as one line, and the two nodes
 of one tray that share a port show one line to the switch.
@@ -81,13 +81,17 @@ To move around:
   on a node that already fills the map opens the [node view](#the-node-view).
 - Click empty space, or press Esc, to go one level out.
 - **+**, **−** and **Fit** in the corner zoom in, zoom out and show the whole map again.
-  **Internals**, next to them, shows the inside of the nodes from a smaller size on; press it again
-  to go back.
 - While you are zoomed in, a small overview in the corner shows which part of the machine you see;
   drag in it to move there.
 
 Every wire inside a node comes from the preset or a probe. Where the wiring is not known, the parts
-are drawn dashed and the drawing says so.
+are drawn dashed and the drawing says so. The inside fades in once and then only grows with the
+zoom. The line at its foot says where it comes from: a probe of this node or of one with the same
+hardware, the site's documentation, or the scheduler alone.
+
+The **Network from** label above the map opens **Where this comes from**: a short table that says,
+for the tree, the shape of the network, the nodes and the cables, whether each was read from the
+scheduler, measured, taken from documentation or is not known.
 
 A cluster of up to 160 nodes is drawn as cards, and its nodes are grouped by hardware. Under one
 leaf switch (or in a flat cluster) the nodes with the same GPUs, cores and memory form one labelled
@@ -331,7 +335,6 @@ screen readers each time a selection changes on it.
 | `+` or `=` | Zoom in. |
 | `-` | Zoom out. |
 | `0` | Fit the whole map. |
-| `i` | Turn **Internals** on or off. |
 | Arrow keys | Pan. |
 | Enter | Open the node view of the node under the pointer, else of the one selected node. |
 | Esc | Clear the selection; with nothing selected, go one level out. |
