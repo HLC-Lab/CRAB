@@ -30,6 +30,7 @@ import type { FaceJob } from "@/lib/stage/face";
 import { coreName, switchName } from "@/lib/stage/mapLabels";
 import { stageTheme } from "@/lib/stage/mapPaint";
 import { StageMap, type MapData, type PartHover } from "@/lib/stage/mapView";
+import { unitPlace } from "@/lib/stage/grid";
 import { stageScene } from "@/lib/stage/use";
 import { takePainter } from "@/lib/stage/warm";
 import type { Rect } from "@/lib/stage/types";
@@ -192,6 +193,11 @@ function nameOf(target: StageTarget | null, part: PartHover | null): string {
   if (target.kind === "node") return props.input.index.hosts[target.node] ?? "";
   if (target.kind === "switch") return switchName(s, target.sw);
   if (target.kind === "cores") return coreName(s, target.of);
+  if (target.kind === "plane") return `plane z ${target.of}`;
+  if (target.kind === "unit") {
+    const at = unitPlace(s.grid!, target.of);
+    return `unit x ${at.col} · y ${at.row} · z ${at.plane}`;
+  }
   return groupTitle(s.index, target.group, nounHint(s.kind));
 }
 
@@ -456,6 +462,8 @@ const keyKinds = computed(() => {
   void stamp.value;
   const s = scene.value;
   if (s === null) return [];
+  // A grid has no switches: its links show on the node pointed at.
+  if (s.grid) return ["torus"];
   const kinds = ["node"];
   if (s.cables.n > 0 && s.hasMid) kinds.push("uplink");
   if (s.hasCore) kinds.push(hasBoxCore(s) ? "core" : s.mesh !== null ? "mesh" : "joint");

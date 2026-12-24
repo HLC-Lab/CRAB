@@ -29,6 +29,7 @@ import {
   type IslandSpec,
   type Metrics,
 } from "./layoutShape";
+import { layoutGrid } from "./grid";
 import type { Bar, Rect, Rects, StageLayout } from "./types";
 
 export interface StageOptions {
@@ -353,6 +354,8 @@ function mirror(scene: Scene, y: number, flipped: Uint8Array, m: Mirrored): void
 }
 
 export function layoutStage(scene: Scene, aspect: number, options: StageOptions = {}): StageLayout {
+  // A torus or a mesh is placed by its coordinates.
+  if (scene.grid) return layoutGrid(scene, aspect);
   const stage = aspect > 0 && Number.isFinite(aspect) ? aspect : DEFAULT_ASPECT;
   const metrics = metricsOf(scene);
   const boxCore = hasBoxCore(scene);

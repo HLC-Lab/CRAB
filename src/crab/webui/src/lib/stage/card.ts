@@ -25,6 +25,8 @@ import {
   type Scene,
 } from "@/lib/fabricSceneModel";
 import { coreName, meshNoun } from "@/lib/stage/mapLabels";
+import { cellNodes, neighbours, positionText, rangesOfList, unitPlace } from "@/lib/stage/grid";
+import { lookupOf } from "@/lib/stage/lookup";
 import type { NodeSelection } from "@/lib/selection";
 
 const DERIVED = "derived from uplinks";
@@ -145,6 +147,50 @@ function meshCard(scene: Scene): HoverCard {
 }
 
 /** What the card for a target says. */
+/** A plane or a unit of a grid: where it stands, its nodes and their states. */
+function describeCells(
+  scene: Scene,
+  states: AppliedStates | null,
+  selection: NodeSelection | null,
+  target: { kind: "plane" | "unit"; of: number },
+): HoverCard {
+  const grid = scene.grid!;
+  const hosts = cellNodes(scene, target)
+    .map((n) => scene.nodes.host[n])
+    .sort((a, b) => a - b);
+  const ranges = rangesOfList(hosts);
+  const rows: CardRow[] = [{ label: "nodes", value: String(hosts.length) }];
+  if (states === null) rows.push({ label: "in use", value: "not loaded" });
+  else {
+    const busy = new Set([STATE_ORDER.indexOf("allocated"), STATE_ORDER.indexOf("mixed")]);
+    let used = 0;
+    let unknown = 0;
+    for (const h of hosts) {
+      const code = states.codes[h];
+      if (busy.has(code)) used++;
+      else if (code === UNKNOWN_BUCKET) unknown++;
+    }
+    rows.push({ label: "in use", value: unknown ? `${used} · ${unknown} unknown` : `${used}` });
+  }
+  const at = target.kind === "unit" ? unitPlace(grid, target.of) : null;
+  const z = at === null ? target.of : at.plane;
+  const where: string[] = [];
+  if (at !== null) where.push(`x ${at.col}`, `y ${at.row}`);
+  if (grid.dims.length > 2) where.push(`z ${z}`);
+  const own = grid.dims.slice(3);
+  rows.push(...selectedRow(selection, ranges, hosts.length));
+  return {
+    kind: target.kind === "unit" ? "leaf" : "group",
+    title: `${target.kind} ${where.join(" · ")}`,
+    subtitle:
+      target.kind === "unit" && own.length > 0
+        ? `${own.join(" × ")} nodes linked among themselves`
+        : "",
+    rows,
+    hosts: hosts.length > HOSTS_ON_CARD ? "" : hostsOf(scene.index, ranges, hosts.length),
+  };
+}
+
 export function describeTarget(
   scene: Scene,
   states: AppliedStates | null,
@@ -156,7 +202,17 @@ export function describeTarget(
     case "node": {
       // The line under the name says what it is; its state has a row of its own, with a swatch.
       const card = describeNode(index, states, selection, target.node, null);
-      return { ...card, subtitle: "node" };
+      const grid = scene.grid;
+      if (!grid) return { ...card, subtitle: "node" };
+      const n = lookupOf(scene).nodeOfHost[target.node];
+      // A grid's one group says nothing about a node.
+      const rows = card.rows.filter((r) => r.label !== "leaf" && r.label !== "in");
+      if (n >= 0) {
+        const links = neighbours(scene, n).length;
+        rows.splice(1, 0, { label: "position", value: positionText(grid, n) });
+        rows.push({ label: "neighbours", value: String(links) });
+      }
+      return { ...card, subtitle: "node", rows };
     }
     case "leaf":
       return describeGroupCard(scene, states, selection, target.group, true);
@@ -189,6 +245,9 @@ export function describeTarget(
         hosts: "",
       };
     }
+    case "plane":
+    case "unit":
+      return describeCells(scene, states, selection, target);
     case "cores": {
       if (scene.mesh !== null) return meshCard(scene);
       if (!hasBoxCore(scene)) {

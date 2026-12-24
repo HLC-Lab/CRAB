@@ -1,6 +1,8 @@
 // The map's one painter: its own WebGL2, redrawn whole when the controller says something changed.
 // It holds the model so a lost context is built again from it. Nothing here moves by itself.
 
+import { frameCount } from "@/lib/stage/lit";
+import { LINK_VALUES } from "@/lib/stage/grid";
 import { hasBoxCore, type Scene } from "@/lib/fabricSceneModel";
 import { GlyphAtlas, GLYPH_FLOATS, type FontSpec } from "@/lib/stage/gl/atlas";
 import {
@@ -129,7 +131,14 @@ export class StagePainter {
   private atlas!: GlyphAtlas;
   private built: Built | null = null;
   private drops: DropLines | null = null;
-  private dynamic!: { boxes: Batch; wires: Batch; glyphs: Batch; outlines: Batch; plates: Batch };
+  private dynamic!: {
+    boxes: Batch;
+    wires: Batch;
+    glyphs: Batch;
+    outlines: Batch;
+    plates: Batch;
+    links: Batch;
+  };
 
   private scene: Scene | null = null;
   private layout: StageLayout | null = null;
@@ -207,6 +216,7 @@ export class StagePainter {
       wires: new Batch(gl, [4, 4, 2]),
       glyphs: new Batch(gl, [4, 4, 4]),
       outlines: new Batch(gl, [4, 4, 2]),
+      links: new Batch(gl, [4, 4, 2]),
       plates: new Batch(gl, [4, 4, 2]),
     };
   }
@@ -280,7 +290,7 @@ export class StagePainter {
       lit: [
         scene.nodes.n,
         scene.switches.n,
-        scene.islands.length,
+        frameCount(scene),
         scene.coreGroups,
         scene.cables.n,
         scene.nodeCables.n,
@@ -473,6 +483,7 @@ export class StagePainter {
     built.nodes.draw(4);
     this.dynamic.boxes.draw(4);
     this.drawWires(world, pw, ph, dpr);
+    this.addLinks(frame, world, pw, ph);
     this.drawOutlines(frame, pw, ph);
     this.drawText(frame, moving, pw, ph);
     return this.atlas.pending;
@@ -697,6 +708,33 @@ export class StagePainter {
     if (moving) this.atlas.pending = true;
   }
 
+  /** The grid's links from the node pointed at, on top of the tiles, in the colour of the thing. */
+  private addLinks(
+    frame: StageFrame,
+    view: readonly [number, number, number],
+    pw: number,
+    ph: number,
+  ): void {
+    const links = frame.links;
+    if (!links || links.length === 0) return;
+    const width = this.layout!.tileH * 0.035;
+    const wires = new Records(WIRE_FLOATS);
+    for (let i = 0; i + 5 < links.length; i += LINK_VALUES) {
+      const at = wires.next();
+      const d = wires.data;
+      d.set([links[i], links[i + 1], links[i + 2], links[i + 3]], at);
+      // Never thinner than 2 device px, whatever the zoom.
+      d[at + 4] = Math.max(width, (2 * frame.dpr) / frame.view.k);
+      d[at + 5] = SLOT.self;
+      d[at + 6] = links[i + 5];
+      d[at + 7] = 1;
+      d[at + 8] = links[i + 4];
+      d[at + 9] = 0;
+    }
+    this.dynamic.links.fill(wires.view(), wires.n, this.gl.STREAM_DRAW);
+    this.wireBatch(this.dynamic.links, [view[0], view[1], view[2]], pw, ph, frame.dpr);
+  }
+
   private drawWires(
     view: readonly [number, number, number],
     pw: number,
@@ -704,6 +742,16 @@ export class StagePainter {
     dpr: number,
   ): void {
     if (this.dynamic.wires.n === 0) return;
+    this.wireBatch(this.dynamic.wires, view, pw, ph, dpr);
+  }
+
+  private wireBatch(
+    batch: Batch,
+    view: readonly [number, number, number],
+    pw: number,
+    ph: number,
+    dpr: number,
+  ): void {
     const { gl } = this;
     const p = this.programs.wire;
     gl.useProgram(p.handle);
@@ -715,7 +763,7 @@ export class StagePainter {
     gl.uniform1i(p.at("uAny"), this.lit?.any ? 1 : 0);
     gl.uniform1f(p.at("uDim"), this.theme!.dim);
     gl.uniform1f(p.at("uDpr"), dpr);
-    this.dynamic.wires.draw(4);
+    batch.draw(4);
   }
 
   private drawOutlines(frame: StageFrame, pw: number, ph: number): void {

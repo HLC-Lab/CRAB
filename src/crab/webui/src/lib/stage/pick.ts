@@ -5,6 +5,7 @@
 import type { Hit } from "@/lib/fabricLayout";
 import { hasBoxCore, type Scene } from "@/lib/fabricSceneModel";
 import { cellsOf, type Cells, type GridCells } from "./cells";
+import { pickGrid, unitPlace, unitRect } from "./grid";
 import type { StageView } from "./gl/types";
 import { lookupOf } from "./lookup";
 import type { Rect, StageLayout, Tier } from "./types";
@@ -13,7 +14,13 @@ import type { Rect, StageLayout, Tier } from "./types";
  * A node (by host index, as the cards and the selection name it), a leaf or an island (by fabric
  * group), a switch, or a whole core group.
  */
-export type StageTarget = Hit | { kind: "switch"; sw: number } | { kind: "cores"; of: number };
+export type StageTarget =
+  | Hit
+  | { kind: "switch"; sw: number }
+  | { kind: "cores"; of: number }
+  /** A grid's plane, or the block of nodes at one place of a plane. */
+  | { kind: "plane"; of: number }
+  | { kind: "unit"; of: number };
 
 export interface PickOptions {
   /** The smallest thing under the pointer, whatever the zoom. */
@@ -117,6 +124,7 @@ export function pickStage(
   tier: Tier,
   options: PickOptions = {},
 ): StageTarget | null {
+  if (scene.grid) return pickGrid(layout, scene, view, px, py, tier, options.deep === true);
   const cells = cellsOf(layout);
   const x = (px - view.x) / view.k;
   const y = (py - view.y) / view.k;
@@ -174,6 +182,15 @@ export function worldRect(layout: StageLayout, scene: Scene, target: StageTarget
     }
     case "switch":
       return of(layout.switches, target.sw);
+    case "plane":
+      return scene.grid && scene.grid.planes > 1
+        ? of(layout.islands, target.of)
+        : { ...layout.bounds };
+    case "unit": {
+      const grid = scene.grid!;
+      const { plane, col, row } = unitPlace(grid, target.of);
+      return unitRect(layout, grid, plane, col, row);
+    }
     case "cores":
       // The mesh bar and a joint are outlined themselves; a core group by its frame.
       return hasBoxCore(scene)

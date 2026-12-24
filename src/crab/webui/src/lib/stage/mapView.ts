@@ -20,6 +20,7 @@ import { faceOf, hardwareOf, linksOf, type FaceFacts, type FaceJob } from "@/lib
 import { insideOf, linesOf, partAt, type PartLines } from "@/lib/stage/faceInside";
 import { layoutStage } from "@/lib/stage/layout";
 import { createLit, litOf, markChosen } from "@/lib/stage/lit";
+import { gridLinks } from "@/lib/stage/grid";
 import { edgeLabels, mapLabels, type EdgeLabel } from "@/lib/stage/mapLabels";
 import { litSwitches, mergeLit, paintOf, sceneLoad, type SceneLoad } from "@/lib/stage/mapPaint";
 import { NodeModels } from "@/lib/stage/nodeModels";
@@ -339,7 +340,18 @@ export class StageMap {
   hoverBox(): Rect | null {
     const ctl = this.controller;
     if (!ctl?.hover || !this.layout) return null;
-    return targetRect(this.layout, this.scene, ctl.view, ctl.hover);
+    const r = targetRect(this.layout, this.scene, ctl.view, ctl.hover);
+    // A grid's node lights the tiles round it too: the card keeps off those.
+    if (r === null || !this.scene.grid || ctl.hover.kind !== "node") return r;
+    return { x: r.x - r.w, y: r.y - r.h, w: 3 * r.w, h: 3 * r.h };
+  }
+
+  /** A grid draws its links only for the node pointed at. */
+  private links(): number[] {
+    const hover = this.controller!.hover;
+    if (!this.scene.grid || hover?.kind !== "node") return [];
+    const n = lookupOf(this.scene).nodeOfHost[hover.node];
+    return n < 0 ? [] : gridLinks(this.scene, this.layout!, n);
   }
 
   private outlines(): StageOutline[] {
@@ -380,6 +392,7 @@ export class StageMap {
       dpr: this.dpr,
       weights: linkWeights(spacing, layout, ctl.view.k),
       outlines: this.outlines(),
+      links: this.links(),
       internals: this.internals,
       // One hue per core group: the mesh bar has none, its trunks light in the accent.
       hues: this.scene.mesh === null && (hover?.kind === "group" || hover?.kind === "cores"),

@@ -14,6 +14,7 @@
 // A cable always starts and ends on a numbered slot; a core switch that no link reaches is reported
 // in `unwiredCores` and `notes`, never dropped silently.
 
+import type { SceneGrid } from "@/lib/stage/grid";
 import type { Fabric, FabricPhysicalKind } from "@/api/types";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import {
@@ -107,6 +108,19 @@ export interface SceneLeaf {
   blocks: SceneBlock[];
 }
 
+/** A group that holds other groups below the top, in a tree deeper than core, islands and leaves. */
+export interface SceneFrame {
+  index: number;
+  group: number;
+  /** Index into `Scene.frames`, -1 for one that stands under the top. */
+  parent: number;
+  /** 0 for one under the top, one more per step down. */
+  depth: number;
+  /** What it holds, in display order. */
+  items: Array<{ frame: number } | { island: number }>;
+  /** Its switch row: boxes, one joint, or none for a group that only holds others. */
+  switches: number[];
+}
 export interface Scene {
   /** The fabric's layout hint: `tree`, `flat`, `dragonfly`, `torus`... */
   kind: string;
@@ -140,6 +154,10 @@ export interface Scene {
   coreIds: Int32Array;
   islands: SceneIsland[];
   leaves: SceneLeaf[];
+  /** Empty unless the tree is deeper than core, islands and leaves. */
+  frames: SceneFrame[];
+  /** Set for a torus or a mesh: nodes stand by coordinates, with no switches. */
+  grid?: SceneGrid;
   switches: {
     n: number;
     tier: Uint8Array;
@@ -825,6 +843,7 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     hasMid,
     hasLeafSwitch: leafSwitchWanted,
     supported,
+    frames: [],
     grouped,
     hardware: grouped ? hardware : null,
     coreGroups,

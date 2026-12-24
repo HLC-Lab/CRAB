@@ -28,6 +28,7 @@ import {
   type PointerSample,
   type Velocity,
 } from "@/lib/stage/glide";
+import { cellNodes, gridStep, rangesOfList, unitPlace } from "@/lib/stage/grid";
 import { lookupOf } from "@/lib/stage/lookup";
 import { pickStage, rectNodes, tierOf, worldRect, type StageTarget } from "@/lib/stage/pick";
 import type { Rect, StageLayout, Tier } from "@/lib/stage/types";
@@ -87,7 +88,9 @@ export function sameTarget(a: StageTarget | null, b: StageTarget | null): boolea
   if (a.kind !== b.kind) return false;
   if (a.kind === "node") return a.node === (b as typeof a).node;
   if (a.kind === "switch") return a.sw === (b as typeof a).sw;
-  if (a.kind === "cores") return a.of === (b as typeof a).of;
+  if (a.kind === "cores" || a.kind === "plane" || a.kind === "unit") {
+    return a.of === (b as typeof a).of;
+  }
   if (a.kind === "leaf" || a.kind === "group") return a.group === (b as typeof a).group;
   return false;
 }
@@ -818,6 +821,10 @@ export class StageController {
       return rangesOfHit(this.index, target);
     }
     const { scene } = this.rig;
+    if (target.kind === "plane" || target.kind === "unit") {
+      const hosts = cellNodes(scene, target).map((n) => scene.nodes.host[n]);
+      return rangesOfList(hosts.sort((a, b) => a - b));
+    }
     const groups = new Set<number>();
     const under = (s: number) => {
       if (scene.switches.tier[s] === TIER_LEAF) {
@@ -847,6 +854,11 @@ export class StageController {
     if (target.kind === "node") return this.index.hosts[target.node];
     if (target.kind === "switch") return this.rig.scene.labelOf(target.sw);
     if (target.kind === "cores") return `core group ${target.of + 1}`;
+    if (target.kind === "plane") return `plane z ${target.of}`;
+    if (target.kind === "unit") {
+      const at = unitPlace(this.rig.scene.grid!, target.of);
+      return `unit x ${at.col} y ${at.row} z ${at.plane}`;
+    }
     return this.index.groups[target.group].id;
   }
 
@@ -993,6 +1005,13 @@ export class StageController {
 
   private neighbour(from: StageTarget, dx: number, dy: number): StageTarget | null {
     const { layout, scene } = this.rig;
+    // On a grid the arrows follow the links of the first two axes, wrap included.
+    if (scene.grid && from.kind === "node" && !scene.grid.loop) {
+      const n = lookupOf(scene).nodeOfHost[from.node];
+      const axis = dx !== 0 ? 0 : 1;
+      const next = n < 0 ? null : gridStep(scene, n, axis, dx !== 0 ? dx : dy);
+      return next === null ? null : { kind: "node", node: scene.nodes.host[next] };
+    }
     const r = worldRect(layout, scene, from);
     if (r === null) return null;
     const cx = r.x + r.w / 2;

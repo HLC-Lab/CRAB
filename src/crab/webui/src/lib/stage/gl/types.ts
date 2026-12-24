@@ -38,6 +38,8 @@ export interface StageFrame {
   dpr: number;
   weights: LinkWeights;
   outlines: readonly StageOutline[];
+  /** A grid's links from the node pointed at, `LINK_VALUES` numbers a piece (see grid.ts). */
+  links?: readonly number[];
   internals: InternalsMode;
   /** Lit core cables take their core group's hue (an island is pointed at). */
   hues: boolean;

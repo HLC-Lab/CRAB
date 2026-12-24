@@ -2,6 +2,7 @@
 // hardware blocks of a small cluster, and the names at the edge of the view for lit cables that
 // leave it.
 
+import { shapeText } from "@/lib/stage/grid";
 import { RAIL_NAMED } from "@/lib/stage/gl/shapes";
 import { countOf } from "@/lib/plural";
 import { groupTitle, levelNoun, nounHint, pluralNoun } from "@/lib/fabricNames";
@@ -167,6 +168,7 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
       ...l,
     });
 
+  if (scene.grid) return gridLabels(scene, layout, stage);
   const px = size(layout.tileH * 1.5);
   // A lone leaf under a core has room beside it; on the mesh bar the next group starts there.
   const room = (i: number, r: Rect) =>
@@ -310,6 +312,51 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
         );
       }
     }
+  }
+  return out;
+}
+
+/** A grid: each plane's name over it, the shape once over the whole. */
+function gridLabels(scene: Scene, layout: StageLayout, { view }: Stage): StageLabel[] {
+  const grid = scene.grid!;
+  const { k } = view;
+  const out: StageLabel[] = [];
+  const units = grid.unitCols * grid.unitRows;
+  const inner = grid.dims.slice(3).join(" × ");
+  const b = layout.bounds;
+  const first =
+    grid.planes > 1 ? `${shapeText(grid)} · planes of x and y, one per z` : shapeText(grid);
+  out.push({
+    text: units > 1 ? `${first} · units of ${units} (${inner})` : first,
+    x: b.x + b.w / 2,
+    y: b.y,
+    dy: -10,
+    align: "center",
+    baseline: "bottom",
+    size: 13,
+    strong: false,
+    font: "ui",
+    tone: "soft",
+  });
+  if (grid.planes < 2) return out;
+  const { islands } = layout;
+  const room = islands.w[0] * k;
+  if (room < 24) return out;
+  const tall = layout.islands.h[0] * k;
+  const px = clamp(tall * 0.05, 11, 22);
+  for (let z = 0; z < grid.planes; z++) {
+    out.push({
+      text: room >= 64 ? `z ${z}` : String(z),
+      x: islands.x[z] + islands.w[z] / 2,
+      y: islands.y[z],
+      dy: 4,
+      align: "center",
+      baseline: "top",
+      size: px,
+      strong: true,
+      font: "ui",
+      tone: "text",
+    });
   }
   return out;
 }

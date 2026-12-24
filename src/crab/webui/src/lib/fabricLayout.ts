@@ -32,7 +32,7 @@ export interface LayoutInput {
   /** `a` and `b` are group ids or host names. */
   links?: { a: string; b: string; kind: CableKind; mult?: number }[];
   /** `at` is keyed by host name; only the first three dimensions are drawn. */
-  coords?: { dims: number[]; wrap: boolean; at: Record<string, number[]> };
+  coords?: { dims: number[]; wrap: boolean | boolean[]; at: Record<string, number[]> };
 }
 
 export interface LayoutGroup extends Rect {

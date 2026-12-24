@@ -41,7 +41,7 @@ const KIND_LABEL: Record<string, string> = {
   spine: "spine",
   local: "local link",
   global: "global link",
-  torus: "torus link",
+  torus: "links of the node pointed at",
 };
 
 /** Whether the strip has anything to say; an empty one is not drawn at all. */

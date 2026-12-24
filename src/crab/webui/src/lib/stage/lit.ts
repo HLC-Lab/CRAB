@@ -4,9 +4,15 @@
 
 import { CABLE_LEAF_SPINE, FORM_BOX, type Scene } from "@/lib/fabricSceneModel";
 import { cellsOf } from "./cells";
+import { cellNodes, neighbours } from "./grid";
 import { lookupOf, type Lookup } from "./lookup";
 import type { StageTarget } from "./pick";
 import { CHOSEN, KEPT, PATH, SELF, type Lit, type StageLayout } from "./types";
+
+/** How many frames a scene has that light up: islands, or the planes of a grid. */
+export function frameCount(scene: Scene): number {
+  return scene.grid ? scene.grid.planes : scene.islands.length;
+}
 
 export function createLit(scene: Scene): Lit {
   return {
@@ -15,7 +21,7 @@ export function createLit(scene: Scene): Lit {
     sw: new Uint8Array(scene.switches.n),
     cable: new Uint8Array(scene.cables.n),
     drop: new Uint8Array(scene.nodeCables.n),
-    island: new Uint8Array(scene.islands.length),
+    island: new Uint8Array(frameCount(scene)),
     core: new Uint8Array(scene.coreGroups),
   };
 }
@@ -309,6 +315,7 @@ export function litOf(
 ): Lit {
   clearLit(into);
   if (what === null) return into;
+  if (scene.grid) return litGrid(scene, what, into);
   const look = lookupOf(scene);
   const ctx: Ctx = { scene, lit: into, look, dropOfNode: cellsOf(layout).dropOfNode };
   if (!("kind" in what)) {
@@ -333,6 +340,11 @@ export function litOf(
     case "switch":
       oneSwitch(ctx, what.sw);
       break;
+    case "plane":
+    case "unit":
+      // Only a grid has these, and it lights its own way.
+      into.any = false;
+      break;
     case "cores":
       if (scene.mesh !== null) {
         bar(ctx, -1);
@@ -349,6 +361,32 @@ export function litOf(
       else into.any = false;
     }
   }
+  return into;
+}
+
+/** A grid lights the thing and the nodes one link away; a job or a selection its nodes. */
+function litGrid(scene: Scene, what: StageTarget | ArrayLike<number>, into: Lit): Lit {
+  const look = lookupOf(scene);
+  if (!("kind" in what)) {
+    for (let i = 0; i < what.length; i++) {
+      const n = look.nodeOfHost[what[i]];
+      if (n >= 0) into.node[n] = SELF;
+    }
+    into.any = what.length > 0;
+    return into;
+  }
+  into.any = true;
+  if (what.kind === "node") {
+    const n = look.nodeOfHost[what.node];
+    if (n < 0) into.any = false;
+    else {
+      for (const nb of neighbours(scene, n)) into.node[nb.node] = PATH;
+      into.node[n] = SELF;
+    }
+  } else if (what.kind === "unit" || what.kind === "plane") {
+    for (const n of cellNodes(scene, what)) into.node[n] = SELF;
+    if (what.kind === "plane" && scene.grid!.planes > 1) into.island[what.of] = SELF;
+  } else into.node.fill(KEPT);
   return into;
 }
 
