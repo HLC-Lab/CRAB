@@ -4,13 +4,16 @@
 import { FORM_BOX, FORM_MESH, hasBoxCore, TIER_CORE, type Scene } from "@/lib/fabricSceneModel";
 import { LINE_FLOATS, NO_LANE, type Lines, type Tiers } from "@/lib/stage/gl/bundles";
 import { usualGap } from "@/lib/stage/gl/gaps";
-import { KIND, SLOT } from "@/lib/stage/gl/shaders";
+import { KIND, SLOT, WIRE } from "@/lib/stage/gl/shaders";
 import type { FacePart, FaceTone, Rect, Rects, StageLayout } from "@/lib/stage/types";
 
 /** Floats per box: x, y, w, h, radius, fill slot, line slot, alpha, kind, index. */
 export const BOX_FLOATS = 10;
-/** Floats per wire piece: ends, width, tone slot, dashed, alpha, node, length before it. */
-export const WIRE_FLOATS = 10;
+/**
+ * Floats per wire piece: two points (an arc: its corner and the point before it), width, tone slot or
+ * cable line, flags (`WIRE`), alpha, node, length before it, radius at each end, the point after.
+ */
+export const WIRE_FLOATS = 14;
 
 /** A growing list of fixed-size float records. */
 export class Records {
@@ -332,34 +335,71 @@ const TONE: Record<FaceTone, number> = {
   pcie: SLOT.pcie,
 };
 
-/** A wire's corners rounded to `radius`, as pieces: the points of the line in order. */
-export function roundPath(points: number[], radius: number): number[] {
-  const n = points.length / 2;
-  if (n < 3 || radius <= 0) return points;
-  const out = [points[0], points[1]];
-  for (let i = 1; i < n - 1; i++) {
-    const [px, py, x, y, nx, ny] = points.slice((i - 1) * 2, (i + 2) * 2);
-    const a = Math.hypot(x - px, y - py);
-    const b = Math.hypot(nx - x, ny - y);
-    const r = Math.min(radius, a / 2, b / 2);
-    if (r <= 0) {
-      out.push(x, y);
-      continue;
-    }
-    const sx = x + ((px - x) / a) * r;
-    const sy = y + ((py - y) / a) * r;
-    const ex = x + ((nx - x) / b) * r;
-    const ey = y + ((ny - y) / b) * r;
-    out.push(sx, sy);
-    for (let k = 1; k < 4; k++) {
-      const t = k / 4;
-      const u = 1 - t;
-      out.push(u * u * sx + 2 * u * t * x + t * t * ex, u * u * sy + 2 * u * t * y + t * t * ey);
-    }
-    out.push(ex, ey);
+/** What every piece of one wire shares. */
+export interface WireStyle {
+  width: number;
+  /** A tone slot, or with `WIRE.cable` the node cable's line. */
+  tone: number;
+  /** `WIRE.dashed` and `WIRE.cable`. */
+  flags: number;
+  alpha: number;
+  node: number;
+}
+
+/**
+ * A wire through `points` (x, y in turn) as straight pieces and quarter circles of `radius` round its
+ * right-angled corners, the last one too of a wire that closes on itself. Other corners are joined by
+ * round caps.
+ */
+export function addWire(to: Records, points: number[], radius: number, style: WireStyle): void {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let i = 0; i + 1 < points.length; i += 2) {
+    const [x, y] = [points[i], points[i + 1]];
+    if (xs.length && xs[xs.length - 1] === x && ys[ys.length - 1] === y) continue;
+    xs.push(x);
+    ys.push(y);
   }
-  out.push(points[n * 2 - 2], points[n * 2 - 1]);
-  return out;
+  let n = xs.length;
+  const closed = n > 3 && xs[0] === xs[n - 1] && ys[0] === ys[n - 1];
+  if (closed) n--;
+  if (n < 2) return;
+  const length = (i: number, j: number) => Math.hypot(xs[j] - xs[i], ys[j] - ys[i]);
+  const round = xs.slice(0, n).map((_, i) => {
+    if (!closed && (i === 0 || i === n - 1)) return 0;
+    const [p, q] = [(i + n - 1) % n, (i + 1) % n];
+    const [a, b] = [length(p, i), length(i, q)];
+    const along = (xs[i] - xs[p]) * (xs[q] - xs[i]) + (ys[i] - ys[p]) * (ys[q] - ys[i]);
+    return Math.abs(along) > 1e-3 * a * b ? 0 : Math.min(radius, a / 2, b / 2);
+  });
+  let along = 0;
+  const put = (ends: number[], flags: number, r0: number, r1: number, next: number[]) => {
+    const at = to.next();
+    to.data.set(
+      [...ends, style.width, style.tone, style.flags | flags, style.alpha, style.node, along],
+      at,
+    );
+    to.data.set([r0, r1, next[0], next[1]], at + 10);
+  };
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const j = (i + 1) % n;
+    const [r0, r1] = [round[i], round[j]];
+    const free0 = !closed && i === 0;
+    const free1 = !closed && j === n - 1;
+    put(
+      [xs[i], ys[i], xs[j], ys[j]],
+      (free0 ? WIRE.end0 : r0 === 0 ? WIRE.round0 : 0) |
+        (free1 ? WIRE.end1 : r1 === 0 ? WIRE.round1 : 0),
+      r0,
+      r1,
+      [0, 0],
+    );
+    along += length(i, j) - r0 - r1;
+    if (r1 === 0) continue;
+    const q = (j + 1) % n;
+    put([xs[j], ys[j], xs[i], ys[i]], WIRE.arc, r1, 0, [xs[q], ys[q]]);
+    along += (Math.PI / 2) * r1;
+  }
 }
 
 /** A line of text of a face, in world units, still to be set. */
@@ -384,7 +424,11 @@ export interface FaceSink {
   texts: PlacedText[];
 }
 
-/** The parts of one tile into world units. `lit` set: the parts not in it step back. */
+/**
+ * The parts of one tile into world units. `lit` set: the parts not in it step back. `cable` set: a
+ * wire that reaches the tile's left edge is the node's network cable there, the line `cable` finds
+ * for its height (a share of the tile), if any.
+ */
 export function addParts(
   sink: FaceSink,
   parts: readonly FacePart[],
@@ -392,6 +436,7 @@ export function addParts(
   node: number,
   alpha: number,
   lit: ReadonlySet<string> | null,
+  cable?: (v: number) => number,
 ): void {
   const { x, y, w, h } = tile;
   for (const p of parts) {
@@ -411,23 +456,15 @@ export function addParts(
       );
     } else if (p.type === "wire") {
       const world = p.points.map((v, i) => (i % 2 === 0 ? x + v * w : y + v * h));
-      const path = roundPath(world, h * 0.025);
-      let along = 0;
-      for (let i = 0; i + 3 < path.length; i += 2) {
-        const at = sink.wires.next();
-        const d = sink.wires.data;
-        d[at] = path[i];
-        d[at + 1] = path[i + 1];
-        d[at + 2] = path[i + 2];
-        d[at + 3] = path[i + 3];
-        d[at + 4] = p.w * h;
-        d[at + 5] = TONE[p.tone];
-        d[at + 6] = p.dashed ? 1 : 0;
-        d[at + 7] = a;
-        d[at + 8] = node;
-        d[at + 9] = along;
-        along += Math.hypot(path[i + 2] - path[i], path[i + 3] - path[i + 1]);
-      }
+      const last = p.points.length - 2;
+      const line = cable && p.points[last] === 0 ? cable(p.points[last + 1]) : -1;
+      addWire(sink.wires, world, h * 0.025, {
+        width: p.w * h,
+        tone: line < 0 ? TONE[p.tone] : line,
+        flags: (p.dashed ? WIRE.dashed : 0) | (line < 0 ? 0 : WIRE.cable),
+        alpha: a,
+        node,
+      });
     } else {
       sink.texts.push({
         text: p.text,

@@ -5,14 +5,14 @@
 import { describe, expect, it } from "vitest";
 import { layoutStage } from "@/lib/stage/layout";
 import { parseColor } from "@/lib/stage/gl/color";
-import { KIND, SLOT } from "@/lib/stage/gl/shaders";
+import { KIND, SLOT, WIRE } from "@/lib/stage/gl/shaders";
 import {
   addParts,
   BOX_FLOATS,
   Boxes,
   mapBoxes,
   Records,
-  roundPath,
+  addWire,
   WIRE_FLOATS,
   type FaceSink,
 } from "@/lib/stage/gl/shapes";
@@ -71,13 +71,57 @@ describe("parts of a face", () => {
     expect(to.texts[0].alpha).toBeCloseTo(0.3);
   });
 
-  it("turn a wire's corners round, keeping its ends", () => {
-    const path = roundPath([0, 0, 10, 0, 10, 10], 2);
-    expect(path.slice(0, 4)).toEqual([0, 0, 8, 0]);
-    expect(path.slice(-4)).toEqual([10, 2, 10, 10]);
-    // Every point stays inside the corner.
-    for (let i = 0; i < path.length; i += 2)
-      expect(path[i] - path[i + 1]).toBeGreaterThanOrEqual(0);
+  it("turn a wire's corners into quarter circles the straight pieces stop at", () => {
+    const wires = new Records(WIRE_FLOATS);
+    const style = { width: 1, tone: SLOT.net, flags: 0, alpha: 1, node: 3 };
+    addWire(wires, [0, 0, 10, 0, 10, 10], 2, style);
+    const record = (i: number) =>
+      Array.from(wires.data.slice(i * WIRE_FLOATS, i * WIRE_FLOATS + 14));
+    expect(wires.n).toBe(3);
+    // The first straight piece: its own end on a box, cut by the radius at the corner.
+    expect(record(0).slice(0, 4)).toEqual([0, 0, 10, 0]);
+    expect([record(0)[6], record(0)[10], record(0)[11]]).toEqual([WIRE.end0, 0, 2]);
+    // The arc: the corner, the point before it, the point after; it starts 8 along the wire.
+    expect([record(1)[6], record(1)[9]]).toEqual([WIRE.arc, 8]);
+    expect([...record(1).slice(0, 4), ...record(1).slice(12)]).toEqual([10, 0, 0, 0, 10, 10]);
+    expect([record(2)[6], record(2)[10]]).toEqual([WIRE.end1, 2]);
+    expect(record(2)[9]).toBeCloseTo(8 + Math.PI);
+  });
+
+  it("round every corner of a closed wire, and join a corner it cannot round with caps", () => {
+    const wires = new Records(WIRE_FLOATS);
+    const style = { width: 1, tone: SLOT.pcie, flags: WIRE.dashed, alpha: 1, node: 0 };
+    addWire(wires, [0, 0, 10, 0, 10, 10, 0, 10, 0, 0], 2, style);
+    const flags = () => Array.from({ length: wires.n }, (_, i) => wires.data[i * WIRE_FLOATS + 6]);
+    expect(wires.n).toBe(8);
+    expect(flags().filter((f) => f & WIRE.arc)).toHaveLength(4);
+    expect(flags().filter((f) => f & (WIRE.end0 | WIRE.end1))).toHaveLength(0);
+    wires.n = 0;
+    addWire(wires, [0, 0, 10, 0, 20, 5], 2, style);
+    expect(flags()).toEqual([
+      WIRE.dashed | WIRE.end0 | WIRE.round1,
+      WIRE.dashed | WIRE.round0 | WIRE.end1,
+    ]);
+  });
+
+  it("draw a wire that leaves by the left edge as the node's cable line there", () => {
+    const to = sink();
+    const exit: FacePart = {
+      type: "wire",
+      id: "w",
+      points: [0.5, 0.2, 0.5, 0.6, 0, 0.6],
+      tone: "net",
+      w: 0.1,
+      dashed: false,
+    };
+    const asked: number[] = [];
+    addParts(to, [exit], tile, 7, 1, null, (v) => (asked.push(v), 41));
+    expect(asked).toEqual([0.6]);
+    const d = to.wires.data;
+    expect([d[5], d[6] & WIRE.cable]).toEqual([41, WIRE.cable]);
+    to.wires.n = 0;
+    addParts(to, [exit], tile, 7, 1, null, () => -1);
+    expect([to.wires.data[5], to.wires.data[6] & WIRE.cable]).toEqual([SLOT.net, 0]);
   });
 });
 

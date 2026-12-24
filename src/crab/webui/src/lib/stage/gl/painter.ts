@@ -10,13 +10,14 @@ import {
   dropLines,
   type DropLines,
   LINE_FLOATS,
-  NO_LANE,
   lineLoads,
   lineStates,
   type Bundles,
   type Lines,
 } from "@/lib/stage/gl/bundles";
+import { CABLE_PITCH } from "@/lib/stage/faceText";
 import { mix, parseColor, type Rgba } from "@/lib/stage/gl/color";
+import { cableWidth, eyeOf, extentOf, segmentsOf, type Extent } from "@/lib/stage/gl/curve";
 import { insideWeight, ramp, spacingOf, type Spacing } from "@/lib/stage/gl/levels";
 import { Batch, Program, Texels } from "@/lib/stage/gl/program";
 import {
@@ -31,11 +32,13 @@ import {
   KIND,
   SLOT,
   SLOTS,
+  WIRE,
   WIRE_FS,
   WIRE_VS,
 } from "@/lib/stage/gl/shaders";
 import {
   addParts,
+  addWire,
   Boxes,
   coreMarks,
   mapBoxes,
@@ -82,9 +85,29 @@ interface LineSet {
   load: Texels;
   /** The most cables one of its lines stands for. */
   most: number;
-  /** Segments of the curve and of the corner into the port. */
-  curve: number;
-  corner: number;
+  /** What its vertex count is worked out from at a zoom. */
+  extent: Extent;
+}
+
+/** Screen device px = (world - eye) * k. */
+interface View {
+  eye: [number, number, number, number];
+  k: number;
+}
+
+const viewAt = (x: number, y: number, k: number): View => ({ eye: eyeOf(x, y, k), k });
+
+/** A cable set's look in one draw, css px for the widths. */
+interface Style {
+  alpha: number;
+  ink: number;
+  litAlpha: number;
+  width: number;
+  perCable: number;
+  maxWidth: number;
+  traffic: boolean;
+  /** How far a node's cables have taken the colour of its inside. */
+  open: number;
 }
 
 interface Programs {
@@ -131,6 +154,12 @@ export class StagePainter {
   private atlas!: GlyphAtlas;
   private built: Built | null = null;
   private drops: DropLines | null = null;
+  /** By node: its lines of `drops` that end on its tile. */
+  private dropsAt = new Map<number, number[]>();
+  /** How the node cables were last drawn: the wires inside a node match it. */
+  private dropStyle: Style | null = null;
+  /** The world point the faces of a frame are placed from, and the view to draw them with. */
+  private origin = { x: 0, y: 0 };
   private dynamic!: {
     boxes: Batch;
     wires: Batch;
@@ -213,10 +242,10 @@ export class StagePainter {
     if (this.theme) this.atlas.setFonts(this.theme.fontUi, this.theme.fontMono);
     this.dynamic = {
       boxes: new Batch(gl, [4, 4, 2]),
-      wires: new Batch(gl, [4, 4, 2]),
+      wires: new Batch(gl, [4, 4, 4, 2]),
       glyphs: new Batch(gl, [4, 4, 4]),
       outlines: new Batch(gl, [4, 4, 2]),
-      links: new Batch(gl, [4, 4, 2]),
+      links: new Batch(gl, [4, 4, 4, 2]),
       plates: new Batch(gl, [4, 4, 2]),
     };
   }
@@ -233,27 +262,18 @@ export class StagePainter {
     this.build();
   }
 
-  private lineSet(lines: Lines, shape?: readonly [number, number]): LineSet {
-    const batch = new Batch(this.gl, [4, 4, 3, 3]);
+  private lineSet(lines: Lines): LineSet {
+    const batch = new Batch(this.gl, [4, 4, 3, 3, 4]);
     batch.fill(lines.data, lines.n);
     let most = 1;
     for (const c of lines.count) if (c > most) most = c;
-    let straight = true;
-    let lanes = false;
-    for (let o = 0; o < lines.n * LINE_FLOATS; o += LINE_FLOATS) {
-      const d = lines.data;
-      if (d[o + 10] > NO_LANE) lanes = true;
-      if (d[o] !== d[o + 2] || d[o + 4] !== d[o + 6]) straight = false;
-    }
-    const [curve, corner] = shape ?? (lanes ? [14, 8] : straight ? [1, 0] : [20, 0]);
     return {
-      curve,
-      corner,
       lines,
       batch,
       lit: new Texels(this.gl, "u8x2", lines.n),
       load: new Texels(this.gl, "unorm", lines.n),
       most,
+      extent: extentOf(lines),
     };
   }
 
@@ -279,12 +299,12 @@ export class StagePainter {
     this.built = {
       core: tiers(bundles.core),
       local: tiers(bundles.local),
-      drops: this.lineSet((this.drops = dropLines(scene, layout)), [6, 5]),
+      drops: this.lineSet((this.drops = dropLines(scene, layout))),
       frames: this.boxBatch(boxes.frames),
       bars: this.boxBatch(boxes.bars),
       switches: this.boxBatch(boxes.switches),
       ports: this.boxBatch(boxes.ports),
-      landings: this.lineSet(marks.landings, [1, 0]),
+      landings: this.lineSet(marks.landings),
       dots: this.boxBatch(marks.dots),
       nodes: this.boxBatch(boxes.nodes),
       lit: [
@@ -297,8 +317,26 @@ export class StagePainter {
       ].map((n) => new Texels(gl, "u8", n)),
       colors: new Texels(gl, "rgba", scene.nodes.n),
     };
+    this.dropsAt.clear();
+    this.drops!.node.forEach((n, line) => {
+      if (n < 0) return;
+      const at = this.dropsAt.get(n);
+      if (at) at.push(line);
+      else this.dropsAt.set(n, [line]);
+    });
     this.uploadPaint();
     this.uploadLit();
+  }
+
+  /** The line of `node`'s cable that enters its tile `v` of its height down, -1 without one. */
+  private cableAt(node: number, v: number): number {
+    const layout = this.layout!;
+    const y = layout.nodes.y[node] + v * layout.tileH;
+    const near = (CABLE_PITCH * layout.tileH) / 2;
+    const data = this.drops!.data;
+    return (
+      this.dropsAt.get(node)?.find((i) => Math.abs(data[i * LINE_FLOATS + 7] - y) < near) ?? -1
+    );
   }
 
   private lineSets(): LineSet[] {
@@ -446,7 +484,17 @@ export class StagePainter {
     const { view, dpr } = frame;
     const moving = this.lastK !== 0 && Math.abs(view.k - this.lastK) > 1e-9;
     this.lastK = view.k;
-    const world = [view.x * dpr, view.y * dpr, view.k * dpr] as const;
+    const world = viewAt(view.x * dpr, view.y * dpr, view.k * dpr);
+    // The faces are placed from the stage's middle: their numbers stay small at any zoom.
+    this.origin = {
+      x: Math.fround((frame.width / 2 - view.x) / view.k),
+      y: Math.fround((frame.height / 2 - view.y) / view.k),
+    };
+    const near = viewAt(
+      (view.x + this.origin.x * view.k) * dpr,
+      (view.y + this.origin.y * view.k) * dpr,
+      view.k * dpr,
+    );
 
     gl.viewport(0, 0, pw, ph);
     gl.clearColor(palette.bg[0], palette.bg[1], palette.bg[2], 1);
@@ -481,16 +529,17 @@ export class StagePainter {
     this.drawDrops(frame, world, pw, ph);
     this.useBoxes(world, pw, ph, dpr, card);
     built.nodes.draw(4);
+    this.useBoxes(near, pw, ph, dpr, card);
     this.dynamic.boxes.draw(4);
-    this.drawWires(world, pw, ph, dpr);
-    this.addLinks(frame, world, pw, ph);
+    this.drawWires(near, pw, ph, dpr);
+    this.addLinks(frame, near, pw, ph);
     this.drawOutlines(frame, pw, ph);
     this.drawText(frame, moving, pw, ph);
     return this.atlas.pending;
   }
 
   private useBoxes(
-    view: readonly [number, number, number],
+    view: View,
     pw: number,
     ph: number,
     dpr: number,
@@ -499,7 +548,8 @@ export class StagePainter {
     const { gl } = this;
     const p = this.programs.box;
     gl.useProgram(p.handle);
-    gl.uniform3f(p.at("uView"), view[0], view[1], view[2]);
+    gl.uniform4fv(p.at("uEye"), view.eye);
+    gl.uniform1f(p.at("uK"), view.k);
     gl.uniform2f(p.at("uRes"), pw, ph);
     gl.uniform4fv(p.at("uPal"), this.palette!.slots);
     LIT_UNITS.forEach((name, i) => gl.uniform1i(p.at(name), i));
@@ -510,17 +560,12 @@ export class StagePainter {
     gl.uniform2f(p.at("uCard"), card[0], card[1]);
   }
 
-  private useCables(
-    frame: StageFrame,
-    view: readonly [number, number, number],
-    pw: number,
-    ph: number,
-    turn: number,
-  ): Program {
+  /** A program that draws cable lines, with what all of them share. */
+  private useLines(p: Program, view: View, pw: number, ph: number, dpr: number): void {
     const { gl, palette } = this;
-    const p = this.programs.cable;
     gl.useProgram(p.handle);
-    gl.uniform3f(p.at("uView"), view[0], view[1], view[2]);
+    gl.uniform4fv(p.at("uEye"), view.eye);
+    gl.uniform1f(p.at("uK"), view.k);
     gl.uniform2f(p.at("uRes"), pw, ph);
     gl.uniform4fv(p.at("uPal"), palette!.slots);
     gl.uniform3fv(p.at("uHue"), palette!.hues);
@@ -528,11 +573,30 @@ export class StagePainter {
     gl.uniform1i(p.at("uLit"), UNIT_LINE_LIT);
     gl.uniform1i(p.at("uLoad"), UNIT_LINE_LOAD);
     gl.uniform1i(p.at("uAny"), this.lit?.any ? 1 : 0);
-    gl.uniform1i(p.at("uHues"), frame.hues ? 1 : 0);
     gl.uniform1f(p.at("uDim"), this.theme!.dim);
-    gl.uniform1f(p.at("uDpr"), frame.dpr);
-    gl.uniform1f(p.at("uTurn"), turn);
+    gl.uniform1f(p.at("uDpr"), dpr);
+  }
+
+  private useCables(frame: StageFrame, view: View, pw: number, ph: number, turn: number): Program {
+    const p = this.programs.cable;
+    this.useLines(p, view, pw, ph, frame.dpr);
+    this.gl.uniform1i(p.at("uHues"), frame.hues ? 1 : 0);
+    this.gl.uniform1f(p.at("uTurn"), turn);
     return p;
+  }
+
+  private setStyle(p: Program, set: LineSet, style: Style, dpr: number): void {
+    const { gl } = this;
+    set.lit.bind(UNIT_LINE_LIT);
+    set.load.bind(UNIT_LINE_LOAD);
+    gl.uniform1i(p.at("uTraffic"), style.traffic ? 1 : 0);
+    gl.uniform1f(p.at("uAlpha"), style.alpha);
+    gl.uniform1f(p.at("uInk"), style.ink);
+    gl.uniform1f(p.at("uOpen"), style.open);
+    gl.uniform1f(p.at("uLitAlpha"), style.litAlpha);
+    gl.uniform1f(p.at("uWidth"), style.width * dpr);
+    gl.uniform1f(p.at("uPerCable"), style.perCable * dpr);
+    gl.uniform1f(p.at("uMaxWidth"), style.maxWidth * dpr);
   }
 
   private drawSet(
@@ -540,31 +604,20 @@ export class StagePainter {
     set: LineSet,
     pass: boolean,
     mixAt: number,
-    alpha: number,
-    width: number,
-    perCable: number,
-    dpr: number,
-    traffic: boolean,
-    litAlpha = 0.92,
-    ink = 1,
-    maxWidth = 10,
+    style: Style,
+    frame: StageFrame,
+    turn: number,
   ): void {
-    if (alpha <= 0.01 || set.batch.n === 0 || (pass && !this.lit?.any)) return;
+    if (style.alpha <= 0.01 || set.batch.n === 0 || (pass && !this.lit?.any)) return;
     const { gl } = this;
-    set.lit.bind(UNIT_LINE_LIT);
-    set.load.bind(UNIT_LINE_LOAD);
+    this.setStyle(p, set, style, frame.dpr);
+    const k = frame.view.k * frame.dpr;
+    const n = segmentsOf(set.extent, k, Math.min(turn * k, 28 * frame.dpr));
     gl.uniform1i(p.at("uLitPass"), pass ? 1 : 0);
-    gl.uniform1i(p.at("uTraffic"), traffic ? 1 : 0);
     gl.uniform1f(p.at("uMix"), mixAt);
-    gl.uniform1f(p.at("uAlpha"), alpha);
-    gl.uniform1f(p.at("uInk"), ink);
-    gl.uniform1f(p.at("uLitAlpha"), litAlpha);
-    gl.uniform1f(p.at("uWidth"), width * dpr);
-    gl.uniform1f(p.at("uPerCable"), perCable * dpr);
-    gl.uniform1f(p.at("uMaxWidth"), maxWidth * dpr);
-    gl.uniform1i(p.at("uCurve"), set.curve);
-    gl.uniform1i(p.at("uCorner"), set.corner);
-    set.batch.draw(cableVertices(set.curve, set.corner));
+    gl.uniform1i(p.at("uCurve"), n.curve);
+    gl.uniform1i(p.at("uCorner"), n.corner);
+    set.batch.draw(cableVertices(n.curve, n.corner, set.extent.lanes));
   }
 
   /** The levels of one tier that show at its weights, each with how strong and how wide. */
@@ -577,8 +630,8 @@ export class StagePainter {
     portWidth: number,
     pass: boolean,
     frame: StageFrame,
+    turn: number,
   ): void {
-    const dpr = frame.dpr;
     const traffic = this.paint?.load != null;
     const trunk = 1 - ramp(pairW, 0, 0.5);
     const pair = ramp(pairW, 0, 0.5) * (1 - ramp(portW, 0, 0.5));
@@ -592,8 +645,11 @@ export class StagePainter {
       ink: number,
       width: number,
       per: number,
-      max?: number,
-    ) => this.drawSet(p, s, pass, mixAt, alpha, width, per, dpr, traffic, litAlpha, ink, max);
+      max = 10,
+    ) => {
+      const style = { alpha, ink, litAlpha, width, perCable: per, maxWidth: max, traffic, open: 0 };
+      this.drawSet(p, s, pass, mixAt, style, frame, turn);
+    };
     // Local lines are many and close: much less ink than the few core ones.
     const core = strength === 1;
     if (trunk > 0) {
@@ -623,7 +679,7 @@ export class StagePainter {
 
   private drawCables(
     frame: StageFrame,
-    view: readonly [number, number, number],
+    view: View,
     pw: number,
     ph: number,
     which: "core" | "local",
@@ -631,30 +687,36 @@ export class StagePainter {
   ): void {
     const built = this.built!;
     const w = frame.weights;
-    const p = this.useCables(frame, view, pw, ph, this.layout!.tileH * 0.6);
+    const turn = this.layout!.tileH * 0.6;
+    const p = this.useCables(frame, view, pw, ph, turn);
     const gap = this.spacing!.lane * frame.view.k;
     const inTray = gap > 0 ? Math.min(1.1, Math.max(0.3, gap * 0.75)) : 1.1;
-    if (which === "core") this.drawTier(p, built.core, w.corePair, w.corePort, 1, 1.2, pass, frame);
-    else this.drawTier(p, built.local, w.localPair, w.localPort, 0.7, inTray, pass, frame);
+    if (which === "core")
+      this.drawTier(p, built.core, w.corePair, w.corePort, 1, 1.2, pass, frame, turn);
+    else this.drawTier(p, built.local, w.localPair, w.localPort, 0.7, inTray, pass, frame, turn);
   }
 
-  private drawDrops(
-    frame: StageFrame,
-    view: readonly [number, number, number],
-    pw: number,
-    ph: number,
-  ): void {
+  private drawDrops(frame: StageFrame, view: View, pw: number, ph: number): void {
     const a = frame.weights.drops;
+    this.dropStyle = null;
     if (a <= 0) return;
     const set = this.built!.drops;
-    const p = this.useCables(frame, view, pw, ph, this.layout!.tileH * 0.45);
-    const width = Math.min(2, Math.max(1, this.layout!.tileH * frame.view.k * 0.012));
+    const turn = this.layout!.tileH * 0.45;
+    const p = this.useCables(frame, view, pw, ph, turn);
+    const width = cableWidth(this.layout!.tileH * frame.view.k);
     // A node's cables part once a tile has room for them; before that one line as wide as all.
     const apart = ramp(this.layout!.tileW * frame.view.k, APART_FROM, APART_TO);
-    const each = width * (1 - apart);
-    const traffic = this.paint?.dropLoad != null;
-    for (const pass of [false, true])
-      this.drawSet(p, set, pass, apart, a, width, each, frame.dpr, traffic, 0.92, 0.7);
+    const style = (this.dropStyle = {
+      alpha: a,
+      ink: 0.7,
+      litAlpha: 0.92,
+      width,
+      perCable: width * (1 - apart),
+      maxWidth: 10,
+      traffic: this.paint?.dropLoad != null,
+      open: insideWeight(this.layout!, frame.view, frame.height, frame.internals),
+    });
+    for (const pass of [false, true]) this.drawSet(p, set, pass, apart, style, frame, turn);
   }
 
   /** The faces (or insides) of the tiles in sight: boxes and wires uploaded, texts left to set. */
@@ -665,6 +727,7 @@ export class StagePainter {
     sink.texts.length = 0;
     const { view, width, height } = frame;
     const tileCss = layout!.tileW * view.k;
+    const { x: ox, y: oy } = this.origin;
     if (faces && tileCss >= FACE_FROM) {
       const open = insideWeight(layout!, view, height, frame.internals);
       const x0 = -view.x / view.k;
@@ -696,9 +759,12 @@ export class StagePainter {
           }
           const inside = open > 0 ? faces.inside(n, tileCss) : null;
           const face = inside && open >= 1 ? null : faces.face(n, tileCss);
-          if (face) addParts(sink, face, tile, n, inside ? 1 - open : 1, null);
-          if (inside)
-            addParts(sink, inside, tile, n, open, frame.part?.node === n ? frame.part.ids : null);
+          const placed = { x: tile.x - ox, y: tile.y - oy, w: tileW, h: tileH };
+          if (face) addParts(sink, face, placed, n, inside ? 1 - open : 1, null);
+          if (!inside) continue;
+          const part = frame.part?.node === n ? frame.part.ids : null;
+          const cable = frame.weights.drops > 0 ? (v: number) => this.cableAt(n, v) : undefined;
+          addParts(sink, inside, placed, n, open, part, cable);
         }
       }
     }
@@ -709,60 +775,45 @@ export class StagePainter {
   }
 
   /** The grid's links from the node pointed at, on top of the tiles, in the colour of the thing. */
-  private addLinks(
-    frame: StageFrame,
-    view: readonly [number, number, number],
-    pw: number,
-    ph: number,
-  ): void {
+  private addLinks(frame: StageFrame, view: View, pw: number, ph: number): void {
     const links = frame.links;
     if (!links || links.length === 0) return;
     const width = this.layout!.tileH * 0.035;
     const wires = new Records(WIRE_FLOATS);
+    const { x, y } = this.origin;
     for (let i = 0; i + 5 < links.length; i += LINK_VALUES) {
-      const at = wires.next();
-      const d = wires.data;
-      d.set([links[i], links[i + 1], links[i + 2], links[i + 3]], at);
-      // Never thinner than 2 device px, whatever the zoom.
-      d[at + 4] = Math.max(width, (2 * frame.dpr) / frame.view.k);
-      d[at + 5] = SLOT.self;
-      d[at + 6] = links[i + 5];
-      d[at + 7] = 1;
-      d[at + 8] = links[i + 4];
-      d[at + 9] = 0;
+      addWire(wires, [links[i] - x, links[i + 1] - y, links[i + 2] - x, links[i + 3] - y], 0, {
+        // Never thinner than 2 device px, whatever the zoom.
+        width: Math.max(width, (2 * frame.dpr) / frame.view.k),
+        tone: SLOT.self,
+        flags: links[i + 5] ? WIRE.dashed : 0,
+        alpha: 1,
+        node: links[i + 4],
+      });
     }
+    // A link's own ends are round, as where two of them meet.
+    for (let o = 0; o < wires.n * WIRE_FLOATS; o += WIRE_FLOATS)
+      wires.data[o + 6] = (wires.data[o + 6] & WIRE.dashed) | WIRE.round0 | WIRE.round1;
     this.dynamic.links.fill(wires.view(), wires.n, this.gl.STREAM_DRAW);
-    this.wireBatch(this.dynamic.links, [view[0], view[1], view[2]], pw, ph, frame.dpr);
+    this.wireBatch(this.dynamic.links, view, pw, ph, frame.dpr);
   }
 
-  private drawWires(
-    view: readonly [number, number, number],
-    pw: number,
-    ph: number,
-    dpr: number,
-  ): void {
+  private drawWires(view: View, pw: number, ph: number, dpr: number): void {
     if (this.dynamic.wires.n === 0) return;
     this.wireBatch(this.dynamic.wires, view, pw, ph, dpr);
   }
 
-  private wireBatch(
-    batch: Batch,
-    view: readonly [number, number, number],
-    pw: number,
-    ph: number,
-    dpr: number,
-  ): void {
+  private wireBatch(batch: Batch, view: View, pw: number, ph: number, dpr: number): void {
     const { gl } = this;
     const p = this.programs.wire;
-    gl.useProgram(p.handle);
-    gl.uniform3f(p.at("uView"), view[0], view[1], view[2]);
-    gl.uniform2f(p.at("uRes"), pw, ph);
-    gl.uniform4fv(p.at("uPal"), this.palette!.slots);
+    this.useLines(p, view, pw, ph, dpr);
     gl.uniform1i(p.at("uLitNode"), 0);
     gl.uniform1i(p.at("uNodeColor"), UNIT_COLOR);
-    gl.uniform1i(p.at("uAny"), this.lit?.any ? 1 : 0);
-    gl.uniform1f(p.at("uDim"), this.theme!.dim);
-    gl.uniform1f(p.at("uDpr"), dpr);
+    // Every sampler of the program needs a texture of its kind, cable wires or none.
+    const { drops } = this.built!;
+    drops.lit.bind(UNIT_LINE_LIT);
+    drops.load.bind(UNIT_LINE_LOAD);
+    if (this.dropStyle) this.setStyle(p, drops, this.dropStyle, dpr);
     batch.draw(4);
   }
 
@@ -779,7 +830,7 @@ export class StagePainter {
       boxes.add(o.x, o.y, o.w, o.h, 3, fill, line, KIND.plain, 0);
     }
     this.dynamic.outlines.fill(boxes.view(), boxes.n, this.gl.STREAM_DRAW);
-    this.useBoxes([0, 0, frame.dpr], pw, ph, frame.dpr, [0, 0]);
+    this.useBoxes(viewAt(0, 0, frame.dpr), pw, ph, frame.dpr, [0, 0]);
     this.dynamic.outlines.draw(4);
   }
 
@@ -838,7 +889,7 @@ export class StagePainter {
     this.faceText(frame, moving);
     if (plates.n > 0) {
       this.dynamic.plates.fill(plates.view(), plates.n, gl.STREAM_DRAW);
-      this.useBoxes([0, 0, 1], pw, ph, dpr, [0, 0]);
+      this.useBoxes(viewAt(0, 0, 1), pw, ph, dpr, [0, 0]);
       this.dynamic.plates.draw(4);
     }
     if (atlas.n === 0) return;
@@ -883,13 +934,13 @@ export class StagePainter {
   }
 
   private faceText(frame: StageFrame, moving: boolean): void {
-    const { atlas, palette, lit } = this;
+    const { atlas, palette, lit, origin } = this;
     const { view, dpr, width, height } = frame;
     const place = (t: PlacedText) => {
       const css = t.size * view.k;
       if (css < TEXT_FROM - 0.05) return;
-      const x = t.x * view.k + view.x;
-      const y = t.y * view.k + view.y;
+      const x = (t.x + origin.x) * view.k + view.x;
+      const y = (t.y + origin.y) * view.k + view.y;
       const max = t.max * view.k;
       if (y < -css || y > height + css || x > width + max || x < -max) return;
       const font: FontSpec = { family: t.font, strong: t.strong };
