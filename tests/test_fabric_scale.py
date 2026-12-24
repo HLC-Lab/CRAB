@@ -36,7 +36,7 @@ CELLS = 250
 GROUPS = LEAVES + CELLS + 1  # leaves, cells, the top switch
 
 # Exact compact-JSON sizes (separators `,` and `:`, UTF-8). Change them on purpose, in one diff.
-FABRIC_BYTES = 515_205
+FABRIC_BYTES = 515_846
 STATE_BYTES = 69_436
 # The state mix of the seed-0 sinfo text, in nodes per state.
 STATE_NODES = {

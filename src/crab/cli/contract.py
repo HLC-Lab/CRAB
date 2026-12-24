@@ -49,6 +49,7 @@ from crab.core.allocation.fabric import (
     with_layout_hint,
     with_physical,
 )
+from crab.core.allocation.facts import NodeMeasurements, fabric_facts
 from crab.core.allocation.forecast import (
     FORECAST_VERSION,
     ForecastShape,
@@ -65,6 +66,7 @@ from crab.core.allocation.node_detail import (
     NODE_FACTS_HIDDEN,
     PROBE_TIMEOUT_S,
     Documented,
+    load_probes,
     local_node_detail,
     parse_node_line,
     short_name,
@@ -72,6 +74,7 @@ from crab.core.allocation.node_detail import (
     valid_host,
 )
 from crab.core.allocation.node_facts import NodeFactsHidden, is_denied, parse_sinfo_facts
+from crab.core.allocation.node_kinds import kinds_from_sinfo, measurement_for
 from crab.core.allocation.pulse import PULSE_VERSION, parse_partitions, parse_sdiag
 from crab.core.allocation.queue import (
     Queue,
@@ -639,6 +642,7 @@ class _SlurmFabric:
     fabric: Fabric | None
     node_facts_hidden: bool = False
     note: str = "sinfo is unavailable or printed no nodes."
+    sinfo_text: str = ""
 
 
 _HIDDEN_FABRIC_NOTE = (
@@ -680,7 +684,7 @@ def _slurm_fabric(runner: CommandRunner | None, settings: ExecutionSettings | No
     open_hosts = _open_hosts(scheduler.open_nodes_text())
     if open_hosts is None:
         fabric = replace(fabric, notes=fabric.notes + (_NO_ACCESS_UNKNOWN_NOTE,))
-    return _SlurmFabric(with_access(fabric, open_hosts))
+    return _SlurmFabric(with_access(fabric, open_hosts), sinfo_text=sinfo_text)
 
 
 def _hidden_fabric(topology_text: str | None, settings: ExecutionSettings | None) -> _SlurmFabric:
@@ -707,6 +711,27 @@ def _hidden_fabric(topology_text: str | None, settings: ExecutionSettings | None
     level_names = settings.fabric_levels if settings is not None else None
     fabric = fabric_from_facts(facts, (unknown,), level_names, notes=[_HIDDEN_FABRIC_NOTE])
     return _SlurmFabric(fabric, True)
+
+
+def _node_measurements(
+    fabric: Fabric, local: bool, hidden: bool, sinfo_text: str, data: Path | None
+) -> NodeMeasurements:
+    """The node kinds of the cluster and the saved probe of each measured one (`data` None:
+    a caller with its own runner and no data folder has no probes)."""
+    probes = load_probes(data) if data is not None else []
+    if hidden:
+        return NodeMeasurements(None)
+    if local:
+        found = []
+        for profile in fabric.profiles:
+            names = set(expand_hostlist(profile.hosts))
+            entry = next((e for e in probes if e.host in names), None)
+            if entry is not None:
+                found.append(entry)
+        return NodeMeasurements(len(fabric.profiles), tuple(found))
+    kinds = kinds_from_sinfo(sinfo_text)
+    measured = [measurement_for(kind, probes) for kind in kinds]
+    return NodeMeasurements(len(kinds), tuple(m.probe for m in measured if m is not None))
 
 
 def _fabric_from_texts(
@@ -838,11 +863,13 @@ def gather_fabric(
 
     scheduler_name = "local" if is_local else "slurm"
     hidden = False
+    sinfo_text = ""
+    hint_source = "preset" if settings is not None and settings.fabric_hint else None
     if settings is not None and is_local:
         fabric: Fabric | None = _local_fabric(settings)
     else:
         read = _slurm_fabric(runner, settings)
-        fabric, hidden = read.fabric, read.node_facts_hidden
+        fabric, hidden, sinfo_text = read.fabric, read.node_facts_hidden, read.sinfo_text
         if fabric is None:
             return _fabric_unavailable(read.note)
     if fabric is None:
@@ -863,12 +890,23 @@ def gather_fabric(
         config = _slurm_config(_slurm_scheduler(runner), _config_cache_dir(runner, data_dir))
         if config is not None and says_dragonfly(config):
             fabric = with_layout_hint(fabric, "dragonfly", source="scheduler")
+            hint_source = "scheduler"
     fabric = with_joins(fabric)
     answer: dict[str, Any] = {
         "schema": CONTRACT_SCHEMA,
         "scheduler": scheduler_name,
         "fabric": fabric_to_json(fabric),
     }
+    # Beside the model, not part of its hash: a new measurement changes no wiring.
+    answer["fabric"]["facts"] = fabric_facts(
+        fabric,
+        hint_source,
+        _node_measurements(
+            fabric, is_local, hidden, sinfo_text, _config_cache_dir(runner, data_dir)
+        ),
+        hidden,
+        is_local,
+    )
     if hidden:
         answer["node_facts"] = NODE_FACTS_HIDDEN
     return answer

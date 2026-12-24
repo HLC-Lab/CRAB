@@ -3470,6 +3470,38 @@
       }
     ],
     "coords": null,
-    "hash": "9bfc471e5d67f416"
+    "hash": "9bfc471e5d67f416",
+    "facts": {
+      "tree": {
+        "source": "scheduler",
+        "detail": "`scontrol show topology`"
+      },
+      "shape": {
+        "source": "scheduler",
+        "detail": "drawn as the switch tree reads"
+      },
+      "node_kinds": {
+        "source": "scheduler",
+        "detail": "CPUs, memory, GPUs and features from `sinfo`"
+      },
+      "node_internals": {
+        "source": "none",
+        "detail": "no node has been measured: `crab probe --submit`",
+        "measured": 0,
+        "total": 2
+      },
+      "switch_counts": {
+        "source": "scheduler",
+        "detail": "switches as `scontrol show topology` names them; one may stand for several"
+      },
+      "link_counts": {
+        "source": "none",
+        "detail": "the scheduler does not count cables"
+      },
+      "link_speeds": {
+        "source": "none",
+        "detail": "nobody gave the speed of any cable"
+      }
+    }
   }
 }

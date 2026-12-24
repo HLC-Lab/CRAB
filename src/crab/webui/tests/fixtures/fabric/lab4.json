@@ -41,6 +41,38 @@
     "links": [],
     "joins": [],
     "coords": null,
-    "hash": "e6854d5c163ff24e"
+    "hash": "e6854d5c163ff24e",
+    "facts": {
+      "tree": {
+        "source": "none",
+        "detail": "the scheduler gave no switch tree"
+      },
+      "shape": {
+        "source": "none",
+        "detail": "one group: no switch tree to take a shape from"
+      },
+      "node_kinds": {
+        "source": "preset",
+        "detail": "the preset's hosts"
+      },
+      "node_internals": {
+        "source": "none",
+        "detail": "no node has been measured: run `crab probe --save` on a node",
+        "measured": 0,
+        "total": 1
+      },
+      "switch_counts": {
+        "source": "none",
+        "detail": "nobody says how many switches there are"
+      },
+      "link_counts": {
+        "source": "none",
+        "detail": "the scheduler does not count cables"
+      },
+      "link_speeds": {
+        "source": "none",
+        "detail": "nobody gave the speed of any cable"
+      }
+    }
   }
 }
