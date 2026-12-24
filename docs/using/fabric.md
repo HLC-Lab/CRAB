@@ -106,11 +106,14 @@ The layout follows the cluster's shape, as the preset declares it (see
 [`fabric_hint`](../reference/cli.md#declared-layout)):
 
 - A tree, the default, is drawn as cells and leaves.
-- A dragonfly is drawn the same way, with its groups joined by the double line. A dragonfly the map
-  cannot lay out this way (a tree deeper than switches, groups and leaves) puts its groups on a
-  circle, with the global links between them drawn as arcs.
-- A torus is drawn as a grid of nodes, one panel for each plane of the third dimension. It has no
-  cable load in the Traffic mode yet.
+- A dragonfly is drawn the same way, with its groups joined by the double line.
+- A tree with more than cells, leaves and nodes is drawn as frames inside frames, one for each level,
+  and the levels need not be equally deep.
+- A torus or a mesh, of one to six dimensions, is drawn as a grid of nodes, with one panel for each
+  plane above the second dimension. Pointing at a node shows its neighbours, those reached around the
+  edge included, and the links to them. It has no cable load in the Traffic mode yet.
+- When nothing says how the switches are wired, the map draws the blocks and says the wiring is not
+  described. It never draws a link nobody declared or measured.
 
 Hover to see a card. What the pointer picks follows the zoom: from far out a whole cell, closer a
 leaf, then a single node. Hold Ctrl (Cmd on macOS) to pick the smallest thing under the pointer at
