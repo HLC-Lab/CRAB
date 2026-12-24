@@ -456,6 +456,16 @@ describe("notes of a cached kind answer on another host", () => {
     expect(model.notes.join(" ")).not.toContain("node6481");
   });
 
+  it("rewrites whole host names only, among very many hosts", () => {
+    const hosts = Array.from({ length: 200_000 }, (_, i) => `node${i}`);
+    const notes = normalizeNoteHosts(
+      ["node1 is not node1x, nor node1-ib; ask (node2)."],
+      "here",
+      hosts,
+    );
+    expect(notes).toEqual(["here is not node1x, nor node1-ib; ask (here)."]);
+  });
+
   it("says 'this node' when no inspected host is known", () => {
     const notes = normalizeNoteHosts(DOC.notes, null, ["node6481"]);
     expect(notes.join(" ")).toContain("no running job on this node to probe it");

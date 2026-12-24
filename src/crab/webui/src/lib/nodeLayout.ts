@@ -358,21 +358,16 @@ export function normalizeNoteHosts(
   knownHosts?: Iterable<string>,
   sourceHost?: string | null,
 ): string[] {
+  if (notes.length === 0) return [];
   const names = new Set<string>();
   if (sourceHost) names.add(sourceHost);
   for (const h of knownHosts ?? []) if (h) names.add(h);
   if (host) names.delete(host);
-  if (names.size === 0) return [...notes];
-  const list = [...names].sort((a, b) => b.length - a.length);
   const replacement = host ?? "this node";
-  return notes.map((note) => {
-    let out = note;
-    for (const name of list) {
-      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      out = out.replace(new RegExp(`(?<![\\w.-])${esc}(?![\\w.-])`, "g"), replacement);
-    }
-    return out;
-  });
+  // Whole words looked up in the set, not one pattern per host: a machine can have 100,000 of them.
+  return notes.map((note) =>
+    note.replace(/[\w.-]+/g, (word) => (names.has(word) ? replacement : word)),
+  );
 }
 
 /** The same classes as `nvidia-smi topo -m`, from two PCI paths that share a root; null otherwise. */
