@@ -15,7 +15,6 @@ import {
   type Bundles,
   type Lines,
 } from "@/lib/stage/gl/bundles";
-import { CABLE_PITCH } from "@/lib/stage/faceText";
 import { mix, parseColor, type Rgba } from "@/lib/stage/gl/color";
 import { cableWidth, eyeOf, extentOf, segmentsOf, type Extent } from "@/lib/stage/gl/curve";
 import { insideWeight, ramp, spacingOf, type Spacing } from "@/lib/stage/gl/levels";
@@ -328,15 +327,17 @@ export class StagePainter {
     this.uploadLit();
   }
 
-  /** The line of `node`'s cable that enters its tile `v` of its height down, -1 without one. */
-  private cableAt(node: number, v: number): number {
+  /** The line of `node`'s cables that enters its tile nearest to `v` of its height down. */
+  private cableAt(node: number, v: number): { line: number; v: number } | null {
     const layout = this.layout!;
-    const y = layout.nodes.y[node] + v * layout.tileH;
-    const near = (CABLE_PITCH * layout.tileH) / 2;
-    const data = this.drops!.data;
-    return (
-      this.dropsAt.get(node)?.find((i) => Math.abs(data[i * LINE_FLOATS + 7] - y) < near) ?? -1
-    );
+    const top = layout.nodes.y[node];
+    const height = (i: number) => (this.drops!.data[i * LINE_FLOATS + 7] - top) / layout.tileH;
+    let best: { line: number; v: number } | null = null;
+    for (const line of this.dropsAt.get(node) ?? []) {
+      const at = height(line);
+      if (!best || Math.abs(at - v) < Math.abs(best.v - v)) best = { line, v: at };
+    }
+    return best;
   }
 
   private lineSets(): LineSet[] {
@@ -521,13 +522,13 @@ export class StagePainter {
     this.drawCables(frame, world, pw, ph, "core", false);
     this.drawCables(frame, world, pw, ph, "core", true);
     this.drawCables(frame, world, pw, ph, "local", true);
+    // Under the port marks, as every cable is: a plug covers its end.
+    this.drawDrops(frame, world, pw, ph);
     this.useBoxes(world, pw, ph, dpr, card);
     const portWeight = Math.max(frame.weights.corePort, frame.weights.localPort);
     if (portWeight > 0.5) built.ports.draw(4);
     // Where a switch's line lands on its rail, until the ports take over.
     if (frame.weights.corePair >= 0.5 && portWeight <= 0.5) built.dots.draw(4);
-    this.drawDrops(frame, world, pw, ph);
-    this.useBoxes(world, pw, ph, dpr, card);
     built.nodes.draw(4);
     this.useBoxes(near, pw, ph, dpr, card);
     this.dynamic.boxes.draw(4);

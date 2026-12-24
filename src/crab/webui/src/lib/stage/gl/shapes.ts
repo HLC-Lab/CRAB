@@ -426,8 +426,9 @@ export interface FaceSink {
 
 /**
  * The parts of one tile into world units. `lit` set: the parts not in it step back. `cable` set: a
- * wire that reaches the tile's left edge is the node's network cable there, the line `cable` finds
- * for its height (a share of the tile), if any.
+ * wire that reaches the tile's left edge is one of the node's network cables: `cable` gives the line
+ * of the map nearest to its height (a share of the tile) and that line's own height, where its last
+ * run is drawn. Cables the map draws as one join into it there.
  */
 export function addParts(
   sink: FaceSink,
@@ -436,7 +437,7 @@ export function addParts(
   node: number,
   alpha: number,
   lit: ReadonlySet<string> | null,
-  cable?: (v: number) => number,
+  cable?: (v: number) => { line: number; v: number } | null,
 ): void {
   const { x, y, w, h } = tile;
   for (const p of parts) {
@@ -457,11 +458,15 @@ export function addParts(
     } else if (p.type === "wire") {
       const world = p.points.map((v, i) => (i % 2 === 0 ? x + v * w : y + v * h));
       const last = p.points.length - 2;
-      const line = cable && p.points[last] === 0 ? cable(p.points[last + 1]) : -1;
+      const out = cable && p.points[last] === 0 ? cable(p.points[last + 1]) : null;
+      if (out) {
+        world[last + 1] = y + out.v * h;
+        if (p.points[last - 1] === p.points[last + 1]) world[last - 1] = world[last + 1];
+      }
       addWire(sink.wires, world, h * 0.025, {
         width: p.w * h,
-        tone: line < 0 ? TONE[p.tone] : line,
-        flags: (p.dashed ? WIRE.dashed : 0) | (line < 0 ? 0 : WIRE.cable),
+        tone: out ? out.line : TONE[p.tone],
+        flags: (p.dashed ? WIRE.dashed : 0) | (out ? WIRE.cable : 0),
         alpha: a,
         node,
       });

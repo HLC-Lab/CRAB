@@ -115,12 +115,15 @@ describe("parts of a face", () => {
       dashed: false,
     };
     const asked: number[] = [];
-    addParts(to, [exit], tile, 7, 1, null, (v) => (asked.push(v), 41));
+    addParts(to, [exit], tile, 7, 1, null, (v) => (asked.push(v), { line: 41, v: 0.5 }));
     expect(asked).toEqual([0.6]);
     const d = to.wires.data;
     expect([d[5], d[6] & WIRE.cable]).toEqual([41, WIRE.cable]);
+    // Its last run sits on the line's height, down to the tile's edge.
+    const run = (to.wires.n - 1) * WIRE_FLOATS;
+    expect(Array.from(d.slice(run, run + 4))).toEqual([110, 55, 100, 55]);
     to.wires.n = 0;
-    addParts(to, [exit], tile, 7, 1, null, () => -1);
+    addParts(to, [exit], tile, 7, 1, null, () => null);
     expect([to.wires.data[5], to.wires.data[6] & WIRE.cable]).toEqual([SLOT.net, 0]);
   });
 });
