@@ -115,7 +115,8 @@ function ringAt(
   const n = fronts.length;
   const margin = 0.004 * width;
   const gap = clamp(width * (n > 40 ? 0.0015 : 0.004), 4, 40);
-  const title = clamp(0.007 * width, metrics.blockRoom + 8, 60);
+  // A name of 11 px clear of the nodes, on a stage of 1000 px.
+  const title = clamp(0.0155 * width, metrics.blockRoom + 8, 110);
   const mesh = clamp(height * 0.016, scene.small ? 14 : 18, 36);
   const leafTop = metrics.pad + SPINE_H + SPINE_BAR_H + mesh;
   const sizes: Sizes = { margin, gap, title, mesh, leafTop };

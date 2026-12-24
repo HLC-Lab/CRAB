@@ -9,7 +9,7 @@ import { NodeSelection } from "@/lib/selection";
 import { StageController } from "@/lib/stage/controller";
 import { isRing } from "@/lib/stage/layoutRing";
 import { createLit, litOf } from "@/lib/stage/lit";
-import { edgeLabels } from "@/lib/stage/mapLabels";
+import { edgeLabels, mapLabels } from "@/lib/stage/mapLabels";
 import { pickStage, worldRect } from "@/lib/stage/pick";
 import type { StageLayout } from "@/lib/stage/types";
 import { sceneOf } from "./sceneHelpers";
@@ -158,6 +158,33 @@ describe("the ring", () => {
       else expect(Math.hypot(first[0] - point[0], first[1] - point[1])).toBeLessThan(0.01);
     }
     expect(at.size).toBe(28);
+  });
+
+  it("has room for the name of every group beside its nodes", () => {
+    const scene = sceneOf(dragonfly(23, 18));
+    for (const [width, height] of [
+      [1040, 760],
+      [1520, 880],
+      [2300, 960],
+      [2300, 1300],
+    ]) {
+      const layout = layoutStage(scene, width / height);
+      const { bounds } = layout;
+      const k = Math.min(width / bounds.w, height / bounds.h);
+      const view = { k, x: -bounds.x * k, y: -bounds.y * k };
+      const names = mapLabels(scene, layout, { view, width, height }).filter((l) => l.strong);
+      expect(names).toHaveLength(23);
+      const tops = Array.from(layout.nodes.y);
+      for (const name of names) {
+        const top = name.y * k + (name.dy ?? 0) - (name.baseline === "bottom" ? name.size : 0);
+        const under = tops.some((y, node) => {
+          const x = layout.nodes.x[node];
+          const beside = Math.abs(x + layout.tileW / 2 - name.x) * k < (name.max ?? 0) / 2;
+          return beside && y * k < top + name.size - 1 && (y + layout.tileH) * k > top + 1;
+        });
+        expect(under, `${name.text} at ${width} x ${height}`).toBe(false);
+      }
+    }
   });
 
   it("keeps every leaf of ten nodes a whole block", () => {
