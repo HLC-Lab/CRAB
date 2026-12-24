@@ -52,8 +52,13 @@ SOURCE_PRESET = "preset"
 SOURCE_LIVE = "probe-live"
 SOURCE_CACHE_HOST = "probe-cache-host"
 SOURCE_CACHE_PROFILE = "probe-cache-profile"
+# Another node with the same CPUs, memory and GRES, tagged with other features.
+SOURCE_CACHE_HARDWARE = "probe-cache-hardware"
 SOURCE_DOCUMENTED = "documented"
-DOCUMENTED_NOTE = "From the preset's documented description, not measured on this node."
+DOCUMENTED_NOTE = (
+    "This comes from the site's documentation. Nobody has measured a node of this kind yet: "
+    "`crab probe --submit` on the cluster measures one."
+)
 
 # Finds the preset's documented `topology` (JSON) for the node, or None. Called only when no
 # probe, live or cached, answered; it may run `scontrol show topology` to find the node's leaf.
@@ -75,6 +80,22 @@ _SMT = (1, 2, 4)
 NODE_FACTS_HIDDEN = "hidden"
 _HIDDEN = "This cluster hides node details from users"
 _NO_JOB, _NO_USER, _NO_SQUEUE = "no-job", "no-user", "squeue"
+
+
+def profile_key(
+    cpus: int | None, memory_mb: int | None, gres: str, features: tuple[str, ...]
+) -> str:
+    """The key a saved probe carries (`gres` is Slurm's raw text)."""
+    return "|".join([str(cpus), str(memory_mb), gres, ",".join(sorted(features))])
+
+
+def hardware_part(key: str) -> str | None:
+    """The CPUs, memory and GRES of a profile key, without the features; None when CPUs or
+    memory are unknown, as two unknowns are not the same hardware."""
+    parts = key.split("|")
+    if len(parts) != 4 or "None" in parts[:2]:
+        return None
+    return "|".join(parts[:3])
 
 
 def valid_host(host: str) -> bool:
@@ -118,9 +139,7 @@ class NodeLine:
 
     def profile_key(self) -> str:
         """CPUs, memory, GRES and features: two nodes with the same key are the same hardware."""
-        return "|".join(
-            [str(self.cpus), str(self.memory_mb), self.gres, ",".join(sorted(self.features))]
-        )
+        return profile_key(self.cpus, self.memory_mb, self.gres, self.features)
 
     def profile_json(self) -> dict[str, Any]:
         return {
@@ -262,22 +281,44 @@ def load_probe(data_root: Path, host: str) -> CachedProbe | None:
     return _read_cached(probe_cache_path(data_root, host))
 
 
-def find_profile_probe(data_root: Path, key: str, exclude_host: str) -> CachedProbe | None:
-    """The newest cached probe of another node with the same profile key, or None."""
+def load_probes(data_root: Path) -> list[CachedProbe]:
+    """Every whole entry of the probe cache, newest first."""
     folder = Path(data_root) / "probes"
     try:
         paths = sorted(folder.glob("*.json"))
     except OSError:
+        return []
+    entries = [entry for path in paths if (entry := _read_cached(path)) is not None]
+    return sorted(
+        entries,
+        key=lambda e: datetime.fromisoformat(e.probed_at.replace("Z", "+00:00")),
+        reverse=True,
+    )
+
+
+def find_profile_probe(data_root: Path, key: str, exclude_host: str) -> CachedProbe | None:
+    """The newest cached probe of another node with the same profile key, or None."""
+    host = short_name(exclude_host)
+    return next(
+        (e for e in load_probes(data_root) if e.profile_key == key and e.host != host), None
+    )
+
+
+def find_hardware_probe(data_root: Path, key: str, exclude_host: str) -> CachedProbe | None:
+    """The newest cached probe of another node with the same CPUs, memory and GRES, or None."""
+    host, hardware = short_name(exclude_host), hardware_part(key)
+    if hardware is None:
         return None
-    best: tuple[datetime, CachedProbe] | None = None
-    for path in paths:
-        entry = _read_cached(path)
-        if entry is None or entry.profile_key != key or entry.host == short_name(exclude_host):
-            continue
-        moment = _moment(entry.probed_at)
-        if moment is not None and (best is None or moment > best[0]):
-            best = (moment, entry)
-    return best[1] if best is not None else None
+    return next(
+        (
+            e
+            for e in load_probes(data_root)
+            if e.host != host
+            and e.profile_key is not None
+            and hardware_part(e.profile_key) == hardware
+        ),
+        None,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -366,7 +407,7 @@ def _error_reason(error: Exception, timeout: float) -> str:
     return f"{type(error).__name__}: {error}"[:_ERROR_TAIL_CHARS]
 
 
-def _parse_probe(text: str) -> dict[str, Any] | None:
+def parse_probe(text: str) -> dict[str, Any] | None:
     """The `crab probe --json` answer in `text`, or None unless it holds a node."""
     try:
         data = json.loads(text)
@@ -414,7 +455,7 @@ def _live_or_cached(
         except (OSError, subprocess.SubprocessError) as error:
             notes.append(f"{failure_prefix} failed: {_error_reason(error, timeout)}.")
         else:
-            probe = _parse_probe(text)
+            probe = parse_probe(text)
             if probe is None:
                 notes.append(f"{failure_prefix} failed: its answer was not a crab probe result.")
             else:
@@ -428,6 +469,9 @@ def _live_or_cached(
     if cached is None and profile_key is not None:
         cached = find_profile_probe(data_root, profile_key, host)
         source = SOURCE_CACHE_PROFILE
+        if cached is None:
+            cached = find_hardware_probe(data_root, profile_key, host)
+            source = SOURCE_CACHE_HARDWARE
     if cached is None:
         notes.append("No probe of this node, or of a node with the same hardware, is cached.")
         return _Probed(None, None, None, notes)
@@ -435,6 +479,11 @@ def _live_or_cached(
         notes.append(
             f"No probe of this node is cached: showing the probe of {cached.host}, "
             "which has the same hardware profile."
+        )
+    if source == SOURCE_CACHE_HARDWARE:
+        notes.append(
+            f"No probe of this node is cached: showing the probe of {cached.host}, which has the "
+            "same CPUs, memory and GRES but other features."
         )
     return _Probed(
         cached.probe["node"], source, cached.probed_at, notes + _probe_notes(cached.probe)

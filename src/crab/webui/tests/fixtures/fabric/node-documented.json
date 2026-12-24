@@ -275,7 +275,7 @@
   "probed_at": null,
   "notes": [
     "This cluster hides node details from users, and you have no running job on node6481 to probe it.",
-    "From the preset's documented description, not measured on this node."
+    "This comes from the site's documentation. Nobody has measured a node of this kind yet: `crab probe --submit` on the cluster measures one."
   ],
   "node_facts": "hidden"
 }
