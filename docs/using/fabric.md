@@ -349,6 +349,14 @@ work on them.
 
 ## Where the data comes from
 
+What the map draws is measured first: a node's inside comes from a `crab probe` of that node or of one
+with the same hardware, and only where nobody measured one does the site's documentation (the preset)
+stand in, marked as such. CRAB jobs measure the kinds they run on; for the rest, run
+[`crab probe --submit`](../reference/cli.md#measure-a-cluster) on the cluster. Switch wiring cannot be read
+by an ordinary user on the clusters CRAB was tried on, so it comes from the scheduler's switch tree and
+from the documentation. The `facts` of [`crab fabric`](../reference/cli.md#crab-fabric) say for each
+thing which of these it is.
+
 The dashboard runs these commands on the cluster, through the connection you made in
 [Connect a cluster](dashboard.md#connect-a-cluster). Each one adds `--preset` with the profile's
 preset when it has one.
@@ -362,6 +370,8 @@ preset when it has one.
 | `crab fabric --pulse --json` | The machine pulse in the header. `--pulse` prints the scheduler's counters and the partitions' totals. |
 | `crab fabric --forecast --json` | "Where would it land?". `--forecast` runs `sbatch --test-only` for the shape, with `--nodes`, `--gpus-per-node` and `--time`. |
 | `crab traffic --json` | The measured traffic. |
+| `crab probe --missing --json` | The hardware kinds and which were measured. `--missing` lists them. |
+| `crab probe --submit --json` | One job of 1 node for 2 minutes per unmeasured kind, after you confirm. `--submit` sends them, `--kind ID` picks one, `--dry-run` only shows them. |
 
 What a site can hide or leave out changes what the map shows:
 
