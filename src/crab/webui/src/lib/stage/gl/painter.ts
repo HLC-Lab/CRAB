@@ -16,7 +16,15 @@ import {
   type Lines,
 } from "@/lib/stage/gl/bundles";
 import { mix, parseColor, type Rgba } from "@/lib/stage/gl/color";
-import { cableWidth, eyeOf, extentOf, segmentsOf, type Extent } from "@/lib/stage/gl/curve";
+import {
+  cableWidth,
+  eyeOf,
+  extentOf,
+  inSight,
+  segmentsOf,
+  type Extent,
+  type Reach,
+} from "@/lib/stage/gl/curve";
 import { insideWeight, ramp, spacingOf, type Spacing } from "@/lib/stage/gl/levels";
 import { Batch, Program, Texels } from "@/lib/stage/gl/program";
 import {
@@ -56,6 +64,8 @@ import type { FaceTone, Lit, Paint, Rect, StageLayout } from "@/lib/stage/types"
 export { linkWeights, insideWeight } from "@/lib/stage/gl/levels";
 export type * from "@/lib/stage/gl/types";
 
+/** Past this many segments a line, only the lines in sight are sent. */
+const LONG_STRIP = 48;
 /** The widest a trunk to the mesh bar is drawn, css px. */
 const MESH_TRUNK = 6;
 /** A tile narrower than this, css px, has no face. */
@@ -85,7 +95,9 @@ interface LineSet {
   /** The most cables one of its lines stands for. */
   most: number;
   /** What its vertex count is worked out from at a zoom. */
-  extent: Extent;
+  extent: Reach;
+  /** Its lines in sight, packed for the view `key`, once a strip of the whole set grew long. */
+  near: { batch: Batch; key: string; extent: Extent } | null;
 }
 
 /** Screen device px = (world - eye) * k. */
@@ -157,6 +169,9 @@ export class StagePainter {
   private dropsAt = new Map<number, number[]>();
   /** How the node cables were last drawn: the wires inside a node match it. */
   private dropStyle: Style | null = null;
+  /** The view and window of the cable draws under way. */
+  private drawing: { view: View; w: number; h: number } | null = null;
+  private packed = new Float32Array(LINE_FLOATS);
   /** The world point the faces of a frame are placed from, and the view to draw them with. */
   private origin = { x: 0, y: 0 };
   private dynamic!: {
@@ -273,6 +288,7 @@ export class StagePainter {
       load: new Texels(this.gl, "unorm", lines.n),
       most,
       extent: extentOf(lines),
+      near: null,
     };
   }
 
@@ -361,6 +377,7 @@ export class StagePainter {
       s.batch.free();
       s.lit.free();
       s.load.free();
+      s.near?.batch.free();
     }
     const boxes = [b.frames, b.bars, b.switches, b.ports, b.dots, b.nodes, b.colors];
     for (const x of [...boxes, ...b.lit]) x.free();
@@ -581,6 +598,7 @@ export class StagePainter {
   private useCables(frame: StageFrame, view: View, pw: number, ph: number, turn: number): Program {
     const p = this.programs.cable;
     this.useLines(p, view, pw, ph, frame.dpr);
+    this.drawing = { view, w: pw, h: ph };
     this.gl.uniform1i(p.at("uHues"), frame.hues ? 1 : 0);
     this.gl.uniform1f(p.at("uTurn"), turn);
     return p;
@@ -613,12 +631,36 @@ export class StagePainter {
     const { gl } = this;
     this.setStyle(p, set, style, frame.dpr);
     const k = frame.view.k * frame.dpr;
-    const n = segmentsOf(set.extent, k, Math.min(turn * k, 28 * frame.dpr));
+    const high = Math.min(turn * k, 28 * frame.dpr);
+    let n = segmentsOf(set.extent, k, high);
+    let batch = set.batch;
+    if (n.curve + n.corner > LONG_STRIP) {
+      const near = this.nearOf(set, k);
+      batch = near.batch;
+      n = segmentsOf(near.extent, k, high);
+    }
     gl.uniform1i(p.at("uLitPass"), pass ? 1 : 0);
     gl.uniform1f(p.at("uMix"), mixAt);
     gl.uniform1i(p.at("uCurve"), n.curve);
     gl.uniform1i(p.at("uCorner"), n.corner);
-    set.batch.draw(cableVertices(n.curve, n.corner, set.extent.lanes));
+    batch.draw(cableVertices(n.curve, n.corner, set.extent.lanes));
+  }
+
+  /** The lines of `set` in sight, packed once for both of its passes and while the view rests. */
+  private nearOf(set: LineSet, k: number) {
+    const { view, w, h } = this.drawing!;
+    const near = (set.near ??= {
+      batch: new Batch(this.gl, [4, 4, 3, 3, 4]),
+      key: "",
+      extent: set.extent,
+    });
+    const key = `${view.eye.join()} ${k} ${w} ${h}`;
+    if (near.key === key) return near;
+    if (this.packed.length < set.lines.data.length)
+      this.packed = new Float32Array(set.lines.data.length);
+    const seen = inSight(set.lines, set.extent, view.eye, k, { w, h }, this.packed);
+    near.batch.fill(this.packed.subarray(0, seen.n * LINE_FLOATS), seen.n, this.gl.STREAM_DRAW);
+    return Object.assign(near, { key, extent: seen.extent });
   }
 
   /** The levels of one tier that show at its weights, each with how strong and how wide. */

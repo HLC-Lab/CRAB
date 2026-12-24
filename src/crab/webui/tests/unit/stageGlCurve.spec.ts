@@ -9,6 +9,7 @@ import {
   edge,
   extentOf,
   eyeOf,
+  inSight,
   mid,
   MOST,
   pathPoints,
@@ -257,6 +258,37 @@ describe("vertex counts", () => {
           expect(points.length).toBe(full.length);
           expect(points.length).toBeLessThanOrEqual(drawn);
         }
+      }
+    }
+  });
+
+  it("send only the lines in sight when deep in, with strips long enough for each", () => {
+    const k = 60;
+    for (const lines of sets) {
+      const at = Math.floor(lines.n / 3) * LINE_FLOATS;
+      // Looking at one line's lower end.
+      const [x, y] = [lines.data[at + 6], lines.data[at + 7]];
+      const eye = [x - WIN.w / 2 / k, y - WIN.h / 2 / k, 0, 0];
+      const into = new Float32Array(lines.data.length);
+      const seen = inSight(lines, extentOf(lines), eye, k, WIN, into);
+      expect(seen.n).toBeGreaterThan(0);
+      expect(seen.n).toBeLessThan(lines.n / 2);
+      const { curve, corner } = segmentsOf(seen.extent, k, 28);
+      const drawn = cableVertices(curve, corner, seen.extent.lanes) / 2;
+      for (let i = 0; i < seen.n; i++) {
+        const d = into.subarray(i * LINE_FLOATS, (i + 1) * LINE_FLOATS);
+        const p = (wx: number, wy: number): Point => [(wx - eye[0]) * k, (wy - eye[1]) * k];
+        const b = p(d[6], d[7]);
+        let lane: CablePath["lane"] = null;
+        if (d[10] > NO_LANE) {
+          const [lx, ly] = p(d[9], d[10]);
+          const turn = Math.min(28, Math.abs(b[1] - ly)) * Math.sign(b[1] - ly);
+          lane = { x: lx, y: ly, turn, sideways: d[13] === SIDE_ENTRY };
+        }
+        const path = { a: p(d[4], d[5]), b, lane };
+        const short = pathPoints(path, WIN, curve, corner);
+        expect(short.length).toBe(pathPoints(path, WIN).length);
+        expect(short.length).toBeLessThanOrEqual(drawn);
       }
     }
   });
