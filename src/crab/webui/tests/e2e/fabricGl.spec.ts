@@ -218,27 +218,3 @@ test("without WebGL 2 the page says so and the group list still selects", async 
   await expect(page.getByLabel("Hostlist")).toHaveValue(/node/);
   expect(errors).toEqual([]);
 });
-
-test("the Internals switch and its key show the inside of smaller nodes", async ({ page }) => {
-  const errors = await open(page, "physical7k");
-  const button = page.getByRole("button", { name: "Internals" });
-  await expect(button).toHaveAttribute("aria-pressed", "false");
-  await stage(page).locator("canvas.fm-canvas").focus();
-  await page.keyboard.press("i");
-  await expect(button).toHaveAttribute("aria-pressed", "true");
-  await page.mouse.move(700, 450);
-  for (let i = 0; i < 40; i++) {
-    if (Number(await stage(page).getAttribute("data-tile-width")) >= 230) break;
-    await page.mouse.wheel(0, -200);
-    await page.waitForTimeout(80);
-  }
-  await page.mouse.move(5, 5);
-  await page.waitForTimeout(1200);
-  const inside = await picture(page);
-  await shot(page, "chromium-internals-dark");
-  await button.click();
-  await page.mouse.move(5, 5);
-  await page.waitForTimeout(800);
-  expect(await picture(page)).not.toEqual(inside);
-  expect(errors).toEqual([]);
-});

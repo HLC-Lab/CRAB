@@ -376,6 +376,8 @@ export interface PlacedText {
   strong: boolean;
   alpha: number;
   node: number;
+  /** Drawn at any size. */
+  keep?: boolean;
 }
 
 export interface FaceSink {
@@ -441,6 +443,7 @@ export function addParts(
         strong: p.strong,
         alpha: a,
         node,
+        keep: p.keep,
       });
     }
   }

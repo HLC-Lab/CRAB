@@ -70,6 +70,7 @@ const props = defineProps<{
   jobNodes?: ((host: number) => ArrayLike<number> | null) | null;
 }>();
 const emit = defineEmits<{
+  sources: [];
   select: [change: SelectionChange];
   hover: [target: HoverTarget | null];
   "open-node": [index: number];
@@ -95,7 +96,6 @@ const hoverBox = shallowRef<Rect | null>(null);
 const edges = shallowRef<{ sw: number; text: string; x: number; y: number }[]>([]);
 /** What floats over the stage (tag, tools, key), css px of the stage. */
 const floating = shallowRef<Rect[]>([]);
-const internals = ref<"auto" | "on">("auto");
 const announcement = ref("");
 const tick = ref(0);
 // What the picture shows, for the key and for the tests (`data-*` on the stage).
@@ -298,7 +298,6 @@ function build(): void {
     },
     prefersReducedMotion,
   );
-  map.internals = internals.value;
   const { w, h, dpr } = measure();
   if (w > 0 && h > 0) {
     aspect = w / h;
@@ -351,22 +350,10 @@ function onLeave() {
 function onDoubleClick(event: MouseEvent) {
   map?.controller?.doubleClick(pointerOf(event));
 }
-function toggleInternals() {
-  internals.value = internals.value === "on" ? "auto" : "on";
-  if (map) {
-    map.internals = internals.value;
-    map.request();
-  }
-}
 function zoomBy(factor: number) {
   map?.controller?.zoomBy(factor);
 }
 function onKeyDown(event: KeyboardEvent) {
-  if (event.key === "i" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-    toggleInternals();
-    event.preventDefault();
-    return;
-  }
   const used = map?.controller?.key({
     key: event.key,
     ctrl: event.ctrlKey || event.metaKey,
@@ -618,17 +605,18 @@ defineExpose({
         <button type="button" title="Fit the whole map (0)" @click="map?.controller?.fit()">
           Fit
         </button>
-        <button
-          type="button"
-          :aria-pressed="internals === 'on'"
-          title="Show what is inside each node (i)"
-          @click="toggleInternals"
-        >
-          Internals
-        </button>
       </div>
 
-      <p v-if="tag" class="fm-tag" data-testid="network-tag">{{ tag }}</p>
+      <button
+        v-if="tag"
+        type="button"
+        class="fm-tag"
+        data-testid="network-tag"
+        title="Where this map comes from"
+        @click="emit('sources')"
+      >
+        {{ tag }}
+      </button>
 
       <FabricHoverCard :card="card" :box="hoverBox" :stage="size" :avoid="floating" />
     </div>
@@ -749,7 +737,14 @@ defineExpose({
   background: var(--bg1);
   border: 1px solid var(--border);
   border-radius: 4px;
-  pointer-events: none;
+  cursor: pointer;
+}
+.fm-tag:hover {
+  border-color: var(--text3);
+}
+.fm-tag:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .fm-sr {
   position: absolute;

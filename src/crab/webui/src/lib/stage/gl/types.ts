@@ -28,9 +28,6 @@ export interface StageOutline extends Rect {
   kind: "hover" | "selected" | "marquee";
 }
 
-/** `auto`: a node opens when it fills the stage; `on`: as soon as its inside can be read. */
-export type InternalsMode = "auto" | "on";
-
 export interface StageFrame {
   view: StageView;
   width: number;
@@ -40,7 +37,6 @@ export interface StageFrame {
   outlines: readonly StageOutline[];
   /** A grid's links from the node pointed at, `LINK_VALUES` numbers a piece (see grid.ts). */
   links?: readonly number[];
-  internals: InternalsMode;
   /** Lit core cables take their core group's hue (an island is pointed at). */
   hues: boolean;
   /** Parts of one open node that are pointed at, by `FacePart.id`: the rest of its inside dims. */
@@ -52,7 +48,7 @@ export interface FaceProvider {
   /** The closed tile of a node at this width. The same array comes back for the same input. */
   face(node: number, tileCssPx: number): FacePart[];
   /** The open tile, or null while the node's inside is not known: the face stays. */
-  inside(node: number, tileCssPx: number): FacePart[] | null;
+  inside(node: number): FacePart[] | null;
 }
 
 export type LabelTone = "text" | "soft" | "accent";

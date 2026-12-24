@@ -49,9 +49,11 @@ export interface TextStyle {
 export class Sheet {
   readonly parts: FacePart[] = [];
 
+  /** `keep`: its texts are drawn at any size, however small the tile makes them. */
   constructor(
     readonly w: number,
     readonly h: number,
+    private readonly keep = false,
   ) {}
 
   box(
@@ -100,6 +102,7 @@ export class Sheet {
       font: style.font ?? "ui",
       strong: style.strong ?? false,
       max: room / this.w,
+      ...(this.keep ? { keep: true } : {}),
     });
   }
 

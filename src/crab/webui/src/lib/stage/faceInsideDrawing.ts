@@ -1,5 +1,5 @@
-// What the pieces of an open node's drawing share: the sheet, the node, the sizes of its step, and
-// the record of which parts each wire joins. Pure: no DOM.
+// What the pieces of an open node's drawing share: the sheet and its sizes, the node, and the record
+// of which parts each wire joins. Pure: no DOM.
 
 import type { CardRow } from "@/lib/fabricMapCard";
 import type { NicPart, NodeModel } from "@/lib/nodeLayout";
@@ -7,6 +7,22 @@ import type { Wiring, WiringFact } from "@/lib/nodeWiring";
 import type { FaceFacts } from "@/lib/stage/face";
 import type { Sheet } from "@/lib/stage/faceText";
 import type { FaceTone } from "@/lib/stage/types";
+
+/**
+ * The sheet is drawn once, in css px of a tile this wide, and then only scales with the zoom: at
+ * this width its smallest text is 11 px, which is where the inside is fully open.
+ */
+export const INSIDE_WIDTH = 760;
+
+/** Text sizes of the sheet: the node's name, a part's title, a fact, the small print. */
+export const NAME = 18;
+export const HEAD = 13;
+export const FACT = 12;
+export const SMALL = 11;
+export const INSET = 5;
+
+/** Height of a line of text of this size. */
+export const lineOf = (size: number) => Math.round(size * 1.3);
 
 export interface Box {
   x: number;
@@ -35,37 +51,12 @@ export interface Info {
   cards: Map<string, PartCard>;
 }
 
-/** Css px of one size step. */
-export interface Sizes {
-  /** Title, fact and small text. */
-  t: number;
-  f: number;
-  s: number;
-  /** A part's own title. */
-  head: number;
-  gap: number;
-  inset: number;
-}
-
-export const sizesOf = (t: number, f: number): Sizes => ({
-  t,
-  f,
-  s: Math.max(11, f - 2),
-  head: Math.round((t + f) / 2),
-  gap: Math.round(f * 0.6),
-  inset: Math.round(f * 0.45),
-});
-
-/** Height of a line of text of this size. */
-export const lineOf = (size: number) => Math.round(size * 1.35);
-
 export interface Drawing {
   sheet: Sheet;
   info: Info;
   model: NodeModel;
   wiring: Wiring;
   facts: FaceFacts;
-  m: Sizes;
 }
 
 export const factsOf = (d: Drawing, kind: WiringFact["kind"]) =>
@@ -88,7 +79,7 @@ export function wire(
   d: Drawing,
   fact: WiringFact,
   points: number[],
-  width = Math.max(2, d.m.f * 0.16),
+  width = 2,
   dashed = false,
 ): void {
   const id = wireId(fact);

@@ -37,6 +37,7 @@ import { routeLocationKey, routerKey, type LocationQueryRaw } from "vue-router";
 import FabricFacets from "@/components/fabric/FabricFacets.vue";
 import FabricGroupList from "@/components/fabric/FabricGroupList.vue";
 import FabricHostlistBox from "@/components/fabric/FabricHostlistBox.vue";
+import FabricSources from "@/components/fabric/FabricSources.vue";
 import FabricSceneMap from "@/components/fabric/FabricSceneMap.vue";
 import FabricResultBar from "@/components/fabric/FabricResultBar.vue";
 import FabricTopBar from "@/components/fabric/FabricTopBar.vue";
@@ -208,6 +209,8 @@ const panelAvailable = computed(
   () => mode.value !== "state" || (store.index?.groups.length ?? 0) > 1,
 );
 const panelShown = computed(() => panelOpen.value && panelAvailable.value);
+/** The "Where this comes from" panel stands in for the side panel while it is open. */
+const sourcesOpen = ref(false);
 /** The bar over the map has something to say: a selection, a filter's count, or an undone step. */
 const barShown = computed(
   () => (summary.value?.nodes ?? 0) > 0 || filterNote.value !== "" || redoLabel.value !== null,
@@ -998,6 +1001,7 @@ watch(name, (next) => {
             @wants-jobs="tilesNamed = $event"
             @readout="readout = $event"
             @no-map="panelOpen = true"
+            @sources="sourcesOpen = !sourcesOpen"
           />
           <p v-if="trafficOn" class="fv-source" data-testid="traffic-source-tag">
             <span>source</span> {{ SOURCE_TAG[source] }}
@@ -1021,7 +1025,16 @@ watch(name, (next) => {
           </div>
         </div>
         <aside
-          v-if="nodeHost"
+          v-if="sourcesOpen && store.answer?.fabric"
+          class="fv-panel"
+          aria-label="Where this comes from"
+        >
+          <div class="fv-panel-fill">
+            <FabricSources :fabric="store.answer.fabric" @close="sourcesOpen = false" />
+          </div>
+        </aside>
+        <aside
+          v-else-if="nodeHost"
           class="fv-dock fv-node-docked"
           role="dialog"
           aria-label="Node details"
@@ -1041,7 +1054,7 @@ watch(name, (next) => {
           />
         </aside>
         <aside
-          v-if="panelShown && !dockedNode"
+          v-else-if="panelShown && !dockedNode"
           id="fabric-panel"
           class="fv-panel"
           :class="{ jobs: jobsOn }"

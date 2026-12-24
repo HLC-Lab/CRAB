@@ -36,13 +36,13 @@ export interface KindModel {
 }
 
 /** The documented interior of a kind's topology, as a node detail answer would describe it. */
-function documentedAnswer(name: string, topology: unknown): NodeDetailAnswer {
+function documentedAnswer(name: string, topology: unknown, profile: object): NodeDetailAnswer {
   return {
     schema: 2,
     node_detail_version: 1,
     host: name,
     available: true,
-    profile: {},
+    profile,
     topology: topology as Record<string, unknown>,
     probe: null,
     sources: { profile: "preset", probe: "documented" },
@@ -92,6 +92,8 @@ export class NodeModels {
     kind: number;
     sharedBy: number | null;
   };
+  /** The frames drawn before a node answers, by scheduler profile. */
+  private readonly frames = new Map<string, NodeModel>();
   /** Number of requests made for a kind. */
   requests = 0;
 
@@ -134,7 +136,7 @@ export class NodeModels {
     const k = kind >= 0 && physical != null ? physical.kinds[kind] : undefined;
     if (k?.topology != null) {
       try {
-        state.model = modelOf(documentedAnswer(k.name || "node", k.topology));
+        state.model = modelOf(documentedAnswer(k.name || "node", k.topology, this.profileOf(node)));
         state.status = "documented";
       } catch {
         state.model = null;
@@ -142,6 +144,35 @@ export class NodeModels {
     }
     this.states.set(key, state);
     return state;
+  }
+
+  /** What the scheduler says of a node, or an empty profile. */
+  private profileOf(node: number): { gpus?: number; gpu_type?: string | null } {
+    const { scene } = this.opts;
+    const host = scene.nodes.host[node];
+    const i = host >= 0 ? scene.index.profileOf[host] : NO_PROFILE;
+    return i === NO_PROFILE ? {} : scene.index.profiles[i];
+  }
+
+  /**
+   * The model the open tile is drawn from: `modelOf`, or before a node has said anything, the frame
+   * of what the scheduler knows of it. Null for a node the site hides.
+   */
+  insideOf(node: number): KindModel | null {
+    const found = this.modelOf(node);
+    if (found !== null) return found;
+    const host = this.opts.scene.nodes.host[node];
+    const name = host >= 0 ? this.opts.scene.index.hosts[host] : undefined;
+    if (name === undefined || this.stateOf(node).hidden) return null;
+    if (answersOf(this.opts.scene.index).byHost.get(name)?.available === false) return null;
+    const profile = this.profileOf(node);
+    const key = JSON.stringify(profile);
+    let model = this.frames.get(key);
+    if (model === undefined) {
+      const answer = { ...documentedAnswer("", null, profile), sources: { profile: "slurm" } };
+      this.frames.set(key, (model = modelOf(answer as unknown as NodeDetailAnswer)));
+    }
+    return { model, sharedBy: this.kindOfNode(node).sharedBy };
   }
 
   /** The model to draw for a scene node now: documented or probed, or null while unknown. */

@@ -184,9 +184,9 @@ describe("labels that fit", () => {
 
 describe("the source tag", () => {
   it("names the documented network, the Slurm tree, or nothing", () => {
-    expect(networkTag(index)).toBe("network: documented (preset)");
+    expect(networkTag(index)).toBe("Network from: site documentation");
     const slurm = buildFabricIndex(read("cells23"));
-    expect(networkTag(slurm)).toBe("network: Slurm tree");
+    expect(networkTag(slurm)).toBe("Network from: Slurm");
     expect(networkTag(buildFabricIndex(read("lab4")))).toBeNull();
   });
 });

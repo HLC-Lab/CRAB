@@ -14,7 +14,7 @@ import type { NodeSelection } from "@/lib/selection";
 import { bundlesOf } from "@/lib/stage/gl/bundles";
 import { linkWeights, type Spacing } from "@/lib/stage/gl/levels";
 import { StagePainter } from "@/lib/stage/gl/painter";
-import type { InternalsMode, StageOutline, StageTheme } from "@/lib/stage/gl/types";
+import type { StageOutline, StageTheme } from "@/lib/stage/gl/types";
 import { StageController, type Listener, type StageTarget } from "@/lib/stage/controller";
 import { faceOf, hardwareOf, linksOf, type FaceFacts, type FaceJob } from "@/lib/stage/face";
 import { insideOf, linesOf, partAt, type PartLines } from "@/lib/stage/faceInside";
@@ -90,7 +90,6 @@ export class StageMap {
   lit: Lit;
   edges: EdgeLabel[] = [];
   part: PartHover | null = null;
-  internals: InternalsMode = "auto";
   /** What floats over the stage, css px. */
   avoid: readonly Rect[] = [];
 
@@ -222,9 +221,9 @@ export class StageMap {
 
   private readonly faces = {
     face: (node: number, width: number): FacePart[] => faceOf(this.factsOf(node), width),
-    inside: (node: number, width: number): FacePart[] | null => {
-      const found = this.models.modelOf(node);
-      return found && insideOf(found.model, this.factsOf(node), width);
+    inside: (node: number): FacePart[] | null => {
+      const found = this.models.insideOf(node);
+      return found && insideOf(found.model, this.factsOf(node));
     },
   };
 
@@ -316,9 +315,9 @@ export class StageMap {
     let ids: { node: number; ids: ReadonlySet<string> } | null = null;
     if (ctl && layout && this.pointer && target?.kind === "node" && ctl.tier === "part") {
       const n = lookupOf(this.scene).nodeOfHost[target.node];
-      const found = n >= 0 ? this.models.modelOf(n) : null;
+      const found = n >= 0 ? this.models.insideOf(n) : null;
       if (found !== null) {
-        const parts = insideOf(found.model, this.factsOf(n), ctl.tileWidth);
+        const parts = insideOf(found.model, this.factsOf(n));
         const { view } = ctl;
         const u = ((this.pointer.x - view.x) / view.k - layout.nodes.x[n]) / layout.tileW;
         const v = ((this.pointer.y - view.y) / view.k - layout.nodes.y[n]) / layout.tileH;
@@ -393,7 +392,6 @@ export class StageMap {
       weights: linkWeights(spacing, layout, ctl.view.k),
       outlines: this.outlines(),
       links: this.links(),
-      internals: this.internals,
       // One hue per core group: the mesh bar has none, its trunks light in the accent.
       hues: this.scene.mesh === null && (hover?.kind === "group" || hover?.kind === "cores"),
       part: this.partIds,

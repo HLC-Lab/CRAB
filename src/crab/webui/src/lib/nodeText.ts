@@ -16,11 +16,9 @@ import {
   type NodeModel,
 } from "@/lib/nodeLayout";
 
-/** A GPU's second line: its name and memory. */
+/** A GPU's second line: its name and memory, as far as they are known. */
 export function gpuLine2(g: GpuPart): string {
-  const bits = [g.name ?? "type unknown"];
-  if (g.memMib !== null) bits.push(formatMib(g.memMib));
-  return bits.join(" · ");
+  return [g.name, g.memMib !== null ? formatMib(g.memMib) : null].filter(Boolean).join(" · ");
 }
 
 function title(lines: string[], source: string): string {
@@ -30,7 +28,7 @@ function title(lines: string[], source: string): string {
 export function gpuTitle(g: GpuPart): string {
   return title(
     [
-      `GPU${g.index} ${gpuLine2(g)}`,
+      [`GPU${g.index}`, gpuLine2(g)].filter(Boolean).join(" "),
       g.pci !== null ? `PCI ${g.pci}` : "PCI address unknown",
       g.numa !== null ? `NUMA ${g.numa}` : "NUMA unknown",
     ],
@@ -72,12 +70,40 @@ export function nvswitchTitle(model: NodeModel): string {
   return title([`NVSwitch, every GPU pair ${model.nvswitch?.label}`], model.gpus[0]?.source ?? "");
 }
 
-/** Where the node's facts come from, as the line under the diagram says it. */
-export function probeLine(model: NodeModel): string {
-  if (model.documented) return "Documented by the preset, not measured on this node";
-  if (!model.hasProbe) return "No probe: the numbers are Slurm's";
-  const when = model.probedAt !== null ? ` · ${model.probedAt}` : "";
-  return `Topology from ${model.probeSource ?? "probe"}${when}`;
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+/** `24 Dec 10:13`, in the reader's own time; what is not a time is left as written. */
+function timeText(iso: string): string {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return iso;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${t.getDate()} ${MONTHS[t.getMonth()]} ${two(t.getHours())}:${two(t.getMinutes())}`;
+}
+
+const shortHost = (name: string) => name.split(".")[0];
+
+/**
+ * Where the node's facts come from, in plain words. `host` is the node they are shown on, which may
+ * be another of the same hardware than the one that was probed.
+ */
+export function originLine(model: NodeModel, host: string = model.host): string {
+  if (model.hasProbe) {
+    const other = model.probeSource === "probe-cache-profile";
+    const on = model.probeHost ?? (other ? null : model.host);
+    const where =
+      on === null
+        ? "a node with the same hardware"
+        : shortHost(on) === shortHost(host)
+          ? "this node"
+          : `${shortHost(on)}, same hardware`;
+    const when = model.probedAt === null ? "" : `, ${timeText(model.probedAt)}`;
+    return `Measured on ${where}${when}`;
+  }
+  if (model.documented) {
+    return "From the site's documentation. Nobody has measured a node of this kind yet.";
+  }
+  const gpus = model.gpus.length > 0 ? ", GPUs" : "";
+  return `Only what the scheduler says: CPUs, memory${gpus}`;
 }
 
 /** "4 × H100 · 4 NICs · 80 cores · 512 GB". */
@@ -123,13 +149,13 @@ export function readoutOf(
   sharedBy: number | null | undefined,
   idle: [string, string, string],
 ): [string, string, string] {
-  const fallback: [string, string, string] = [probeLine(model), "", ""];
+  const fallback: [string, string, string] = [originLine(model), "", ""];
   if (id === null) return idle;
   if (id.startsWith("gpu")) {
     const g = model.gpus[Number(id.slice(3))];
     if (g === undefined) return fallback;
     return [
-      `GPU${g.index} · ${gpuLine2(g)}${g.pci !== null ? ` · ${g.pci}` : ""}`,
+      [`GPU${g.index}`, gpuLine2(g), g.pci].filter(Boolean).join(" · "),
       rowText(matrix, `GPU${g.index}`) !== ""
         ? `topo -m: ${rowText(matrix, `GPU${g.index}`)}`
         : "no topo -m row for this GPU",
