@@ -1295,8 +1295,8 @@ probe of one node stands for its kind. There are three ways to get one:
    of each kind of the job that has no saved probe yet: `srun --overlap --jobid JOB -w NODE -N1 -n1
    timeout -k 2 20 python -m crab probe --json` (`--overlap` shares the job's resources, `-w NODE` picks
    the node, `-N1 -n1` is one task, `timeout -k 2 20` ends it after 20 s and kills it 2 s later). No new probe starts after 30 s. It
-   logs one line and never fails the run. A probe from a job that was not given every GPU of the node is
-   not saved. Set `global_options.measure_nodes` to `false` to turn it off.
+   logs one line and never fails the run. A kind with GPUs is measured only by a job that was given all
+   of them. Set `global_options.measure_nodes` to `false` to turn it off.
 2. **`crab probe --submit`** submits the jobs for the kinds nobody ran on (see the end of this section).
 3. **`crab probe --save`**, run by hand on a node.
 

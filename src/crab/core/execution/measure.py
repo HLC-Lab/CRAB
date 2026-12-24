@@ -25,6 +25,7 @@ MEASURE_KEY = "measure_nodes"
 STEP_S = 20
 # No further probe starts after this many seconds.
 BUDGET_S = 30.0
+SINFO_S = 5.0
 
 
 class MeasureScheduler(Protocol):
@@ -33,6 +34,14 @@ class MeasureScheduler(Protocol):
     def node_lines(self, hosts: Sequence[str], timeout: float) -> str | None: ...
 
     def probe_via_job(self, job: str, host: str, argv: list[str], timeout: float) -> str: ...
+
+
+def gpus_held(environ: Mapping[str, str]) -> int:
+    """The GPUs the job was given on a node, as Slurm tells the batch script; 0 when none."""
+    count = environ.get("SLURM_GPUS_ON_NODE", "")
+    if count.isdigit():
+        return int(count)
+    return len([item for item in environ.get("SLURM_JOB_GPUS", "").split(",") if item])
 
 
 def _sees_every_gpu(node: Mapping[str, Any]) -> bool:
@@ -61,9 +70,13 @@ def measure_job_nodes(
     job: str,
     scheduler: MeasureScheduler,
     data_root: Path,
+    gpus: int,
     clock: Callable[[], float] = time.monotonic,
 ) -> str | None:
     """Probe one node of each hardware kind among `nodes` with no saved probe.
+
+    A kind with more GPUs than the job's `gpus` per node is left alone: its probe could not
+    describe them, and every such job would try again.
 
     Returns the one line to log, or None when there was nothing to measure.
 
@@ -71,12 +84,12 @@ def measure_job_nodes(
         OSError, ValueError: the probe cache cannot be written.
     """
     start = clock()
-    text = scheduler.node_lines(nodes, STEP_S)
+    text = scheduler.node_lines(nodes, SINFO_S)
     probes = load_probes(data_root)
     saved: list[str] = []
     failed: list[str] = []
     for kind in kinds_from_sinfo(text or ""):
-        if measurement_for(kind, probes) is not None:
+        if kind.gpus > gpus or measurement_for(kind, probes) is not None:
             continue
         host = kind.hosts[0]
         if clock() - start >= BUDGET_S:
@@ -115,7 +128,7 @@ def measure_in_job(
     try:
         if not parse_bool(global_opts.get(MEASURE_KEY, True), MEASURE_KEY):
             return
-        line = measure_job_nodes(nodes, job, scheduler, data_root)
+        line = measure_job_nodes(nodes, job, scheduler, data_root, gpus_held(environ))
     except Exception as error:
         log.warning(f"Node probe skipped: {error}")
         return

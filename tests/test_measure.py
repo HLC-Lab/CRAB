@@ -9,7 +9,7 @@ from typing import Any
 
 from crab.core.allocation.node_detail import load_probes, save_probe
 from crab.core.execution import measure
-from crab.core.execution.measure import measure_in_job, measure_job_nodes
+from crab.core.execution.measure import gpus_held, measure_in_job, measure_job_nodes
 
 SINFO = (
     "node0001|cpu|(null)|64|256000|batch*|allocated\n"
@@ -57,7 +57,7 @@ def test_one_node_per_unmeasured_kind_is_probed_and_saved(tmp_path: Path) -> Non
             "node0003": answer({"hostname": "node0003", "gpus": [GPU], "gpu_info": [{}]}),
         }
     )
-    line = measure_job_nodes(NODES, "7", scheduler, tmp_path)
+    line = measure_job_nodes(NODES, "7", scheduler, tmp_path, 4)
     assert line == "Node probe: saved the hardware of node0001, node0003 for the dashboard"
     assert [(job, host) for job, host, _, _ in scheduler.calls] == [
         ("7", "node0001"),
@@ -70,11 +70,20 @@ def test_one_node_per_unmeasured_kind_is_probed_and_saved(tmp_path: Path) -> Non
     assert keys == {"node0001": "64|256000|(null)|cpu", "node0003": "128|512000|gpu:4|gpu"}
 
 
+def test_a_job_without_the_gpus_leaves_gpu_kinds_alone(tmp_path: Path) -> None:
+    scheduler = Scheduler({"node0001": answer({"hostname": "node0001", "gpus": []})})
+    measure_job_nodes(NODES, "7", scheduler, tmp_path, 1)
+    assert [host for _, host, _, _ in scheduler.calls] == ["node0001"]
+    assert gpus_held({"SLURM_GPUS_ON_NODE": "4"}) == 4
+    assert gpus_held({"SLURM_JOB_GPUS": "0,1"}) == 2
+    assert gpus_held({}) == 0
+
+
 def test_measured_kinds_run_nothing_and_log_nothing(tmp_path: Path) -> None:
     for host, key in (("node0009", "64|256000|(null)|cpu"), ("node0008", "128|512000|gpu:4|gpu")):
         save_probe(tmp_path, host, {"node": {}}, "2026-03-01T10:00:00Z", key)
     scheduler = Scheduler({})
-    assert measure_job_nodes(NODES, "7", scheduler, tmp_path) is None
+    assert measure_job_nodes(NODES, "7", scheduler, tmp_path, 4) is None
     assert scheduler.calls == []
 
 
@@ -86,7 +95,7 @@ def test_failures_are_named_and_save_nothing(tmp_path: Path) -> None:
             "node0003": answer({"hostname": "node0003", "gpus": [GPU, GPU], "gpu_info": [{}]}),
         }
     )
-    line = measure_job_nodes(NODES, "7", scheduler, tmp_path)
+    line = measure_job_nodes(NODES, "7", scheduler, tmp_path, 4)
     assert line == (
         "Node probe: not measured: node0001 (the probe failed or took more than 20 s), "
         "node0003 (this job does not see all of its GPUs)"
@@ -97,13 +106,13 @@ def test_failures_are_named_and_save_nothing(tmp_path: Path) -> None:
 def test_no_probe_starts_after_the_budget(tmp_path: Path) -> None:
     times = iter([0.0, 1.0, 100.0])
     scheduler = Scheduler({"node0001": "not json"})
-    line = measure_job_nodes(NODES, "7", scheduler, tmp_path, clock=lambda: next(times))
+    line = measure_job_nodes(NODES, "7", scheduler, tmp_path, 4, clock=lambda: next(times))
     assert line is not None and "node0003 (no time left)" in line
     assert [host for _, host, _, _ in scheduler.calls] == ["node0001"]
 
 
 def test_an_unreadable_sinfo_measures_nothing(tmp_path: Path) -> None:
-    assert measure_job_nodes(NODES, "7", Scheduler({}, None), tmp_path) is None
+    assert measure_job_nodes(NODES, "7", Scheduler({}, None), tmp_path, 4) is None
 
 
 def test_the_worker_call_is_off_outside_slurm_and_with_the_key_false(tmp_path: Path) -> None:
