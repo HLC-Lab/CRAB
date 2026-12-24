@@ -110,7 +110,7 @@ The layout follows the cluster's shape, as the preset declares it (see
 - A tree with more than cells, leaves and nodes is drawn as frames inside frames, one for each level,
   and the levels need not be equally deep.
 - A torus or a mesh, of one to six dimensions, is drawn as a grid of nodes, with one panel for each
-  plane above the second dimension. Pointing at a node shows its neighbours, those reached around the
+  plane of the dimensions past the second. Pointing at a node shows its neighbours, those reached around the
   edge included, and the links to them. It has no cable load in the Traffic mode yet.
 - When nothing says how the switches are wired, the map draws the blocks and says the wiring is not
   described. It never draws a link nobody declared or measured.
