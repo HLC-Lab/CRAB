@@ -9,7 +9,8 @@ import { defineConfig } from "@playwright/test";
 // build is what gets served — run `npm run build` first (make verify-full does).
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 const scratch = mkdtempSync(join(tmpdir(), "crab-e2e-"));
-const PORT = 8878;
+// Another port lets two halves of the suite (`--shard`) run side by side, each with its own server.
+const PORT = Number(process.env.CRAB_E2E_PORT ?? 8878);
 
 export default defineConfig({
   testDir: "tests/e2e",
