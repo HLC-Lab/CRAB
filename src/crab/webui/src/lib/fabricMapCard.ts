@@ -126,7 +126,10 @@ export function describeNode(
         .join(", "),
     });
   }
-  rows.push(...nodeLinkRows(index, node));
+  const links = nodeLinkRows(index, node);
+  rows.push(...links);
+  // A document's count, not a measured one: said, as the cards of its switches say it.
+  if (links.length > 0) rows.push({ label: "node links from", value: "documentation" });
   if (selection) rows.push({ label: "selected", value: selection.has(node) ? "yes" : "no" });
   return {
     kind: "node",

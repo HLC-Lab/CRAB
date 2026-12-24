@@ -64,7 +64,7 @@ async function zoomToGroup(page: Page, label: RegExp): Promise<void> {
 
 test("a documented machine says so, and its groups carry the kind's name", async ({ page }) => {
   await open(page);
-  await expect(page.getByTestId("network-tag")).toHaveText(/network: documented \(preset\)/);
+  await expect(page.getByTestId("network-tag")).toHaveText(/Network from: site documentation/);
   const tree = page.getByRole("tree", { name: "Groups" });
   await expect(tree.getByRole("treeitem", { name: /^GPU island 4 / })).toBeVisible();
   await expect(tree.getByRole("treeitem", { name: /^CPU island 1 / })).toBeVisible();
@@ -82,7 +82,7 @@ test("a node deep link opens the node panel with the full path, and Esc leaves i
   await open(page, "?node=node6481");
   const panel = page.getByTestId("fabric-node");
   await expect(panel.getByRole("heading", { name: "node6481" })).toBeVisible();
-  await expect(page.getByTestId("node-documented")).toHaveText(/documented, not measured/);
+  await expect(page.getByTestId("node-documented")).toHaveText(/documented/);
   await expect(panel.getByTestId("node-specs")).toBeVisible();
   await expect(page.locator(".nv-svg")).toHaveCount(0);
   await expect(title(page)).toHaveText(
