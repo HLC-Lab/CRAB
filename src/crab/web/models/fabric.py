@@ -56,6 +56,25 @@ class FabricGroup(BaseModel):
         return _drop_absent_physical(handler(self))
 
 
+class FabricNetworkPorts(BaseModel):
+    """The active ports of the high speed network `crab probe` found on a node of this profile:
+    `count` ports of `gbps` each (one entry a port, null when a port gives no rate), on which node
+    and when. `note` says what the preset writes when it differs."""
+
+    count: int
+    gbps: list[float | None]
+    host: str
+    probed_at: str
+    note: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_note(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        if data.get("note") is None:
+            data.pop("note", None)
+        return data
+
+
 class FabricProfile(BaseModel):
     id: str
     hosts: str
@@ -66,6 +85,14 @@ class FabricProfile(BaseModel):
     features: list[str] = Field(default_factory=list)
     partitions: list[str] = Field(default_factory=list)
     source: str
+    network_ports: FabricNetworkPorts | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_unmeasured_ports(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        if data.get("network_ports") is None:
+            data.pop("network_ports", None)
+        return data
 
 
 class FabricLink(BaseModel):

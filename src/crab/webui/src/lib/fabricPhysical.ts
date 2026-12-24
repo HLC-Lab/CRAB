@@ -9,6 +9,13 @@
 import { countOf } from "@/lib/plural";
 import type { FabricNodeLinks, FabricPhysicalKind, FabricUpLinks } from "@/api/types";
 import type { FabricIndex } from "@/lib/fabricIndex";
+import {
+  cableBandwidth,
+  cablesOfNode,
+  cablesSummary,
+  cablesText,
+  hostsUnder,
+} from "@/lib/nodeCables";
 import { CORE_BAND, type FabricLayout, type Rect } from "@/lib/fabricLayout";
 
 /** The documented kind of a group, or null when the fabric documents nothing or none fits it. */
@@ -51,18 +58,18 @@ function ratioText(ratio: number): string {
 }
 
 /**
- * The contention of a group's uplinks: what the preset wrote, else (a leaf with node links and
- * uplinks) the bandwidth down to its nodes over the bandwidth up. Null when neither is known.
+ * The contention of a group's uplinks: what the preset wrote, else (a leaf with uplinks whose node
+ * cables are all known) the bandwidth down to its nodes over the bandwidth up. Null when neither is
+ * known.
  */
 export function contentionOf(index: FabricIndex, group: number): string | null {
   const kind = kindOfGroup(index, group);
   if (kind === null) return null;
   if (kind.contention) return kind.contention;
-  const nl = kind.node_links;
   const up = kind.up_links;
-  if (index.groups[group].level !== 0 || !nl || !up || up.count * up.gbps <= 0) return null;
-  const down = (index.groups[group].count * nl.count * nl.gbps) / (nl.shared_by ?? 1);
-  return ratioText(down / (up.count * up.gbps));
+  if (index.groups[group].level !== 0 || !up || up.count * up.gbps <= 0) return null;
+  const down = cableBandwidth(index, hostsUnder(index, group));
+  return down === null ? null : ratioText(down / (up.count * up.gbps));
 }
 
 /** "spine" or "switch", by the level the kind sits at: the layer under the top is made of spines. */
@@ -153,7 +160,9 @@ export function kindRows(index: FabricIndex, group: number): CardLine[] {
   if (kind.switches != null) {
     rows.push({ label: "switches", value: `${kind.switches} ${switchNoun(kind, kind.switches)}` });
   }
-  if (kind.node_links) rows.push({ label: "node links", value: nodeLinksText(kind.node_links) });
+  const links =
+    index.groups[group].level === 0 ? cablesSummary(index, hostsUnder(index, group)) : null;
+  if (links !== null) rows.push({ label: "node links", value: links });
   if (kind.up_links) rows.push({ label: "uplinks", value: upLinksText(kind.up_links) });
   const contention = contentionOf(index, group);
   if (contention !== null) rows.push({ label: "contention", value: contention });
@@ -161,19 +170,20 @@ export function kindRows(index: FabricIndex, group: number): CardLine[] {
 }
 
 /**
- * A node's documented links to its leaf, as card rows; empty when its leaf's kind has none. The
- * preset's note follows the count after a separator, in the same row: "4 × 200 Gb/s · one per GPU".
+ * A node's links to its leaf, as card rows; empty when nobody knows them. Measured ones say so, with
+ * a row for what the preset says differently; on documented ones the preset's note follows the
+ * count after a separator: "4 × 200 Gb/s · one per GPU".
  */
 export function nodeLinkRows(index: FabricIndex, node: number): CardLine[] {
-  const leaf = index.leafOf[node];
-  const nl = leaf === undefined || leaf < 0 ? null : (kindOfGroup(index, leaf)?.node_links ?? null);
-  if (!nl) return [];
-  return [
-    {
-      label: "node links",
-      value: nl.note ? `${nodeLinksText(nl)} · ${nl.note}` : nodeLinksText(nl),
-    },
-  ];
+  const cables = cablesOfNode(index, node);
+  if (cables.source === null) return [];
+  const text = cablesText(cables);
+  if (cables.source === "documented") {
+    return [{ label: "node links", value: cables.note ? `${text} · ${cables.note}` : text }];
+  }
+  const rows = [{ label: "node links", value: `${text} · measured` }];
+  if (cables.note) rows.push({ label: "note", value: cables.note });
+  return rows;
 }
 
 /**

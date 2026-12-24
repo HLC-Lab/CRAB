@@ -3,6 +3,7 @@
 // come from the layout's geometry alone, so what is drawn is always the true sum of the cables in it.
 
 import type { Scene } from "@/lib/fabricSceneModel";
+import { cablesOfNode } from "@/lib/nodeCables";
 import { CABLE_PITCH } from "@/lib/stage/faceText";
 import { PATH, type CableEnds, type StageLayout } from "@/lib/stage/types";
 
@@ -153,17 +154,19 @@ export interface DropLines extends Lines {
   cable: Int32Array;
   /** By line: the node on whose tile it ends, -1 where it only repeats another node's lane. */
   node: Int32Array;
+  /** By line: the width its port's mark may take, world units; 0 for a line that marks no port. */
+  port: Float32Array;
 }
 
-/** Network cables of a node, as its kind of leaf documents; one where nothing is said. */
+/** The lines of a node: its network cables as measured or documented, one where nobody says. */
 function cablesOf(scene: Scene, node: number): number {
   const kind = scene.leaves[scene.nodes.leaf[node]].kind;
-  const count = scene.index.physical?.kinds[kind]?.node_links?.count ?? 1;
+  const count = cablesOfNode(scene.index, scene.nodes.host[node], kind).gbps.length;
   return Math.min(MOST_CABLES, Math.max(1, count));
 }
 
 /**
- * The node cables, as many lines a node as it has network cards: from the port on the leaf switch,
+ * The node cables, as many lines a node as it has network cables: from its ports on the leaf switch,
  * down the lane beside the tile, into the tile. At weight 0 the lines of a node lie on each other
  * as one as wide as all of them; at weight 1 they are apart. A group of -2 says a line turns in
  * from the side.
@@ -190,6 +193,7 @@ export function dropLines(scene: Scene, layout: StageLayout): DropLines {
   const data = new Float32Array(n * LINE_FLOATS);
   const cable = new Int32Array(n);
   const node = new Int32Array(n).fill(-1);
+  const port = new Float32Array(n);
   const pitch = CABLE_PITCH * layout.tileH;
   let line = 0;
   const put = (k: number, of: number, from: number[], to: number[], lane: number[]) => {
@@ -216,6 +220,7 @@ export function dropLines(scene: Scene, layout: StageLayout): DropLines {
       );
       if (to === k) {
         node[line - 1] = nodeOf[k];
+        port[line - 1] = apart;
         continue;
       }
       const left = tileX[to] + layout.tileW;
@@ -224,7 +229,7 @@ export function dropLines(scene: Scene, layout: StageLayout): DropLines {
     }
   });
   const of = Int32Array.from({ length: n }, (_, i) => i);
-  return { n, data, of, count: new Int32Array(n).fill(1), cable, node };
+  return { n, data, of, count: new Int32Array(n).fill(1), cable, node, port };
 }
 
 /**

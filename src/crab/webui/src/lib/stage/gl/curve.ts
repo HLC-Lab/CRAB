@@ -231,6 +231,8 @@ export interface CablePath {
   lane: { x: number; y: number; turn: number; sideways: boolean } | null;
   /** Free handles from `a` and from the end of the first curve, all zero for an upright one. */
   bend?: [number, number, number, number];
+  /** The straight piece at an end on the top or bottom of a box, device px. */
+  stub?: number;
 }
 
 /** The strip's points in order; `hidden` ones have no width (the piece between two is not drawn). */
@@ -240,9 +242,15 @@ export function pathPoints(
   cap = MOST,
   cornerCap = MOST,
 ): { p: Point; hidden: boolean }[] {
-  const { a, b, lane, bend } = path;
+  const { a, b, lane, bend, stub = 0 } = path;
   const end: Point = lane ? [lane.x, lane.y] : b;
   const bent = bend !== undefined && bend.some((v) => v !== 0);
+  // A free curve says its own direction at its ends, and a level run has none to keep.
+  const straight = !bent && !(lane === null && a[1] === b[1]);
+  const piece = (dy: number, share: number) =>
+    straight ? Math.sign(dy) * Math.min(stub, share * Math.abs(dy)) : 0;
+  const sa = piece(end[1] - a[1], 0.35);
+  let sb = lane ? 0 : piece(b[1] - a[1], 0.35);
   const cubic: Cubic = bent
     ? {
         p0: a,
@@ -251,20 +259,29 @@ export function pathPoints(
         p3: end,
         bent,
       }
-    : upright(a, end);
+    : upright([a[0], a[1] + sa], lane ? end : [b[0], b[1] - sb]);
   const curve = runOf(cubic, win, cap);
   const out: { p: Point; hidden: boolean }[] = [];
   const put = (p: Point, hidden = false) => out.push({ p, hidden });
+  if (sa !== 0 && curve.t0 < 1e-6) put(a);
   for (let j = 0; j <= curve.n; j++) put(onRun(curve, j));
-  if (!lane) return out;
+  if (!lane) {
+    if (sb !== 0 && curve.t1 > 1 - 1e-6) put(b);
+    return out;
+  }
   if (curve.t1 < 1 - 1e-6) {
     put(onRun(curve, curve.n), true);
     put(end, true);
     put(end);
   }
-  const { x, turn, sideways } = lane;
+  const { x, sideways } = lane;
+  let { turn } = lane;
+  if (!sideways) {
+    sb = piece(b[1] - end[1], 0.5);
+    turn = Math.sign(turn) * Math.min(Math.abs(turn), Math.abs(b[1] - sb - end[1]));
+  }
   if (sideways) {
-    const r = Math.min(Math.abs(turn), Math.abs(b[0] - x));
+    const r = Math.min(Math.abs(turn), 0.6 * Math.abs(b[0] - x));
     const sx = Math.sign(b[0] - x);
     const sy = Math.sign(turn);
     const start: Point = [x, b[1] - sy * r];
@@ -277,15 +294,16 @@ export function pathPoints(
     put(b);
     return out;
   }
-  const start: Point = [x, b[1] - turn];
+  const start: Point = [x, b[1] - sb - turn];
   put(start);
-  const corner = runOf(upright(start, b), win, cornerCap);
+  const corner = runOf(upright(start, [b[0], b[1] - sb]), win, cornerCap);
   if (corner.t0 > 1e-6) {
     put(start, true);
     put(onRun(corner, 0), true);
     put(onRun(corner, 0));
   }
   for (let j = 1; j <= corner.n; j++) put(onRun(corner, j));
+  if (sb !== 0 && corner.t1 > 1 - 1e-6) put(b);
   return out;
 }
 

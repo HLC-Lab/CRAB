@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { layoutStage } from "@/lib/stage/layout";
+import { dropLines } from "@/lib/stage/gl/bundles";
 import { parseColor } from "@/lib/stage/gl/color";
 import { KIND, SLOT, WIRE } from "@/lib/stage/gl/shaders";
 import {
@@ -47,7 +48,12 @@ describe("boxes of the map", () => {
     expect(boxes.nodes.n).toBe(scene.nodes.n);
     expect(boxes.switches.n).toBe(scene.switches.n);
     expect(boxes.nodes.view().length).toBe(scene.nodes.n * BOX_FLOATS);
-    expect(boxes.ports.n).toBe(scene.cables.n * 2 + scene.nodeCables.n);
+    const { local, core, drops } = boxes.ports;
+    expect(local.n + core.n).toBe(scene.cables.n * 2);
+    // One mark a cable: a node with several has them side by side.
+    const marked = dropLines(scene, layoutStage(scene, 2.4)).port.filter((w) => w > 0);
+    expect(drops.n).toBe(marked.length);
+    expect(drops.n).toBeGreaterThanOrEqual(scene.nodeCables.n);
   });
 });
 

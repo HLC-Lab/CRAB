@@ -15,7 +15,7 @@ export function facts(over: Partial<FaceFacts> = {}): FaceFacts {
       limit: "1-00:00:00",
     },
     hardware: { sockets: 2, cores: 80, memGb: 512, gpus: 4, gpuName: "H100" },
-    links: { count: 4, gbps: 200 },
+    links: { rates: [200, 200, 200, 200] },
     sharedBy: null,
     ...over,
   };

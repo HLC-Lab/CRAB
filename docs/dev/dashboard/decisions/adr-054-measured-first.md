@@ -20,6 +20,10 @@ the nodes, not the network.
   features (`probe-cache-hardware`), since sites split identical nodes by admin tags.
 - The fabric payload carries `facts`: per item a source (scheduler, measured, preset, none) and a detail.
   It is outside the fabric hash.
+- A node profile carries `network_ports` when a probe stands for it: its active InfiniBand ports (on a
+  node with no InfiniBand, the Ethernet ports the probe lists as RDMA), the rate of each, the node probed
+  and when. The node's own cables are shown from it, ahead of the preset's `node_links`; where the two
+  differ, `note` says what the preset wrote. The cables between switches stay what somebody documented.
 
 ## Alternatives considered
 

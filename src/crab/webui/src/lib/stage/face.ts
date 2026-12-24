@@ -5,6 +5,8 @@
 import { Sheet, TILE_ASPECT, shortName, stepOf, textWidth } from "@/lib/stage/faceText";
 import type { FacePart } from "@/lib/stage/types";
 import type { NodeModel } from "@/lib/nodeLayout";
+import { ratesText } from "@/lib/nodeCables";
+import { fabricLayer } from "@/lib/nodeWiring";
 
 export interface FaceJob {
   id: string;
@@ -29,9 +31,8 @@ export interface FaceHardware {
 }
 
 export interface FaceLinks {
-  /** Cables to the fabric. */
-  count: number;
-  gbps: number | null;
+  /** The Gb/s of each cable to the fabric, null when a port gives no rate. */
+  rates: (number | null)[];
 }
 
 /** What is known of one node. A `null` is unknown and is not drawn. */
@@ -58,12 +59,15 @@ export function hardwareOf(model: NodeModel): FaceHardware {
   };
 }
 
-/** The node's ports on the fabric (InfiniBand), or null when the node's cards are not known. */
+/** The node's active ports on the fabric, or null when the node's cards are not known. */
 export function linksOf(model: NodeModel): FaceLinks | null {
-  const ports = model.nics.flatMap((c) => c.ports).filter((p) => p.layer === "InfiniBand");
+  const layer = fabricLayer(model);
+  const ports = model.nics
+    .flatMap((c) => c.ports)
+    .filter((p) => p.layer === layer && p.up !== false);
   if (ports.length === 0) return null;
-  const rate = ports[0].rateMbps;
-  return { count: ports.length, gbps: rate === null ? null : Math.round(rate / 100) / 10 };
+  const gbps = (mbps: number | null) => (mbps === null ? null : Math.round(mbps / 100) / 10);
+  return { rates: ports.map((p) => gbps(p.rateMbps)) };
 }
 
 export function memoryText(gb: number): string {
@@ -86,9 +90,8 @@ export function hardwareText(h: FaceHardware): string {
 }
 
 export function linksText(links: FaceLinks, sharedBy: number | null): string {
-  const rate = links.gbps === null ? "links" : `${links.gbps} Gb/s`;
   const shared = sharedBy !== null && sharedBy > 1 ? ` · shared by ${sharedBy}` : "";
-  return `${links.count} × ${rate}${shared}`;
+  return `${ratesText(links.rates)}${shared}`;
 }
 
 interface Step {
@@ -240,11 +243,13 @@ function rowsOf({ hardware, links, sharedBy }: FaceFacts): Row[] {
     rows.push({ id: "face:gpu", weight: 1.6, fill: "panel", line: "gpu", boxes });
   }
   if (links !== null) {
-    const rate = links.gbps === null ? "link" : `${links.gbps} Gb/s`;
     const shared = sharedBy !== null && sharedBy > 1 ? ` · shared by ${sharedBy}` : "";
     const boxes =
-      links.count <= MOST
-        ? Array.from({ length: links.count }, () => [`${rate}${shared}`, rate, ""])
+      links.rates.length <= MOST
+        ? links.rates.map((r) => {
+            const rate = r === null ? "link" : `${r} Gb/s`;
+            return [`${rate}${shared}`, rate, ""];
+          })
         : [[linksText(links, sharedBy)]];
     rows.push({ id: "face:link", weight: 1, fill: "panel", line: "nic", boxes });
   }

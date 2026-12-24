@@ -22,6 +22,7 @@ import { layoutStage } from "@/lib/stage/layout";
 import { createLit, litOf, markChosen } from "@/lib/stage/lit";
 import { gridLinks } from "@/lib/stage/grid";
 import { edgeLabels, mapLabels, type EdgeLabel } from "@/lib/stage/mapLabels";
+import { cablesOfNode } from "@/lib/nodeCables";
 import { litSwitches, mergeLit, paintOf, sceneLoad, type SceneLoad } from "@/lib/stage/mapPaint";
 import { NodeModels } from "@/lib/stage/nodeModels";
 import { lookupOf } from "@/lib/stage/lookup";
@@ -234,12 +235,16 @@ export class StageMap {
     const found = this.models.modelOf(n);
     const states = this.data.states;
     const code = states === null ? UNKNOWN_BUCKET : states.codes[host];
+    const leaf = this.scene.leaves[this.scene.nodes.leaf[n]];
+    const cables = cablesOfNode(this.index, host, leaf.kind);
+    const known = cables.source === null ? null : { rates: cables.gbps };
     facts = {
       name: this.index.hosts[host] ?? "",
       state: code === UNKNOWN_BUCKET ? null : STATE_ORDER[code],
       job: this.data.jobFacts?.(host) ?? null,
       hardware: found ? hardwareOf(found.model) : null,
-      links: found ? linksOf(found.model) : null,
+      // What was measured is the map's own count; else the node's cards, else the preset's.
+      links: cables.source === "measured" ? known : found ? (linksOf(found.model) ?? known) : null,
       sharedBy: found?.sharedBy ?? null,
       aspect: this.layout === null ? undefined : this.layout.tileW / this.layout.tileH,
     };

@@ -105,8 +105,18 @@ function screen(world: World, k: number, look: Point): CablePath {
 
 /** The true pieces of a screen path: the shapes the polyline must follow. */
 function truth(path: CablePath): Point[] {
-  const { a, b, lane, bend } = path;
+  const { a, b, lane, bend, stub = 0 } = path;
   const end: Point = lane ? [lane.x, lane.y] : b;
+  // The straight pieces at the ports: a share of the run at most, none on a free or level curve.
+  const flat = !lane && a[1] === b[1];
+  const piece = (dy: number, share: number) =>
+    bend || flat ? 0 : Math.sign(dy) * Math.min(stub, share * Math.abs(dy));
+  const sa = piece(end[1] - a[1], 0.35);
+  const sb = lane ? (lane.sideways ? 0 : piece(b[1] - end[1], 0.5)) : piece(b[1] - a[1], 0.35);
+  const straight = (p: Point, dy: number): Point[] =>
+    Array.from({ length: 41 }, (_, j): Point => [p[0], p[1] + (dy * j) / 40]).filter(
+      (q) => q[0] >= 0 && q[0] <= WIN.w && q[1] >= 0 && q[1] <= WIN.h,
+    );
   const first: Cubic = bend
     ? {
         p0: a,
@@ -115,18 +125,22 @@ function truth(path: CablePath): Point[] {
         p3: end,
         bent: true,
       }
-    : upright(a, end);
-  const out = inside(first);
+    : upright([a[0], a[1] + sa], lane ? end : [b[0], b[1] - sb]);
+  const out = [...inside(first), ...straight(a, sa), ...straight(b, -sb)];
   if (!lane) return out;
   if (lane.sideways) {
-    const r = Math.min(Math.abs(lane.turn), Math.abs(b[0] - lane.x));
+    const r = Math.min(Math.abs(lane.turn), 0.6 * Math.abs(b[0] - lane.x));
     const sx = Math.sign(b[0] - lane.x);
     const sy = Math.sign(lane.turn);
     for (let j = 0; j <= 90; j++) {
       const q = (j / 90) * (Math.PI / 2);
       out.push([lane.x + sx * r * (1 - Math.cos(q)), b[1] - sy * r + sy * r * Math.sin(q)]);
     }
-  } else out.push(...inside(upright([lane.x, b[1] - lane.turn], b)));
+  } else {
+    const room = Math.abs(b[1] - sb - end[1]);
+    const turn = Math.sign(lane.turn) * Math.min(Math.abs(lane.turn), room);
+    out.push(...inside(upright([lane.x, b[1] - sb - turn], [b[0], b[1] - sb])));
+  }
   return out.filter((p) => p[0] >= 0 && p[0] <= WIN.w && p[1] >= 0 && p[1] <= WIN.h);
 }
 
@@ -163,7 +177,7 @@ describe("cable geometry", () => {
         const s = r() < 0.3 ? Math.round(r()) : r();
         const end: Point = world.lane ? [world.lane.x, world.lane.y] : world.b;
         const look = at(upright(world.a, end), s);
-        const path = screen(world, k, look);
+        const path = { ...screen(world, k, look), stub: s < 0.5 ? 9 * k : 0 };
         const points = pathPoints(path, WIN);
         most = Math.max(most, points.length);
         for (const p of truth(path)) worst = Math.max(worst, distance(p, points));
@@ -253,8 +267,9 @@ describe("vertex counts", () => {
             const high = Math.min(turn, Math.abs(by - at[1])) * Math.sign(by - at[1]);
             lane = { x: at[0], y: at[1], turn: high, sideways: d[13] === SIDE_ENTRY };
           }
-          const points = pathPoints({ a: shift(a), b: shift(b), lane }, WIN, curve, corner);
-          const full = pathPoints({ a: shift(a), b: shift(b), lane }, WIN);
+          const path = { a: shift(a), b: shift(b), lane, stub: layout.tileH * 0.13 * k };
+          const points = pathPoints(path, WIN, curve, corner);
+          const full = pathPoints(path, WIN);
           expect(points.length).toBe(full.length);
           expect(points.length).toBeLessThanOrEqual(drawn);
         }
@@ -285,7 +300,7 @@ describe("vertex counts", () => {
           const turn = Math.min(28, Math.abs(b[1] - ly)) * Math.sign(b[1] - ly);
           lane = { x: lx, y: ly, turn, sideways: d[13] === SIDE_ENTRY };
         }
-        const path = { a: p(d[4], d[5]), b, lane };
+        const path = { a: p(d[4], d[5]), b, lane, stub: layout.tileH * 0.13 * k };
         const short = pathPoints(path, WIN, curve, corner);
         expect(short.length).toBe(pathPoints(path, WIN).length);
         expect(short.length).toBeLessThanOrEqual(drawn);
@@ -296,7 +311,8 @@ describe("vertex counts", () => {
   it("draw no more vertices than one fixed cut of every curve did, on the whole machine", () => {
     const k = 3440 / layout.bounds.w;
     const before = (lanes: boolean, straight: boolean) =>
-      lanes ? 2 * (14 + 1 + 8 + 1) : straight ? 6 : 44;
+      // And the two straight pieces at the ports.
+      4 + (lanes ? 2 * (14 + 1 + 8 + 1) : straight ? 6 : 44);
     for (const lines of [bundles.core.trunk, bundles.local.trunk]) {
       const extent = extentOf(lines);
       const { curve, corner } = segmentsOf(extent, k, Math.min(layout.tileH * 0.6 * k, 28));

@@ -221,7 +221,8 @@ void main() {
 /** Vertices of a strip for at most `curve` segments to the lane and `corner` round into the port. */
 export function cableVertices(curve: number, corner: number, lane: boolean): number {
   // The lane adds its far end, the corner's start and two breaks of three points.
-  return 2 * (curve + 1 + (lane ? corner + 8 : 0));
+  // Two more for the straight pieces at its ports.
+  return 2 * (curve + 3 + (lane ? corner + 8 : 0));
 }
 
 /**
@@ -233,6 +234,10 @@ export function cableVertices(curve: number, corner: number, lane: boolean): num
  * leaves and arrives upright). `aBend` gives free handles instead, in world units: from the upper end
  * `aBend.xy`, from the curve's other end `aBend.zw`; all zero means upright. An end whose handle is
  * more level than upright sits on the left or right side of its box, else on its top or bottom.
+ * A cable meets a box in a straight piece `uStub` long (world units, a port's mark and some), so it
+ * arrives along the port's axis however wide its run: the curve lies between the straight pieces.
+ * Ends on a side are straight already.
+ *
  * `curve.ts` has the same geometry in TypeScript.
  */
 export const CABLE_VS = `${HEAD}${LOOK}
@@ -241,7 +246,7 @@ layout(location=1) in vec4 aTo;    // and at weight 1
 layout(location=2) in vec3 aLane;  // lane x at 0 and 1, lane y
 layout(location=3) in vec3 aInfo;  // line, cables in it, core group
 layout(location=4) in vec4 aBend;  // free handles, or zero
-uniform float uMix, uTurn;
+uniform float uMix, uTurn, uStub;
 uniform bool uLitPass;
 uniform int uCurve, uCorner;  // segments at most
 out float vD; flat out float vHalf; flat out vec4 vColor; flat out int vDash;
@@ -341,15 +346,23 @@ vec2 onRun(in Run r, int j) {
 }
 
 Run curve, corner;
-bool lane, sideways, clipped0, clipped1;
-vec2 b_, far, start;
+bool lane, sideways, clipped0, clipped1, head, tail;
+vec2 a_, b_, far, start;
 float radius, sx, sy;
 int arcs, total;
 
+// The straight piece at an end whose curve rises or falls by dy, signed as dy.
+float stub(float dy, float share) { return sign(dy) * min(uStub * uK, share * abs(dy)); }
+
 // The path's points in turn; z is 1 for one with no width, where a part out of sight is skipped.
 vec3 point(int j) {
+  if (head) {
+    if (j == 0) return vec3(a_, 0.0);
+    j -= 1;
+  }
   if (j <= curve.n) return vec3(onRun(curve, j), 0.0);
   int k = j - curve.n;
+  if (!lane) return vec3(b_, 0.0);
   if (clipped1) {
     if (k == 1) return vec3(onRun(curve, curve.n), 1.0);
     if (k <= 3) return vec3(far, k == 2 ? 1.0 : 0.0);
@@ -367,7 +380,7 @@ vec3 point(int j) {
     if (k <= 3) return vec3(onRun(corner, 0), k == 2 ? 1.0 : 0.0);
     k -= 3;
   }
-  return vec3(onRun(corner, k), 0.0);
+  return vec3(k <= corner.n ? onRun(corner, k) : b_, 0.0);
 }
 
 // An end on the top or bottom of a box, or on its left or right side, lands by the box's own rule.
@@ -400,30 +413,38 @@ void main() {
   bool flat_ = !lane && !free && end.y == end.w;
   bool levelA = flat_ || (free && abs(aBend.x) > abs(aBend.y));
   bool levelB = flat_ || sideways || (free && !lane && abs(aBend.z) > abs(aBend.w));
-  a = landing(a, levelA, width);
+  a_ = landing(a, levelA, width);
   b_ = landing(b, levelB, width);
   far = lane ? vec2(mid(turnAt.x, width), turnAt.y) : b_;
-  if (free) curve = bent(a, a + aBend.xy * uK, far + aBend.zw * uK, far, uCurve);
-  else curve = upright(a, far, uCurve);
-  total = curve.n;
+  // A free curve says its own direction at its ends, and a level run has none to keep.
+  bool straightened = !free && !flat_;
+  float sa = straightened ? stub(far.y - a_.y, 0.35) : 0.0;
+  float sb = straightened && !lane ? stub(b_.y - a_.y, 0.35) : 0.0;
+  if (free) curve = bent(a_, a_ + aBend.xy * uK, far + aBend.zw * uK, far, uCurve);
+  else curve = upright(a_ + vec2(0.0, sa), lane ? far : b_ - vec2(0.0, sb), uCurve);
+  head = sa != 0.0 && curve.t0 < 1e-6;
+  tail = sb != 0.0 && curve.t1 > 1.0 - 1e-6;
+  total = curve.n + int(head) + int(tail);
   clipped0 = false;
   clipped1 = false;
   if (lane) {
     // A lane runs up to its port in an island drawn upside down.
-    float turn = min(min(uTurn * uK, 28.0 * uDpr), abs(b_.y - far.y)) * sign(b_.y - far.y);
+    sb = straightened && !sideways ? stub(b_.y - far.y, 0.5) : 0.0;
+    float turn = min(min(uTurn * uK, 28.0 * uDpr), abs(b_.y - sb - far.y)) * sign(b_.y - far.y);
     clipped1 = curve.t1 < 1.0 - 1e-6;
     if (sideways) {
-      // Out of the lane into the side of the tile: a quarter circle, then level.
-      radius = min(abs(turn), abs(b_.x - far.x));
+      // Out of the lane into the side of the tile: a quarter circle, then level into the edge.
+      radius = min(abs(turn), 0.6 * abs(b_.x - far.x));
       sx = sign(b_.x - far.x); sy = sign(turn);
       start = vec2(far.x, b_.y - sy * radius);
       arcs = radius <= TOL ? 1 : clamp(int(ceil(HALF_PI / (2.0 * acos(1.0 - TOL / radius)))), 1, uCorner);
       total += (clipped1 ? 3 : 0) + 1 + arcs + 1;
     } else {
-      start = vec2(far.x, b_.y - turn);
-      corner = upright(start, b_, uCorner);
+      start = vec2(far.x, b_.y - sb - turn);
+      corner = upright(start, b_ - vec2(0.0, sb), uCorner);
       clipped0 = corner.t0 > 1e-6;
-      total += (clipped1 ? 3 : 0) + 1 + (clipped0 ? 3 : 0) + corner.n;
+      tail = sb != 0.0 && corner.t1 > 1.0 - 1e-6;
+      total += (clipped1 ? 3 : 0) + 1 + (clipped0 ? 3 : 0) + corner.n + int(tail);
     }
   }
 

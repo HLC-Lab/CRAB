@@ -7,7 +7,8 @@ import { RAIL_NAMED } from "@/lib/stage/gl/shapes";
 import { countOf } from "@/lib/plural";
 import { groupTitle, levelNoun, nounHint, pluralNoun } from "@/lib/fabricNames";
 import { hardwareParts } from "@/lib/fabricSceneGroups";
-import { rateText, upLinksText } from "@/lib/fabricPhysical";
+import { upLinksText } from "@/lib/fabricPhysical";
+import { cablesOfNode, cablesOnSwitch, ratesText } from "@/lib/nodeCables";
 import {
   countedLinks,
   FORM_BOX,
@@ -99,9 +100,10 @@ export function switchName(scene: Scene, sw: number): string {
 function aloneSwitch(scene: Scene): string | null {
   if (scene.hasCore || scene.hasMid) return null;
   const leaf = scene.leaves.find((l) => l.switchId >= 0);
-  const links = leaf && scene.index.physical?.kinds[leaf.kind]?.node_links;
-  if (!leaf || !links) return null;
-  return `switch · ${scene.switches.dn[leaf.switchId]} ports · ${rateText(links.gbps)}`;
+  if (!leaf || !scene.index.physical?.kinds[leaf.kind]?.node_links) return null;
+  const { gbps } = cablesOfNode(scene.index, scene.nodes.host[leaf.nodeStart], leaf.kind);
+  const ports = cablesOnSwitch(scene, leaf.switchId);
+  return `switch · ${ports} ports · ${ratesText([...new Set(gbps)])}`;
 }
 
 /** The mean letter of a strong name, per px of its size. */

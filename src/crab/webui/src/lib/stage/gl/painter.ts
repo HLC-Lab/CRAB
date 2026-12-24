@@ -56,6 +56,7 @@ import {
   RAIL_NAMED,
   type PlacedText,
   type Rails,
+  PORT_SIZE,
 } from "@/lib/stage/gl/shapes";
 import { cutText, snapSize } from "@/lib/stage/gl/text";
 import type { FaceProvider, StageFrame, StageLabel, StageTheme } from "@/lib/stage/gl/types";
@@ -131,6 +132,9 @@ interface Programs {
   glyph: Program;
 }
 
+/** The weight at which a tier's lines are on their ports. */
+const PORT_THERE = 0.9;
+
 interface Built {
   core: { trunk: LineSet; pair: LineSet; port: LineSet };
   local: { trunk: LineSet; pair: LineSet; port: LineSet };
@@ -138,7 +142,7 @@ interface Built {
   frames: Batch;
   bars: Batch;
   switches: Batch;
-  ports: Batch;
+  ports: { local: Batch; core: Batch; drops: Batch };
   /** A short thick line per core trunk, over the rails of its group. */
   landings: LineSet;
   dots: Batch;
@@ -305,7 +309,8 @@ export class StagePainter {
     const { scene, layout, bundles, gl } = this;
     if (!scene || !layout || !bundles || this.lost) return;
     this.release();
-    const boxes = mapBoxes(scene, layout);
+    this.drops = dropLines(scene, layout);
+    const boxes = mapBoxes(scene, layout, this.drops);
     const marks = coreMarks(layout, bundles.core, hasBoxCore(scene));
     this.rails = railsOf(scene, layout);
     this.trunkWidth = marks.trunkWidth;
@@ -317,11 +322,15 @@ export class StagePainter {
     this.built = {
       core: tiers(bundles.core),
       local: tiers(bundles.local),
-      drops: this.lineSet((this.drops = dropLines(scene, layout))),
+      drops: this.lineSet(this.drops),
       frames: this.boxBatch(boxes.frames),
       bars: this.boxBatch(boxes.bars),
       switches: this.boxBatch(boxes.switches),
-      ports: this.boxBatch(boxes.ports),
+      ports: {
+        local: this.boxBatch(boxes.ports.local),
+        core: this.boxBatch(boxes.ports.core),
+        drops: this.boxBatch(boxes.ports.drops),
+      },
       landings: this.lineSet(marks.landings),
       dots: this.boxBatch(marks.dots),
       nodes: this.boxBatch(boxes.nodes),
@@ -382,7 +391,8 @@ export class StagePainter {
       s.load.free();
       s.near?.batch.free();
     }
-    const boxes = [b.frames, b.bars, b.switches, b.ports, b.dots, b.nodes, b.colors];
+    const { local, core, drops } = b.ports;
+    const boxes = [b.frames, b.bars, b.switches, local, core, drops, b.dots, b.nodes, b.colors];
     for (const x of [...boxes, ...b.lit]) x.free();
     this.built = null;
   }
@@ -545,10 +555,12 @@ export class StagePainter {
     // Under the port marks, as every cable is: a plug covers its end.
     this.drawDrops(frame, world, pw, ph);
     this.useBoxes(world, pw, ph, dpr, card);
-    const portWeight = Math.max(frame.weights.corePort, frame.weights.localPort);
-    if (portWeight > 0.5) built.ports.draw(4);
+    const marks = this.portsShown(frame);
+    if (marks.local) built.ports.local.draw(4);
+    if (marks.core) built.ports.core.draw(4);
+    if (marks.drops) built.ports.drops.draw(4);
     // Where a switch's line lands on its rail, until the ports take over.
-    if (frame.weights.corePair >= 0.5 && portWeight <= 0.5) built.dots.draw(4);
+    if (frame.weights.corePair >= 0.5 && !marks.core) built.dots.draw(4);
     built.nodes.draw(4);
     this.useBoxes(near, pw, ph, dpr, card);
     this.dynamic.boxes.draw(4);
@@ -557,6 +569,22 @@ export class StagePainter {
     this.drawOutlines(frame, pw, ph);
     this.drawText(frame, moving, pw, ph);
     return this.atlas.pending;
+  }
+
+  /** A set of port marks shows once its lines have come to their ports, so none lands beside one. */
+  private portsShown({ weights: w }: StageFrame): {
+    local: boolean;
+    core: boolean;
+    drops: boolean;
+  } {
+    const any = Math.max(w.corePort, w.localPort) > 0.5;
+    // Where a tier's pairs are its ports already, it has nothing to open and follows the other.
+    const there = (port: number, gap: number) => port >= PORT_THERE || (gap <= 0 && any);
+    return {
+      local: there(w.localPort, this.spacing!.localPort),
+      core: there(w.corePort, this.spacing!.corePort),
+      drops: w.drops >= PORT_THERE && (any || this.scene!.cables.n === 0),
+    };
   }
 
   private useBoxes(
@@ -604,6 +632,8 @@ export class StagePainter {
     this.drawing = { view, w: pw, h: ph };
     this.gl.uniform1i(p.at("uHues"), frame.hues ? 1 : 0);
     this.gl.uniform1f(p.at("uTurn"), turn);
+    // A port's mark is centred on its box's edge: half of the piece lies under it, half shows.
+    this.gl.uniform1f(p.at("uStub"), PORT_SIZE * this.layout!.tileH);
     return p;
   }
 
@@ -727,7 +757,8 @@ export class StagePainter {
     // A core cable runs alone up its own column: in full ink, to be followed by eye.
     if (pairW > 0) set(tier.pair, pairW, pair, core ? 1 : 0.45, 1, 0.3);
     // In a tray the cables of many leaves run side by side: thinner than their gap, never a slab.
-    if (portW > 0) set(tier.port, portW, port, core ? 1 : 0.45, portWidth, 0);
+    const arrived = Math.min(1, portW / PORT_THERE);
+    if (portW > 0) set(tier.port, arrived, port, core ? 1 : 0.45, portWidth, 0);
   }
 
   private drawCables(

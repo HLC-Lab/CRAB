@@ -13,7 +13,8 @@ import {
   type CardRow,
   type HoverCard,
 } from "@/lib/fabricMapCard";
-import { contentionOf, kindOfGroup, nodeLinksText, upLinksText } from "@/lib/fabricPhysical";
+import { contentionOf, kindOfGroup, upLinksText } from "@/lib/fabricPhysical";
+import { cablesSummary, cablesOnSwitch, hostsUnder } from "@/lib/nodeCables";
 import { BUCKET_COUNT, STATE_ORDER, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { StageTarget } from "@/lib/stage/pick";
 import {
@@ -68,7 +69,8 @@ function describeGroupCard(
       const up = countedLinks(scene, sw, "up");
       rows.push({ label: "uplinks", value: up === null ? "not known" : String(up) });
     }
-    if (kind?.node_links) rows.push({ label: "node links", value: nodeLinksText(kind.node_links) });
+    const links = cablesSummary(index, hostsUnder(index, group));
+    if (links !== null) rows.push({ label: "node links", value: links });
   } else {
     rows.push({ label: "leaves", value: String(leavesUnder(index, group)) });
     if (kind?.up_links && scene.mesh === null)
@@ -231,7 +233,7 @@ export function describeTarget(
           value: groupTitle(index, scene.islands[island].group, nounHint(scene.kind)),
         });
       if (kinds[kind]?.model) rows.push({ label: "model", value: kinds[kind].model as string });
-      const down = scene.nodeCables.n > 0 && tier === TIER_LEAF ? scene.switches.dn[sw] : null;
+      const down = scene.nodeCables.n > 0 && tier === TIER_LEAF ? cablesOnSwitch(scene, sw) : null;
       const dn = down ?? countedLinks(scene, sw, "dn");
       const up = countedLinks(scene, sw, "up");
       if (dn) rows.push({ label: "down ports", value: String(dn) });
