@@ -1011,6 +1011,27 @@ export class StageController {
     return true;
   }
 
+  /** Round a ring the groups stand at their own heights: the nearest one that way, by centres. */
+  private ringStep(group: number, dx: number, dy: number): StageTarget | null {
+    const { layout, scene } = this.rig;
+    const r = layout.islands;
+    const mid = (i: number) => r.x[i] + r.w[i] / 2;
+    const upper = (i: number) => r.y[i] + r.h[i] / 2 < layout.ring!.y;
+    const from = scene.islands.findIndex((island) => island.group === group);
+    if (from < 0) return null;
+    let best = -1;
+    let near = Infinity;
+    for (let i = 0; i < scene.islands.length; i++) {
+      const side =
+        dx !== 0
+          ? upper(i) === upper(from) && (mid(i) - mid(from)) * dx > 0
+          : upper(from) === dy > 0 && upper(i) !== upper(from);
+      const d = Math.abs(mid(i) - mid(from));
+      if (i !== from && side && d < near) [best, near] = [i, d];
+    }
+    return best < 0 ? null : { kind: "group", group: scene.islands[best].group };
+  }
+
   private neighbour(from: StageTarget, dx: number, dy: number): StageTarget | null {
     const { layout, scene } = this.rig;
     // On a grid the arrows follow the links of the first two axes, wrap included.
@@ -1020,6 +1041,7 @@ export class StageController {
       const next = n < 0 ? null : gridStep(scene, n, axis, dx !== 0 ? dx : dy);
       return next === null ? null : { kind: "node", node: scene.nodes.host[next] };
     }
+    if (layout.ring && from.kind === "group") return this.ringStep(from.group, dx, dy);
     const r = worldRect(layout, scene, from);
     if (r === null) return null;
     const cx = r.x + r.w / 2;

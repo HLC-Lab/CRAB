@@ -28,11 +28,11 @@ const RING_FROM = 3;
 /** Above this many groups the chords at rest are one calm fill. */
 export const CALM_FROM = 41;
 /** The height of the open middle, as a share of the map. */
-const OPEN = 0.36;
+const OPEN = 0.3;
 /** How much the opening narrows towards the two ends: 0 is flat, 1 closes it. */
 const PINCH = 0.66;
 /** A group of many nodes may be this much deeper than the others, to stay narrow. */
-const DEEPER = 1.3;
+const DEEPER = 1.55;
 /** A group far smaller than the others still takes this share of the usual width. */
 const LEAST = 0.7;
 /** A side takes a second row when one row would fit tiles under this width, as a share of the map. */
@@ -115,8 +115,8 @@ function ringAt(
   const n = fronts.length;
   const margin = 0.004 * width;
   const gap = clamp(width * (n > 40 ? 0.0015 : 0.004), 4, 40);
-  const title = clamp(0.014 * width, metrics.blockRoom + 8, 90);
-  const mesh = clamp(height * 0.022, scene.small ? 18 : 20, 48);
+  const title = clamp(0.007 * width, metrics.blockRoom + 8, 60);
+  const mesh = clamp(height * 0.016, scene.small ? 14 : 18, 36);
   const leafTop = metrics.pad + SPINE_H + SPINE_BAR_H + mesh;
   const sizes: Sizes = { margin, gap, title, mesh, leafTop };
   // What a frame has beyond its leaves.
@@ -140,7 +140,7 @@ function ringAt(
         const i = row.ids[k];
         let depth = each;
         let shape = narrow[i]!;
-        if (deep === 1 && shape.width > 1.5 * usual) {
+        if (deep === 1 && shape.width > 1.3 * usual) {
           // A big group takes the room behind it where the ellipse leaves some.
           const room = height / 2 - halfOpen(height, 2 * at[k] - 1) - margin;
           depth = Math.max(each, Math.min(room, each * DEEPER));
@@ -183,19 +183,16 @@ function choose(scene: Scene, fronts: Front[], metrics: Metrics, aspect: number)
   const n = fronts.length;
   const solve = (deep: number): Ring | null => {
     let best: Ring | null = null;
-    // Balance by the groups' own widths: a side of wide groups holds fewer of them.
-    const weight = fronts.map((f) => f.shapes[f.shapes.length >> 1].width);
-    const total = weight.reduce((s, w) => s + w, 0);
-    let mid = 1;
-    for (let sum = weight[0]; mid < n - 1 && sum + weight[mid] / 2 < total / 2; mid++) {
-      sum += weight[mid];
-    }
-    for (let cut = Math.max(1, mid - 3); cut <= Math.min(n - 1, mid + 3); cut++) {
+    let score = Infinity;
+    // Every cut of a modest ring is tried; a large one only round half.
+    const from = n <= 64 ? Math.max(1, Math.floor(n / 4)) : Math.floor(n / 2) - 3;
+    const to = n <= 64 ? Math.min(n - 1, Math.ceil((3 * n) / 4)) : Math.ceil(n / 2) + 3;
+    for (let cut = from; cut <= to; cut++) {
       let lo = 0;
       let hi = 400;
       while (hi < 1e7 && !ringAt(scene, fronts, metrics, hi, aspect, cut, deep)) hi *= 2;
       let got: Ring | null = null;
-      for (let step = 0; step < 18; step++) {
+      for (let step = 0; step < 16; step++) {
         const w = (lo + hi) / 2;
         const ring = ringAt(scene, fronts, metrics, w, aspect, cut, deep);
         if (ring) [hi, got] = [w, ring];
@@ -203,8 +200,10 @@ function choose(scene: Scene, fronts: Front[], metrics: Metrics, aspect: number)
       }
       got ??= ringAt(scene, fronts, metrics, hi, aspect, cut, deep);
       // A near tie goes to the more even number of groups a side.
-      if (got && (!best || got.width < best.width * (Math.abs(cut - n / 2) < 1 ? 1.01 : 0.99))) {
+      const odd = 1 + 0.02 * Math.abs((2 * cut) / n - 1);
+      if (got && (!best || got.width * odd < score)) {
         best = got;
+        score = got.width * odd;
       }
     }
     return best;
@@ -228,7 +227,16 @@ const cleanBlock = (param: number, counts: number[]): boolean => {
 };
 
 export function layoutRing(scene: Scene, aspect: number): StageLayout {
-  const metrics = metricsOf(scene);
+  const wide = metricsOf(scene);
+  // Depth is what a group of the ring is short of: its leaf rows stand close.
+  const metrics = {
+    ...wide,
+    gapX: Math.min(wide.gapX, 4.5),
+    gapY: Math.min(wide.gapY, 2.5),
+    rowGap: Math.min(wide.rowGap, 5),
+    colGap: Math.min(wide.colGap, 4),
+    swGap: Math.min(wide.swGap, 5),
+  };
   const specs = islandSpecs(scene);
   const known = new Map<string, Front>();
   const fronts = specs.map((s) => {
@@ -426,12 +434,15 @@ function placeChords(
     let reachA: number;
     let reachB: number;
     if (upper[p] === upper[q]) {
-      const open = 2 * halfOpen(height, (ax + bx) / width - 1);
+      const half = halfOpen(height, (ax + bx) / width - 1);
+      const open = 2 * half;
       const deep = Math.max(Math.min(14, 0.1 * open), open * (0.04 + 0.86 * across ** 0.85));
       // The middle of a cubic goes three quarters as far as its handles.
-      reachA = reachB = deep / 0.75;
+      // It turns back before the groups of the other side.
+      const room = 0.7 * half - inA * ((ay + by) / 2 - height / 2);
+      reachA = reachB = Math.min(deep, Math.max(10, room)) / 0.75;
     } else {
-      reachA = reachB = Math.abs(by - ay) * Math.max(0.08, 0.52 - 0.6 * across);
+      reachA = reachB = Math.abs(by - ay) * Math.max(0.24, 0.52 - 0.4 * across);
     }
     // Out of the back row: down past the row in front before it bends.
     const past = height * ((1 - OPEN) / 4);

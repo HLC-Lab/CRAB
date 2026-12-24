@@ -5,8 +5,10 @@ import { describe, expect, it } from "vitest";
 import type { Fabric } from "@/api";
 import type { Scene } from "@/lib/fabricSceneModel";
 import { layoutStage } from "@/lib/stage/layout";
+import { NodeSelection } from "@/lib/selection";
+import { StageController } from "@/lib/stage/controller";
 import { isRing } from "@/lib/stage/layoutRing";
-import { pickStage } from "@/lib/stage/pick";
+import { pickStage, worldRect } from "@/lib/stage/pick";
 import type { StageLayout } from "@/lib/stage/types";
 import { sceneOf } from "./sceneHelpers";
 
@@ -136,7 +138,7 @@ describe("the ring", () => {
     for (const links of [null, 4]) {
       const c = ringOf(n, links);
       expect(c.scene.cables.partner.filter((p) => p >= 0).length).toBe(n * (n - 1));
-      expect(crossings(c)).toBe(0);
+      expect([n, links, crossings(c)]).toEqual([n, links, 0]);
     }
   });
 
@@ -199,5 +201,34 @@ describe("the ring", () => {
         expect(apart).toBe(true);
       }
     }
+  });
+
+  it("walks from group to group with the arrows, on a row and across the middle", () => {
+    const { scene, layout } = ringOf(23);
+    const quiet = { redraw: () => undefined, hover: () => undefined };
+    const ctl = new StageController(
+      { scene, layout },
+      scene.index,
+      new NodeSelection(scene.index.hosts.length),
+      { ...quiet, select: () => undefined, openNode: () => undefined },
+      () => false,
+    );
+    ctl.setSize(1600, 800);
+    const group = (i: number) => ({ kind: "group", group: scene.islands[i].group }) as const;
+    const r = ctl.onStage(worldRect(layout, scene, group(0))!);
+    const p = { x: r.x + r.w / 2, y: r.y + 3, id: 1, button: 0, t: 1000 };
+    ctl.pointerMove({ ...p, shift: false, alt: false, ctrl: false });
+    expect(ctl.hover).toEqual(group(0));
+    const press = (key: string) => {
+      ctl.key({ key, ctrl: false, shift: false, alt: false });
+      for (let t = 0; t < 4000 && ctl.step(t); t += 16);
+      return ctl.hover;
+    };
+    expect(press("ArrowRight")).toEqual(group(1));
+    const below = press("ArrowDown");
+    const at = scene.islands.findIndex((i) => below?.kind === "group" && i.group === below.group);
+    expect(layout.islands.y[at]).toBeGreaterThan(layout.ring!.y);
+    // The lower row runs right to left.
+    expect(press("ArrowLeft")).toEqual(group(at + 1));
   });
 });

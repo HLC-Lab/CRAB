@@ -341,6 +341,16 @@ export class StageMap {
     const ctl = this.controller;
     if (!ctl?.hover || !this.layout) return null;
     const r = targetRect(this.layout, this.scene, ctl.view, ctl.hover);
+    // A ring's group stands among other groups: its card goes to the free middle, while that shows.
+    const { ring } = this.layout;
+    if (ring && ctl.hover.kind === "group") {
+      const x = ring.x * ctl.view.k + ctl.view.x;
+      const y = ring.y * ctl.view.k + ctl.view.y;
+      // Only the box's corner is used: the card starts right of and level with it.
+      if (x > 0 && y > 0 && x < ctl.view.k * this.layout.bounds.w + ctl.view.x) {
+        return { x: x - 150, y: y - 80, w: 0, h: 0 };
+      }
+    }
     // A grid's node lights the tiles round it too: the card keeps off those.
     if (r === null || !this.scene.grid || ctl.hover.kind !== "node") return r;
     return { x: r.x - r.w, y: r.y - r.h, w: 3 * r.w, h: 3 * r.h };
