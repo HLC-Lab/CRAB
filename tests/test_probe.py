@@ -45,7 +45,7 @@ def test_four_gpus_and_four_nics_each_pair_behind_one_switch(tmp_path: Path) -> 
     ]
     assert topology["nics"][0]["rate_mbps"] == 400000
     assert topology["nics"][0]["link_layer"] == "Ethernet"
-    assert topology["source"] == {"kind": "probe", "version": "1", "date": TODAY}
+    assert topology["source"] == {"kind": "probe", "version": "2", "date": TODAY}
 
 
 def test_the_block_passes_the_preset_loader_and_keeps_no_hostname(tmp_path: Path) -> None:
@@ -258,6 +258,7 @@ def test_an_unreadable_sysfs_gives_an_empty_node_not_a_crash(tmp_path: Path) -> 
 def run_probe(capsys: pytest.CaptureFixture[str], **options: Any) -> tuple[str, str, int]:
     defaults = {"sysfs": "/sys", "node_file": None, "json": False}
     defaults |= {"check": False, "preset": None, "topology_file": None}
+    defaults |= {"missing": False, "submit": False, "kind": None, "dry_run": False}
     args = argparse.Namespace(**{**defaults, **options})
     try:
         probe.handle_probe(args)
