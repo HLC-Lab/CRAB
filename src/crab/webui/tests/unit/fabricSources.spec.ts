@@ -25,7 +25,7 @@ describe("fabricFacts", () => {
       Which: "scheduler",
       Shape: "scheduler",
       Node: "scheduler",
-      Inside: "scheduler",
+      Inside: "unknown",
       Number: "scheduler",
       Cables: "unknown",
     });

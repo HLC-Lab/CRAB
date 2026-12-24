@@ -54,8 +54,9 @@ export function fabricFacts(fabric: Fabric): FactRow[] {
     { what: "Node kinds (CPUs, memory, GPUs)", from: best(...profiles) },
     {
       what: "Inside of the nodes",
-      from: insides ? "documentation" : "scheduler",
-      note: "Or measured, where a node was probed. An opened node says which.",
+      from: insides ? "documentation" : "unknown",
+      // The scheduler counts parts and says nothing of how they are wired.
+      note: `${insides ? "Or measured" : "Measured"} where a node was probed. An opened node says which.`,
     },
     {
       what: "Number of switches",
