@@ -452,14 +452,25 @@ export function edgeLabels(scene: Scene, layout: StageLayout, lit: Lit, stage: S
   };
   const cables = new Map<number, number>();
   const uncounted = new Set<number>();
-  const { a, b, counted } = scene.cables;
+  const { a, b, counted, island: home, partner } = scene.cables;
+  // Two strands stand for the links of one pair of groups, one from each side.
+  const pair = new Map<string, number>();
+  for (let c = 0; c < scene.cables.n; c++)
+    if (partner[c] >= 0) pair.set(`${home[c]}:${partner[c]}`, c);
   for (let c = 0; c < scene.cables.n; c++) {
     if (lit.cable[c] === 0) continue;
-    const lower = isIn(a[c]);
-    if (lower === isIn(b[c])) continue;
-    const far = lower ? b[c] : a[c];
-    // A strand over the mesh bar stands for the links of one pair.
-    const stands = scene.mesh?.links && scene.cables.partner[c] >= 0 ? scene.mesh.links : 1;
+    const twin = partner[c] >= 0 ? pair.get(`${partner[c]}:${home[c]}`) : undefined;
+    let far: number;
+    if (twin !== undefined && layout.ring) {
+      // Round a ring a chord leads to its partner group, not to a band in the middle.
+      if (!isIn(a[c]) || isIn(a[twin])) continue;
+      far = a[twin];
+    } else {
+      const lower = isIn(a[c]);
+      if (lower === isIn(b[c]) || (twin !== undefined && twin < c && lit.cable[twin])) continue;
+      far = lower ? b[c] : a[c];
+    }
+    const stands = scene.mesh?.links && partner[c] >= 0 ? scene.mesh.links : 1;
     cables.set(far, (cables.get(far) ?? 0) + stands);
     if (!counted[c]) uncounted.add(far);
   }

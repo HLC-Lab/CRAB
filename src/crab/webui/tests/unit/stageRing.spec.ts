@@ -8,6 +8,8 @@ import { layoutStage } from "@/lib/stage/layout";
 import { NodeSelection } from "@/lib/selection";
 import { StageController } from "@/lib/stage/controller";
 import { isRing } from "@/lib/stage/layoutRing";
+import { createLit, litOf } from "@/lib/stage/lit";
+import { edgeLabels } from "@/lib/stage/mapLabels";
 import { pickStage, worldRect } from "@/lib/stage/pick";
 import type { StageLayout } from "@/lib/stage/types";
 import { sceneOf } from "./sceneHelpers";
@@ -230,5 +232,21 @@ describe("the ring", () => {
     expect(layout.islands.y[at]).toBeGreaterThan(layout.ring!.y);
     // The lower row runs right to left.
     expect(press("ArrowLeft")).toEqual(group(at + 1));
+  });
+
+  it("names the partner groups at the window's edge, each pair counted once", () => {
+    const { scene, layout } = ringOf(8, 4);
+    const lit = litOf(
+      scene,
+      layout,
+      { kind: "group", group: scene.islands[0].group },
+      createLit(scene),
+    );
+    const r = worldRect(layout, scene, { kind: "group", group: scene.islands[0].group })!;
+    const k = 1600 / r.w;
+    const view = { k, x: -r.x * k, y: -r.y * k };
+    const out = edgeLabels(scene, layout, lit, { view, width: 1600, height: r.h * k });
+    expect(out.length).toBeGreaterThan(0);
+    for (const e of out) expect(e.text).toMatch(/^cell [2-8], 4 cables$/);
   });
 });
