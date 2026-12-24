@@ -196,3 +196,11 @@ export type FaceTone =
   | "nic"
   | "net"
   | "pcie";
+
+/** A rectangle in the map's own pixels: where a node's tile stands on screen. */
+export interface ZoomBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}

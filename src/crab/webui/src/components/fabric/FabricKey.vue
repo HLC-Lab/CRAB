@@ -7,7 +7,7 @@
 // card give as text, so it is hidden from screen readers. Counts cover the nodes the facets let
 // through.
 import { computed } from "vue";
-import { STATE_GLYPHS } from "@/lib/fabricDraw";
+import { STATE_GLYPHS } from "@/lib/fabricDrawColors";
 import type { FabricMode } from "@/lib/fabricFacets";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import { stateName } from "@/lib/fabricMapCard";

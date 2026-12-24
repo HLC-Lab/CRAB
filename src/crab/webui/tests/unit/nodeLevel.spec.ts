@@ -16,9 +16,6 @@ import {
   nodeLevelOf,
   type MapLevel,
 } from "@/lib/fabricNodeLevel";
-import { layoutFabric } from "@/lib/fabricLayout";
-import { layoutInputOf } from "@/lib/fabricMapCard";
-import { FabricMapController, NODE_ENTER_K, type MapListener } from "@/lib/fabricMapController";
 import { boxesOverlap, buildNodeModel, layoutNode } from "@/lib/nodeLayout";
 
 function read<T>(name: string): T {
@@ -166,57 +163,5 @@ describe("the path and the levels", () => {
       kind: "node",
       host: "other",
     });
-  });
-});
-
-describe("zooming right in on a node opens it", () => {
-  const layout = layoutFabric(layoutInputOf(phys, index));
-  function rig() {
-    const opened: number[] = [];
-    const listener: MapListener = {
-      invalidate: () => {},
-      select: () => {},
-      hover: () => {},
-      openNode: (n) => opened.push(n),
-    };
-    const ctl = new FabricMapController(layout, index, null, listener, () => true);
-    ctl.setSize(1440, 900);
-    return { ctl, opened };
-  }
-  const node = index.groups[index.groupIndexOf.get("sw091") as number].ranges[0][0];
-  const pointer = (x: number, y: number) => ({
-    x,
-    y,
-    id: 1,
-    button: 0,
-    shift: false,
-    alt: false,
-    ctrl: false,
-  });
-
-  /** A view with node `node` under the pixel (700, 450) at scale `k`. */
-  function centre(ctl: FabricMapController, k: number) {
-    ctl.view = { k, x: 700 - layout.nodeX[node] * k, y: 450 - layout.nodeY[node] * k };
-  }
-
-  it("does so once a node is that close and the wheel still goes in", () => {
-    const { ctl, opened } = rig();
-    centre(ctl, NODE_ENTER_K - 10);
-    ctl.pointerMove(pointer(700, 450));
-    ctl.wheel(pointer(700, 450), -100, 0);
-    expect(ctl.view.k).toBeGreaterThanOrEqual(NODE_ENTER_K);
-    expect(opened).toEqual([node]);
-  });
-
-  it("does not while the node is smaller, nor on a wheel going out", () => {
-    const { ctl, opened } = rig();
-    centre(ctl, 30);
-    ctl.pointerMove(pointer(700, 450));
-    ctl.wheel(pointer(700, 450), -100, 0);
-    expect(opened).toEqual([]);
-    centre(ctl, NODE_ENTER_K + 10);
-    ctl.pointerMove(pointer(700, 450));
-    ctl.wheel(pointer(700, 450), 100, 0);
-    expect(opened).toEqual([]);
   });
 });

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // The side panel of an open node in the scene map: its specs, the raw GPU/NIC matrix, the job on
 // the node and your own job's live usage. The hardware diagram itself is drawn on the map canvas in
-// the node's tile (lib/fabricSceneNode.ts), so this panel holds no SVG: it is the detail text that
-// LeafNodeView used to fill; NodeView keeps its SVG for the old map until step Q6.
+// the node's tile (lib/fabricSceneNode.ts), so this panel holds no SVG, only the detail text.
 import { computed, onMounted, ref, watch } from "vue";
 import type { FabricIndex } from "@/lib/fabricIndex";
 import { STATE_ORDER } from "@/lib/fabricIndex";

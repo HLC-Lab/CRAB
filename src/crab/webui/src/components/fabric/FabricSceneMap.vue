@@ -2,7 +2,7 @@
 import { applyRanges } from "@/lib/fabricMapHit";
 // The scene map: core switches, islands, leaves and node tiles on one WebGL canvas that pans and
 // zooms from the whole machine down to the inside of a node, with hover cards, lit paths and
-// selection on the shared node bitset. Same props, emits and exposed methods as `FabricMap.vue`.
+// selection on the shared node bitset.
 // Behaviour is in `StageController`, the picture in `StagePainter`, joined by `StageMap`; this
 // shell owns the DOM. The group list beside the map is its keyboard and screen reader twin.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
@@ -13,11 +13,11 @@ import { readColors, type CableLoad, type FabColors, type Overlay } from "@/lib/
 import { dimStates, stateCounts, type FabricMode } from "@/lib/fabricFacets";
 import { STATE_ORDER, UNKNOWN_BUCKET, type AppliedStates } from "@/lib/fabricIndex";
 import type { FabricLayout, LayoutInput } from "@/lib/fabricLayout";
-import { prefersReducedMotion } from "@/lib/fabricMapCanvas";
+import { prefersReducedMotion } from "@/lib/reducedMotion";
 import type { CardRow, HoverCard } from "@/lib/fabricMapCard";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import { groupTitle, nounHint } from "@/lib/fabricNames";
-import type { ZoomBox } from "@/lib/fabricNodeZoom";
+import type { ZoomBox } from "@/lib/stage/types";
 import { networkTag, rateText } from "@/lib/fabricPhysical";
 import { hardwareTitle } from "@/lib/fabricSceneGroups";
 import { hasBoxCore, type Scene } from "@/lib/fabricSceneModel";

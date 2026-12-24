@@ -24,7 +24,6 @@ import { groupsFoldOpen, setGroupsFold } from "@/lib/groupsFold";
 import { countOf } from "@/lib/plural";
 import {
   computed,
-  type CSSProperties,
   inject,
   markRaw,
   nextTick,
@@ -38,14 +37,12 @@ import { routeLocationKey, routerKey, type LocationQueryRaw } from "vue-router";
 import FabricFacets from "@/components/fabric/FabricFacets.vue";
 import FabricGroupList from "@/components/fabric/FabricGroupList.vue";
 import FabricHostlistBox from "@/components/fabric/FabricHostlistBox.vue";
-import FabricMap from "@/components/fabric/FabricMap.vue";
 import FabricSceneMap from "@/components/fabric/FabricSceneMap.vue";
 import FabricResultBar from "@/components/fabric/FabricResultBar.vue";
 import FabricTopBar from "@/components/fabric/FabricTopBar.vue";
 import ForecastBox from "@/components/fabric/ForecastBox.vue";
 import JobsRail from "@/components/fabric/JobsRail.vue";
 import NodePanel from "@/components/fabric/NodePanel.vue";
-import NodeView from "@/components/fabric/NodeView.vue";
 import TrafficPanel from "@/components/fabric/TrafficPanel.vue";
 import {
   FABRIC_MODES,
@@ -65,22 +62,13 @@ import {
   type FabricMode,
   type Facets,
 } from "@/lib/fabricFacets";
-import type { CableLoad, Overlay } from "@/lib/fabricDraw";
+import type { CableLoad, Overlay } from "@/lib/fabricDrawColors";
 import { layoutFabric, type FabricLayout, type LayoutInput } from "@/lib/fabricLayout";
 import { hostsOf, layoutInputOf, type CardRow } from "@/lib/fabricMapCard";
 import { groupTitle } from "@/lib/fabricNames";
 import { stageScene } from "@/lib/stage/use";
 import type { FaceJob } from "@/lib/stage/face";
 import { levelCrumbs } from "@/lib/fabricNodeLevel";
-import {
-  FLY_MS,
-  ZOOM_CLOSED,
-  ZOOM_MS,
-  nextZoom,
-  zoomStyle,
-  type NodeZoom,
-  type ZoomBox,
-} from "@/lib/fabricNodeZoom";
 import {
   defaultForm,
   forecastMarks,
@@ -90,8 +78,7 @@ import {
 import { dropWarmPainter, warmPainter } from "@/lib/stage/warm";
 import { pulseLine, pulseReason, pulseTitle } from "@/lib/fabricPulse";
 import { usageView } from "@/lib/jobUsage";
-import { prefersReducedMotion } from "@/lib/fabricMapCanvas";
-import { kindOfGroup, leafFactOptions } from "@/lib/fabricPhysical";
+import { kindOfGroup } from "@/lib/fabricPhysical";
 import type { ZoomCrumb } from "@/lib/fabricZoomPath";
 import type { HoverTarget } from "@/lib/fabricMapHit";
 import {
@@ -154,7 +141,6 @@ const panelOpen = ref(isWide());
 const facets = ref<Facets>(NO_FACETS());
 const copyNote = ref("");
 const hostlistBox = ref<InstanceType<typeof FabricHostlistBox> | null>(null);
-const map = ref<InstanceType<typeof FabricMap> | null>(null);
 const sceneMapRef = ref<InstanceType<typeof FabricSceneMap> | null>(null);
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -185,8 +171,7 @@ const scene = computed(() => {
   const built = input.value ? stageScene(input.value) : null;
   return built === null ? null : markRaw(built);
 });
-const sceneMap = computed(() => scene.value !== null);
-const dockedNode = computed(() => nodeHost.value !== null && sceneMap.value);
+const dockedNode = computed(() => nodeHost.value !== null);
 // A link to a node opens the map at it: there is no overview to fly from.
 watch(sceneMapRef, (scene) => {
   if (!scene || nodeHost.value === null || !input.value) return;
@@ -197,16 +182,13 @@ watch(sceneMapRef, (scene) => {
 });
 
 function groupToggle(group: number) {
-  if (sceneMap.value) sceneMapRef.value?.toggleGroup(group);
-  else map.value?.toggleGroup(group);
+  sceneMapRef.value?.toggleGroup(group);
 }
 function groupZoom(group: number) {
-  if (sceneMap.value) sceneMapRef.value?.zoomToGroup(group);
-  else map.value?.zoomToGroup(group);
+  sceneMapRef.value?.zoomToGroup(group);
 }
 function mapFit() {
-  if (sceneMap.value) sceneMapRef.value?.fit();
-  else map.value?.fit();
+  sceneMapRef.value?.fit();
 }
 
 const hint = computed(() => store.answer?.fabric?.layout_hint ?? null);
@@ -320,15 +302,9 @@ const crumbs = computed<ZoomCrumb[]>(() =>
 /** A crumb leaves the node level, if it is open, and zooms the map to its group. */
 async function zoomTo(group: number | null) {
   if (nodeHost.value !== null) {
-    if (sceneMap.value) {
-      sceneMapRef.value?.forgetFlight();
-      await finishClose();
-      await nextTick();
-      if (group === null) mapFit();
-      else groupZoom(group);
-      return;
-    }
-    closeNode(false);
+    sceneMapRef.value?.forgetFlight();
+    await finishClose();
+    await nextTick();
   }
   if (group === null) mapFit();
   else groupZoom(group);
@@ -736,70 +712,12 @@ const nodeLeaf = computed(() => {
 });
 
 /** The leaf's documented facts for the bar above the open node, longest first; empty without `fabric_physical`. */
-const nodeLeafFacts = computed(() =>
-  store.index === null || nodeLeaf.value < 0 ? [] : leafFactOptions(store.index, nodeLeaf.value),
-);
-
 /** How many nodes share each NIC card of the open node's leaf kind (`node_links.shared_by`), or null. */
 const nodeSharedBy = computed(() =>
   store.index === null || nodeLeaf.value < 0
     ? null
     : (kindOfGroup(store.index, nodeLeaf.value)?.node_links?.shared_by ?? null),
 );
-
-// The move between the map and the interior (lib/fabricNodeZoom.ts): the node's tile grows into
-// the sheet and the sheet shrinks back into it. A reduced-motion setting, a window narrow enough
-// for the sheet to cover the whole page, and a deep link cut instead.
-const zoom = ref<NodeZoom>(ZOOM_CLOSED);
-const mapArea = ref<HTMLElement | null>(null);
-let zoomTimer: ReturnType<typeof setTimeout> | null = null;
-
-function canAnimate(): boolean {
-  return (
-    typeof matchMedia === "function" &&
-    typeof requestAnimationFrame === "function" &&
-    !prefersReducedMotion() &&
-    matchMedia("(min-width: 900px)").matches
-  );
-}
-
-function areaSize(): { w: number; h: number } {
-  const el = mapArea.value;
-  return { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 };
-}
-
-function clearZoomTimer() {
-  if (zoomTimer !== null) clearTimeout(zoomTimer);
-  zoomTimer = null;
-}
-
-const sheetStyle = computed<CSSProperties>(() => ({ ...zoomStyle(zoom.value) }));
-
-function startOpening(at: number) {
-  clearZoomTimer();
-  if (zoom.value.phase !== "closed") return;
-  const area = areaSize();
-  const animate = canAnimate() && area.w > 0 && store.index !== null;
-  // The camera first: the map's own view flies to the node's tile. A zoom that already got there
-  // (the wheel) has nothing to fly, and the sheet grows from the tile where it stands.
-  const flown = animate ? (map.value?.flyToNode(at) ?? null) : null;
-  const from = flown ?? (animate ? (map.value?.nodeBox(at) ?? null) : null);
-  zoom.value = nextZoom(ZOOM_CLOSED, { type: "open", from, area, animate });
-  if (zoom.value.phase !== "opening") return;
-  // The interior waits at the tile, transparent, while the camera flies; then one frame there, and
-  // it fades in and grows to fill the area. The sheet is settled when it has had its time.
-  const grow = () => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => (zoom.value = nextZoom(zoom.value, { type: "run" })));
-    });
-    zoomTimer = setTimeout(() => {
-      zoom.value = nextZoom(zoom.value, { type: "settled" });
-      zoomTimer = null;
-    }, ZOOM_MS + 50);
-  };
-  if (flown === null) grow();
-  else zoomTimer = setTimeout(grow, FLY_MS + 30);
-}
 
 let returnFocus: HTMLElement | null = null;
 
@@ -817,21 +735,16 @@ function openNode(at: number) {
   if (nodeHost.value === null && typeof document !== "undefined") {
     returnFocus = document.activeElement as HTMLElement | null;
   }
-  if (sceneMap.value) {
-    // The scene map keeps the map: the docked panel opens beside it and the camera flies to the
-    // node's tile once the map has taken the smaller stage size the dock leaves it.
-    setNode(host);
-    void nextTick(() => {
-      const fly = () => {
-        if (sceneMap.value && nodeHost.value === host) sceneMapRef.value?.flyToNode(at);
-      };
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(fly);
-      else fly();
-    });
-    return;
-  }
-  if (nodeHost.value === null) startOpening(at);
+  // The docked panel opens beside the map; the camera flies to the node's tile once the map has
+  // taken the smaller stage size the dock leaves it.
   setNode(host);
+  void nextTick(() => {
+    const fly = () => {
+      if (nodeHost.value === host) sceneMapRef.value?.flyToNode(at);
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(fly);
+    else fly();
+  });
 }
 
 /** Put the open node in the URL (page) or keep it here (picker). */
@@ -846,44 +759,14 @@ function setNode(host: string | null): Promise<void> {
   return Promise.resolve();
 }
 
-/**
- * Leave the node's interior. The interior shrinks into the node's tile, then the camera flies back
- * to where the map was; the node leaves the URL when that is done. `restore` false (a crumb that
- * zooms the map somewhere else itself) leaves the camera alone and cuts.
- */
-function closeNode(restore = true) {
-  const host = nodeHost.value;
-  if (host === null) return;
-  if (sceneMap.value) {
-    if (restore) sceneMapRef.value?.flyBack();
-    else sceneMapRef.value?.forgetFlight();
-    finishClose();
-    return;
-  }
-  if (zoom.value.phase === "closing") return;
-  const at = store.index?.indexOf.get(host);
-  let from: ZoomBox | null = null;
-  if (restore && at !== undefined && canAnimate()) {
-    from = map.value?.arrivedBox(at) ?? map.value?.nodeBox(at) ?? null;
-  }
-  clearZoomTimer();
-  zoom.value = nextZoom(zoom.value, { type: "close", from, animate: from !== null });
-  if (zoom.value.phase === "closing") {
-    zoomTimer = setTimeout(() => {
-      zoomTimer = null;
-      if (map.value?.flyBack(FLY_MS)) zoomTimer = setTimeout(finishClose, FLY_MS + 30);
-      else finishClose();
-    }, ZOOM_MS + 20);
-    return;
-  }
-  if (restore) map.value?.flyBack(0);
-  else map.value?.forgetFlight();
-  finishClose();
+/** Leave the node's interior: the camera flies back to where the map was. */
+function closeNode() {
+  if (nodeHost.value === null) return;
+  sceneMapRef.value?.flyBack();
+  void finishClose();
 }
 
 function finishClose(): Promise<void> {
-  zoomTimer = null;
-  zoom.value = nextZoom(zoom.value, { type: "closed" });
   const done = setNode(null);
   void nextTick(() => {
     returnFocus?.focus?.({ preventScroll: true });
@@ -895,12 +778,8 @@ function finishClose(): Promise<void> {
 /** Close the docked panel but keep the camera where it is (the panel's Close button). */
 function closePanelOnly() {
   if (nodeHost.value === null) return;
-  if (sceneMap.value) {
-    sceneMapRef.value?.forgetFlight();
-    finishClose();
-    return;
-  }
-  closeNode();
+  sceneMapRef.value?.forgetFlight();
+  void finishClose();
 }
 
 // The queue is polled only while something shows it: Jobs mode (and Traffic mode, whose estimate
@@ -1000,7 +879,6 @@ onBeforeUnmount(() => {
   pulse.stop();
   if (copyTimer !== null) clearTimeout(copyTimer);
   barObserver?.disconnect();
-  clearZoomTimer();
 });
 
 watch(name, (next) => {
@@ -1037,7 +915,7 @@ watch(name, (next) => {
       :has-fabric="hasFabric"
       @update:mode="setMode"
       :path="crumbs"
-      :readout="sceneMap ? readout : ''"
+      :readout="readout"
       :pulse="pulseText"
       :pulse-title="pulseTip"
       :notice="notice"
@@ -1094,7 +972,7 @@ watch(name, (next) => {
           :style="{ '--bar-h': `${barHeight}px` }"
         >
           <FabricSceneMap
-            v-if="sceneMap"
+            v-if="scene"
             ref="sceneMapRef"
             :input="input"
             :remote="name"
@@ -1121,27 +999,6 @@ watch(name, (next) => {
             @readout="readout = $event"
             @no-map="panelOpen = true"
           />
-          <FabricMap
-            v-else
-            ref="map"
-            :input="input"
-            :states="states"
-            :selection="store.selection"
-            :version="store.version"
-            :match="mask"
-            :partial="store.statePartial"
-            :layout="layout"
-            :overlay="overlay"
-            :lit="lit"
-            :cable-load="cableLoad"
-            :mode="mode"
-            :source="source"
-            :card-extra="jobsOn || trafficOn ? cardExtra : null"
-            @select="changed"
-            @hover="onMapHover"
-            @open-node="openNode"
-            @zoom-path="zoomed = $event"
-          />
           <p v-if="trafficOn" class="fv-source" data-testid="traffic-source-tag">
             <span>source</span> {{ SOURCE_TAG[source] }}
           </p>
@@ -1162,31 +1019,9 @@ watch(name, (next) => {
               @select-matching="selectMatching"
             />
           </div>
-          <aside
-            v-if="nodeHost && !sceneMap"
-            class="fv-node level"
-            :data-phase="zoom.phase"
-            :style="sheetStyle"
-            role="dialog"
-            aria-label="Node details"
-            data-testid="fabric-node"
-          >
-            <NodeView
-              :remote="name"
-              :host="nodeHost"
-              :index="store.index"
-              :job="nodeJob"
-              :hint="hint"
-              :in-map="true"
-              :leaf-facts="nodeLeafFacts"
-              :shared-by="nodeSharedBy"
-              :usage="nodeUsage"
-              @close="closeNode()"
-            />
-          </aside>
         </div>
         <aside
-          v-if="nodeHost && sceneMap"
+          v-if="nodeHost"
           class="fv-dock fv-node-docked"
           role="dialog"
           aria-label="Node details"

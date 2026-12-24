@@ -2,7 +2,7 @@
  * The Phase P3 surfaces, rendered to a string on the server (the unit environment is plain node, so
  * the .vue files are compiled by a throwaway Vite server, as in JobsRail.spec.ts): the pulse line in
  * the header, the forecast box in the Jobs rail, the usage line of your own job in the rail, and the
- * usage and memory bar in the node view.
+ * usage and memory bar in the node panel.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -200,7 +200,7 @@ describe("the P3 surfaces, rendered on the server", () => {
       expect(html.match(/data-testid="job-usage-/g)).toHaveLength(1);
     });
 
-    it("is in the node view's strip, with the peak memory against the node's memory", async () => {
+    it("is in the node panel's strip, with the peak memory against the node's memory", async () => {
       const view = usageView(withUsage.running!.find((j) => j.id === target.id)!)!;
       const pinia = createPinia();
       pinia.state.value.nodeDetail = {
@@ -209,7 +209,7 @@ describe("the P3 surfaces, rendered on the server", () => {
         },
       };
       const html = await render(
-        "/src/components/fabric/NodeView.vue",
+        "/src/components/fabric/NodePanel.vue",
         { remote: "c", host: "node0001", usage: view },
         (app) => app.use(pinia),
       );
@@ -222,7 +222,7 @@ describe("the P3 surfaces, rendered on the server", () => {
       expect(html).toContain("Peak memory 3.1 GiB of");
     });
 
-    it("is not in the node view without it", async () => {
+    it("is not in the node panel without it", async () => {
       const pinia = createPinia();
       pinia.state.value.nodeDetail = {
         entries: {
@@ -230,7 +230,7 @@ describe("the P3 surfaces, rendered on the server", () => {
         },
       };
       const html = await render(
-        "/src/components/fabric/NodeView.vue",
+        "/src/components/fabric/NodePanel.vue",
         { remote: "c", host: "node0001" },
         (app) => app.use(pinia),
       );

@@ -6,7 +6,7 @@
 // otherwise only its status line stays, for a screen reader. All the numbers come
 // from `summarizeSelection`; this only lays them out.
 import { computed } from "vue";
-import { STATE_GLYPHS } from "@/lib/fabricDraw";
+import { STATE_GLYPHS } from "@/lib/fabricDrawColors";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import { stateName } from "@/lib/fabricMapCard";
 

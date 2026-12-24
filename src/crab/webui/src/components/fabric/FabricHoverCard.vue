@@ -5,7 +5,7 @@
 // that names a point of its own (`left`, `top`) gets it there.
 import { ref, watch } from "vue";
 import { placeCard } from "@/lib/fabricCardPlace";
-import { STATE_GLYPHS } from "@/lib/fabricDraw";
+import { STATE_GLYPHS } from "@/lib/fabricDrawColors";
 import { STATE_ORDER } from "@/lib/fabricIndex";
 import type { HoverCard } from "@/lib/fabricMapCard";
 import type { Rect as Box } from "@/lib/stage/types";
