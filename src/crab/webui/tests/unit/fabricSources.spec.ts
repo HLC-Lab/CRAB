@@ -58,4 +58,33 @@ describe("fabricFacts", () => {
     const out = origins({ ...bare, source: "flat", layout_hint: "flat" });
     expect([out.Which, out.Shape, out.Number]).toEqual(["unknown", "unknown", "unknown"]);
   });
+
+  it("takes the payload's own statement over anything worked out here", () => {
+    const said = (source: "scheduler" | "measured" | "preset" | "none") => ({
+      source,
+      detail: `said by ${source}`,
+    });
+    const rows = fabricFacts({
+      ...bare,
+      facts: {
+        tree: said("scheduler"),
+        shape: said("scheduler"),
+        node_kinds: said("scheduler"),
+        node_internals: { ...said("measured"), measured: 1, total: 2 },
+        switch_counts: said("preset"),
+        link_counts: said("none"),
+        link_speeds: said("measured"),
+      },
+    });
+    expect(rows.map((r) => r.from)).toEqual([
+      "scheduler",
+      "scheduler",
+      "scheduler",
+      "measured",
+      "documentation",
+      "unknown",
+      "measured",
+    ]);
+    expect(rows[3].note).toBe("said by measured");
+  });
 });

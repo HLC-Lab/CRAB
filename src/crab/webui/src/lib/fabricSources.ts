@@ -1,6 +1,6 @@
 // Where each thing the map shows comes from: the scheduler, a measurement, the site's
-// documentation, or nowhere. Derived from the fabric answer; when the engine says it itself in a
-// block of the payload, this is the one place that block replaces. Pure: no DOM.
+// documentation, or nowhere. The payload says it itself (`facts`); for a cluster with an older CRAB
+// it is worked out from the rest of the answer. Pure: no DOM.
 
 import type { components } from "@/api/generated";
 
@@ -35,7 +35,34 @@ function originOf(source: string): FactOrigin {
 const best = (...all: FactOrigin[]): FactOrigin =>
   (["documentation", "measured", "scheduler"] as const).find((o) => all.includes(o)) ?? "unknown";
 
+const STATED: Record<components["schemas"]["FabricFact"]["source"], FactOrigin> = {
+  scheduler: "scheduler",
+  measured: "measured",
+  preset: "documentation",
+  none: "unknown",
+};
+
+/** The rows as the cluster's CRAB states them. */
+function stated(facts: components["schemas"]["FabricFacts"]): FactRow[] {
+  const row = (what: string, fact: components["schemas"]["FabricFact"]): FactRow => ({
+    what,
+    from: STATED[fact.source],
+    note: fact.detail,
+  });
+  return [
+    row("Which nodes hang from which switch", facts.tree),
+    row("Shape of the network", facts.shape),
+    row("Node kinds (CPUs, memory, GPUs)", facts.node_kinds),
+    row("Inside of the nodes", facts.node_internals),
+    row("Number of switches", facts.switch_counts),
+    row("Number of cables", facts.link_counts),
+    row("Cable speed", facts.link_speeds),
+  ];
+}
+
+/** The table, from the payload's own block, else worked out for a cluster whose CRAB sends none. */
 export function fabricFacts(fabric: Fabric): FactRow[] {
+  if (fabric.facts) return stated(fabric.facts);
   const kinds = fabric.physical?.kinds ?? [];
   const joins = fabric.joins ?? [];
   const described = fabric.physical != null;
