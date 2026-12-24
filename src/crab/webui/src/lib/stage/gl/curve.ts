@@ -300,29 +300,59 @@ export interface Extent {
   bend: number;
 }
 
-export function extentOf({ n, data }: Lines): Extent {
-  const out = { dx: 0, dy: 0, corner: 0, lanes: false, bend: 0 };
-  for (let o = 0; o < n * LINE_FLOATS; o += LINE_FLOATS) {
-    const lane = data[o + 10] > NO_LANE;
+/**
+ * Floats per line of `Reach.each`: the world box its ends, lane and handles can reach at any weight
+ * (x0, y0, x1, y1), then its own `dx`, `dy`, `corner` and `bend`.
+ */
+const REACH = 8;
+
+export interface Reach extends Extent {
+  each: Float32Array;
+}
+
+export function extentOf({ n, data }: Lines): Reach {
+  const out: Reach = {
+    dx: 0,
+    dy: 0,
+    corner: 0,
+    lanes: false,
+    bend: 0,
+    each: new Float32Array(n * REACH),
+  };
+  for (let i = 0; i < n; i++) {
+    const d = data.subarray(i * LINE_FLOATS, (i + 1) * LINE_FLOATS);
+    const lane = d[10] > NO_LANE;
     out.lanes ||= lane;
+    let [dx, dy, corner, bend] = [0, 0, 0, 0];
+    const [hx, hy, gx, gy] = d.subarray(14, 18);
     for (const [end, x] of [
-      [o, o + 8],
-      [o + 4, o + 9],
+      [0, 8],
+      [4, 9],
     ]) {
-      const [ax, ay, bx, by] = data.subarray(end, end + 4);
-      const tx = lane ? data[x] : bx;
-      const ty = lane ? data[o + 10] : by;
-      out.dx = Math.max(out.dx, Math.abs(tx - ax));
-      out.dy = Math.max(out.dy, Math.abs(ty - ay));
-      if (lane) out.corner = Math.max(out.corner, Math.abs(bx - tx));
-      const [hx, hy, gx, gy] = data.subarray(o + 14, o + 18);
+      const [ax, ay, bx, by] = d.subarray(end, end + 4);
+      const tx = lane ? d[x] : bx;
+      const ty = lane ? d[10] : by;
+      dx = Math.max(dx, Math.abs(tx - ax));
+      dy = Math.max(dy, Math.abs(ty - ay));
+      if (lane) corner = Math.max(corner, Math.abs(bx - tx));
       if (hx === 0 && hy === 0 && gx === 0 && gy === 0) continue;
-      out.bend = Math.max(
-        out.bend,
+      bend = Math.max(
+        bend,
         Math.hypot(tx + gx - ax - 2 * hx, ty + gy - ay - 2 * hy),
         Math.hypot(ax + hx - tx - 2 * gx, ay + hy - ty - 2 * gy),
       );
     }
+    const xs = [d[0], d[2], d[4], d[6], ...(lane ? [d[8], d[9]] : [])];
+    const ys = [d[1], d[3], d[5], d[7], ...(lane ? [d[10]] : [])];
+    const rx = Math.max(Math.abs(hx), Math.abs(gx));
+    const ry = Math.max(Math.abs(hy), Math.abs(gy));
+    const box = [Math.min(...xs) - rx, Math.min(...ys) - ry];
+    box.push(Math.max(...xs) + rx, Math.max(...ys) + ry);
+    out.each.set([...box, dx, dy, corner, bend], i * REACH);
+    out.dx = Math.max(out.dx, dx);
+    out.dy = Math.max(out.dy, dy);
+    out.corner = Math.max(out.corner, corner);
+    out.bend = Math.max(out.bend, bend);
   }
   return out;
 }
@@ -344,4 +374,36 @@ export function segmentsOf(e: Extent, k: number, turn: number): { curve: number;
     ? Math.max(upright(e.corner * k + 2, turn + 1), arcSegments(turn, MOST) + 1)
     : 0;
   return { curve: Math.min(MOST, curve), corner: Math.min(MOST, corner) };
+}
+
+/**
+ * The lines whose box meets the window, packed into `into`, and how wide they go. Deep in the map
+ * this is a handful of lines, where the whole set would run thousands of long strips.
+ */
+export function inSight(
+  { data }: Lines,
+  reach: Reach,
+  eye: readonly number[],
+  k: number,
+  win: Window,
+  into: Float32Array,
+): { n: number; extent: Extent } {
+  const { each } = reach;
+  // The window in world units: most lines are out of it, and four comparisons say so.
+  const left = eye[0] + eye[2] - MARGIN / k;
+  const top = eye[1] + eye[3] - MARGIN / k;
+  const right = eye[0] + eye[2] + (win.w + MARGIN) / k;
+  const foot = eye[1] + eye[3] + (win.h + MARGIN) / k;
+  const extent = { dx: 0, dy: 0, corner: 0, lanes: reach.lanes, bend: 0 };
+  let n = 0;
+  for (let i = 0, o = 0; i < each.length; i += REACH, o += LINE_FLOATS) {
+    if (each[i] > right || each[i + 1] > foot || each[i + 2] < left || each[i + 3] < top) continue;
+    for (let j = 0; j < LINE_FLOATS; j++) into[n * LINE_FLOATS + j] = data[o + j];
+    n++;
+    if (each[i + 4] > extent.dx) extent.dx = each[i + 4];
+    if (each[i + 5] > extent.dy) extent.dy = each[i + 5];
+    if (each[i + 6] > extent.corner) extent.corner = each[i + 6];
+    if (each[i + 7] > extent.bend) extent.bend = each[i + 7];
+  }
+  return { n, extent };
 }
