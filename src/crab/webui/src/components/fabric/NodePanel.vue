@@ -14,7 +14,7 @@ import {
   type NodeJobRow,
 } from "@/lib/nodeLayout";
 import { publishNodeAnswer } from "@/lib/stage/nodeModels";
-import { countsOf, probeLine } from "@/lib/nodeText";
+import { countsOf, originLine } from "@/lib/nodeText";
 import { factGroups } from "@/lib/nodeFacts";
 import { memoryShare, usageLine, type UsageView } from "@/lib/jobUsage";
 import { useNodeDetailStore } from "@/stores/nodeDetail";
@@ -111,7 +111,7 @@ const memTitle = computed(() =>
     : `Peak memory ${props.usage.peak} of ${formatKb(model.value.totalMemKb)} on the node`,
 );
 const counts = computed(() => (model.value !== null ? countsOf(model.value) : ""));
-const probe = computed(() => (model.value !== null ? probeLine(model.value) : ""));
+const origin = computed(() => (model.value !== null ? originLine(model.value, props.host) : ""));
 const missing = computed(() => {
   const m = model.value;
   if (m === null) return [];
@@ -160,9 +160,7 @@ const groups = computed(() =>
     </header>
 
     <div v-if="model !== null" class="np-strip">
-      <span v-if="model.documented" class="np-tag" data-testid="node-documented">
-        documented, not measured
-      </span>
+      <span v-if="model.documented" class="np-tag" data-testid="node-documented"> documented </span>
       <div v-if="sharing.length > 0" class="np-jobs" data-testid="node-jobs">
         <span>{{ sharing.length }} jobs share this node</span>
         <ul>
@@ -237,7 +235,7 @@ const groups = computed(() =>
     </div>
 
     <footer v-if="model !== null" class="np-foot">
-      <span>{{ probe }}</span>
+      <span data-testid="node-origin">{{ origin }}</span>
       <span v-if="model.leaf">{{ model.leaf }}</span>
     </footer>
   </section>

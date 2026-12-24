@@ -72,13 +72,7 @@ describe("the scene map, rendered on the server", () => {
   it("says nothing about idle without states, and keeps the tools before the key", async () => {
     const html = await render(null);
     expect(html).toContain('aria-label="23 cells, 396 leaves, 4248 nodes"');
-    const order = [
-      'class="fm-stage"',
-      'aria-label="Zoom in"',
-      "Fit the whole map",
-      "Internals",
-      "fm-sr",
-    ];
+    const order = ['class="fm-stage"', 'aria-label="Zoom in"', "Fit the whole map", "fm-sr"];
     const at = order.map((part) => html.indexOf(part));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

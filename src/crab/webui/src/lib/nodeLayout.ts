@@ -188,11 +188,13 @@ export interface NodeModel {
   nvOmitted: boolean;
   links: LinksTable | null;
   hasProbe: boolean;
-  /** The facts are the preset's documented description, not measured on this node (`sources.probe` is "documented"). */
+  /** The facts are the site's description of the node, not measured: there is no probe. */
   documented: boolean;
   /** `sources.probe` of the payload (`probe-live`, `probe-cache-host`...), or null. */
   probeSource: string | null;
   probedAt: string | null;
+  /** The node the probe was taken on, as it names itself. */
+  probeHost: string | null;
   leaf: string | null;
   /** What is not known, each with its reason. */
   missing: string[];
@@ -357,12 +359,15 @@ export function normalizeNoteHosts(
   host: string | null,
   knownHosts?: Iterable<string>,
   sourceHost?: string | null,
+  probeHost?: string | null,
 ): string[] {
   if (notes.length === 0) return [];
   const names = new Set<string>();
   if (sourceHost) names.add(sourceHost);
   for (const h of knownHosts ?? []) if (h) names.add(h);
   if (host) names.delete(host);
+  // Where a probe was taken is a fact of its own: the sheet says it too.
+  if (probeHost) names.delete(probeHost);
   const replacement = host ?? "this node";
   // Whole words looked up in the set, not one pattern per host: a machine can have 100,000 of them.
   return notes.map((note) =>
@@ -391,7 +396,7 @@ export function buildNodeModel(
   // What the probe reads about the hardware (`cpu`, `memory`, `gpu_info`, `gpu_links`): the probe's
   // own node, or for a node with no probe the preset's documented `topology`, which has the same keys.
   const documentedOnly = probe === null && detail.sources?.probe === "documented";
-  const facts = probe ?? (documentedOnly ? topo : null);
+  const facts = probe ?? topo;
   const links = buildLinks(facts);
 
   const { domains, known: domainsKnown } = buildDomains(detail, probe, facts, topo, probeSrc);
@@ -627,13 +632,20 @@ export function buildNodeModel(
     nvOmitted,
     links,
     hasProbe,
-    documented,
+    documented: !hasProbe && topo !== null,
     probeSource: detail.sources?.probe ?? null,
     probedAt: detail.probed_at ?? null,
+    probeHost: str(probe?.hostname),
     leaf: opts?.leaf ?? null,
     missing,
     notes: [
-      ...normalizeNoteHosts(detail.notes ?? [], opts?.host ?? null, opts?.hosts, detail.host),
+      ...normalizeNoteHosts(
+        detail.notes ?? [],
+        opts?.host ?? null,
+        opts?.hosts,
+        detail.host,
+        str(probe?.hostname),
+      ),
       ...(disputed.length > 0
         ? [
             `PCI paths and nvidia-smi disagree on the GPUs behind ${disputed.join(", ")}. The PCI paths are shown.`,
@@ -711,13 +723,13 @@ function nicRelationLine(c: NicPart): string {
 }
 /** A GPU's second line: its name. */
 export function gpuNameLine(g: GpuPart): string {
-  return g.name ?? "type unknown";
+  return g.name ?? "GPU";
 }
 /** A GPU's third line: memory and NUMA domain, or why there is no more. */
 export function gpuDetailLine(g: GpuPart, hasProbe: boolean, documented = false): string {
   if (!hasProbe && !documented) return "no probe yet";
   // The NUMA domain is the column the box sits in, so it is said only when it is not known.
-  const bits: string[] = [g.memMib !== null ? formatMib(g.memMib) : "memory unknown"];
+  const bits: string[] = g.memMib !== null ? [formatMib(g.memMib)] : [];
   if (g.numa === null) bits.push("NUMA ?");
   return bits.join(" · ");
 }

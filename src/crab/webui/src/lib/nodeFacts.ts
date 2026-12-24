@@ -22,7 +22,7 @@ function gpuRows(m: NodeModel): string[] {
   const kinds = new Map<string, number>();
   for (const g of m.gpus) {
     const memory = g.memMib !== null ? `, ${formatMib(g.memMib)}` : "";
-    const kind = `${g.name ?? "type unknown"}${memory}`;
+    const kind = `${g.name ?? "GPU"}${memory}`;
     kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
   }
   return [...kinds].map(([kind, n]) => `${n} × ${kind}`);

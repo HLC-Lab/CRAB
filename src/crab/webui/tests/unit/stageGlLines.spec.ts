@@ -183,10 +183,14 @@ describe("levels", () => {
     ).toBe(0);
   });
 
-  it("open a node when it fills the stage, or once readable with internals on", () => {
+  it("open a node at the sheet's own width, not by a share of the stage", () => {
     const view = (css: number) => ({ x: 0, y: 0, k: css / layout.tileW });
-    expect(insideWeight(layout, view(300), 1600, "auto")).toBe(0);
-    expect(insideWeight(layout, view(300), 1600, "on")).toBe(1);
-    expect(insideWeight(layout, view((1600 * layout.tileW) / layout.tileH), 1600, "auto")).toBe(1);
+    for (const [w, h] of [
+      [1200, 800],
+      [3400, 1500],
+    ]) {
+      expect(insideWeight(layout, view(300), w, h)).toBe(0);
+      expect(insideWeight(layout, view(760), w, h)).toBe(1);
+    }
   });
 });
