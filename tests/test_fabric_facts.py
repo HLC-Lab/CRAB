@@ -40,7 +40,8 @@ def test_without_a_measurement_only_the_scheduler_has_spoken(tmp_path: Path) -> 
 
 
 def test_a_saved_probe_makes_its_kind_measured_and_gives_port_speeds(tmp_path: Path) -> None:
-    probe = {"node": {"nics": [{"rate_mbps": 200000}]}}
+    port = {"state": "4: ACTIVE", "rate_mbps": 200000, "link_layer": "InfiniBand"}
+    probe = {"node": {"nics": [port]}}
     save_probe(tmp_path, "n3", probe, "2026-03-01T10:00:00Z", "128|512000|gpu:4|gpu")
     found = facts(tmp_path)
     assert found["node_internals"] == {

@@ -7,8 +7,8 @@ and a plain `detail`: the command read, or the document the preset names.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from crab.core.allocation.fabric import Fabric
 from crab.core.allocation.node_detail import CachedProbe
@@ -21,10 +21,12 @@ class NodeMeasurements:
     """The node kinds of a cluster and one saved probe for each measured kind.
 
     `total` is None when the kinds are not known (a cluster that hides node details).
+    `by_profile` is the probe that describes the nodes of each profile (by id), when one does.
     """
 
     total: int | None
     probes: tuple[CachedProbe, ...] = ()
+    by_profile: Mapping[str, CachedProbe] = field(default_factory=dict)
 
 
 def _fact(source: str, detail: str) -> dict[str, object]:
@@ -81,10 +83,12 @@ def _switch_counts(fabric: Fabric) -> dict[str, object]:
     return _fact(NONE, "nobody says how many switches there are")
 
 
-def _link_fact(fabric: Fabric, field: str, none: str) -> dict[str, object]:
-    sources = {join.source for join in fabric.joins if getattr(join, field) is not None}
+def _link_fact(fabric: Fabric, field: str, none: str, nodes: bool = True) -> dict[str, object]:
+    """Who gave this number of the links; without `nodes`, of the links between switches only."""
+    joins = [join for join in fabric.joins if nodes or join.start.set != "nodes"]
+    sources = {join.source for join in joins if getattr(join, field) is not None}
     if field == "links":
-        sources |= {join.source for join in fabric.joins if join.total is not None}
+        sources |= {join.source for join in joins if join.total is not None}
     if "probe" in sources:
         return _fact(MEASURED, "`crab probe`")
     if sources and fabric.physical is not None:
@@ -92,12 +96,18 @@ def _link_fact(fabric: Fabric, field: str, none: str) -> dict[str, object]:
     return _fact(NONE, none)
 
 
-def _port_rates(probes: Sequence[CachedProbe]) -> bool:
-    return any(
-        isinstance(nic, dict) and nic.get("rate_mbps")
-        for probe in probes
-        for nic in probe.probe["node"].get("nics") or []
-    )
+def _cable_fact(fabric: Fabric, field: str, none: str, measured: bool) -> dict[str, object]:
+    """`_link_fact`, saying apart that the nodes' own cables were measured (`measured`)."""
+    if not measured:
+        return _link_fact(fabric, field, none)
+    switches = _link_fact(fabric, field, none, nodes=False)
+    if switches["source"] == NONE:
+        return _fact(
+            MEASURED,
+            "node cables measured by `crab probe`, switch to switch cables not known",
+        )
+    detail = f"{switches['detail']}; node cables measured by `crab probe`"
+    return _fact(str(switches["source"]), detail)
 
 
 def fabric_facts(
@@ -106,10 +116,12 @@ def fabric_facts(
     nodes: NodeMeasurements,
     hidden: bool,
     local: bool,
+    node_cables: bool = False,
 ) -> dict[str, dict[str, object]]:
     """The `facts` block of the fabric payload.
 
-    `hint_source` is who declared the layout ("scheduler", "preset" or None for the tree's own).
+    `hint_source` is who declared the layout ("scheduler", "preset" or None for the tree's own);
+    `node_cables` says that some profile carries measured `network_ports`.
     """
     if local:
         kinds = _fact(PRESET, "the preset's hosts")
@@ -118,15 +130,16 @@ def fabric_facts(
     else:
         kinds = _fact(SCHEDULER, "CPUs, memory, GPUs and features from `sinfo`")
     how = "run `crab probe --save` on a node" if local or hidden else "`crab probe --submit`"
-    speeds = _link_fact(fabric, "gbps", "nobody gave the speed of any cable")
-    if speeds["source"] == NONE and _port_rates(nodes.probes):
-        speeds = _fact(MEASURED, "the nodes' network ports only, from `crab probe`")
     return {
         "tree": _tree(fabric),
         "shape": _shape(fabric, hint_source),
         "node_kinds": kinds,
         "node_internals": _internals(fabric, nodes, how),
         "switch_counts": _switch_counts(fabric),
-        "link_counts": _link_fact(fabric, "links", "the scheduler does not count cables"),
-        "link_speeds": speeds,
+        "link_counts": _cable_fact(
+            fabric, "links", "the scheduler does not count cables", node_cables
+        ),
+        "link_speeds": _cable_fact(
+            fabric, "gbps", "nobody gave the speed of any cable", node_cables
+        ),
     }

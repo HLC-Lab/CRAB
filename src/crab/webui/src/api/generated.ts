@@ -1312,6 +1312,24 @@ export interface components {
       source: string;
     };
     /**
+     * FabricNetworkPorts
+     * @description The active ports of the high speed network `crab probe` found on a node of this profile:
+     *     `count` ports of `gbps` each (one entry a port, null when a port gives no rate), on which node
+     *     and when. `note` says what the preset writes when it differs.
+     */
+    FabricNetworkPorts: {
+      /** Count */
+      count: number;
+      /** Gbps */
+      gbps: (number | null)[];
+      /** Host */
+      host: string;
+      /** Probed At */
+      probed_at: string;
+      /** Note */
+      note?: string | null;
+    };
+    /**
      * FabricNodeLinks
      * @description The links from one node to its leaf switch: `count` cables of `gbps` each.
      */
@@ -1395,6 +1413,7 @@ export interface components {
       partitions?: string[];
       /** Source */
       source: string;
+      network_ports?: components["schemas"]["FabricNetworkPorts"] | null;
     };
     /**
      * FabricStateAnswer

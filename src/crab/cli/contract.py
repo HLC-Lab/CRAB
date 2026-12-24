@@ -75,6 +75,7 @@ from crab.core.allocation.node_detail import (
 )
 from crab.core.allocation.node_facts import NodeFactsHidden, is_denied, parse_sinfo_facts
 from crab.core.allocation.node_kinds import kinds_from_sinfo, measurement_for
+from crab.core.allocation.node_ports import profile_ports
 from crab.core.allocation.pulse import PULSE_VERSION, parse_partitions, parse_sdiag
 from crab.core.allocation.queue import (
     Queue,
@@ -722,16 +723,29 @@ def _node_measurements(
     if hidden:
         return NodeMeasurements(None)
     if local:
-        found = []
+        own = {}
         for profile in fabric.profiles:
             names = set(expand_hostlist(profile.hosts))
             entry = next((e for e in probes if e.host in names), None)
             if entry is not None:
-                found.append(entry)
-        return NodeMeasurements(len(fabric.profiles), tuple(found))
+                own[profile.id] = entry
+        return NodeMeasurements(len(fabric.profiles), tuple(own.values()), own)
     kinds = kinds_from_sinfo(sinfo_text)
     measured = [measurement_for(kind, probes) for kind in kinds]
-    return NodeMeasurements(len(kinds), tuple(m.probe for m in measured if m is not None))
+    by_profile = {}
+    for profile in fabric.profiles:
+        names = set(expand_hostlist(profile.hosts))
+        # One profile may hold several kinds (GRES written two ways): a probe of the same key
+        # wins over one of the same hardware.
+        matches = [
+            m
+            for kind, m in zip(kinds, measured, strict=True)
+            if m is not None and not names.isdisjoint(kind.hosts)
+        ]
+        if matches:
+            by_profile[profile.id] = min(matches, key=lambda m: m.other_features).probe
+    found = tuple(m.probe for m in measured if m is not None)
+    return NodeMeasurements(len(kinds), found, by_profile)
 
 
 def _fabric_from_texts(
@@ -898,14 +912,15 @@ def gather_fabric(
         "fabric": fabric_to_json(fabric),
     }
     # Beside the model, not part of its hash: a new measurement changes no wiring.
+    nodes = _node_measurements(
+        fabric, is_local, hidden, sinfo_text, _config_cache_dir(runner, data_dir)
+    )
+    ports = profile_ports(fabric, nodes.by_profile)
+    for profile in answer["fabric"]["profiles"]:
+        if profile["id"] in ports:
+            profile["network_ports"] = ports[profile["id"]]
     answer["fabric"]["facts"] = fabric_facts(
-        fabric,
-        hint_source,
-        _node_measurements(
-            fabric, is_local, hidden, sinfo_text, _config_cache_dir(runner, data_dir)
-        ),
-        hidden,
-        is_local,
+        fabric, hint_source, nodes, hidden, is_local, bool(ports)
     )
     if hidden:
         answer["node_facts"] = NODE_FACTS_HIDDEN
