@@ -69,8 +69,11 @@ How much you see depends on the zoom:
 | Nodes | Each node's name and state, from a somewhat larger size the job and user on it, and larger still its hardware and links. |
 | One node, large enough to read its smallest text | The inside of the node: its CPUs, memory, GPUs and network cards, and how they are wired. |
 
-A node shows every network cable it has. From far out they are drawn as one line, and the two nodes
-of one tray that share a port show one line to the switch.
+A node shows every network cable it has: the active ports of the high speed network that
+`crab probe` found on a node of its kind, else the count the preset writes (`node_links`), else one
+line. Its card says `measured` for the first, and says what the preset writes when that differs.
+From far out the cables are drawn as one line, and the two nodes of one tray that share a port show
+one line to the switch.
 
 A cluster with no cells, such as a lab of a few nodes, shows its nodes straight away.
 
@@ -89,7 +92,7 @@ are drawn dashed and the drawing says so. The inside fades in once and then only
 zoom. The line at its foot says where it comes from: a probe of this node or of one with the same
 hardware, the site's documentation, or the scheduler alone.
 
-The **Network from** label above the map opens **Where this comes from**: a short table that says,
+The **Network from** label in the top left corner of the map opens **Where this comes from**: a short table that says,
 for the tree, the shape of the network, the nodes and the cables, whether each was read from the
 scheduler, measured, taken from documentation or is not known.
 
