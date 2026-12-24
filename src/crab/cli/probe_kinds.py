@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shlex
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +18,7 @@ from typing import Any
 
 from crab.cli import contract
 from crab.core.allocation.hostlist import expand_hostlist
-from crab.core.allocation.node_detail import load_probes
+from crab.core.allocation.node_detail import CachedProbe, load_probes
 from crab.core.allocation.node_facts import NodeFactsHidden
 from crab.core.allocation.node_kinds import NodeKind, kinds_from_sinfo, measurement_for
 from crab.core.allocation.queue import parse_squeue
@@ -118,8 +119,8 @@ def _read_cluster(scheduler: SlurmScheduler, user: str) -> _Cluster | str:
     )
 
 
-def _kind_json(kind: NodeKind, cluster: _Cluster, data_root: Path) -> dict[str, Any]:
-    found = measurement_for(kind, load_probes(data_root))
+def _kind_json(kind: NodeKind, cluster: _Cluster, probes: Sequence[CachedProbe]) -> dict[str, Any]:
+    found = measurement_for(kind, probes)
     node, idle = example_node(kind, cluster.open)
     job = cluster.queued.get(kind.id)
     state = "measured" if found is not None else "queued" if job is not None else "missing"
@@ -178,7 +179,8 @@ def gather_probe_kinds(
     if isinstance(cluster, str):
         return contract._fabric_unavailable(cluster)
     data = Path(data_dir) if data_dir is not None else contract.data_root()
-    kinds = [_kind_json(kind, cluster, data) for kind in cluster.kinds]
+    probes = load_probes(data)
+    kinds = [_kind_json(kind, cluster, probes) for kind in cluster.kinds]
     return {
         "schema": contract.CONTRACT_SCHEMA,
         "available": True,
