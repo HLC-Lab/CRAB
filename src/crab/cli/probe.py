@@ -1,11 +1,14 @@
 """`crab probe`: describe this node's GPUs and NICs as a preset `topology` block (ADR-043).
 
 The block is built from Linux sysfs alone. A live read (no `--sysfs`, no `--node-file`) also counts
-the GPUs `nvidia-smi` sees, only to warn, and adds the GPU models, memory and link matrix to the
-`--json` node (`gpu_info`, `gpu_links`; the block does not use them). Run it on a compute node inside an allocation (a login
+the GPUs `nvidia-smi` sees, only to warn, and adds the GPU models, memory, link matrix and NVLink
+speeds to the `--json` node (`gpu_info`, `gpu_links`, `nvlink`; the block does not use them). Run it on a compute node inside an allocation (a login
 node has other hardware), review what it prints and paste the block into a preset override.
 `--json` also prints the raw node data, which `--node-file` reads back to rebuild the block
 elsewhere.
+
+`--missing` and `--submit` are about the whole cluster instead (`crab.cli.probe_kinds`), and run
+on a login node.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from crab.cli import contract
+from crab.cli import contract, probe_kinds
 from crab.core.allocation import node_detail
 from crab.core.execution.node_check import (
     NVIDIA_SMI_TIMEOUT_S,
@@ -30,7 +33,11 @@ from crab.core.execution.node_check import (
     check_node,
     visible_gpu_count,
 )
-from crab.core.execution.probe_gpu_links import parse_gpu_query, parse_topo_matrix
+from crab.core.execution.probe_gpu_links import (
+    parse_gpu_query,
+    parse_nvlink_status,
+    parse_topo_matrix,
+)
 from crab.core.execution.probe_sysfs import DEFAULT_CPUINFO, DEFAULT_SYSFS, collect_node
 from crab.core.execution.probe_topology import build_topology
 from crab.core.execution.topology import Topology, parse_topology
@@ -123,15 +130,16 @@ def _run_nvidia_smi(arguments: list[str]) -> str | None:
 
 
 def _add_gpu_details(node: dict[str, Any]) -> list[str]:
-    """Add `gpu_info` and `gpu_links` to a live node from `nvidia-smi`; return the warnings it raised.
+    """Add `gpu_info`, `gpu_links` and `nvlink` to a live node from `nvidia-smi`; return the warnings.
 
-    Both keys stay out when the tool is missing or its text does not parse. A timeout leaves them out
+    Each key stays out when the tool is missing or its text does not parse. A timeout leaves them out
     and gives one warning.
     """
     query = "--query-gpu=index,name,memory.total,pci.bus_id"
     try:
         listing = _run_nvidia_smi([query, "--format=csv,noheader,nounits"])
         matrix = _run_nvidia_smi(["topo", "-m"])
+        status = _run_nvidia_smi(["nvlink", "-s"])
     except subprocess.TimeoutExpired:
         return [
             f"nvidia-smi gave no answer in {NVIDIA_SMI_TIMEOUT_S} s: the GPU models, memory and "
@@ -143,6 +151,9 @@ def _add_gpu_details(node: dict[str, Any]) -> list[str]:
         node["gpu_info"] = gpu_info
     if gpu_links:
         node["gpu_links"] = gpu_links
+    nvlink = parse_nvlink_status(status) if status else []
+    if nvlink:
+        node["nvlink"] = nvlink
     return []
 
 
@@ -230,7 +241,40 @@ def _save(node: dict[str, Any], result: dict[str, Any]) -> None:
     print(f"crab: saved the probe to {path}", file=sys.stderr)
 
 
+def _cluster_usage_error(args: argparse.Namespace) -> str | None:
+    """Why the `--missing` / `--submit` flags do not go together, or None."""
+    submit = getattr(args, "submit", False)
+    cluster = submit or getattr(args, "missing", False)
+    if not submit and (getattr(args, "kind", None) or getattr(args, "dry_run", False)):
+        return "--kind and --dry-run need --submit"
+    if cluster and (args.check or args.node_file or args.save or args.sysfs != DEFAULT_SYSFS):
+        return "--missing and --submit cannot be used with --check, --save, --node-file or --sysfs"
+    if submit and not args.preset:
+        return "--submit needs a preset (-p): its account and partition rules"
+    return None
+
+
+def _cluster(args: argparse.Namespace) -> None:
+    """`--missing` and `--submit`; exits 1 on an error answer."""
+    if args.submit:
+        answer = probe_kinds.submit_probes(args.preset, args.kind, args.dry_run)
+        human = probe_kinds.submit_human
+    else:
+        answer = probe_kinds.gather_probe_kinds(preset=args.preset)
+        human = probe_kinds.missing_human
+    contract.emit(answer, args.json, human)
+    if "error" in answer:
+        sys.exit(1)
+
+
 def handle_probe(args: argparse.Namespace) -> None:
+    usage = _cluster_usage_error(args)
+    if usage:
+        print(f"crab: {usage}", file=sys.stderr)
+        sys.exit(2)
+    if getattr(args, "missing", False) or getattr(args, "submit", False):
+        _cluster(args)
+        return
     if getattr(args, "save", False) and (args.check or args.node_file):
         print(
             "crab: --save keeps a live probe of this node: it cannot be used with --check "
@@ -277,7 +321,37 @@ def register(subparsers: Any) -> None:
         help="Check this node against a topology instead of describing it; exit 1 on any mismatch.",
     )
     parser.add_argument(
-        "-p", "--preset", help="With --check: the preset whose topology to check against."
+        "-p",
+        "--preset",
+        help=(
+            "With --check: the preset whose topology to check against. With --missing and "
+            "--submit: the preset whose account and partition rules apply."
+        ),
+    )
+    cluster = parser.add_mutually_exclusive_group()
+    cluster.add_argument(
+        "--missing",
+        action="store_true",
+        help="List the cluster's hardware kinds and which of them have a saved measurement.",
+    )
+    cluster.add_argument(
+        "--submit",
+        action="store_true",
+        help=(
+            "Submit one job (1 node, 2 minutes) per hardware kind without a measurement; each "
+            "runs `crab probe --save`. Needs -p."
+        ),
+    )
+    parser.add_argument(
+        "--kind",
+        action="append",
+        metavar="ID",
+        help="With --submit: measure this kind (an id from --missing); may be repeated.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="With --submit: print the job scripts and the node minutes, submit nothing.",
     )
     parser.add_argument(
         "--topology-file",
