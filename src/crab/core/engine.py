@@ -6,6 +6,7 @@ import math
 import os
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 from crab import paths
@@ -26,6 +27,7 @@ from crab.core.allocation.pick import (
 from crab.core.allocation.topology import TopologyFacts, facts_from_switch_map, parse_slurm_topology
 from crab.core.config_checks import apply_layout_numnodes, check_config
 from crab.core.execution.job_geometry import job_tasks_per_node, needs_job_geometry
+from crab.core.execution.measure import measure_in_job
 from crab.core.execution.placement_parse import gpu_count_of, is_gpu_ppn, resolve_ppn
 from crab.core.execution.resolved import (
     RESOLVED_KEY,
@@ -559,6 +561,17 @@ class Engine:
                 write_provenance(output_dir, config, full_node_list, settings)
             else:
                 write_provenance(output_dir, config, full_node_list, settings, layout=layout_record)
+
+            if settings.scheduler == "slurm":
+                # Before the first app starts, never while one runs.
+                measure_in_job(
+                    global_opts,
+                    full_node_list,
+                    scheduler,
+                    Path(CRAB_ROOT) / "data",
+                    os.environ,
+                    self.log,
+                )
 
             experiments = config.get("experiments", {})
             sorted_exp_ids = sorted(experiments.keys())
