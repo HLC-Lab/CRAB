@@ -6,7 +6,14 @@
 // the whole width, so a cable goes straight up from its spine port to its own rail and crosses no
 // other island's cables.
 
-import { FORM_BOX, FORM_BUS, FORM_MESH, hasBoxCore, type Scene } from "@/lib/fabricSceneModel";
+import {
+  FORM_BOX,
+  FORM_BUS,
+  FORM_MESH,
+  hasBoxCore,
+  type Scene,
+  type SceneIsland,
+} from "@/lib/fabricSceneModel";
 import { setCells, type Cells, type GridCells, type IslandCells, type LeafCells } from "./cells";
 import { placeCables, trunksOf, type CableIsland, type CoreShape } from "./layoutCables";
 import {
@@ -30,6 +37,7 @@ import {
   type Metrics,
 } from "./layoutShape";
 import { layoutGrid } from "./grid";
+import { layoutDeep } from "./deep";
 import type { Bar, Rect, Rects, StageLayout } from "./types";
 
 export interface StageOptions {
@@ -353,9 +361,283 @@ function mirror(scene: Scene, y: number, flipped: Uint8Array, m: Mirrored): void
   }
 }
 
+/** Node cables: from a port of the leaf switch to the left side of the tile. */
+export function dropsOf(
+  { scene, metrics, sw, tileX, tileY, leafCells }: Places,
+  specs: IslandSpec[],
+): { drops: StageLayout["drops"]; dropOfNode: Int32Array } {
+  const { switches: model, leaves, nodes } = scene;
+  const { nodeCables } = scene;
+  const drops = {
+    portX: new Float32Array(nodeCables.n),
+    portY: new Float32Array(nodeCables.n),
+    laneX: new Float32Array(nodeCables.n),
+    tileX: new Float32Array(nodeCables.n),
+    tileY: new Float32Array(nodeCables.n),
+  };
+  const dropOfNode = new Int32Array(nodes.n).fill(-1);
+  for (let k = 0; k < nodeCables.n; k++) {
+    const s = nodeCables.sw[k];
+    const n = nodeCables.node[k];
+    dropOfNode[n] = k;
+    const li = nodes.leaf[n];
+    const grid = leafCells[li].grids.find((g) => n >= g.start && n < g.start + g.count)!;
+    const ports = model.dn[s];
+    // Ports go to the columns in turn, left to right, so no two drops cross.
+    const at = n - grid.start;
+    let slot = at;
+    if (!grid.byColumn) {
+      const col = at % grid.cols;
+      const full = Math.floor(grid.count / grid.cols);
+      slot = col * full + Math.min(col, grid.count % grid.cols) + Math.floor(at / grid.cols);
+    }
+    if (specs[leaves[li].island].blocks) {
+      // Every node of a block leaves the switch from one port over it: the painter's turns then
+      // draw the block's trunk, its bus and a lane down each column.
+      const mid = grid.x0 + widthOfGrid(grid.cols, 1, metrics) / 2;
+      slot = clamp(Math.floor(((mid - sw.x[s]) / sw.w[s]) * ports), 0, ports - 1);
+    }
+    const second = grid.tray > 1 && ((n - grid.start) % grid.cols) % grid.tray !== 0;
+    drops.portX[k] = sw.x[s] + (sw.w[s] * (slot + 0.5)) / ports;
+    drops.portY[k] = sw.y[s] + sw.h[s];
+    drops.laneX[k] = tileX[n] - (second ? metrics.gapIn : metrics.gapX) / 2;
+    drops.tileX[k] = tileX[n];
+    drops.tileY[k] = tileY[n] + TILE_H / 2;
+    // The two nodes of a tray share one card: one line comes down and reaches both.
+    if (second) {
+      drops.portX[k] = drops.portX[k - 1];
+      drops.laneX[k] = drops.laneX[k - 1];
+    }
+  }
+  return { drops, dropOfNode };
+}
+
+/** What placing islands writes into, shared by the flat and the nested layouts. */
+export interface Places {
+  scene: Scene;
+  metrics: Metrics;
+  rails: boolean;
+  sw: Rects;
+  leafRects: Rects;
+  islandRects: Rects;
+  blockRects: Rects;
+  /** By leaf: its first hardware block in `blockRects`. */
+  blockAt: number[];
+  tileX: Float32Array;
+  tileY: Float32Array;
+  bars: Bar[];
+  leafCells: LeafCells[];
+}
+
+export interface IslandPlace {
+  x: number;
+  y: number;
+  h: number;
+  /** The middle line an upside down island is mirrored about, NaN for none. */
+  flip: number;
+  /** From the top of the frame to its first row of leaves, and the room round them. */
+  leafTop: number;
+  mesh: number;
+  title: number;
+  gap: number;
+}
+
+/** One island at its place: its frame, spine row, bars, leaves and tiles. */
+export function placeIsland(
+  places: Places,
+  island: SceneIsland,
+  spec: IslandSpec,
+  shape: IslandShape,
+  at: IslandPlace,
+): { cable: CableIsland; cell: IslandCells } {
+  const { scene, metrics, rails, sw, leafRects, islandRects, blockRects, blockAt } = places;
+  const { tileX, tileY, bars, leafCells } = places;
+  const { switches: model, leaves } = scene;
+  const { x, y: islandY, h: islandH, flip } = at;
+  const frame = at;
+  const width = shape.width;
+  put(islandRects, island.index, x, islandY, width, islandH);
+  const inner = width - 2 * metrics.pad;
+
+  // Switch ids follow the order that crosses the fewest core cables; rails cross none, so there
+  // the spines read by number.
+  const spines = island.spines
+    .filter((s) => s !== undefined)
+    .sort((a, b) => (rails ? model.index[a] - model.index[b] : a - b));
+  const spinePitch = spines.length > 0 ? inner / spines.length : 0;
+  const spineY = islandY + metrics.pad;
+  let spineX = x + metrics.pad;
+  let spineW = inner;
+  if (spines.length > 0) {
+    const w = clamp(0.82 * spinePitch, Math.min(5, 0.8 * spinePitch), 4 * SPINE_H);
+    spines.forEach((s, p) => {
+      put(sw, s, x + metrics.pad + p * spinePitch + (spinePitch - w) / 2, spineY, w, SPINE_H);
+    });
+    spineX = sw.x[spines[0]];
+    spineW = sw.x[spines[spines.length - 1]] + w - spineX;
+    // As wide as the island, not only the spines: every leaf's trunk ends on it from below.
+    bars.push({
+      kind: "spine",
+      of: island.index,
+      x: x + metrics.pad,
+      y: spineY + SPINE_H,
+      w: inner,
+      h: SPINE_BAR_H,
+    });
+  }
+
+  // The bars: the leaves' when they reach no box, and the one links to the top leave from.
+  const barAt = (s: number, y: number, h: number) => put(sw, s, x + metrics.pad, y, inner, h);
+  if (island.bus >= 0) {
+    const y = spines.length > 0 ? spineY + SPINE_H : spineY + SPINE_H / 2;
+    barAt(island.bus, y, SPINE_BAR_H);
+    if (spines.length === 0) {
+      bars.push({
+        kind: "spine",
+        of: island.index,
+        x: x + metrics.pad,
+        y,
+        w: inner,
+        h: SPINE_BAR_H,
+      });
+    }
+  }
+  if (island.exit >= 0 && island.exit !== island.bus && model.form[island.exit] === FORM_BUS) {
+    const y = spineY - 2 * SPINE_BAR_H - 1;
+    barAt(island.exit, y, SPINE_BAR_H);
+    bars.push({
+      kind: "spine",
+      of: island.index,
+      x: x + metrics.pad,
+      y,
+      w: inner,
+      h: SPINE_BAR_H,
+    });
+  }
+  // Several switches in one leaf group meet on the bar under them.
+  const own = island.leaves.length === 1 ? leaves[island.leaves[0]].switchId : -1;
+  if (own >= 0 && model.form[own] === FORM_BUS) barAt(own, spineY + SPINE_H, SPINE_BAR_H);
+
+  const cellX = x + metrics.pad + (inner - shape.cols * shape.cellW) / 2;
+  const rowY0 = islandY + frame.leafTop;
+  const rowY = rowY0 - metrics.rowGap / 2;
+  const tops = [rowY0];
+  for (const h of shape.rowHs) tops.push(tops[tops.length - 1] + h + metrics.rowGap);
+  const rowTop = tops.slice(0, -1).map((t) => t - metrics.rowGap / 2);
+  const areaTop = spines.length > 0 ? (spineY + SPINE_H + SPINE_BAR_H + rowY0) / 2 : islandY;
+
+  spec.leaves.forEach((li, k) => {
+    const leaf = leaves[li];
+    const col = k % shape.cols;
+    const at = Math.floor(k / shape.cols);
+    const lastInCol = k + shape.cols >= spec.leaves.length;
+    const left = cellX + col * shape.cellW + metrics.colGap / 2 + shape.laneW;
+    const top = tops[at];
+    const headed = leaf.switchId >= 0 && model.form[leaf.switchId] === FORM_BOX;
+
+    const cellLeft = col === 0 ? x : cellX + col * shape.cellW;
+    const cellRight = col === shape.cols - 1 ? x + width : cellX + (col + 1) * shape.cellW;
+    const cellTop = at === 0 ? areaTop : rowTop[at];
+    const cellFoot = lastInCol ? islandY + islandH : (rowTop[at + 1] ?? rowY + islandH);
+    put(leafRects, li, cellLeft, cellTop, cellRight - cellLeft, cellFoot - cellTop);
+
+    if (headed) put(sw, leaf.switchId, left, top, shape.leafW, metrics.swH);
+    const under = top + (spec.head ? metrics.swH + metrics.swGap : 0);
+
+    const grids: GridCells[] = [];
+    if (spec.blocks) {
+      const sizes = leaf.blocks.length > 0 ? leaf.blocks : [null];
+      const counts = spec.counts[k];
+      const cols = counts.map((n) => Math.ceil(n / shape.param));
+      const total = cols.reduce(
+        (s, c) => s + widthOfGrid(c, 1, metrics) + metrics.blockGap,
+        -metrics.blockGap,
+      );
+      let bx = left + (shape.leafW - total) / 2;
+      const y0 = under + metrics.blockTop;
+      sizes.forEach((block, b) => {
+        const count = counts[b];
+        const start = block === null ? leaf.nodeStart : block.nodeStart;
+        const rows = Math.ceil(count / cols[b]);
+        grids.push({
+          x0: bx,
+          y0,
+          w: widthOfGrid(cols[b], 1, metrics),
+          cols: cols[b],
+          rows,
+          start,
+          count,
+          byColumn: true,
+          tray: 1,
+        });
+        for (let i = 0; i < count; i++) {
+          tileX[start + i] = bx + columnX(Math.floor(i / rows), 1, metrics);
+          tileY[start + i] = y0 + (i % rows) * (TILE_H + metrics.gapY);
+        }
+        const w = widthOfGrid(cols[b], 1, metrics);
+        if (block !== null) {
+          const h = metrics.blockTop + rows * (TILE_H + metrics.gapY) - metrics.gapY + 2;
+          put(blockRects, blockAt[li] + block.index, bx - 3, under, w + 5, h);
+        }
+        bx += w + metrics.blockGap;
+      });
+      leafCells[li] = { grids, tilesTop: y0 - metrics.gapY / 2 };
+    } else {
+      const cols = shape.param;
+      const count = leaf.nodeEnd - leaf.nodeStart;
+      const x0 = left + (shape.leafW - widthOfGrid(cols, spec.tray, metrics)) / 2;
+      for (let i = 0; i < count; i++) {
+        tileX[leaf.nodeStart + i] = x0 + columnX(i % cols, spec.tray, metrics);
+        tileY[leaf.nodeStart + i] = under + Math.floor(i / cols) * (TILE_H + metrics.gapY);
+      }
+      grids.push({
+        x0,
+        y0: under,
+        w: widthOfGrid(cols, spec.tray, metrics),
+        cols,
+        rows: Math.ceil(count / cols),
+        start: leaf.nodeStart,
+        count,
+        byColumn: false,
+        tray: spec.tray,
+      });
+      leafCells[li] = { grids, tilesTop: under - metrics.gapY / 2 };
+    }
+  });
+
+  const cable: CableIsland = {
+    spineX,
+    spineW,
+    spines,
+    leaves: spec.leaves,
+    cols: shape.cols,
+    laneX: cellX + metrics.colGap / 2,
+    cellW: shape.cellW,
+    laneW: shape.laneW,
+    laneTop: rowY0 - Math.min(5, frame.mesh / 2),
+  };
+  const cell: IslandCells = {
+    x1: x + width + frame.gap / 2,
+    leaves: spec.leaves,
+    cellX,
+    cellW: shape.cellW,
+    rowTop,
+    foot: islandY + islandH,
+    flip,
+    cols: shape.cols,
+    leafTop: areaTop,
+    spineX: x + metrics.pad,
+    spinePitch,
+    spines,
+  };
+  return { cable, cell };
+}
+
 export function layoutStage(scene: Scene, aspect: number, options: StageOptions = {}): StageLayout {
   // A torus or a mesh is placed by its coordinates.
   if (scene.grid) return layoutGrid(scene, aspect);
+  // A tree deeper than core, islands and leaves nests its frames.
+  if (scene.frames.length > 0) return layoutDeep(scene, aspect);
   const stage = aspect > 0 && Number.isFinite(aspect) ? aspect : DEFAULT_ASPECT;
   const metrics = metricsOf(scene);
   const boxCore = hasBoxCore(scene);
@@ -446,188 +728,39 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     blocks += leaf.blocks.length;
   }
 
+  const places: Places = {
+    scene,
+    metrics,
+    rails,
+    sw,
+    leafRects,
+    islandRects,
+    blockRects,
+    blockAt,
+    tileX,
+    tileY,
+    bars,
+    leafCells,
+  };
   for (const island of scene.islands) {
     const shape = shapes[island.index];
-    const spec = specs[island.index];
     const width = shape.width;
     const alone = island.short && scene.hasMid;
     const r = rowOf(island.index);
     const islandH = alone ? frame.leafTop + shape.height + frame.title : frame.rowH[r];
     const x = rowX[r];
-    put(islandRects, island.index, x, islandY, width, islandH);
-    const inner = width - 2 * metrics.pad;
-
-    // Switch ids follow the order that crosses the fewest core cables; rails cross none, so there
-    // the spines read by number.
-    const spines = island.spines
-      .filter((s) => s !== undefined)
-      .sort((a, b) => (rails ? model.index[a] - model.index[b] : a - b));
-    const spinePitch = spines.length > 0 ? inner / spines.length : 0;
-    const spineY = islandY + metrics.pad;
-    let spineX = x + metrics.pad;
-    let spineW = inner;
-    if (spines.length > 0) {
-      const w = clamp(0.82 * spinePitch, Math.min(5, 0.8 * spinePitch), 4 * SPINE_H);
-      spines.forEach((s, p) => {
-        put(sw, s, x + metrics.pad + p * spinePitch + (spinePitch - w) / 2, spineY, w, SPINE_H);
-      });
-      spineX = sw.x[spines[0]];
-      spineW = sw.x[spines[spines.length - 1]] + w - spineX;
-      // As wide as the island, not only the spines: every leaf's trunk ends on it from below.
-      bars.push({
-        kind: "spine",
-        of: island.index,
-        x: x + metrics.pad,
-        y: spineY + SPINE_H,
-        w: inner,
-        h: SPINE_BAR_H,
-      });
-    }
-
-    // The bars: the leaves' when they reach no box, and the one links to the top leave from.
-    const barAt = (s: number, y: number, h: number) => put(sw, s, x + metrics.pad, y, inner, h);
-    if (island.bus >= 0) {
-      const y = spines.length > 0 ? spineY + SPINE_H : spineY + SPINE_H / 2;
-      barAt(island.bus, y, SPINE_BAR_H);
-      if (spines.length === 0) {
-        bars.push({
-          kind: "spine",
-          of: island.index,
-          x: x + metrics.pad,
-          y,
-          w: inner,
-          h: SPINE_BAR_H,
-        });
-      }
-    }
-    if (island.exit >= 0 && island.exit !== island.bus && model.form[island.exit] === FORM_BUS) {
-      const y = spineY - 2 * SPINE_BAR_H - 1;
-      barAt(island.exit, y, SPINE_BAR_H);
-      bars.push({
-        kind: "spine",
-        of: island.index,
-        x: x + metrics.pad,
-        y,
-        w: inner,
-        h: SPINE_BAR_H,
-      });
-    }
-    // Several switches in one leaf group meet on the bar under them.
-    const own = island.leaves.length === 1 ? leaves[island.leaves[0]].switchId : -1;
-    if (own >= 0 && model.form[own] === FORM_BUS) barAt(own, spineY + SPINE_H, SPINE_BAR_H);
-
-    const cellX = x + metrics.pad + (inner - shape.cols * shape.cellW) / 2;
-    const rowY0 = islandY + frame.leafTop;
-    const rowY = rowY0 - metrics.rowGap / 2;
-    const tops = [rowY0];
-    for (const h of shape.rowHs) tops.push(tops[tops.length - 1] + h + metrics.rowGap);
-    const rowTop = tops.slice(0, -1).map((t) => t - metrics.rowGap / 2);
-    const areaTop = spines.length > 0 ? (spineY + SPINE_H + SPINE_BAR_H + rowY0) / 2 : islandY;
-
-    spec.leaves.forEach((li, k) => {
-      const leaf = leaves[li];
-      const col = k % shape.cols;
-      const at = Math.floor(k / shape.cols);
-      const lastInCol = k + shape.cols >= spec.leaves.length;
-      const left = cellX + col * shape.cellW + metrics.colGap / 2 + shape.laneW;
-      const top = tops[at];
-      const headed = leaf.switchId >= 0 && model.form[leaf.switchId] === FORM_BOX;
-
-      const cellLeft = col === 0 ? x : cellX + col * shape.cellW;
-      const cellRight = col === shape.cols - 1 ? x + width : cellX + (col + 1) * shape.cellW;
-      const cellTop = at === 0 ? areaTop : rowTop[at];
-      const cellFoot = lastInCol ? islandY + islandH : (rowTop[at + 1] ?? rowY + islandH);
-      put(leafRects, li, cellLeft, cellTop, cellRight - cellLeft, cellFoot - cellTop);
-
-      if (headed) put(sw, leaf.switchId, left, top, shape.leafW, metrics.swH);
-      const under = top + (spec.head ? metrics.swH + metrics.swGap : 0);
-
-      const grids: GridCells[] = [];
-      if (spec.blocks) {
-        const sizes = leaf.blocks.length > 0 ? leaf.blocks : [null];
-        const counts = spec.counts[k];
-        const cols = counts.map((n) => Math.ceil(n / shape.param));
-        const total = cols.reduce(
-          (s, c) => s + widthOfGrid(c, 1, metrics) + metrics.blockGap,
-          -metrics.blockGap,
-        );
-        let bx = left + (shape.leafW - total) / 2;
-        const y0 = under + metrics.blockTop;
-        sizes.forEach((block, b) => {
-          const count = counts[b];
-          const start = block === null ? leaf.nodeStart : block.nodeStart;
-          const rows = Math.ceil(count / cols[b]);
-          grids.push({
-            x0: bx,
-            y0,
-            w: widthOfGrid(cols[b], 1, metrics),
-            cols: cols[b],
-            rows,
-            start,
-            count,
-            byColumn: true,
-            tray: 1,
-          });
-          for (let i = 0; i < count; i++) {
-            tileX[start + i] = bx + columnX(Math.floor(i / rows), 1, metrics);
-            tileY[start + i] = y0 + (i % rows) * (TILE_H + metrics.gapY);
-          }
-          const w = widthOfGrid(cols[b], 1, metrics);
-          if (block !== null) {
-            const h = metrics.blockTop + rows * (TILE_H + metrics.gapY) - metrics.gapY + 2;
-            put(blockRects, blockAt[li] + block.index, bx - 3, under, w + 5, h);
-          }
-          bx += w + metrics.blockGap;
-        });
-        leafCells[li] = { grids, tilesTop: y0 - metrics.gapY / 2 };
-      } else {
-        const cols = shape.param;
-        const count = leaf.nodeEnd - leaf.nodeStart;
-        const x0 = left + (shape.leafW - widthOfGrid(cols, spec.tray, metrics)) / 2;
-        for (let i = 0; i < count; i++) {
-          tileX[leaf.nodeStart + i] = x0 + columnX(i % cols, spec.tray, metrics);
-          tileY[leaf.nodeStart + i] = under + Math.floor(i / cols) * (TILE_H + metrics.gapY);
-        }
-        grids.push({
-          x0,
-          y0: under,
-          w: widthOfGrid(cols, spec.tray, metrics),
-          cols,
-          rows: Math.ceil(count / cols),
-          start: leaf.nodeStart,
-          count,
-          byColumn: false,
-          tray: spec.tray,
-        });
-        leafCells[li] = { grids, tilesTop: under - metrics.gapY / 2 };
-      }
-    });
-
-    cableIslands.push({
-      spineX,
-      spineW,
-      spines,
-      leaves: spec.leaves,
-      cols: shape.cols,
-      laneX: cellX + metrics.colGap / 2,
-      cellW: shape.cellW,
-      laneW: shape.laneW,
-      laneTop: rowY0 - Math.min(5, frame.mesh / 2),
-    });
-    islandCells.push({
-      x1: x + width + frame.gap / 2,
-      leaves: spec.leaves,
-      cellX,
-      cellW: shape.cellW,
-      rowTop,
-      foot: islandY + islandH,
+    const placed = placeIsland(places, island, specs[island.index], shape, {
+      x,
+      y: islandY,
+      h: islandH,
       flip: wrapped && r === 0 ? frame.barY : NaN,
-      cols: shape.cols,
-      leafTop: areaTop,
-      spineX: x + metrics.pad,
-      spinePitch,
-      spines,
+      leafTop: frame.leafTop,
+      mesh: frame.mesh,
+      title: frame.title,
+      gap: frame.gap,
     });
+    cableIslands.push(placed.cable);
+    islandCells.push(placed.cell);
     rowX[r] = x + width + frame.gap;
   }
 
@@ -651,49 +784,7 @@ export function layoutStage(scene: Scene, aspect: number, options: StageOptions 
     core = { mode: "bar", cores: coreRects, trunkEndY: [y + frame.barH], bars: [] };
   }
 
-  // ---- node cables: from a port of the leaf switch to the left side of the tile
-  const { nodeCables } = scene;
-  const drops = {
-    portX: new Float32Array(nodeCables.n),
-    portY: new Float32Array(nodeCables.n),
-    laneX: new Float32Array(nodeCables.n),
-    tileX: new Float32Array(nodeCables.n),
-    tileY: new Float32Array(nodeCables.n),
-  };
-  const dropOfNode = new Int32Array(nodes.n).fill(-1);
-  for (let k = 0; k < nodeCables.n; k++) {
-    const s = nodeCables.sw[k];
-    const n = nodeCables.node[k];
-    dropOfNode[n] = k;
-    const li = nodes.leaf[n];
-    const grid = leafCells[li].grids.find((g) => n >= g.start && n < g.start + g.count)!;
-    const ports = model.dn[s];
-    // Ports go to the columns in turn, left to right, so no two drops cross.
-    const at = n - grid.start;
-    let slot = at;
-    if (!grid.byColumn) {
-      const col = at % grid.cols;
-      const full = Math.floor(grid.count / grid.cols);
-      slot = col * full + Math.min(col, grid.count % grid.cols) + Math.floor(at / grid.cols);
-    }
-    if (specs[leaves[li].island].blocks) {
-      // Every node of a block leaves the switch from one port over it: the painter's turns then
-      // draw the block's trunk, its bus and a lane down each column.
-      const mid = grid.x0 + widthOfGrid(grid.cols, 1, metrics) / 2;
-      slot = clamp(Math.floor(((mid - sw.x[s]) / sw.w[s]) * ports), 0, ports - 1);
-    }
-    const second = grid.tray > 1 && ((n - grid.start) % grid.cols) % grid.tray !== 0;
-    drops.portX[k] = sw.x[s] + (sw.w[s] * (slot + 0.5)) / ports;
-    drops.portY[k] = sw.y[s] + sw.h[s];
-    drops.laneX[k] = tileX[n] - (second ? metrics.gapIn : metrics.gapX) / 2;
-    drops.tileX[k] = tileX[n];
-    drops.tileY[k] = tileY[n] + TILE_H / 2;
-    // The two nodes of a tray share one card: one line comes down and reaches both.
-    if (second) {
-      drops.portX[k] = drops.portX[k - 1];
-      drops.laneX[k] = drops.laneX[k - 1];
-    }
-  }
+  const { drops, dropOfNode } = dropsOf(places, specs);
 
   const cables = placeCables(scene, sw, cableIslands, core);
   const flipped = new Uint8Array(scene.islands.length);

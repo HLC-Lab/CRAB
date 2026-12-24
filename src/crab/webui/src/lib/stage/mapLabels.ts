@@ -169,6 +169,22 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     });
 
   if (scene.grid) return gridLabels(scene, layout, stage);
+  if (layout.frames) frameLabels(scene, layout.frames, stage, out);
+  // No link is drawn where none is known, and the map says why.
+  if (scene.nodeCables.n === 0 && scene.cables.n === 0) {
+    out.push({
+      text: "wiring not described",
+      x: layout.bounds.x + layout.bounds.w / 2,
+      y: layout.bounds.y,
+      dy: -10,
+      align: "center",
+      baseline: "bottom",
+      size: 13,
+      strong: false,
+      font: "ui",
+      tone: "soft",
+    });
+  }
   const px = size(layout.tileH * 1.5);
   // A lone leaf under a core has room beside it; on the mesh bar the next group starts there.
   const room = (i: number, r: Rect) =>
@@ -314,6 +330,32 @@ export function mapLabels(scene: Scene, layout: StageLayout, stage: Stage): Stag
     }
   }
   return out;
+}
+
+/** The name of every nested frame that has room for it, at its top left. */
+function frameLabels(scene: Scene, frames: Rects, { view }: Stage, out: StageLabel[]): void {
+  const { index } = scene;
+  for (const frame of scene.frames) {
+    const i = frame.index;
+    const wide = frames.w[i] * view.k;
+    if (wide < 60) continue;
+    const g = index.groups[frame.group];
+    const name = groupTitle(index, frame.group, nounHint(scene.kind));
+    out.push({
+      text: wide < 200 ? name : `${name} · ${countOf(g.count, "node")}`,
+      x: frames.x[i],
+      y: frames.y[i],
+      dx: 8,
+      dy: 5,
+      align: "left",
+      baseline: "top",
+      size: clamp(frames.h[i] * view.k * 0.04, 12, 20),
+      strong: true,
+      font: "ui",
+      tone: "text",
+      max: wide - 12,
+    });
+  }
 }
 
 /** A grid: each plane's name over it, the shape once over the whole. */

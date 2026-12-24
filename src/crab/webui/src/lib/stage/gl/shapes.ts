@@ -95,6 +95,12 @@ export function mapBoxes(scene: Scene, layout: StageLayout): MapBoxes {
       frames.add(r.x, r.y, r.w, r.h, unit * 0.5, SLOT.frame, SLOT.frameLine, KIND.core, i),
     );
   }
+  if (layout.frames) {
+    // A nested frame is darker than the islands in it: a box round boxes.
+    each(layout.frames, (i, r) =>
+      frames.add(r.x, r.y, r.w, r.h, unit, SLOT.frame, SLOT.frameLine, KIND.plain, i, 0.55),
+    );
+  }
   each(layout.islands, (i, r) =>
     frames.add(r.x, r.y, r.w, r.h, unit * 0.6, SLOT.frame, SLOT.frameLine, KIND.island, i),
   );

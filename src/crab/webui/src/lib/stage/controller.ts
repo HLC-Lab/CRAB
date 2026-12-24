@@ -757,6 +757,10 @@ export class StageController {
     };
     for (let g = 0; g < layout.cores.n; g++)
       if (holds(layout.cores, g)) add({ kind: "cores", of: g });
+    // Nested frames, outermost first: each is a step of its own.
+    for (const frame of scene.frames) {
+      if (holds(layout.frames!, frame.index)) add({ kind: "group", group: frame.group });
+    }
     const island = scene.islands.find((i) => holds(layout.islands, i.index));
     if (island === undefined) return out;
     if (!island.short) add({ kind: "group", group: island.group });
@@ -832,6 +836,10 @@ export class StageController {
         if (leaf) groups.add(leaf.group);
       } else if (scene.switches.island[s] >= 0) {
         groups.add(scene.islands[scene.switches.island[s]].group);
+      } else {
+        // A frame's switch: what hangs below it, however deep.
+        const { dnStart, dnList } = scene.adj;
+        for (let j = dnStart[s]; j < dnStart[s + 1]; j++) under(scene.cables.a[dnList[j]]);
       }
     };
     const switches =

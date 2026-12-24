@@ -5,6 +5,7 @@
 import type { Hit } from "@/lib/fabricLayout";
 import { hasBoxCore, type Scene } from "@/lib/fabricSceneModel";
 import { cellsOf, type Cells, type GridCells } from "./cells";
+import { pickDeep } from "./deep";
 import { pickGrid, unitPlace, unitRect } from "./grid";
 import type { StageView } from "./gl/types";
 import { lookupOf } from "./lookup";
@@ -138,7 +139,15 @@ export function pickStage(
   }
   if (cells.islands.length === 0) return null;
 
-  const i = islandAt(cells, cells.rows[y < (core?.from ?? 0) ? 0 : cells.rows.length - 1], x);
+  let i: number;
+  if (scene.frames.length > 0) {
+    const hit = pickDeep(layout, scene, view, x, y, options.deep === true);
+    if (hit === null) return null;
+    if ("target" in hit) return hit.target;
+    i = hit.island;
+  } else {
+    i = islandAt(cells, cells.rows[y < (core?.from ?? 0) ? 0 : cells.rows.length - 1], x);
+  }
   const isl = cells.islands[i];
   const island = scene.islands[i];
   // An island drawn upside down is read upside down.
@@ -199,6 +208,8 @@ export function worldRect(layout: StageLayout, scene: Scene, target: StageTarget
     default: {
       const i = look.islandOfGroup[target.group];
       if (i >= 0) return of(layout.islands, i);
+      const f = look.frameOfGroup[target.group];
+      if (f >= 0) return of(layout.frames!, f);
       return scene.index.roots[0] === target.group ? { ...layout.bounds } : null;
     }
   }

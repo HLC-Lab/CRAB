@@ -464,7 +464,7 @@ const keyKinds = computed(() => {
   if (s === null) return [];
   // A grid has no switches: its links show on the node pointed at.
   if (s.grid) return ["torus"];
-  const kinds = ["node"];
+  const kinds = s.nodeCables.n > 0 ? ["node"] : [];
   if (s.cables.n > 0 && s.hasMid) kinds.push("uplink");
   if (s.hasCore) kinds.push(hasBoxCore(s) ? "core" : s.mesh !== null ? "mesh" : "joint");
   if (s.islands.some((i) => !i.short && i.spines.length > 0)) kinds.push("spine");

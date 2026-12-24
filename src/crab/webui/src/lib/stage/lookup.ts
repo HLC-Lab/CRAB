@@ -8,6 +8,8 @@ export interface Lookup {
   nodeOfHost: Int32Array;
   leafOfGroup: Int32Array;
   islandOfGroup: Int32Array;
+  /** Nested frame of a fabric group, -1 for none. */
+  frameOfGroup: Int32Array;
   leafOfSwitch: Int32Array;
 }
 
@@ -21,6 +23,7 @@ export function lookupOf(scene: Scene): Lookup {
     nodeOfHost: new Int32Array(scene.index.hosts.length).fill(-1),
     leafOfGroup: new Int32Array(groups).fill(-1),
     islandOfGroup: new Int32Array(groups).fill(-1),
+    frameOfGroup: new Int32Array(groups).fill(-1),
     leafOfSwitch: new Int32Array(scene.switches.n).fill(-1),
   };
   for (let n = 0; n < scene.nodes.n; n++) found.nodeOfHost[scene.nodes.host[n]] = n;
@@ -29,6 +32,7 @@ export function lookupOf(scene: Scene): Lookup {
     if (leaf.switchId >= 0) found.leafOfSwitch[leaf.switchId] = leaf.index;
   }
   for (const island of scene.islands) found.islandOfGroup[island.group] = island.index;
+  for (const frame of scene.frames) found.frameOfGroup[frame.group] = frame.index;
   LOOKUPS.set(scene, found);
   return found;
 }

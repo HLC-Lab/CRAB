@@ -120,6 +120,8 @@ export interface SceneFrame {
   items: Array<{ frame: number } | { island: number }>;
   /** Its switch row: boxes, one joint, or none for a group that only holds others. */
   switches: number[];
+  /** The nearest frame above with switches, which its links go up to; -1 for the top. */
+  up: number;
 }
 export interface Scene {
   /** The fabric's layout hint: `tree`, `flat`, `dragonfly`, `torus`... */
@@ -313,17 +315,13 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     .sort((a, b) => groups[b].level - groups[a].level);
   const leavesOf = (g: number): number[] => (groups[g].level === 0 ? [g] : groups[g].children);
 
-  let supported = true;
-  for (const g of islandGroups) {
-    if (groups[g].level > 1 || leavesOf(g).some((l) => groups[l].level !== 0)) {
-      supported = false;
-      notes.push(`${groups[g].id}: the tree is deeper than core, islands and leaves`);
-      break;
-    }
-  }
+  // Three tiers and fewer read as before. A deeper or uneven tree nests: an island is a group of
+  // leaves (or a leaf standing alone), everything above it a frame with its own switches.
+  const isIsland = (g: number): boolean =>
+    groups[g].level === 0 || groups[g].children.every((c) => groups[c].level === 0);
+  const nested = !flat && islandGroups.some((g) => !isIsland(g) || groups[g].level > 1);
   const islandLevel = islandGroups.reduce((top, g) => Math.max(top, groups[g].level), 0);
   const across = islandGroups.length > 1 ? joinAcross(index, islandLevel) : null;
-  if (across !== null && across.pattern === "grid") supported = false;
   // Above the islands: the mesh bar, real core switches, a joint, or nothing.
   const meshed = across !== null;
   const rootState = under && !flat ? switchState(index, root) : CONTAINER;
@@ -394,6 +392,8 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
       );
     }
   }
+  /** A row of real switch boxes, not one bar standing for a joint. */
+  const isBoxes = (row: number[]) => row.length > 0 && swForm[row[0]] === FORM_BOX;
   const coreAt = (g: number, c: number) =>
     coreIds[g * coreWidth + (((c % coreWidth) + coreWidth) % coreWidth)];
 
@@ -421,7 +421,11 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
   const islands: SceneIsland[] = [];
   const leaves: SceneLeaf[] = [];
   let nodeCount = 0;
-  islandGroups.forEach((gi, idx) => {
+  const frames: SceneFrame[] = [];
+  /** By island: the frame whose switches its links go up to, -1 for the top. */
+  const upTo: number[] = [];
+  const buildIsland = (gi: number) => {
+    const idx = islands.length;
     const kind = kindIdxOf(gi);
     const short = groups[gi].level === 0;
     const island: SceneIsland = {
@@ -460,9 +464,11 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     // its leaves stands for that.
     const holds = meshBar && !short && state === CONTAINER;
     if (state === NOT_SAID || known || holds) island.bus = bar("");
-    if (hasCore && !short && (state !== CONTAINER || holds)) {
+    const dest = upTo[idx] ?? -1;
+    if ((hasCore || dest >= 0) && !short && (state !== CONTAINER || holds)) {
       // Links that leave the island from nowhere known leave from its bar, over its switches.
-      island.exit = island.spines.length === 0 ? island.bus : boxCore ? -1 : bar("");
+      const boxes = dest >= 0 ? isBoxes(frames[dest].switches) : boxCore;
+      island.exit = island.spines.length === 0 ? island.bus : boxes ? -1 : bar("");
     }
     for (const lg of leavesOf(gi)) {
       const lk = kindOf(lg);
@@ -519,13 +525,51 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
         if (hasCore) island.exit = bar("");
       } else if (leafState(lg) === IS_SWITCH) {
         leaf.switchId = addSwitch(TIER_LEAF, idx, -1, 0, leaf.kind, groups[lg].id);
-        if (short && hasCore && !boxCore) island.exit = leaf.switchId;
+        if (short && (dest >= 0 || (hasCore && !boxCore))) island.exit = leaf.switchId;
       }
       leaves.push(leaf);
       island.leaves.push(leaf.index);
     }
     islands.push(island);
-  });
+  };
+  /** The switch row of a group above the islands: real boxes, one joint, or none. */
+  const frameSwitches = (g: number, level: number): number[] => {
+    const state = switchState(index, g);
+    const kind = kindIdxOf(g);
+    if (state === IS_SWITCH) {
+      return Array.from({ length: Math.max(1, kindOf(g).switches ?? 1) }, (_, j) =>
+        addSwitch(TIER_SPINE, -1, -1, j, kind, `${groups[g].id} switch ${j + 1}`),
+      );
+    }
+    // A name in the scheduler's tree, or a group a mesh has to reach: a joint.
+    if (state === NOT_SAID || (meshBar && level === 0)) {
+      return [addSwitch(TIER_SPINE, -1, -1, 0, kind, "", FORM_BUS)];
+    }
+    return [];
+  };
+  const walk = (g: number, parent: number, depth: number, up: number): SceneFrame["items"][0] => {
+    if (!nested || isIsland(g)) {
+      upTo[islands.length] = up;
+      buildIsland(g);
+      return { island: islands.length - 1 };
+    }
+    const index_ = frames.length;
+    const frame: SceneFrame = {
+      index: index_,
+      group: g,
+      parent,
+      depth,
+      items: [],
+      switches: frameSwitches(g, depth),
+      up,
+    };
+    frames.push(frame);
+    const own = frame.switches.length > 0 ? index_ : up;
+    const kids = groups[g].children.slice().sort((a, b) => groups[b].level - groups[a].level);
+    frame.items = kids.map((c) => walk(c, index_, depth + 1, own));
+    return { frame: index_ };
+  };
+  for (const g of islandGroups) walk(g, -1, 0, -1);
   const nS = swTier.length;
   const hasMid = islands.some((i) => !i.short && (i.spines.length > 0 || i.bus >= 0));
 
@@ -607,6 +651,31 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
     }
   };
 
+  /**
+   * Cables from a unit below a frame up to the frame's switches: every box to every box when both
+   * are known, else one from the unit's bar. Nothing is said about counts the join does not give.
+   */
+  const climb = (
+    from: number[],
+    exit: number,
+    frame: SceneFrame,
+    group: number,
+    island: number,
+    kind: number,
+  ) => {
+    const to = frame.switches;
+    if (isBoxes(to) && from.length > 0) {
+      const fact = joinUp(index, group, "switches", groups[frame.group].level);
+      if (fact === null) return;
+      const each = fact.total === null ? 0 : Math.floor(fact.total / from.length / to.length);
+      for (const s of from) {
+        for (const t of to) plan(s, t, Math.max(1, each), kind, island, -1, each > 0);
+      }
+    } else if (exit >= 0) {
+      for (const t of isBoxes(to) ? to : to.slice(0, 1)) plan(exit, t, 1, kind, island, -1, false);
+    }
+  };
+
   for (const island of islands) {
     const spines = island.spines.filter((s) => s !== undefined);
     const level = groups[island.group].level;
@@ -626,6 +695,14 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
       } else if (island.bus >= 0) {
         plan(leaf.switchId, island.bus, 1, CABLE_LEAF_SPINE, island.index, -1, false);
       }
+    }
+    const dest = upTo[island.index] ?? -1;
+    if (dest >= 0) {
+      const boxes = island.short ? [] : spines;
+      const exit = island.exit >= 0 ? island.exit : island.bus;
+      const kind = island.short ? CABLE_LEAF_CORE : CABLE_SPINE_CORE;
+      climb(boxes, exit, frames[dest], island.group, island.index, kind);
+      continue;
     }
     if (!hasCore) continue;
     if (island.short) {
@@ -677,6 +754,24 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
         }
       }
     });
+  }
+
+  // ---- the frames' own links, up to the frame over them or to the top
+  for (const frame of frames) {
+    if (frame.switches.length === 0) continue;
+    const boxes = isBoxes(frame.switches) ? frame.switches : [];
+    const exit = boxes.length > 0 ? -1 : frame.switches[0];
+    if (frame.up >= 0) {
+      climb(boxes, exit, frames[frame.up], frame.group, -1, CABLE_SPINE_CORE);
+    } else if (boxCore) {
+      for (const s of frame.switches) {
+        for (let g = 0; g < coreGroups; g++) {
+          plan(s, coreAt(g, swIndex[s]), 1, CABLE_SPINE_CORE, -1, g, false);
+        }
+      }
+    } else if (hasCore) {
+      plan(frame.switches[0], coreIds[0], 1, CABLE_SPINE_CORE, -1, 0, false);
+    }
   }
 
   // ---- port counts and slot allocation, left to right in display order
@@ -777,7 +872,8 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
   // ---- ribbons: the cables of each (island, core group) bundle
   const bundle = new Map<number, number>();
   for (let p = 0; p < planLo.length; p++) {
-    if (planGroup[p] < 0) continue;
+    // A frame's own links to the top belong to no island.
+    if (planGroup[p] < 0 || planIsland[p] < 0) continue;
     const key = planIsland[p] * Math.max(1, coreGroups) + planGroup[p];
     bundle.set(key, (bundle.get(key) ?? 0) + planCnt[p]);
   }
@@ -842,8 +938,8 @@ export function buildScene(fabric: Fabric, index: FabricIndex): Scene {
       : null,
     hasMid,
     hasLeafSwitch: leafSwitchWanted,
-    supported,
-    frames: [],
+    supported: true,
+    frames,
     grouped,
     hardware: grouped ? hardware : null,
     coreGroups,

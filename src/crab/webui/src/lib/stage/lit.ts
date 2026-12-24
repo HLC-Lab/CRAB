@@ -84,6 +84,31 @@ function cable({ scene, lit }: Ctx, c: number): void {
   if (g >= 0) raise(lit.core, g, PATH);
 }
 
+/** In a nested tree, the way there goes on: up from every switch a cable reaches, to the top. */
+function climb(ctx: Ctx, s: number): void {
+  const { scene } = ctx;
+  if (scene.frames.length === 0) return;
+  const { upStart, upList } = scene.adj;
+  for (let j = upStart[s]; j < upStart[s + 1]; j++) {
+    const c = upList[j];
+    cable(ctx, c);
+    climb(ctx, scene.cables.b[c]);
+  }
+}
+
+/** From a unit's spines or its bar up to the top. */
+function climbFrom(ctx: Ctx, i: number): void {
+  const isl = ctx.scene.islands[i];
+  if (isl.short) {
+    for (const li of isl.leaves) {
+      const s = ctx.scene.leaves[li].switchId;
+      if (s >= 0) climb(ctx, s);
+    }
+  }
+  for (const s of isl.spines) climb(ctx, s);
+  if (isl.exit >= 0) climb(ctx, isl.exit);
+}
+
 function uplinks(ctx: Ctx, s: number): void {
   const { upStart, upList } = ctx.scene.adj;
   for (let j = upStart[s]; j < upStart[s + 1]; j++) cable(ctx, upList[j]);
@@ -125,6 +150,7 @@ function leaf(ctx: Ctx, li: number): void {
   ctx.lit.sw[l.switchId] = SELF;
   uplinks(ctx, l.switchId);
   beyond(ctx, l.island);
+  climbFrom(ctx, l.island);
   // A group that is one leaf reaches every other group, like any group.
   if (ctx.scene.mesh !== null && ctx.scene.islands[l.island].short) bar(ctx, l.island);
 }
@@ -179,7 +205,21 @@ function island(ctx: Ctx, i: number): void {
     raise(lit.sw, l.switchId, KEPT);
     exitsOf(ctx, l.switchId);
   }
+  climbFrom(ctx, i);
   if (scene.mesh !== null) bar(ctx, i);
+}
+
+/** A group above the islands: everything in it, its switches, and their way up. */
+function frameTarget(ctx: Ctx, f: number): void {
+  const frame = ctx.scene.frames[f];
+  for (const s of frame.switches) {
+    ctx.lit.sw[s] = SELF;
+    climb(ctx, s);
+  }
+  for (const item of frame.items) {
+    if ("frame" in item) frameTarget(ctx, item.frame);
+    else island(ctx, item.island);
+  }
 }
 
 function coreSwitch(ctx: Ctx, s: number): void {
@@ -195,6 +235,7 @@ function oneNode(ctx: Ctx, n: number): void {
   raise(lit.sw, s, PATH);
   uplinks(ctx, s);
   beyond(ctx, scene.leaves[scene.nodes.leaf[n]].island);
+  climbFrom(ctx, scene.leaves[scene.nodes.leaf[n]].island);
 }
 
 function oneSwitch(ctx: Ctx, s: number): void {
@@ -211,6 +252,7 @@ function oneSwitch(ctx: Ctx, s: number): void {
   raise(lit.island, scene.switches.island[s], PATH);
   uplinks(ctx, s);
   downlinks(ctx, s);
+  climb(ctx, s);
 }
 
 /**
@@ -357,7 +399,9 @@ export function litOf(
       break;
     default: {
       const i = look.islandOfGroup[what.group];
+      const f = look.frameOfGroup[what.group];
       if (i >= 0) island(ctx, i);
+      else if (f >= 0) frameTarget(ctx, f);
       else into.any = false;
     }
   }

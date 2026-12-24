@@ -130,6 +130,16 @@ export function placeCables(
     lower.portY[c] = lower.pairY[c] = lower.trunkY[c] = aTop;
     upper.portY[c] = upper.pairY[c] = bFoot;
 
+    // Nested frames: each link above the leaves runs from port to port, frame to frame.
+    if (scene.frames.length > 0 && cables.kind[c] !== CABLE_LEAF_SPINE) {
+      upper.portX[c] = bx((ranks.highPort[p] + nth + 0.5) / switches.dn[b]);
+      upper.pairX[c] = bx(0.075 + (0.85 * (ranks.high[p] + 0.5)) / ranks.highN[b]);
+      lower.trunkX[c] = ax(0.5);
+      upper.trunkX[c] = bx(0.5);
+      upper.trunkY[c] = bFoot;
+      continue;
+    }
+
     if (cables.kind[c] === CABLE_LEAF_SPINE) {
       upper.portX[c] = bx((ranks.highPort[p] + nth + 0.5) / switches.dn[b]);
       upper.pairX[c] = bx(0.04 + (0.92 * (ranks.high[p] + 0.5)) / ranks.highN[b]);

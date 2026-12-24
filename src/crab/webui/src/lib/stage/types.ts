@@ -66,6 +66,8 @@ export interface StageLayout {
   cores: Rects;
   /** Hardware blocks of a small cluster, by `SceneBlock` in leaf order. */
   blocks: Rects;
+  /** Nested frames above the islands, parents first; absent without any. */
+  frames?: Rects;
   bars: Bar[];
   trunks: Trunk[];
   /** By scene cable. `lower` is the end at the lower switch. */

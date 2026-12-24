@@ -240,7 +240,7 @@ export function describeTarget(
       return {
         kind: tier === TIER_LEAF ? "leaf" : "group",
         title: switchName(scene, sw),
-        subtitle: tier === TIER_CORE ? "core switch" : "spine switch",
+        subtitle: tier === TIER_CORE ? "core switch" : island < 0 ? "switch" : "spine switch",
         rows,
         hosts: "",
       };
