@@ -84,6 +84,11 @@ export interface StageLayout {
     laneY: Float32Array;
     /** Index into `trunks`, or -1 for a cable inside an island. */
     trunk: Int32Array;
+    /**
+     * Optional free handles of the cable's curve, 4 world units per cable: from the upper end, then
+     * from the other end of its first curve. All zero, or no array: it leaves and arrives upright.
+     */
+    bend?: Float32Array;
   };
   /** By scene node cable: port on the leaf switch, lane beside the tile, anchor on the tile. */
   drops: {

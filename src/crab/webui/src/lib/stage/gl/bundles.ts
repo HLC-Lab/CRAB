@@ -6,8 +6,11 @@ import type { Scene } from "@/lib/fabricSceneModel";
 import { CABLE_PITCH } from "@/lib/stage/faceText";
 import { PATH, type CableEnds, type StageLayout } from "@/lib/stage/types";
 
-/** Floats per line: ends at weight 0, ends at weight 1, lane x at 0 and 1, lane y, id, count, group. */
-export const LINE_FLOATS = 14;
+/**
+ * Floats per line: ends at weight 0, ends at weight 1, lane x at 0 and 1, lane y, id, count, group,
+ * then the free handles of its curve (zero: upright).
+ */
+export const LINE_FLOATS = 18;
 /** A lane y that says "no lane": a plain curve from end to end. */
 export const NO_LANE = -1e9;
 /** In place of a core group: the line turns into its lower end from the side. */
@@ -110,6 +113,8 @@ function lines(
     data[o + 11] = i;
     data[o + 12] = count[i];
     data[o + 13] = scene.cables.group[c];
+    const { bend } = layout.cables;
+    if (bend) data.set(bend.subarray(c * 4, c * 4 + 4), o + 14);
   }
   return { n, data, of, count: count.slice(0, n) };
 }
@@ -146,6 +151,8 @@ const MOST_CABLES = 8;
 export interface DropLines extends Lines {
   /** By line: the node cable (`scene.nodeCables`) it is one of. */
   cable: Int32Array;
+  /** By line: the node on whose tile it ends, -1 where it only repeats another node's lane. */
+  node: Int32Array;
 }
 
 /** Network cables of a node, as its kind of leaf documents; one where nothing is said. */
@@ -182,6 +189,7 @@ export function dropLines(scene: Scene, layout: StageLayout): DropLines {
   const n = counts.reduce((sum, c, k) => sum + (first[k] === k ? c : 2 * c), 0);
   const data = new Float32Array(n * LINE_FLOATS);
   const cable = new Int32Array(n);
+  const node = new Int32Array(n).fill(-1);
   const pitch = CABLE_PITCH * layout.tileH;
   let line = 0;
   const put = (k: number, of: number, from: number[], to: number[], lane: number[]) => {
@@ -206,13 +214,17 @@ export function dropLines(scene: Scene, layout: StageLayout): DropLines {
         [portX[to] - at * apart, portY[to], tileX[to], y],
         [laneX[to], laneX[to] - at * pitch, laneY],
       );
-      if (to === k) continue;
+      if (to === k) {
+        node[line - 1] = nodeOf[k];
+        continue;
+      }
       const left = tileX[to] + layout.tileW;
       put(k, -1, [left, tileY[k], tileX[k], tileY[k]], [left, y, tileX[k], y], [0, 0, NO_LANE]);
+      node[line - 1] = nodeOf[k];
     }
   });
   const of = Int32Array.from({ length: n }, (_, i) => i);
-  return { n, data, of, count: new Int32Array(n).fill(1), cable };
+  return { n, data, of, count: new Int32Array(n).fill(1), cable, node };
 }
 
 /**

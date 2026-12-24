@@ -13,7 +13,14 @@ import { hardwareOf, linksOf, type FaceFacts } from "@/lib/stage/face";
 import { insideOf, INSIDE_WIDTH, linesOf, partAt } from "@/lib/stage/faceInside";
 import { originLine } from "@/lib/nodeText";
 import { insideWeight } from "@/lib/stage/gl/levels";
-import { addParts, Boxes, Records, WIRE_FLOATS, type FaceSink } from "@/lib/stage/gl/shapes";
+import {
+  addParts,
+  BOX_FLOATS,
+  Boxes,
+  Records,
+  WIRE_FLOATS,
+  type FaceSink,
+} from "@/lib/stage/gl/shapes";
 import type { StageLayout } from "@/lib/stage/types";
 import { textWidth } from "@/lib/stage/faceText";
 import { flightTarget } from "@/lib/stage/flight";
@@ -229,8 +236,9 @@ describe("insideOf", () => {
         keep: sink.texts.every((t) => t.keep === true),
         at: [
           ...sink.texts.flatMap((t) => [t.x, t.y, t.size, t.max]),
-          ...sink.boxes.view().filter((_, i) => i % 10 < 4),
-          ...sink.wires.view().filter((_, i) => i % 10 < 5),
+          ...sink.boxes.view().filter((_, i) => i % BOX_FLOATS < 4),
+          // Points, width, length so far, corner radii and the next point; the rest are slots and flags.
+          ...sink.wires.view().filter((_, i) => i % WIRE_FLOATS < 5 || i % WIRE_FLOATS > 8),
         ],
       };
     };
