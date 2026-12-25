@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from crab.cli.export import collect_result_data, parse_csv
+from crab.cli.export import collect_result_data, export_dashboard, parse_csv
 
 
 def test_parse_csv_coerces_numeric_columns(tmp_path: Path):
@@ -25,6 +25,25 @@ def test_parse_csv_coerces_numeric_columns(tmp_path: Path):
         {"name": "foo", "count": 3, "ratio": 1.5},
         {"name": "bar", "count": "", "ratio": 2},
     ]
+
+
+def test_parse_csv_ignores_fields_beyond_the_header(tmp_path: Path):
+    path = tmp_path / "data.csv"
+    path.write_text("a,b\n1,2,3,4\n5\n")
+    assert parse_csv(path) == [{"a": 1, "b": 2}, {"a": 5, "b": ""}]
+
+
+def test_export_embeds_no_tag_from_the_data(tmp_path: Path):
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "data.csv").write_text("a\n</script><b>x\n")
+    out = tmp_path / "out.html"
+    export_dashboard(tmp_path / "in", out)
+
+    html = out.read_text(encoding="utf-8")
+    assert "</script><b>x" not in html
+    embedded = html.split("const CRAB_EMBEDDED_DATA=", 1)[1].split(";</script>", 1)[0]
+    ((row,),) = json.loads(embedded)["labs"]["Root"].values()
+    assert row == {"a": "</script><b>x"}
 
 
 def test_collect_result_data_handles_the_three_directory_shapes(tmp_path: Path):
