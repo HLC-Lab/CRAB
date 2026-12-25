@@ -97,7 +97,7 @@ def _submit(tmp_path: Path, crab_root: Path, **global_options: Any) -> tuple[dic
     return result, text.replace(data_dir, "<DATA>").replace(str(crab_root), "<ROOT>")
 
 
-_WORKER_LINE = "/opt/venv/bin/python /opt/crab/bin/crab worker --workdir <DATA>\n"
+_WORKER_LINE = "exec /opt/venv/bin/python /opt/crab/bin/crab worker --workdir <DATA>\n"
 
 
 # --------------------------------------------------------------------------- #

@@ -234,7 +234,10 @@ class SlurmScheduler:
                         continue
                     f.write(f"{line}\n")
 
-            f.write(f"\n{cmd}\n")
+            # exec: Slurm signals only the batch script when a job is cancelled or hits its time
+            # limit, and kills the rest of the job once that process ends. The worker takes its
+            # place, so it gets the signal and the time to save the completed runs.
+            f.write(f"\nexec {cmd}\n")
 
         self.log.info(f"Submitting: sbatch {script_path}")
         job_id = None
