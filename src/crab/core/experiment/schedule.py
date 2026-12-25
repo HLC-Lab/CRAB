@@ -168,6 +168,8 @@ def run_events(
 
                 running.remove(aid)
                 finished.add(aid)
+                # Its planned stop would keep the loop, and so the run, open until then.
+                curr_schedule[:] = [e for e in curr_schedule if e[:2] != (aid, "k")]
 
         # 3. Check Dependencies
         started_deps = []

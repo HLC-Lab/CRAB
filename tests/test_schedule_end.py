@@ -4,13 +4,14 @@
 
 from __future__ import annotations
 
+import io
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
 from crab.core.experiment import schedule as schedule_module
-from crab.core.experiment.schedule import build_schedule, run_events
+from crab.core.experiment.schedule import RunOutcome, build_schedule, run_events
 
 
 def _app(start: str, end: str) -> SimpleNamespace:
@@ -47,21 +48,25 @@ class _FakeRun:
         self.launched[app.id_num] = self.now - 100.0
         ends = self.now + app.lasts_s
         app.process = SimpleNamespace(
-            pid=0, returncode=0, poll=lambda: 0 if self.now >= ends else None
+            pid=0,
+            returncode=0,
+            poll=lambda: 0 if self.now >= ends else None,
+            stderr=io.BytesIO(),
         )
 
     def _stop(self, app, log) -> None:
         self.stopped[app.id_num] = self.now - 100.0
 
-    def run(self, *apps: SimpleNamespace) -> None:
+    def run(self, *apps: SimpleNamespace, timeout: float = 900.0) -> RunOutcome:
         for i, app in enumerate(apps):
             app.id_num = i
             app.get_pre_commands = list
             app.set_output = lambda out, err: None
         schedule = build_schedule(list(apps))
         log = MagicMock()
-        run_events(
-            list(apps), [None] * len(apps), schedule, log, "", "", 900.0, 100.0, 100.0, "COMPLETED"
+        launchers = [None] * len(apps)
+        return run_events(
+            list(apps), launchers, schedule, log, "", "", timeout, 100.0, 100.0, "COMPLETED"
         )
 
 
@@ -83,3 +88,21 @@ def test_end_of_a_chained_app_counts_from_its_launch(monkeypatch) -> None:
     run.run(_timed("0", "", lasts_s=1.0), _timed("s0", "3"))
 
     assert run.stopped[1] - run.launched[1] == pytest.approx(3.0, abs=0.1)
+
+
+def test_an_app_that_exits_by_itself_does_not_keep_the_run_open_until_its_end(monkeypatch) -> None:
+    # The stop planned at 13.5 s is past the timeout, but the app is done at 4.5 s.
+    run = _FakeRun(monkeypatch, launch_s=3.5)
+    outcome = run.run(_timed("0", "10", lasts_s=1.0), timeout=12.0)
+
+    assert outcome == RunOutcome(run_successful=True, experiment_status="COMPLETED")
+    assert run.now - 100.0 == pytest.approx(4.5, abs=0.1)
+    assert run.stopped == {}
+
+
+def test_an_early_exit_drops_only_the_stop_of_that_app(monkeypatch) -> None:
+    run = _FakeRun(monkeypatch, launch_s=0.0)
+    run.run(_timed("0", "10", lasts_s=1.0), _timed("0", "5"), _timed("3", "4"))
+
+    assert run.launched == pytest.approx({0: 0.0, 1: 0.0, 2: 3.0}, abs=0.1)
+    assert run.stopped == pytest.approx({1: 5.0, 2: 7.0}, abs=0.1)
