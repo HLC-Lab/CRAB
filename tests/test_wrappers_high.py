@@ -144,7 +144,7 @@ class TestNcclCommon(unittest.TestCase):
             "# header line\n"
             "\n"  # blank line
             "  \n"  # whitespace-only
-            "4096 4 8 8 100 12.3 15.6 18.9 100 11.1 14.2 17.3\n"
+            "4096 1024 float sum -1 12.3 15.6 18.9 0 11.1 14.2 17.3 0\n"
         )
         instance = self._make_instance(stdout)
         try:
@@ -156,12 +156,13 @@ class TestNcclCommon(unittest.TestCase):
         """read_data must collect all data rows, not just the first."""
         stdout = (
             "# header\n"
-            "1024 4 8 8 100 1.0 2.0 3.0 100 4.0 5.0 6.0\n"
-            "4096 4 8 8 100 10.0 20.0 30.0 100 40.0 50.0 60.0\n"
+            "1024 256 float sum -1 1.0 2.0 3.0 0 4.0 5.0 6.0 0\n"
+            "4096 1024 float sum -1 10.0 20.0 30.0 0 40.0 50.0 60.0 0\n"
         )
         instance = self._make_instance(stdout)
         result = instance.read_data()
-        # One row per data line, each keyed by the 6 metric names
+        # One row per data line. A row may also carry sweep keys such as the size, which depend on
+        # the version of the wrappers checkout.
         self.assertEqual(len(result), 2, "read_data must return ALL rows, not just the first")
         metric_names = [
             "time-oop",
@@ -171,30 +172,10 @@ class TestNcclCommon(unittest.TestCase):
             "algbw-ip",
             "busbw-ip",
         ]
-        for row in result:
-            self.assertEqual(list(row), metric_names)
         # Columns 5-7 are the out-of-place time/algbw/busbw, 9-11 the in-place ones
         self.assertEqual(
-            result[0],
-            {
-                "time-oop": 1.0,
-                "algbw-oop": 2.0,
-                "busbw-oop": 3.0,
-                "time-ip": 4.0,
-                "algbw-ip": 5.0,
-                "busbw-ip": 6.0,
-            },
-        )
-        self.assertEqual(
-            result[1],
-            {
-                "time-oop": 10.0,
-                "algbw-oop": 20.0,
-                "busbw-oop": 30.0,
-                "time-ip": 40.0,
-                "algbw-ip": 50.0,
-                "busbw-ip": 60.0,
-            },
+            [[row[name] for name in metric_names] for row in result],
+            [[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [10.0, 20.0, 30.0, 40.0, 50.0, 60.0]],
         )
 
     def test_empty_output_raises_instead_of_recording_zeros(self):
