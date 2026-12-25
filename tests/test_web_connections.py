@@ -14,6 +14,7 @@ pytest.importorskip("fastapi", reason="web extra not installed")
 
 from crab.web.connections.manager import ConnectionManager  # noqa: E402
 from crab.web.connections.transport import Transport  # noqa: E402
+from crab.web.errors import RemoteConnectionError  # noqa: E402
 from crab.web.store.profiles import Profile  # noqa: E402
 
 
@@ -160,3 +161,28 @@ async def test_concurrent_connects_to_one_name_open_a_single_transport():
 
     assert calls == ["a"]
     assert first is second
+
+
+async def test_a_disconnect_during_a_connect_leaves_no_connection_behind():
+    # Editing a remote disconnects it; a connect to the old host may still be opening then.
+    opened: list[_FakeTransport] = []
+    opening, release = asyncio.Event(), asyncio.Event()
+
+    async def connector(profile: Profile, password: str | None) -> Transport:
+        opening.set()
+        await release.wait()
+        opened.append(_FakeTransport())
+        return opened[-1]
+
+    manager = ConnectionManager(connector)
+    pending = asyncio.create_task(manager.connect(_profile("a")))
+    await opening.wait()
+    await manager.disconnect("a")
+    release.set()
+
+    with pytest.raises(RemoteConnectionError, match="Connect again"):
+        await pending
+    assert opened[0].closed
+    assert manager.get("a") is None
+
+    assert await manager.connect(_profile("a")) is opened[1]
