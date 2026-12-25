@@ -23,6 +23,26 @@ its notes live in the tag and the GitHub release.
 - **The release line is visible:** on the `sbatchman` line `crab --version` and `crab info` show
   `X.Y.Z+sbatchman`; `crab info --json` and `crab_run.json` gain `crab_line`.
 
+### Changed
+
+- **A numeric `end` counts from the app's own start**, as documented. It counted from the start of
+  the run, so `start: "5", end: "60"` ran for 55 s (now 60 s) and an `end` below `start` never
+  stopped the app. An app with `start: "0"` or `"sN"` behaves as before.
+
+### Fixed
+
+- **A cancelled job, or one that hits its walltime, keeps the runs it completed:** their CSV and the
+  `metadata.csv` row (status `FAILED`) are written before the worker stops.
+- **Late output of a process that outlives its app no longer reaches the next run's output.**
+- **Editing a connected remote's host, port, user or login closes the open connection**, so the next
+  Connect reaches the new host.
+- **Output that is not valid UTF-8 no longer closes the SSH connection** of the dashboard.
+- **Text printed by a cluster's login shell no longer hides indented `crab --json` output.**
+- **Two submits of similarly named configs no longer share one staged file.**
+- **An artifact that cannot be copied** (such as a broken link) is a warning, not a failed experiment.
+- **`-N4` and `-n8` are refused like `-N 4` and `-n 8`**, and an empty Slurm directive is skipped.
+- **A job that Slurm reports as `CANCELLED by <uid>`** has the final state `CANCELLED`.
+
 ## [1.8.0] - 2026-12-18
 
 ### Read before upgrading
