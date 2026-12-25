@@ -9,6 +9,7 @@ For a local profile we invoke the same interpreter that runs the backend.
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import sys
 from typing import Any
@@ -17,6 +18,10 @@ from crab.cli.contract import CONTRACT_SCHEMA
 from crab.web.connections.transport import CmdResult, Transport
 from crab.web.errors import ContractError, CrabOutdatedError, RemoteCommandError
 from crab.web.store.profiles import Profile
+
+# A `{` in the first column: where a top-level object that `crab --json` printed can start (the
+# objects nested in it are indented).
+_OBJECT_START = re.compile(r"^\{", re.MULTILINE)
 
 
 class RemotePath(str):
@@ -96,25 +101,24 @@ def output_tail(result: CmdResult, limit: int = 2000) -> str:
 def _parse_json_output(stdout: str) -> Any:
     """Parse ``crab --json`` output that a login shell may have wrapped in noise.
 
-    The whole output is tried first (so pretty-printed JSON and lists work). If that
-    fails, the last non-empty line that is a JSON object wins: a greeting or a module
-    message before or after the JSON does not break parsing. Raises ``JSONDecodeError``
-    when no JSON is found.
+    The whole output is tried first (so lists work too). If that fails, the last complete
+    JSON object that starts at the beginning of a line wins, on one line or indented: a
+    greeting or a module message before or after the JSON does not break parsing. Raises
+    ``JSONDecodeError`` when no JSON is found.
     """
     try:
         return json.loads(stdout)
     except json.JSONDecodeError as whole:
-        for line in reversed(stdout.splitlines()):
-            line = line.strip()
-            if not line:
-                continue
+        decoder = json.JSONDecoder()
+        found = None
+        for start in _OBJECT_START.finditer(stdout):
             try:
-                parsed = json.loads(line)
+                found, _ = decoder.raw_decode(stdout, start.start())
             except json.JSONDecodeError:
                 continue
-            if isinstance(parsed, dict):
-                return parsed
-        raise whole
+        if found is None:
+            raise whole
+        return found
 
 
 def parse_crab_json(args: list[str], result: CmdResult) -> Any:

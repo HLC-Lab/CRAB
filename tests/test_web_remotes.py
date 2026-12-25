@@ -421,6 +421,31 @@ async def test_run_crab_json_parses_and_maps_errors():
         await run_crab_json(FakeTransport(stdout="not json"), p, ["info", "--json"])
 
 
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        'Welcome to the cluster\n{\n  "job_id": "7",\n  "nested": {\n    "a": 1\n  }\n}\n',
+        '{\n  "job_id": "7",\n  "nested": {\n    "a": 1\n  }\n}\nmodule unloaded\n',
+        '{"noise": true}\n{broken\n{\n  "job_id": "7",\n  "nested": {"a": 1}\n}\n{also broken\n',
+        'motd\n{"job_id": "7", "nested": {"a": 1}}\n',
+    ],
+    ids=["text-before", "text-after", "last-object-wins", "one-line"],
+)
+async def test_run_crab_json_finds_indented_json_among_login_noise(stdout: str):
+    result = await run_crab_json(FakeTransport(stdout=stdout), _leonardo(), ["run", "--json"])
+    assert result == {"job_id": "7", "nested": {"a": 1}}
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    ['motd\n{\n  "nested": {\n    "a": 1\n  },\n', 'motd\n[\n  {\n    "a": 1\n  }\n]\n'],
+    ids=["cut-off", "list"],
+)
+async def test_run_crab_json_never_returns_an_inner_object(stdout: str):
+    with pytest.raises(ContractError):
+        await run_crab_json(FakeTransport(stdout=stdout), _leonardo(), ["run", "--json"])
+
+
 def _schema_json(schema: int) -> str:
     return json.dumps({"schema": schema, "crab_version": "9.9.9", "presets": []})
 
