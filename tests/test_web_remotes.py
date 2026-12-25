@@ -432,6 +432,7 @@ async def test_run_crab_json_parses_and_maps_errors():
         'motd\n  {"job_id": "7", "nested": {"a": 1}}  \r\n',
         '[node01] motd\n  {\n    "job_id": "7",\n    "nested": {"a": 1}\n  }\nbye\n',
         '{"job_id": "7", "nested": {"a": 1}}\n{"ok": 1}corrupt\n',
+        '[2026-12-25 10:00] motd\n{ motd }\n{"job_id": "7", "nested": {"a": 1}}\n[INFO] bye\n',
     ],
     ids=[
         "text-before",
@@ -441,6 +442,7 @@ async def test_run_crab_json_parses_and_maps_errors():
         "leading-spaces",
         "indented-block",
         "glued-text-is-no-result",
+        "messages-in-brackets",
     ],
 )
 async def test_run_crab_json_finds_indented_json_among_login_noise(stdout: str):
@@ -457,8 +459,29 @@ async def test_run_crab_json_finds_indented_json_among_login_noise(stdout: str):
         'motd\n{\n  "list": [\n    {"a": 1}\n  ],\n  "text": "cut of',
         'hello\n{"ok": 1}corrupt\n',
         'hello\n{\n  "list": [\n    {"a": 1}\n  ]\n}corrupt\n',
+        '{\n  "jobs": [\n    {"id": 42}\n  ],\n  "ready": tru',
+        '{\n  "jobs": [\n    {"id": 1},\nmotd\n    {"id": 2}\n  ]\n}\n',
+        '{\nmotd\n  "jobs": [\n    {"id": 2}\n  ]\n}\n',
+        '[\n  {"id": 1},\nmotd\n  {"id": 2}\n]\n',
+        '{"jobs": [{"id": 1},\nmotd\n{"id": 2}\n]}\n',
+        'motd{\n  "jobs": [\n    {"id": 2}\n  ]\n}\n',
+        '{"noise": true}\n{\n  "jobs": [\n    {"id": 42}\n  ],\n  "ready": tru',
     ],
-    ids=["cut-off", "list", "cut-off-list", "cut-off-text", "glued-text", "glued-text-block"],
+    ids=[
+        "cut-off",
+        "list",
+        "cut-off-list",
+        "cut-off-text",
+        "glued-text",
+        "glued-text-block",
+        "cut-off-word",
+        "text-between-items",
+        "text-after-the-first-bracket",
+        "text-inside-a-list",
+        "text-inside-one-line",
+        "text-glued-before",
+        "cut-off-after-another-object",
+    ],
 )
 async def test_run_crab_json_never_returns_an_inner_object(stdout: str):
     with pytest.raises(ContractError):
