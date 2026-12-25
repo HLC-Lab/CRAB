@@ -84,3 +84,17 @@ def test_artifacts_survive_retain_files_false(tmp_path: Path, monkeypatch) -> No
     exp = Path(runner.exp_dir)
     assert not (exp / "run_1").exists()
     assert (exp / "artifacts" / "run_1" / "app_0" / "run.log").read_text().strip() == "log"
+
+
+def test_a_file_that_cannot_be_copied_only_warns_and_the_rest_is_kept(tmp_path: Path) -> None:
+    run_dir = _run_dir(tmp_path)
+    (run_dir / "plots" / "gone.png").symlink_to(run_dir / "no-such-file")
+    app = _App(run_dir, ["plots", "result.yaml"])
+    log = MagicMock()
+
+    copy_artifacts([app], str(tmp_path / "exp"), 2, log)
+
+    dest = tmp_path / "exp" / "artifacts" / "run_2" / "app_1"
+    assert (dest / "plots" / "a.png").read_text() == "png"
+    assert (dest / "result.yaml").read_text() == "yaml"
+    assert log.warning.call_count == 1

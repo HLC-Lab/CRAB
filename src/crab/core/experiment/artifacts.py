@@ -3,8 +3,8 @@
 `get_extra_artifacts()` returns paths or glob patterns relative to the app's run directory.
 Matches are copied to `<exp_dir>/artifacts/run_<n>/app_<id>/`, keeping their relative layout,
 for every run (a failed run's logs are often the most useful ones). A pattern that matches
-nothing, or points outside the run directory, is logged and skipped: artifacts are extras and
-never fail a run.
+nothing, or points outside the run directory, is logged and skipped, and so is a file that cannot
+be copied (a broken link, no permission): artifacts are extras and never fail a run.
 """
 
 from __future__ import annotations
@@ -37,8 +37,14 @@ def copy_artifacts(apps: list[Any], exp_dir: str, run_id: int, log: Any) -> None
                 continue
             for source in inside:
                 target = os.path.join(dest_root, os.path.relpath(source, root))
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                if os.path.isdir(source):
-                    shutil.copytree(source, target, dirs_exist_ok=True)
-                else:
-                    shutil.copy2(source, target)
+                try:
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    if os.path.isdir(source):
+                        # Copies all it can, then raises one shutil.Error (an OSError).
+                        shutil.copytree(source, target, dirs_exist_ok=True)
+                    else:
+                        shutil.copy2(source, target)
+                except OSError as e:
+                    log.warning(
+                        f"app {app.id_num}: could not copy artifact {pattern!r} in run {run_id}: {e}"
+                    )
