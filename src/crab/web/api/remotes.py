@@ -164,7 +164,7 @@ async def _check_crab(
             return await detect(transport, profile)
     except Exception:
         try:
-            await manager.disconnect(name)
+            await manager.discard(name, transport)
         except Exception:
             logger.warning("Closing the transport of '%s' failed after a failed check.", name)
         raise

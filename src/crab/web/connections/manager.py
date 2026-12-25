@@ -87,6 +87,15 @@ class ConnectionManager:
         if transport is not None:
             await transport.close()
 
+    async def discard(self, name: str, transport: Transport) -> None:
+        """Disconnect ``name`` only while ``transport`` is still its connection.
+
+        For a caller whose own connection failed: by then the remote may have been disconnected
+        and connected again, and that newer connection must stay.
+        """
+        if self._conns.get(name) is transport:
+            await self.disconnect(name)
+
     async def close_all(self) -> None:
         for transport in list(self._conns.values()):
             await transport.close()

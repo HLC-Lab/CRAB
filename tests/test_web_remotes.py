@@ -6,6 +6,7 @@ path against Leonardo is user-verified.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shlex
 from pathlib import Path
@@ -705,6 +706,73 @@ def test_connect_disconnects_the_transport_when_detect_fails(
         assert client.app.state.manager.get("leonardo") is None
         assert transport.close_calls == 1
         assert client.get("/api/remotes").json()[0]["connected"] is False
+
+
+async def test_a_late_failed_check_keeps_the_connection_that_replaced_it(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The remote is edited and connected again while the first connect still checks CRAB."""
+    from crab.web.api.remotes import _check_crab
+    from crab.web.errors import RemoteConnectionError
+
+    transports = [_CountingTransport(), _CountingTransport()]
+    opened = iter(transports)
+
+    async def connector(profile, password):
+        return next(opened)
+
+    manager = ConnectionManager(connector=connector)
+    profile = _leonardo()
+    first = await manager.connect(profile)
+
+    async def overtaken_detect(transport, profile):
+        await manager.disconnect(profile.name)
+        await manager.connect(profile)
+        raise RemoteConnectionError("The connection closed.")
+
+    monkeypatch.setattr("crab.web.api.remotes.detect", overtaken_detect)
+    with pytest.raises(RemoteConnectionError, match="connection closed"):
+        await _check_crab(manager, profile.name, first, profile)
+
+    assert manager.get(profile.name) is transports[1]
+    assert [t.close_calls for t in transports] == [1, 0]
+
+
+async def test_a_late_failed_check_does_not_cancel_a_connect_still_opening(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from crab.web.api.remotes import _check_crab
+    from crab.web.errors import RemoteConnectionError
+
+    transports = [_CountingTransport(), _CountingTransport()]
+    opened = iter(transports)
+    opening, may_open = asyncio.Event(), asyncio.Event()
+    may_open.set()
+
+    async def connector(profile, password):
+        opening.set()
+        await may_open.wait()
+        return next(opened)
+
+    manager = ConnectionManager(connector=connector)
+    profile = _leonardo()
+    first = await manager.connect(profile)
+    await manager.disconnect(profile.name)
+    may_open.clear()
+    opening.clear()
+    second = asyncio.create_task(manager.connect(profile))
+    await opening.wait()
+
+    async def failing_detect(transport, profile):
+        raise RemoteConnectionError("The connection closed.")
+
+    monkeypatch.setattr("crab.web.api.remotes.detect", failing_detect)
+    with pytest.raises(RemoteConnectionError, match="connection closed"):
+        await _check_crab(manager, profile.name, first, profile)
+    may_open.set()
+
+    assert await second is transports[1]
+    assert manager.get(profile.name) is transports[1]
 
 
 def test_connect_failure_still_reports_the_original_error_when_close_fails(
