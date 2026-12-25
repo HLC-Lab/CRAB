@@ -35,12 +35,13 @@ its notes live in the tag and the GitHub release.
   `metadata.csv` row (status `FAILED`) are written before the worker stops.
 - **Late output of a process that outlives its app no longer reaches the next run's output.**
 - **Editing a connected remote's host, port, user or login closes the open connection**, so the next
-  Connect reaches the new host.
+  Connect reaches the new host. A connect still opening at that moment is dropped too.
 - **Output that is not valid UTF-8 no longer closes the SSH connection** of the dashboard.
 - **Text printed by a cluster's login shell no longer hides indented `crab --json` output.**
 - **Two submits of similarly named configs no longer share one staged file.**
 - **An artifact that cannot be copied** (such as a broken link) is a warning, not a failed experiment.
-- **`-N4` and `-n8` are refused like `-N 4` and `-n 8`**, and an empty Slurm directive is skipped.
+- **`-N4` and `-n8` are refused like `-N 4` and `-n 8`**, `-pX` and `-wX` are read like `-p X` and
+  `-w X`, and an empty Slurm directive is skipped.
 - **A job that Slurm reports as `CANCELLED by <uid>`** has the final state `CANCELLED`.
 
 ## [1.8.0] - 2026-12-18
