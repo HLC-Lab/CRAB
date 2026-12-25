@@ -308,7 +308,8 @@ async def test_run_submission_success_creates_a_job_record(tmp_path: Path):
     assert rec.rerun_of is None
     assert rec.rerun_experiments is None
     assert any("crab run" in c for c in transport.calls)
-    assert any(f.endswith("/my-run.json") for f in transport.written_files)
+    (staged,) = transport.written_files
+    assert "/my-run-" in staged and staged.endswith(".json")
 
 
 async def test_run_submission_records_rerun_lineage(tmp_path: Path):
