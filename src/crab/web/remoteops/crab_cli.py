@@ -21,7 +21,7 @@ from crab.web.store.profiles import Profile
 
 # A `{` in the first column: where a top-level object that `crab --json` printed can start (the
 # objects nested in it are indented).
-_OBJECT_START = re.compile(r"^\{", re.MULTILINE)
+_JSON_START = re.compile(r"^[ \t]*([{\[])", re.MULTILINE)
 
 
 class RemotePath(str):
@@ -101,21 +101,30 @@ def output_tail(result: CmdResult, limit: int = 2000) -> str:
 def _parse_json_output(stdout: str) -> Any:
     """Parse ``crab --json`` output that a login shell may have wrapped in noise.
 
-    The whole output is tried first (so lists work too). If that fails, the last complete
-    JSON object that starts at the beginning of a line wins, on one line or indented: a
-    greeting or a module message before or after the JSON does not break parsing. Raises
-    ``JSONDecodeError`` when no JSON is found.
+    The whole output is tried first (so lists work too). If that fails, the last complete JSON
+    object alone on its lines wins, on one line or indented: a greeting or a module message before
+    or after the JSON does not break parsing. An object inside a list, inside a cut-off value or
+    glued to other text is not a result. Raises ``JSONDecodeError`` when no JSON is found.
     """
     try:
         return json.loads(stdout)
     except json.JSONDecodeError as whole:
         decoder = json.JSONDecoder()
+        length = len(stdout.rstrip())
         found = None
-        for start in _OBJECT_START.finditer(stdout):
+        position = 0
+        while start := _JSON_START.search(stdout, position):
             try:
-                found, _ = decoder.raw_decode(stdout, start.start())
-            except json.JSONDecodeError:
+                value, end = decoder.raw_decode(stdout, start.start(1))
+            except json.JSONDecodeError as error:
+                if error.pos >= length or error.msg.startswith("Unterminated string"):
+                    break  # cut off: what follows is inside it
+                position = start.end()  # a message that starts with a bracket
                 continue
+            position = end
+            line_rest = stdout[end:].partition("\n")[0]
+            if isinstance(value, dict) and not line_rest.strip():
+                found = value
         if found is None:
             raise whole
         return found

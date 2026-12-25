@@ -428,8 +428,19 @@ async def test_run_crab_json_parses_and_maps_errors():
         '{\n  "job_id": "7",\n  "nested": {\n    "a": 1\n  }\n}\nmodule unloaded\n',
         '{"noise": true}\n{broken\n{\n  "job_id": "7",\n  "nested": {"a": 1}\n}\n{also broken\n',
         'motd\n{"job_id": "7", "nested": {"a": 1}}\n',
+        'motd\n  {"job_id": "7", "nested": {"a": 1}}  \r\n',
+        '[node01] motd\n  {\n    "job_id": "7",\n    "nested": {"a": 1}\n  }\nbye\n',
+        '{"job_id": "7", "nested": {"a": 1}}\n{"ok": 1}corrupt\n',
     ],
-    ids=["text-before", "text-after", "last-object-wins", "one-line"],
+    ids=[
+        "text-before",
+        "text-after",
+        "last-object-wins",
+        "one-line",
+        "leading-spaces",
+        "indented-block",
+        "glued-text-is-no-result",
+    ],
 )
 async def test_run_crab_json_finds_indented_json_among_login_noise(stdout: str):
     result = await run_crab_json(FakeTransport(stdout=stdout), _leonardo(), ["run", "--json"])
@@ -438,8 +449,15 @@ async def test_run_crab_json_finds_indented_json_among_login_noise(stdout: str):
 
 @pytest.mark.parametrize(
     "stdout",
-    ['motd\n{\n  "nested": {\n    "a": 1\n  },\n', 'motd\n[\n  {\n    "a": 1\n  }\n]\n'],
-    ids=["cut-off", "list"],
+    [
+        'motd\n{\n  "nested": {\n    "a": 1\n  },\n',
+        'motd\n[\n  {\n    "a": 1\n  }\n]\n',
+        'motd\n[\n  {"a": 1}\n',
+        'motd\n{\n  "list": [\n    {"a": 1}\n  ],\n  "text": "cut of',
+        'hello\n{"ok": 1}corrupt\n',
+        'hello\n{\n  "list": [\n    {"a": 1}\n  ]\n}corrupt\n',
+    ],
+    ids=["cut-off", "list", "cut-off-list", "cut-off-text", "glued-text", "glued-text-block"],
 )
 async def test_run_crab_json_never_returns_an_inner_object(stdout: str):
     with pytest.raises(ContractError):
