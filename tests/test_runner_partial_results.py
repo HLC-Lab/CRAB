@@ -11,6 +11,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from crab.cli.orchestrator import WorkerTerminated
+from crab.core.experiment import runner as runner_module
 from crab.core.experiment.runner import ExperimentRunner
 from settings_fixtures import LOCAL_DIRECT
 
@@ -82,6 +84,55 @@ def test_a_launch_error_in_the_first_run_writes_no_data_but_a_failed_registry_ro
     runner = _runner(tmp_path, monkeypatch, wrapper)
 
     with pytest.raises(FileNotFoundError, match="no such binary"):
+        runner.execute(str(tmp_path / "system" / "job"))
+
+    assert not (Path(runner.exp_dir) / "data_app_0.csv").exists()
+    (row,) = _registry_rows(tmp_path)
+    assert (row["status"], row["total_runs"], row["failed_runs"]) == ("FAILED", "1", "1")
+
+
+def _terminate_in_run(monkeypatch, failing_run: int, *, half_recorded: bool) -> None:
+    """Raise WorkerTerminated (what the SIGTERM handler raises) while run `failing_run` collects."""
+    real = runner_module.collect_run
+
+    def collect(apps, containers, log, *, run_id):
+        if run_id == failing_run:
+            if half_recorded:  # the signal landed between two appends of one sample
+                containers[0].data.append(99.0)
+            raise WorkerTerminated()
+        return real(apps, containers, log, run_id=run_id)
+
+    monkeypatch.setattr(runner_module, "collect_run", collect)
+
+
+@pytest.mark.parametrize("half_recorded", [False, True])
+def test_a_terminated_worker_keeps_the_completed_runs_and_writes_the_registry_row(
+    tmp_path: Path, monkeypatch, half_recorded: bool
+) -> None:
+    wrapper = tmp_path / "w.py"
+    _wrapper_failing_at_launch(wrapper, tmp_path / "count", failing_run=99)
+    runner = _runner(tmp_path, monkeypatch, wrapper)
+    _terminate_in_run(monkeypatch, 3, half_recorded=half_recorded)
+
+    with pytest.raises(WorkerTerminated):
+        runner.execute(str(tmp_path / "system" / "job"))
+
+    with open(Path(runner.exp_dir) / "data_app_0.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert [(r["run_id"], float(r["0_v_x"])) for r in rows] == [("1", 1.0), ("2", 2.0)]
+    (row,) = _registry_rows(tmp_path)
+    assert (row["status"], row["total_runs"], row["failed_runs"]) == ("FAILED", "3", "1")
+
+
+def test_a_worker_terminated_in_the_first_run_writes_only_the_registry_row(
+    tmp_path: Path, monkeypatch
+) -> None:
+    wrapper = tmp_path / "w.py"
+    _wrapper_failing_at_launch(wrapper, tmp_path / "count", failing_run=99)
+    runner = _runner(tmp_path, monkeypatch, wrapper)
+    _terminate_in_run(monkeypatch, 1, half_recorded=True)
+
+    with pytest.raises(WorkerTerminated):
         runner.execute(str(tmp_path / "system" / "job"))
 
     assert not (Path(runner.exp_dir) / "data_app_0.csv").exists()

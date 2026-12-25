@@ -388,13 +388,16 @@ class ExperimentRunner:
                     if converged:
                         self.log.info(f"Converged at run {runs} ({ok_runs} successful)")
 
-        except Exception as e:
+        except BaseException as e:
             # Keep what the completed runs measured; the run that raised counts as failed.
+            # BaseException: a cancel or a walltime reaches the worker as WorkerTerminated.
             completed_runs = runs
+            if not isinstance(e, Exception):
+                self._drop_samples_after(completed_runs)
             if run_open:
                 runs += 1
                 failed_runs += 1
-            self.log.error(f"Experiment stopped in run {runs}: {e}")
+            self.log.error(f"Experiment stopped in run {runs}: {str(e) or type(e).__name__}")
             if completed_runs:
                 try:
                     self.save_results()
@@ -420,6 +423,14 @@ class ExperimentRunner:
             labels={pid: name for pid, (_, name) in running.items()},
         )
         cancel_leftover_steps(self.log)
+
+    def _drop_samples_after(self, last_run: int) -> None:
+        """Forget what runs after `last_run` recorded: a signal can land between two appends, and
+        log_data needs the containers of an app to line up sample by sample."""
+        for container in self.data_containers:
+            kept = sum(1 for run_id in container.run_ids if run_id <= last_run)
+            for samples in (container.data, container.run_ids, container.valid):
+                del samples[kept:]
 
     def save_results(self):
         """Persists data to disk."""
