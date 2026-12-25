@@ -178,3 +178,35 @@ def test_an_app_that_prints_bytes_that_are_not_utf8_does_not_crash_the_run(
 
     assert "�" in job.stdout
     assert "�" in job.stderr
+
+
+def test_late_output_of_a_surviving_child_stays_out_of_the_next_run(tmp_path: Path) -> None:
+    # The child of the first launch outlives it, holds its pipes, and writes only once the second
+    # launch is running. It is told when by a file, so the order does not depend on timing.
+    go = tmp_path / "go"
+    child = (
+        "import os, sys, time\n"
+        "end = time.monotonic() + 30\n"
+        f"while not os.path.exists({str(go)!r}) and time.monotonic() < end: time.sleep(0.05)\n"
+        "print('LATE_OUT', flush=True)\n"
+        "print('LATE_ERR', file=sys.stderr, flush=True)\n"
+    )
+    job = _job(
+        tmp_path,
+        f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {child!r}]); "
+        "print('first')",
+    )
+    run_job(job, DIRECT, MagicMock())
+    assert not wait_timed(job, timeout_sec=10.0, logger=MagicMock())
+    assert job.output == (b"first\n", b"")
+    old_threads = (job._stream_thread, job._stderr_thread)
+
+    job._command = _python("import time; time.sleep(60)")
+    run_job(job, DIRECT, MagicMock())
+    go.touch()
+    for thread in old_threads:
+        thread.join(timeout=20)
+        assert not thread.is_alive(), "the surviving child did not write and exit"
+    end_job(job, MagicMock())
+
+    assert job.output == (b"", b"")
