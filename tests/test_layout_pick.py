@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -20,12 +21,12 @@ import pytest
 from crab.cli.main import cli_router
 from crab.core.allocation.pick import (
     LayoutPick,
-    directive_texts,
     partition_from,
     pick_layout_nodes,
     sets_nodelist,
 )
 from crab.core.engine import Engine
+from crab.core.execution.sbatch_options import directive_texts
 from crab.core.execution.scheduler.slurm import SlurmScheduler
 from crab.core.execution.settings import ExecutionSettings
 from crab.log import CrabLogger
@@ -406,6 +407,25 @@ def test_partition_is_the_users_then_the_presets() -> None:
     assert partition_from({"sbatch_directives": ["--account=x"]}) is None
 
 
+@pytest.mark.parametrize(
+    "directives",
+    [
+        ["-pA", "-pB"],
+        ["--partition=A", "-p B"],
+        ["-p A", "--partition B"],
+        ["--exclusive -pA", "--mem=1G -p B"],
+        {"partition": "A", "p": "B"},
+    ],
+)
+def test_the_last_partition_wins_as_in_the_job_header(directives: Any) -> None:
+    options = {"sbatch_directives": directives, "system_sbatch": ["-p preset"], "numnodes": 1}
+    assert partition_from(options) == "B"
+    header = "\n".join(_scheduler().generate_header(options, "/d"))
+    assert "B" in header.split() or "-pB" in header or "--partition=B" in header
+    assert "preset" not in header
+    assert not re.search(r"(-p ?|partition[= ])A", header)
+
+
 def test_a_user_nodelist_or_w_is_recognized() -> None:
     assert sets_nodelist({"sbatch_directives": ["--nodelist=node001"]}) is True
     assert sets_nodelist({"sbatch_directives": ["-w node001"]}) is True
@@ -413,6 +433,8 @@ def test_a_user_nodelist_or_w_is_recognized() -> None:
     assert sets_nodelist({"sbatch_directives": {"nodelist": "node001"}}) is True
     assert sets_nodelist({"sbatch_directives": ["--switches=2@01:00:00"]}) is True
     assert sets_nodelist({"sbatch_directives": ["--partition=x"]}) is False
+    assert sets_nodelist({"sbatch_directives": ["--exclusive -w node001"]}) is True
+    assert sets_nodelist({"sbatch_directives": ["--comment='a -w b'"]}) is False
     assert directive_texts({"exclusive": True, "account": "x", "nice": False}) == [
         "--exclusive",
         "--account=x",

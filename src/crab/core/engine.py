@@ -12,7 +12,6 @@ from crab import paths
 from crab.core.allocation.layout import Layout, check, group_counts, parse_layout, resolve
 from crab.core.allocation.pick import (
     LayoutPick,
-    directive_texts,
     pick_layout_nodes,
     sets_nodelist,
 )
@@ -26,6 +25,7 @@ from crab.core.execution.resolved import (
     has_bind,
     resolved_header,
 )
+from crab.core.execution.sbatch_options import directive_texts
 from crab.core.execution.scheduler.select import scheduler_for
 from crab.core.execution.settings import SLURM_DEFAULT, ExecutionSettings, to_json
 from crab.core.experiment import ExperimentRunner

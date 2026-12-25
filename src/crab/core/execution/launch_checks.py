@@ -10,22 +10,20 @@ from typing import Any
 from crab.core.execution.placement import app_ppn
 from crab.core.execution.placement_parse import (
     check_ppn_value,
-    directive_key,
     gpu_count_of,
     resolve_ppn,
 )
+from crab.core.execution.sbatch_options import all_options
 from crab.core.execution.settings import LAUNCHER_KINDS, ExecutionSettings
 from crab.core.execution.tokens import has_token
 
 _TASKS_TAIL = "CRAB sets the task count from numnodes and ppn"
-# Slurm directive keys that CRAB writes itself (SlurmScheduler.generate_header drops them), with
-# what to say instead.
+# Slurm options (long names) that CRAB writes itself (SlurmScheduler.generate_header drops them),
+# with what to say instead.
 MANAGED_DIRECTIVES: dict[str, str] = {
     "nodes": "use numnodes",
-    "N": "use numnodes",
     "ntasks-per-node": "use ppn",
     "ntasks": _TASKS_TAIL,
-    "n": _TASKS_TAIL,
 }
 
 
@@ -41,32 +39,17 @@ def check_launcher_options(opts: dict[str, Any], exp: str) -> None:
             raise ValueError(f"experiment {exp}: launcher_flags must be a list of strings")
 
 
-def _directive_keys(directives: Any) -> list[tuple[str, str]]:
-    """(text, key) per directive, parsed as SlurmScheduler.generate_header parses them."""
-    if isinstance(directives, dict):
-        return [(f"{k}: {v}", str(k).lstrip("-")) for k, v in directives.items() if v is not False]
-    if not isinstance(directives, list):
-        return []
-    found = []
-    for raw in directives:
-        text = str(raw).strip()
-        key = directive_key(text)
-        if key:
-            found.append((text, key))
-    return found
-
-
 def check_managed_directives(global_opts: dict[str, Any]) -> None:
     """Refuse Slurm directives CRAB sets itself, from the config and from the preset's sbatch."""
     for option, source in (
         ("sbatch_directives", "sbatch_directives"),
         ("system_sbatch", "the preset's sbatch"),
     ):
-        for text, key in _directive_keys(global_opts.get(option)):
-            if key in MANAGED_DIRECTIVES:
+        for found in all_options(global_opts.get(option)):
+            if found.key in MANAGED_DIRECTIVES:
                 raise ValueError(
-                    f"{source}: {text!r} sets {key!r}, which CRAB manages itself: "
-                    f"{MANAGED_DIRECTIVES[key]}"
+                    f"{source}: {found.text!r} sets {found.name!r}, which CRAB manages itself: "
+                    f"{MANAGED_DIRECTIVES[found.key]}"
                 )
 
 

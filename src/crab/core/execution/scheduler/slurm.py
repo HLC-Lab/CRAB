@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from crab.core.allocation.hostlist import expand_hostlist
-from crab.core.execution.placement_parse import directive_key
+from crab.core.execution.sbatch_options import directive_texts, sbatch_options
 from crab.core.execution.scheduler.base import CancelResult, JobStatus, worker_command
 from crab.log import CrabLogger
 
@@ -101,13 +101,11 @@ class SlurmScheduler:
         protected_defaults = {
             "nodes": f"--nodes={_numnodes}" if _numnodes is not None else None,
             "ntasks-per-node": f"--ntasks-per-node={_tasks}",
-            # Common aliases to block
-            "N": None,
-            "n": None,  # Block -n too, in case the user passes it
+            "ntasks": None,
         }
 
         # 2. Overridable defaults.
-        # Map: unique key -> full directive string.
+        # Map: long option name -> the option as written.
         raw_info = str(global_opts.get("extrainfo", "job"))
         safe_info = "".join([c if c.isalnum() else "_" for c in raw_info])[:10]
 
@@ -134,57 +132,41 @@ class SlurmScheduler:
                     f"Skipping system_sbatch directive containing newlines: {directive!r}"
                 )
                 continue
-            key = directive_key(directive)
-            # Never override the protected keys
-            if key and key not in protected_defaults:
-                directives_map[key] = directive
+            for option in sbatch_options(directive):
+                # Never override the protected keys
+                if option.key not in protected_defaults:
+                    directives_map[option.key] = option.text
 
         # 3. User directives (from the JSON, final override)
-        user_directives = global_opts.get("sbatch_directives", [])
-
-        # Legacy support: a dict instead of a list is converted
-        if isinstance(user_directives, dict):
-            converted = []
-            for k, v in user_directives.items():
-                if v is True:
-                    converted.append(f"--{k}")
-                elif v is False:
-                    continue
-                else:
-                    converted.append(f"--{k}={v}")
-            user_directives = converted
-
-        for raw_directive in user_directives:
-            directive = str(raw_directive).strip()
+        for raw_directive in directive_texts(global_opts.get("sbatch_directives")):
+            directive = raw_directive.strip()
 
             # A. Security check (newline injection)
             if "\n" in directive or "\r" in directive:
                 self.log.warning(f"Skipping directive containing newlines: {directive}")
                 continue
 
-            # B. Key extraction
-            # Example: "--account=ABC" -> "account"
-            # Example: "--exclusive" -> "exclusive"
-            # Example: "-J jobname" or "-Jjobname" -> "J"
-            key = directive_key(directive)
-            if not key:
+            # B. One entry per option: a line may hold several
+            options = sbatch_options(directive)
+            if not options:
                 self.log.warning(f"Skipping empty directive: {raw_directive!r}")
-                continue
+            for option in options:
+                # C. Conflict resolution
+                if option.key in protected_defaults:
+                    self.log.warning(
+                        f"User directive '{option.text}' ignored. "
+                        f"'{option.name}' is managed by CRAB."
+                    )
+                    continue
 
-            # C. Conflict resolution
-            if key in protected_defaults:
-                self.log.warning(
-                    f"User directive '{directive}' ignored. '{key}' is managed by CRAB."
-                )
-                continue
+                if option.key in ("output", "error"):
+                    self.log.warning(
+                        f"User overrode log path with '{option.text}'. "
+                        "Standard logging might be lost."
+                    )
 
-            if key in ["output", "error", "o", "e"]:
-                self.log.warning(
-                    f"User overrode log path with '{directive}'. Standard logging might be lost."
-                )
-
-            # D. Apply (last write wins for user defaults, except protected)
-            directives_map[key] = directive
+                # D. Apply (last write wins for user defaults, except protected)
+                directives_map[option.key] = option.text
 
         # A job-level `exclusive: true` asks for the whole node; a user directive already has it.
         if global_opts.get("exclusive") is True and "exclusive" not in directives_map:

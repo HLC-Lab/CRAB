@@ -10,6 +10,7 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+from crab.core.execution.sbatch_options import all_options
 from crab.core.execution.settings import ExecutionSettings, check_dropped_keys
 
 _GPU_PPN = re.compile(r"gpus(?:/([0-9]+))?")
@@ -183,34 +184,14 @@ def parse_app_gpus(value: object, where: str) -> tuple[int, ...]:
     return tuple(value)
 
 
-def directive_key(directive: str) -> str:
-    """The option name of one sbatch directive, without dashes; "" when it names none.
-
-    `--nodes=4` and `--nodes 4` give `nodes`; `-N 4` and the attached `-N4` give `N`.
-    """
-    words = directive.split()
-    if not words:
-        return ""
-    name = words[0].split("=")[0]
-    if name.startswith("-") and not name.startswith("--"):
-        return name[1:2]
-    return name.lstrip("-")
-
-
 def has_sbatch_option(sbatch_directives: Sequence[Any], names: Collection[str]) -> bool:
-    """True when one of the options `names` (without dashes) is among the directives.
+    """True when one of the options `names` (long names, no dashes) is among the directives.
 
     Each source is the list or the dict form; a dict entry whose value is False does not count.
     """
-    for source in sbatch_directives:
-        if isinstance(source, dict):
-            if any(str(k).lstrip("-") in names and v is not False for k, v in source.items()):
-                return True
-        elif isinstance(source, list):
-            for raw in source:
-                if directive_key(str(raw)) in names:
-                    return True
-    return False
+    return any(
+        option.key in names for source in sbatch_directives for option in all_options(source)
+    )
 
 
 def has_exclusive(sbatch_directives: Sequence[Any]) -> bool:

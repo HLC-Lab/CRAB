@@ -722,6 +722,9 @@ A legacy dict form is also accepted (`true` → bare flag, `false` → omitted, 
     `ppn` (see [Ranks per node](#ranks-per-node-ppn)). Setting one in `sbatch_directives`, or in
     the preset's `sbatch`, stops the run before anything is submitted, with a message that names
     `numnodes` or `ppn` instead.
+    The short and the long spelling of an option count as the same option (`-p` and `--partition`),
+    and one directive can hold several options (`"--exclusive -p debug"`). When an option is given
+    more than once, the last one applies.
     Overriding `--output`/`--error` is allowed but warned about, since it redirects CRAB's
     standard logs. Directives containing newlines are rejected. System-level directives from the
     preset are merged in with lower priority than your config's directives.
