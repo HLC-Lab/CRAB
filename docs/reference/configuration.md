@@ -677,7 +677,7 @@ The `start` and `end` strings encode the victim/aggressor model and timed/sequen
 |-------|---------|------|
 | `""` (empty) | Wait for the app to finish on its own. | [Victim](../glossary.md#victim) |
 | `"f"` | Force-terminate once all non-`f` apps have finished. | [Aggressor](../glossary.md#aggressor) |
-| a number | Terminate after that many seconds. | Timed |
+| a number | Terminate that many seconds after the app started. | Timed |
 
 An app is stopped by killing it, and the output of a killed app is not collected. An app with
 `collect: true` that is still running when `f` or a timed `end` stops it has no data for that

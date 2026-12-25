@@ -48,7 +48,8 @@ def build_schedule(apps: list[Any]) -> Schedule:
             if app.start_string.startswith("s"):
                 rel_durations[i] = val
             else:
-                static_schedule.append((i, "k", val))
+                # `end` counts from the app's own start; the schedule counts from the run's.
+                static_schedule.append((i, "k", float(app.start_string) + val))
 
     return Schedule(dependency_map, static_schedule, rel_durations)
 
