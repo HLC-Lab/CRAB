@@ -53,8 +53,8 @@ async def _run_command_process(process: asyncssh.SSHServerProcess) -> None:
         stderr=asyncio.subprocess.PIPE,
     )
     out, err = await proc.communicate()
-    process.stdout.write(out.decode("utf-8", "replace"))
-    process.stderr.write(err.decode("utf-8", "replace"))
+    process.stdout.write(out)  # bytes: the server is opened with encoding=None
+    process.stderr.write(err)
     process.exit(proc.returncode if proc.returncode is not None else -1)
 
 
@@ -85,6 +85,7 @@ async def local_ssh_server(
     }
     if run_real_commands:
         kwargs["process_factory"] = _run_command_process
+        kwargs["encoding"] = None  # send the command's raw bytes, valid UTF-8 or not
     if authorized_key is not None:
         kwargs["authorized_client_keys"] = asyncssh.import_authorized_keys(
             authorized_key.export_public_key().decode()
