@@ -54,7 +54,9 @@ def parse_csv(path: Path) -> list[dict]:
         for row in reader:
             parsed: dict[str, int | float | str] = {}
             for k, v in row.items():
-                k = (k or "").strip()
+                if k is None:  # the row has more fields than the header
+                    continue
+                k = k.strip()
                 v = (v or "").strip()
                 if v:
                     try:
@@ -161,7 +163,8 @@ def export_dashboard(data_dir: Path, output: Path) -> None:
 
     html = _DASHBOARD_TEMPLATE.read_text(encoding="utf-8")
     # crab_dashboard.html's own JS reads `.labs`: legacy embedding key, out of this plan's scope.
-    data_json = json.dumps({"labs": experiments}, separators=(",", ":"))
+    # No raw `<`: a `</script>` in the data would end the script element it is embedded in.
+    data_json = json.dumps({"labs": experiments}, separators=(",", ":")).replace("<", "\\u003c")
 
     inject = (
         "<style>.tbox{display:none!important}</style>\n"

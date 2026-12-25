@@ -44,7 +44,7 @@ def test_wrapper_tree_is_not_empty():
     assert len(_wrapper_files()) > 50
 
 
-@pytest.mark.parametrize("path", _params())
+@pytest.mark.parametrize("path", list(_params()))
 def test_wrapper_loads_and_defines_app(path: Path):
     spec = importlib.util.spec_from_file_location(path.stem, path)
     assert spec is not None and spec.loader is not None

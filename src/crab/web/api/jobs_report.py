@@ -175,7 +175,7 @@ async def job_experiments(record_id: str, request: Request) -> JobDetail:
     )
 
 
-@router.get("/report/{config_name}")
+@router.get("/report/{config_name:path}")  # a config name may hold a slash
 async def use_case_report(config_name: str, request: Request) -> UseCaseReport:
     """Every experiment ever run under `config_name`, across every connected cluster.
 

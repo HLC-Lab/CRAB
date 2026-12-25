@@ -1285,6 +1285,19 @@ def _history_row(**overrides) -> dict:
     return row
 
 
+def test_use_case_report_accepts_a_config_name_with_a_slash(tmp_path: Path):
+    history = {"schema": CONTRACT_SCHEMA, "experiments": [_history_row(job_name="a2a/noise")]}
+    with _client(tmp_path, lambda: ScriptedTransport(history_json=json.dumps(history))) as client:
+        client.post("/api/remotes", json=_leonardo_profile())
+        client.post("/api/remotes/leonardo/connect")
+
+        resp = client.get("/api/jobs/report/a2a%2Fnoise")
+
+    assert resp.status_code == 200
+    assert resp.json()["config_name"] == "a2a/noise"
+    assert len(resp.json()["experiments"]) == 1
+
+
 def test_use_case_report_filters_by_config_name_and_joins_registry(tmp_path: Path):
     # This job's data_dir basename matches the seeded history row's relative_path
     # prefix, so the report should attach record_id/job_id/submitted_at to it.
