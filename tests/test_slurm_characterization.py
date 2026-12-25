@@ -262,6 +262,26 @@ def test_header_drops_managed_directives():
     ]
 
 
+def test_header_drops_attached_short_options_and_skips_empty_directives():
+    from crab.core.execution.scheduler.slurm import SlurmScheduler
+
+    header = SlurmScheduler(MagicMock(), "/opt/crab").generate_header(
+        {
+            "numnodes": 2,
+            "ppn": 4,
+            "system_sbatch": ["-N9", "", "-pboost"],
+            "sbatch_directives": ["-N4", "-n8", "", "--", "-p debug", "--comment=a b"],
+        },
+        "/d",
+    )
+    assert header[4:] == [
+        "#SBATCH --nodes=2",
+        "#SBATCH --ntasks-per-node=4",
+        "#SBATCH -p debug",
+        "#SBATCH --comment=a b",
+    ]
+
+
 def test_script_user_dict_directives(tmp_path, crab_root, sbatch):
     _, script = _submit(
         tmp_path,
@@ -619,8 +639,8 @@ def test_status_squeue_blank_line_and_empty_states(tmp_path):
     [
         (
             "50|CANCELLED by 12345|0:0\n50.batch|CANCELLED|0:15\n",
-            # As it is today: the "by <uid>" suffix is passed through unchanged.
-            {"job_id": "50", "state": "CANCELLED by 12345", "exit_code": "0:0", "source": "sacct"},
+            # Without the "by <uid>" suffix, so a client sees the final state CANCELLED.
+            {"job_id": "50", "state": "CANCELLED", "exit_code": "0:0", "source": "sacct"},
         ),
         (
             "50|TIMEOUT|0:0\n50.batch|CANCELLED|0:15\n",

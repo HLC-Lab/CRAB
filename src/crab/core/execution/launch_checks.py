@@ -8,7 +8,12 @@ from __future__ import annotations
 from typing import Any
 
 from crab.core.execution.placement import app_ppn
-from crab.core.execution.placement_parse import check_ppn_value, gpu_count_of, resolve_ppn
+from crab.core.execution.placement_parse import (
+    check_ppn_value,
+    directive_key,
+    gpu_count_of,
+    resolve_ppn,
+)
 from crab.core.execution.settings import LAUNCHER_KINDS, ExecutionSettings
 from crab.core.execution.tokens import has_token
 
@@ -44,11 +49,10 @@ def _directive_keys(directives: Any) -> list[tuple[str, str]]:
         return []
     found = []
     for raw in directives:
-        clean = str(raw).strip().lstrip("-")
-        if not clean:
-            continue
-        key = clean.split("=")[0] if "=" in clean else clean.split()[0]
-        found.append((str(raw).strip(), key))
+        text = str(raw).strip()
+        key = directive_key(text)
+        if key:
+            found.append((text, key))
     return found
 
 

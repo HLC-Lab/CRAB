@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from crab.core.allocation.hostlist import expand_hostlist
+from crab.core.execution.placement_parse import directive_key
 from crab.core.execution.scheduler.base import CancelResult, JobStatus, worker_command
 from crab.log import CrabLogger
 
@@ -133,9 +134,9 @@ class SlurmScheduler:
                     f"Skipping system_sbatch directive containing newlines: {directive!r}"
                 )
                 continue
-            key = directive.lstrip("-").split("=")[0]
+            key = directive_key(directive)
             # Never override the protected keys
-            if key not in protected_defaults:
+            if key and key not in protected_defaults:
                 directives_map[key] = directive
 
         # 3. User directives (from the JSON, final override)
@@ -164,14 +165,11 @@ class SlurmScheduler:
             # B. Key extraction
             # Example: "--account=ABC" -> "account"
             # Example: "--exclusive" -> "exclusive"
-            # Example: "-J jobname" -> "J"
-            clean_str = directive.lstrip("-")
-            if "=" in clean_str:
-                key = clean_str.split("=")[0]
-            else:
-                key = clean_str.split()[
-                    0
-                ]  # Handles rare cases like "-J name" passed as a single string
+            # Example: "-J jobname" or "-Jjobname" -> "J"
+            key = directive_key(directive)
+            if not key:
+                self.log.warning(f"Skipping empty directive: {raw_directive!r}")
+                continue
 
             # C. Conflict resolution
             if key in protected_defaults:
@@ -355,9 +353,11 @@ class SlurmScheduler:
                 cols = line.split("|")
                 # The primary job row has JobID exactly == jid (not jid.batch/.extern).
                 if cols and cols[0].strip() == jid:
+                    # sacct writes "CANCELLED by <uid>": the first word is the state.
+                    state = cols[1].partition(" by ")[0].strip() if len(cols) > 1 else "UNKNOWN"
                     found = JobStatus(
                         jid,
-                        cols[1].strip() if len(cols) > 1 else "UNKNOWN",
+                        state,
                         "sacct",
                         cols[2].strip() if len(cols) > 2 else None,
                     )

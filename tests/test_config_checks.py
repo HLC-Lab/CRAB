@@ -416,6 +416,8 @@ def test_valid_launcher_options_pass(launcher: str) -> None:
     [
         ("--nodes=2", "nodes", "numnodes"),
         ("-N 2", "N", "numnodes"),
+        ("-N2", "N", "numnodes"),
+        ("-n8", "n", "numnodes"),
         ("--ntasks=8", "ntasks", "numnodes and ppn"),
         ("-n 8", "n", "numnodes and ppn"),
         ("--ntasks-per-node=4", "ntasks-per-node", "ppn"),
