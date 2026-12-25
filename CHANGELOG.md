@@ -29,8 +29,8 @@ its notes live in the tag and the GitHub release.
   the run, so `start: "5", end: "60"` ran for 55 s (now 60 s) and an `end` below `start` never
   stopped the app. It counts from the moment the app is launched, also when that is later than
   planned.
-- **The job script starts the worker with `exec`**, so an `EXIT` trap set in a preset's `header` no
-  longer runs.
+- **The job script starts the worker with `exec`**, so a trap set in a preset's `header` (`EXIT`, or
+  `USR1` with `--signal=B:USR1`) no longer runs.
 - **The short and long spelling of a Slurm option are the same option:** `-p debug` in a config
   replaces the preset's `--partition`, and the last one wins, also for the node pick and the GPU
   partition check. `-J name` replaces CRAB's job name instead of adding a second line.
@@ -47,7 +47,7 @@ its notes live in the tag and the GitHub release.
   failure of the old connection does not close the new one.
 - **Output that is not valid UTF-8 no longer closes the SSH connection** of the dashboard.
 - **Text printed by a cluster's login shell no longer hides indented `crab --json` output.** A
-  result glued to other text is refused instead of read.
+  result that is glued to other text, cut off or damaged is refused instead of read.
 - **Two submits of similarly named configs no longer share one staged file.**
 - **An artifact that cannot be copied** (such as a broken link) is a warning, not a failed experiment.
 - **`-N4` and `-n8` are refused like `-N 4` and `-n 8`**, `-pX` and `-wX` are read like `-p X` and
