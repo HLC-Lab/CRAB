@@ -97,12 +97,12 @@ def test_a_cpu_partition_in_a_directive_list_fails_setup(
     assert "built for GPU but partition is lrd_cpu_part" in str(exc.value)
 
 
-def test_the_first_partition_directive_of_a_list_decides(tmp_path: Path) -> None:
-    directives = ["--partition=boost_usr_prod", "--partition=lrd_cpu_part"]
-    runner = _runner(tmp_path, _wrapper(tmp_path, GPU_RECEIPT), directives)
-    runner.setup()
+def test_the_last_partition_directive_of_a_list_decides_as_in_slurm(tmp_path: Path) -> None:
+    wrapper = _wrapper(tmp_path, GPU_RECEIPT)
+    _runner(tmp_path, wrapper, ["--partition=lrd_cpu_part", "-p boost_usr_prod"]).setup()
 
-    assert len(runner.apps) == 1
+    with pytest.raises(RuntimeError, match="partition is lrd_cpu_part"):
+        _runner(tmp_path, wrapper, ["--partition=boost_usr_prod", "-p lrd_cpu_part"]).setup()
 
 
 @pytest.mark.parametrize(

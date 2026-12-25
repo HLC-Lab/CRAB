@@ -17,7 +17,7 @@ class Schedule:
 
     dependency_map: dict[int, int]
     static_schedule: list[tuple[int, str, float]]
-    rel_durations: dict[int, float]
+    rel_durations: dict[int, float]  # seconds from the app's launch to its stop
 
 
 @dataclass
@@ -44,11 +44,7 @@ def build_schedule(apps: list[Any]) -> Schedule:
 
         # End
         if app.config_end and app.config_end != "f":
-            val = float(app.config_end)
-            if app.start_string.startswith("s"):
-                rel_durations[i] = val
-            else:
-                static_schedule.append((i, "k", val))
+            rel_durations[i] = float(app.config_end)
 
     return Schedule(dependency_map, static_schedule, rel_durations)
 
@@ -77,6 +73,12 @@ def run_events(
     running = set()
     finished = set()
 
+    def schedule_end(aid: int) -> None:
+        # From the launch itself, which can be later than planned.
+        if aid in rel_durations:
+            curr_schedule.append((aid, "k", time.time() - run_start + rel_durations[aid]))
+            curr_schedule.sort(key=lambda x: x[2])
+
     f_app_ids = {i for i, app in enumerate(apps) if str(app.config_end) == "f"}
 
     # Inner Event Loop
@@ -89,7 +91,7 @@ def run_events(
             if action == "s":
                 if aid not in running:
                     app_log = run_log.enter(f"App {aid}")
-                    concurrent = len(static_schedule) > 1 or len(dependency_map) > 0
+                    concurrent = bool(len(static_schedule) > 1 or dependency_map or rel_durations)
 
                     merged_pre_commands = apps[aid].get_pre_commands()
 
@@ -103,6 +105,7 @@ def run_events(
                     )
 
                     running.add(aid)
+                    schedule_end(aid)
             elif action == "k":
                 if aid in running:
                     end_job(apps[aid], run_log)
@@ -165,6 +168,8 @@ def run_events(
 
                 running.remove(aid)
                 finished.add(aid)
+                # Its planned stop would keep the loop, and so the run, open until then.
+                curr_schedule[:] = [e for e in curr_schedule if e[:2] != (aid, "k")]
 
         # 3. Check Dependencies
         started_deps = []
@@ -184,9 +189,7 @@ def run_events(
                 )
 
                 running.add(waiter)
-                if waiter in rel_durations:
-                    curr_schedule.append((waiter, "k", now + rel_durations[waiter]))
-                    curr_schedule.sort(key=lambda x: x[2])
+                schedule_end(waiter)
                 started_deps.append(waiter)
         for s in started_deps:
             del curr_deps[s]

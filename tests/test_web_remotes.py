@@ -6,6 +6,7 @@ path against Leonardo is user-verified.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shlex
 from pathlib import Path
@@ -421,6 +422,72 @@ async def test_run_crab_json_parses_and_maps_errors():
         await run_crab_json(FakeTransport(stdout="not json"), p, ["info", "--json"])
 
 
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        'Welcome to the cluster\n{\n  "job_id": "7",\n  "nested": {\n    "a": 1\n  }\n}\n',
+        '{\n  "job_id": "7",\n  "nested": {\n    "a": 1\n  }\n}\nmodule unloaded\n',
+        '{"noise": true}\n{broken\n{\n  "job_id": "7",\n  "nested": {"a": 1}\n}\n{also broken\n',
+        'motd\n{"job_id": "7", "nested": {"a": 1}}\n',
+        'motd\n  {"job_id": "7", "nested": {"a": 1}}  \r\n',
+        '[node01] motd\n  {\n    "job_id": "7",\n    "nested": {"a": 1}\n  }\nbye\n',
+        '{"job_id": "7", "nested": {"a": 1}}\n{"ok": 1}corrupt\n',
+        '[2026-12-25 10:00] motd\n{ motd }\n{"job_id": "7", "nested": {"a": 1}}\n[INFO] bye\n',
+    ],
+    ids=[
+        "text-before",
+        "text-after",
+        "last-object-wins",
+        "one-line",
+        "leading-spaces",
+        "indented-block",
+        "glued-text-is-no-result",
+        "messages-in-brackets",
+    ],
+)
+async def test_run_crab_json_finds_indented_json_among_login_noise(stdout: str):
+    result = await run_crab_json(FakeTransport(stdout=stdout), _leonardo(), ["run", "--json"])
+    assert result == {"job_id": "7", "nested": {"a": 1}}
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        'motd\n{\n  "nested": {\n    "a": 1\n  },\n',
+        'motd\n[\n  {\n    "a": 1\n  }\n]\n',
+        'motd\n[\n  {"a": 1}\n',
+        'motd\n{\n  "list": [\n    {"a": 1}\n  ],\n  "text": "cut of',
+        'hello\n{"ok": 1}corrupt\n',
+        'hello\n{\n  "list": [\n    {"a": 1}\n  ]\n}corrupt\n',
+        '{\n  "jobs": [\n    {"id": 42}\n  ],\n  "ready": tru',
+        '{\n  "jobs": [\n    {"id": 1},\nmotd\n    {"id": 2}\n  ]\n}\n',
+        '{\nmotd\n  "jobs": [\n    {"id": 2}\n  ]\n}\n',
+        '[\n  {"id": 1},\nmotd\n  {"id": 2}\n]\n',
+        '{"jobs": [{"id": 1},\nmotd\n{"id": 2}\n]}\n',
+        'motd{\n  "jobs": [\n    {"id": 2}\n  ]\n}\n',
+        '{"noise": true}\n{\n  "jobs": [\n    {"id": 42}\n  ],\n  "ready": tru',
+    ],
+    ids=[
+        "cut-off",
+        "list",
+        "cut-off-list",
+        "cut-off-text",
+        "glued-text",
+        "glued-text-block",
+        "cut-off-word",
+        "text-between-items",
+        "text-after-the-first-bracket",
+        "text-inside-a-list",
+        "text-inside-one-line",
+        "text-glued-before",
+        "cut-off-after-another-object",
+    ],
+)
+async def test_run_crab_json_never_returns_an_inner_object(stdout: str):
+    with pytest.raises(ContractError):
+        await run_crab_json(FakeTransport(stdout=stdout), _leonardo(), ["run", "--json"])
+
+
 def _schema_json(schema: int) -> str:
     return json.dumps({"schema": schema, "crab_version": "9.9.9", "presets": []})
 
@@ -578,6 +645,48 @@ def test_rename_closes_the_stale_connection(tmp_path: Path):
         assert client.get("/api/remotes").json()[0]["name"] == "leo2"
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"host": "other.cluster.example.org"},
+        {"port": 2222},
+        {"user": "someone"},
+        {"auth": "key", "key_path": "/keys/k"},
+        {"hostkey_policy": "strict"},
+        {"transport": "local"},
+    ],
+    ids=lambda change: next(iter(change)),
+)
+def test_changing_a_connection_field_closes_the_live_connection(tmp_path: Path, change: dict):
+    # `connect` reuses a live transport by name, so it would keep talking to the old host.
+    transport = _CountingTransport()
+    with _counting_client(tmp_path, transport) as client:
+        payload = _leonardo().model_dump()
+        assert client.post("/api/remotes", json=payload).status_code == 201
+        assert client.post("/api/remotes/leonardo/connect").status_code == 200
+
+        assert client.put("/api/remotes/leonardo", json={**payload, **change}).status_code == 200
+
+        assert transport.close_calls == 1
+        assert client.get("/api/remotes").json()[0]["connected"] is False
+
+
+def test_changing_another_field_or_a_refused_update_keeps_the_connection(tmp_path: Path):
+    transport = _CountingTransport()
+    with _counting_client(tmp_path, transport) as client:
+        payload = _leonardo().model_dump()
+        assert client.post("/api/remotes", json=payload).status_code == 201
+        assert client.post("/api/remotes/leonardo/connect").status_code == 200
+
+        kept = {**payload, "preset": "other", "remote_setup": ["module load python"]}
+        assert client.put("/api/remotes/leonardo", json=kept).status_code == 200
+        refused = client.put("/api/remotes/leonardo", json={**payload, "host": "bad host"})
+        assert refused.status_code == 422
+
+        assert transport.close_calls == 0
+        assert client.get("/api/remotes").json()[0]["connected"] is True
+
+
 # --------------------------------------------------------------------------- #
 # Connect: a failed CRAB check must not leave the cluster shown as connected
 # --------------------------------------------------------------------------- #
@@ -620,6 +729,73 @@ def test_connect_disconnects_the_transport_when_detect_fails(
         assert client.app.state.manager.get("leonardo") is None
         assert transport.close_calls == 1
         assert client.get("/api/remotes").json()[0]["connected"] is False
+
+
+async def test_a_late_failed_check_keeps_the_connection_that_replaced_it(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The remote is edited and connected again while the first connect still checks CRAB."""
+    from crab.web.api.remotes import _check_crab
+    from crab.web.errors import RemoteConnectionError
+
+    transports = [_CountingTransport(), _CountingTransport()]
+    opened = iter(transports)
+
+    async def connector(profile, password):
+        return next(opened)
+
+    manager = ConnectionManager(connector=connector)
+    profile = _leonardo()
+    first = await manager.connect(profile)
+
+    async def overtaken_detect(transport, profile):
+        await manager.disconnect(profile.name)
+        await manager.connect(profile)
+        raise RemoteConnectionError("The connection closed.")
+
+    monkeypatch.setattr("crab.web.api.remotes.detect", overtaken_detect)
+    with pytest.raises(RemoteConnectionError, match="connection closed"):
+        await _check_crab(manager, profile.name, first, profile)
+
+    assert manager.get(profile.name) is transports[1]
+    assert [t.close_calls for t in transports] == [1, 0]
+
+
+async def test_a_late_failed_check_does_not_cancel_a_connect_still_opening(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from crab.web.api.remotes import _check_crab
+    from crab.web.errors import RemoteConnectionError
+
+    transports = [_CountingTransport(), _CountingTransport()]
+    opened = iter(transports)
+    opening, may_open = asyncio.Event(), asyncio.Event()
+    may_open.set()
+
+    async def connector(profile, password):
+        opening.set()
+        await may_open.wait()
+        return next(opened)
+
+    manager = ConnectionManager(connector=connector)
+    profile = _leonardo()
+    first = await manager.connect(profile)
+    await manager.disconnect(profile.name)
+    may_open.clear()
+    opening.clear()
+    second = asyncio.create_task(manager.connect(profile))
+    await opening.wait()
+
+    async def failing_detect(transport, profile):
+        raise RemoteConnectionError("The connection closed.")
+
+    monkeypatch.setattr("crab.web.api.remotes.detect", failing_detect)
+    with pytest.raises(RemoteConnectionError, match="connection closed"):
+        await _check_crab(manager, profile.name, first, profile)
+    may_open.set()
+
+    assert await second is transports[1]
+    assert manager.get(profile.name) is transports[1]
 
 
 def test_connect_failure_still_reports_the_original_error_when_close_fails(

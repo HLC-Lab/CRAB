@@ -677,7 +677,7 @@ The `start` and `end` strings encode the victim/aggressor model and timed/sequen
 |-------|---------|------|
 | `""` (empty) | Wait for the app to finish on its own. | [Victim](../glossary.md#victim) |
 | `"f"` | Force-terminate once all non-`f` apps have finished. | [Aggressor](../glossary.md#aggressor) |
-| a number | Terminate after that many seconds. | Timed |
+| a number | Terminate that many seconds after the app started. | Timed |
 
 An app is stopped by killing it, and the output of a killed app is not collected. An app with
 `collect: true` that is still running when `f` or a timed `end` stops it has no data for that
@@ -722,6 +722,9 @@ A legacy dict form is also accepted (`true` → bare flag, `false` → omitted, 
     `ppn` (see [Ranks per node](#ranks-per-node-ppn)). Setting one in `sbatch_directives`, or in
     the preset's `sbatch`, stops the run before anything is submitted, with a message that names
     `numnodes` or `ppn` instead.
+    The short and the long spelling of an option count as the same option (`-p` and `--partition`),
+    and one directive can hold several options (`"--exclusive -p debug"`). When an option is given
+    more than once, the last one applies.
     Overriding `--output`/`--error` is allowed but warned about, since it redirects CRAB's
     standard logs. Directives containing newlines are rejected. System-level directives from the
     preset are merged in with lower priority than your config's directives.

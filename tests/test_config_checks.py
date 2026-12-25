@@ -416,9 +416,14 @@ def test_valid_launcher_options_pass(launcher: str) -> None:
     [
         ("--nodes=2", "nodes", "numnodes"),
         ("-N 2", "N", "numnodes"),
+        ("-N2", "N", "numnodes"),
+        ("-n8", "n", "numnodes"),
         ("--ntasks=8", "ntasks", "numnodes and ppn"),
         ("-n 8", "n", "numnodes and ppn"),
         ("--ntasks-per-node=4", "ntasks-per-node", "ppn"),
+        ("--exclusive -N4", "N", "numnodes"),
+        ("-A lab --ntasks 8", "ntasks", "numnodes and ppn"),
+        ("-HN4", "N", "numnodes"),
     ],
 )
 @pytest.mark.parametrize(
@@ -435,12 +440,15 @@ def test_managed_directive_is_refused_with_the_crab_field(
 def test_managed_directive_in_dict_form_is_refused() -> None:
     with pytest.raises(ValueError, match=r"sbatch_directives.*'nodes'.*numnodes"):
         _check(_cfg({"sbatch_directives": {"nodes": 2}}))
+    with pytest.raises(ValueError, match=r"sbatch_directives.*'nodes'.*numnodes"):
+        _check(_cfg({"sbatch_directives": {"N": 2}}))
 
 
 @pytest.mark.parametrize("option", ["sbatch_directives", "system_sbatch"])
 def test_unmanaged_directives_pass(option: str) -> None:
     assert _check(_cfg({option: ["--time=00:10:00", "--exclusive", "-J name", ""]})) == []
     assert _check(_cfg({option: {"time": "00:10:00", "exclusive": True}})) == []
+    assert _check(_cfg({option: ["--comment='about -N 4'", "--exclusive # no -n 8"]})) == []
 
 
 def test_srun_needs_a_slurm_preset() -> None:

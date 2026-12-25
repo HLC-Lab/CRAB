@@ -9,6 +9,7 @@ For a local profile we invoke the same interpreter that runs the backend.
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import sys
 from typing import Any
@@ -17,6 +18,14 @@ from crab.cli.contract import CONTRACT_SCHEMA
 from crab.web.connections.transport import CmdResult, Transport
 from crab.web.errors import ContractError, CrabOutdatedError, RemoteCommandError
 from crab.web.store.profiles import Profile
+
+# The first bracket of a line: where a value that `crab --json` printed can start.
+_JSON_START = re.compile(r"^[ \t]*([{\[])", re.MULTILINE)
+# A bracket that opens JSON, not a message such as `[node01] hello`: alone on its line, or followed
+# by a string or an object.
+_JSON_OPENING = re.compile(r"[{\[][ \t\r]*(?:$|\")|\[[ \t]*\{", re.MULTILINE)
+# A line that closes a value opened on an earlier line.
+_JSON_CLOSING = re.compile(r"^[ \t]*[}\]]", re.MULTILINE)
 
 
 class RemotePath(str):
@@ -96,25 +105,38 @@ def output_tail(result: CmdResult, limit: int = 2000) -> str:
 def _parse_json_output(stdout: str) -> Any:
     """Parse ``crab --json`` output that a login shell may have wrapped in noise.
 
-    The whole output is tried first (so pretty-printed JSON and lists work). If that
-    fails, the last non-empty line that is a JSON object wins: a greeting or a module
-    message before or after the JSON does not break parsing. Raises ``JSONDecodeError``
-    when no JSON is found.
+    The whole output is tried first (so lists work too). If that fails, the last complete JSON
+    object alone on its lines wins, on one line or indented: a greeting or a module message before
+    or after the JSON does not break parsing. An object inside a list or glued to other text is not
+    a result. Raises ``JSONDecodeError`` when no JSON is found, or when some of it is cut off or
+    damaged: an object found there may be only a part of the result.
     """
     try:
         return json.loads(stdout)
     except json.JSONDecodeError as whole:
-        for line in reversed(stdout.splitlines()):
-            line = line.strip()
-            if not line:
-                continue
+        decoder = json.JSONDecoder()
+        length = len(stdout.rstrip())
+        found = None
+        found_end = 0
+        position = 0
+        while start := _JSON_START.search(stdout, position):
             try:
-                parsed = json.loads(line)
-            except json.JSONDecodeError:
+                value, end = decoder.raw_decode(stdout, start.start(1))
+            except json.JSONDecodeError as error:
+                if _JSON_OPENING.match(stdout, start.start(1)):
+                    raise whole from None  # damaged: what follows is inside it
+                if error.pos >= length or error.msg.startswith("Unterminated string"):
+                    break  # cut off: what follows is inside it
+                position = start.end()  # a message that starts with a bracket
                 continue
-            if isinstance(parsed, dict):
-                return parsed
-        raise whole
+            position = end
+            line_rest = stdout[end:].partition("\n")[0]
+            if isinstance(value, dict) and not line_rest.strip():
+                found = value
+                found_end = end
+        if found is None or _JSON_CLOSING.search(stdout, found_end):
+            raise whole
+        return found
 
 
 def parse_crab_json(args: list[str], result: CmdResult) -> Any:

@@ -7,13 +7,16 @@ inventing a separate upload mechanism. For an SSH profile that is
 when the profile names its own crab command, which has no checkout); for the
 ``local`` transport (no checkout concept: see ``crab_cli.build_crab_command``)
 it's a ``web_staging`` folder under the backend's own data dir. Staged files
-are not cleaned up automatically (kept for post-hoc debugging on the cluster).
+are not cleaned up automatically (kept for post-hoc debugging on the cluster),
+and each gets a unique name, so two submits of similarly named configs never
+share a file.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import secrets
 
 from crab.web.connections.transport import Transport
 from crab.web.errors import RemoteCommandError
@@ -75,6 +78,6 @@ async def stage_config(
     if not absolute_dir:
         raise RemoteCommandError(f"Could not resolve the staging directory {remote_dir}.")
 
-    remote_path = f"{absolute_dir}/{_slug(name)}.json"
+    remote_path = f"{absolute_dir}/{_slug(name)}-{secrets.token_hex(4)}.json"
     await transport.write_file(remote_path, json.dumps(config, indent=2), timeout=timeout)
     return remote_path

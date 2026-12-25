@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from crab.core.allocation.hostlist import expand_hostlist
+from crab.core.execution.sbatch_options import directive_texts, sbatch_options
 from crab.core.execution.scheduler.base import CancelResult, JobStatus, worker_command
 from crab.log import CrabLogger
 
@@ -100,13 +101,11 @@ class SlurmScheduler:
         protected_defaults = {
             "nodes": f"--nodes={_numnodes}" if _numnodes is not None else None,
             "ntasks-per-node": f"--ntasks-per-node={_tasks}",
-            # Common aliases to block
-            "N": None,
-            "n": None,  # Block -n too, in case the user passes it
+            "ntasks": None,
         }
 
         # 2. Overridable defaults.
-        # Map: unique key -> full directive string.
+        # Map: long option name -> the option as written.
         raw_info = str(global_opts.get("extrainfo", "job"))
         safe_info = "".join([c if c.isalnum() else "_" for c in raw_info])[:10]
 
@@ -133,60 +132,41 @@ class SlurmScheduler:
                     f"Skipping system_sbatch directive containing newlines: {directive!r}"
                 )
                 continue
-            key = directive.lstrip("-").split("=")[0]
-            # Never override the protected keys
-            if key not in protected_defaults:
-                directives_map[key] = directive
+            for option in sbatch_options(directive):
+                # Never override the protected keys
+                if option.key not in protected_defaults:
+                    directives_map[option.key] = option.text
 
         # 3. User directives (from the JSON, final override)
-        user_directives = global_opts.get("sbatch_directives", [])
-
-        # Legacy support: a dict instead of a list is converted
-        if isinstance(user_directives, dict):
-            converted = []
-            for k, v in user_directives.items():
-                if v is True:
-                    converted.append(f"--{k}")
-                elif v is False:
-                    continue
-                else:
-                    converted.append(f"--{k}={v}")
-            user_directives = converted
-
-        for raw_directive in user_directives:
-            directive = str(raw_directive).strip()
+        for raw_directive in directive_texts(global_opts.get("sbatch_directives")):
+            directive = raw_directive.strip()
 
             # A. Security check (newline injection)
             if "\n" in directive or "\r" in directive:
                 self.log.warning(f"Skipping directive containing newlines: {directive}")
                 continue
 
-            # B. Key extraction
-            # Example: "--account=ABC" -> "account"
-            # Example: "--exclusive" -> "exclusive"
-            # Example: "-J jobname" -> "J"
-            clean_str = directive.lstrip("-")
-            if "=" in clean_str:
-                key = clean_str.split("=")[0]
-            else:
-                key = clean_str.split()[
-                    0
-                ]  # Handles rare cases like "-J name" passed as a single string
+            # B. One entry per option: a line may hold several
+            options = sbatch_options(directive)
+            if not options:
+                self.log.warning(f"Skipping empty directive: {raw_directive!r}")
+            for option in options:
+                # C. Conflict resolution
+                if option.key in protected_defaults:
+                    self.log.warning(
+                        f"User directive '{option.text}' ignored. "
+                        f"'{option.name}' is managed by CRAB."
+                    )
+                    continue
 
-            # C. Conflict resolution
-            if key in protected_defaults:
-                self.log.warning(
-                    f"User directive '{directive}' ignored. '{key}' is managed by CRAB."
-                )
-                continue
+                if option.key in ("output", "error"):
+                    self.log.warning(
+                        f"User overrode log path with '{option.text}'. "
+                        "Standard logging might be lost."
+                    )
 
-            if key in ["output", "error", "o", "e"]:
-                self.log.warning(
-                    f"User overrode log path with '{directive}'. Standard logging might be lost."
-                )
-
-            # D. Apply (last write wins for user defaults, except protected)
-            directives_map[key] = directive
+                # D. Apply (last write wins for user defaults, except protected)
+                directives_map[option.key] = option.text
 
         # A job-level `exclusive: true` asks for the whole node; a user directive already has it.
         if global_opts.get("exclusive") is True and "exclusive" not in directives_map:
@@ -236,7 +216,10 @@ class SlurmScheduler:
                         continue
                     f.write(f"{line}\n")
 
-            f.write(f"\n{cmd}\n")
+            # exec: Slurm signals only the batch script when a job is cancelled or hits its time
+            # limit, and kills the rest of the job once that process ends. The worker takes its
+            # place, so it gets the signal and the time to save the completed runs.
+            f.write(f"\nexec {cmd}\n")
 
         self.log.info(f"Submitting: sbatch {script_path}")
         job_id = None
@@ -355,9 +338,11 @@ class SlurmScheduler:
                 cols = line.split("|")
                 # The primary job row has JobID exactly == jid (not jid.batch/.extern).
                 if cols and cols[0].strip() == jid:
+                    # sacct writes "CANCELLED by <uid>": the first word is the state.
+                    state = cols[1].partition(" by ")[0].strip() if len(cols) > 1 else "UNKNOWN"
                     found = JobStatus(
                         jid,
-                        cols[1].strip() if len(cols) > 1 else "UNKNOWN",
+                        state,
                         "sacct",
                         cols[2].strip() if len(cols) > 2 else None,
                     )

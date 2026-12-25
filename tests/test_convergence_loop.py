@@ -64,7 +64,6 @@ def _run(
     )
     runner.setup()
     runner.execute(str(output_dir))
-    runner.save_results()  # the engine saves after execute returns
     data_csv = Path(runner.exp_dir) / "data_app_0.csv"  # absent when no run succeeded
     run_ids = []
     if data_csv.exists():

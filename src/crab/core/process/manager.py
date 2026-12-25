@@ -262,14 +262,17 @@ def run_job(
     register_process(process, f"App {job.id_num}")
     job.set_process(process)
 
-    # Initialize the silent buffer
-    job.raw_stdout_buffer = []
+    # Each reader thread writes to the buffer of its own launch, never to `job.raw_*_buffer`: a
+    # child that outlives the app keeps the old pipes open, and its late output would otherwise
+    # land in the next run's buffers.
+    stdout_buffer: list[bytes] = []
+    job.raw_stdout_buffer = stdout_buffer
 
     # Define and start the silent reader thread
     def _silent_reader():
         try:
             for line in iter(process.stdout.readline, b""):
-                job.raw_stdout_buffer.append(line)
+                stdout_buffer.append(line)
         except (ValueError, OSError):
             pass  # Process killed or pipe closed
 
@@ -278,20 +281,20 @@ def run_job(
 
     # stderr needs its own reader: a pipe holds about 64 KiB, and an app that writes more
     # (chatty UCX or CUDA) blocks on its write until CRAB reads, which would be after it exits.
-    job.raw_stderr_buffer = bytearray()
+    stderr_buffer = bytearray()
+    job.raw_stderr_buffer = stderr_buffer
 
     def _stderr_reader() -> None:
         cut = False
         try:
             for chunk in iter(lambda: process.stderr.read1(65536), b""):
-                buf = job.raw_stderr_buffer
-                buf += chunk
-                if len(buf) > STDERR_KEEP_BYTES:
-                    del buf[: len(buf) - STDERR_KEEP_BYTES]
+                stderr_buffer.extend(chunk)
+                if len(stderr_buffer) > STDERR_KEEP_BYTES:
+                    del stderr_buffer[: len(stderr_buffer) - STDERR_KEEP_BYTES]
                     for _ in range(3):  # the cut must not leave half a character at the start
-                        if not buf or buf[0] & 0xC0 != 0x80:
+                        if not stderr_buffer or stderr_buffer[0] & 0xC0 != 0x80:
                             break
-                        del buf[0]
+                        del stderr_buffer[0]
                     if not cut:
                         cut = True
                         logger.warning(

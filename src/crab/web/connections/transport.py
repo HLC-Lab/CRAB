@@ -86,7 +86,11 @@ class SSHTransport(Transport):
 
     async def run(self, command: str, timeout: float | None = DEFAULT_TIMEOUT) -> CmdResult:
         try:
-            result = await asyncio.wait_for(self._conn.run(command, check=False), timeout=timeout)
+            # errors="replace": by default asyncssh closes the whole connection on a byte that
+            # is not valid UTF-8.
+            result = await asyncio.wait_for(
+                self._conn.run(command, check=False, errors="replace"), timeout=timeout
+            )
         except asyncio.TimeoutError:
             raise RemoteConnectionError(  # noqa: B904 -- timeout carries no useful chain
                 f"The cluster did not answer within {timeout:g} seconds. Try again.",

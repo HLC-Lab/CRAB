@@ -3,7 +3,12 @@ and `describe_nodes` (sinfo), all against fake command runners."""
 
 from __future__ import annotations
 
+import os
+import shlex
+import signal
 import subprocess
+import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -12,6 +17,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from crab.cli import contract
+from crab.core.execution.scheduler import slurm
 from crab.core.execution.scheduler.base import CancelResult, JobStatus
 from crab.core.execution.scheduler.slurm import SlurmScheduler
 from crab.log import CrabLogger
@@ -376,3 +382,43 @@ def test_a_preset_chdir_directive_stays_in_the_script(tmp_path, monkeypatch):
     script = (job_dir / "crab_job.sh").read_text()
     assert "#SBATCH --chdir=/some/where\n" in script
     assert fake.calls[0][1]["cwd"] == str(job_dir)
+
+
+def test_a_cancel_reaches_the_worker_and_waits_for_it(tmp_path, monkeypatch):
+    """Slurm sends SIGTERM to the batch script alone, then SIGKILLs the rest of the job as soon as
+    that process ends: the worker must be that process, or it never gets to save its runs."""
+    job_dir = tmp_path / "j1"
+    job_dir.mkdir()
+    worker = (
+        "import pathlib, signal, sys, time\n"
+        "def stop(*_):\n"
+        "    time.sleep(0.3)\n"
+        "    pathlib.Path('saved').touch()\n"
+        "    sys.exit(143)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "pathlib.Path('ready').touch()\n"
+        "time.sleep(30)\n"
+    )
+    monkeypatch.setattr(
+        slurm, "worker_command", lambda _: f"{shlex.quote(sys.executable)} -c {shlex.quote(worker)}"
+    )
+    _submit_with_fake(tmp_path, monkeypatch, str(job_dir))
+
+    monkeypatch.undo()
+    job = subprocess.Popen(["bash", "crab_job.sh"], cwd=job_dir, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 20
+        while not (job_dir / "ready").exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert (job_dir / "ready").exists()
+        os.kill(job.pid, signal.SIGTERM)
+        code = job.wait(timeout=20)
+    finally:
+        try:
+            os.killpg(job.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        job.wait()
+
+    assert (job_dir / "saved").exists()
+    assert code == 143

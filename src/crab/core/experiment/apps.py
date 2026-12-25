@@ -9,13 +9,13 @@ nothing about the runner object.
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass
 from typing import Any
 
 from crab.core.config_checks import parse_bool
 from crab.core.execution.placement import app_ppn
 from crab.core.execution.placement_parse import gpu_count_of
+from crab.core.execution.sbatch_options import option_value
 from crab.core.execution.settings import ExecutionSettings
 from crab.core.wrapper_paths import (
     load_module,
@@ -139,18 +139,7 @@ def load_apps(
 
         if target_arch == "gpu":
             # Check for GPU-specific SLURM flags or environment variables
-            sd = global_opts.get("sbatch_directives", {})
-            if isinstance(sd, dict):
-                partition = sd.get("partition", "")
-            elif isinstance(sd, list):
-                partition = ""
-                for _d in sd:
-                    _m = re.match(r"--partition[= ](\S+)", str(_d))
-                    if _m:
-                        partition = _m.group(1)
-                        break
-            else:
-                partition = ""
+            partition = option_value(global_opts.get("sbatch_directives"), "partition") or ""
             if "cpu" in partition:
                 raise RuntimeError(
                     f"Architecture Mismatch: {receipt.get('name', 'app')} is built for GPU but partition is {partition}"

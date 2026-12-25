@@ -10,6 +10,7 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+from crab.core.execution.sbatch_options import all_options
 from crab.core.execution.settings import ExecutionSettings, check_dropped_keys
 
 _GPU_PPN = re.compile(r"gpus(?:/([0-9]+))?")
@@ -184,20 +185,13 @@ def parse_app_gpus(value: object, where: str) -> tuple[int, ...]:
 
 
 def has_sbatch_option(sbatch_directives: Sequence[Any], names: Collection[str]) -> bool:
-    """True when one of the options `names` (without dashes) is among the directives.
+    """True when one of the options `names` (long names, no dashes) is among the directives.
 
     Each source is the list or the dict form; a dict entry whose value is False does not count.
     """
-    for source in sbatch_directives:
-        if isinstance(source, dict):
-            if any(str(k).lstrip("-") in names and v is not False for k, v in source.items()):
-                return True
-        elif isinstance(source, list):
-            for raw in source:
-                words = str(raw).strip().lstrip("-").split()
-                if words and words[0].split("=")[0] in names:
-                    return True
-    return False
+    return any(
+        option.key in names for source in sbatch_directives for option in all_options(source)
+    )
 
 
 def has_exclusive(sbatch_directives: Sequence[Any]) -> bool:

@@ -30,6 +30,7 @@ from crab.core.allocation.topology import (
     facts_from_switch_map,
     parse_slurm_topology,
 )
+from crab.core.execution.sbatch_options import all_options, option_value
 from crab.core.execution.settings import ExecutionSettings
 from crab.log import CrabLogger
 
@@ -199,11 +200,9 @@ def pick_layout_nodes(
 def partition_from(global_options: dict[str, Any]) -> str | None:
     """The job's `--partition`/`-p`: the user's directive first, then the preset's."""
     for key in ("sbatch_directives", "system_sbatch"):
-        for directive in directive_texts(global_options.get(key)):
-            if directive_key(directive) in ("partition", "p"):
-                value = _directive_value(directive)
-                if value:
-                    return value
+        value = option_value(global_options.get(key), "partition")
+        if value:
+            return value
     return None
 
 
@@ -214,41 +213,9 @@ def sets_nodelist(global_options: dict[str, Any]) -> bool:
     the user and the scheduler; the job-start check still verifies the layout.
     """
     return any(
-        directive_key(directive) in ("nodelist", "w", "switches")
-        for directive in directive_texts(global_options.get("sbatch_directives"))
+        option.key in ("nodelist", "switches")
+        for option in all_options(global_options.get("sbatch_directives"))
     )
-
-
-def directive_texts(directives: Any) -> list[str]:
-    """One text per sbatch directive, accepting the legacy dict form."""
-    if isinstance(directives, dict):
-        return [
-            f"--{key}" if value is True else f"--{key}={value}"
-            for key, value in directives.items()
-            if value is not False and value is not None
-        ]
-    if isinstance(directives, list):
-        return [str(item) for item in directives]
-    return []
-
-
-def directive_key(directive: str) -> str:
-    """The option name of one directive, parsed as `generate_header` parses it."""
-    clean = directive.strip().lstrip("-")
-    if not clean:
-        return ""
-    return clean.split("=")[0] if "=" in clean else clean.split()[0]
-
-
-def _directive_value(directive: str) -> str | None:
-    """The value after `=` or the first space of a directive, when it has one."""
-    clean = directive.strip().lstrip("-")
-    if "=" in clean:
-        value = clean.split("=", 1)[1].strip()
-    else:
-        parts = clean.split(None, 1)
-        value = parts[1].strip() if len(parts) > 1 else ""
-    return value or None
 
 
 def _switch_facts(

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,24 @@ def _local_profile() -> Profile:
     return Profile(name="local", transport="local")
 
 
+def _without_suffix(path: str) -> str:
+    """The staged path without the unique part of its file name."""
+    bare, count = re.subn(r"-[0-9a-f]{8}\.json$", ".json", path)
+    assert count == 1, path
+    return bare
+
+
+async def test_two_configs_with_the_same_slug_are_staged_in_two_files():
+    transport = FakeTransport()
+
+    first = await stage_config(transport, _ssh_profile(), {"n": 1}, "My run")
+    second = await stage_config(transport, _ssh_profile(), {"n": 2}, "my-run")
+
+    assert first != second
+    assert json.loads(transport.written_files[first]) == {"n": 1}
+    assert json.loads(transport.written_files[second]) == {"n": 2}
+
+
 async def test_stage_config_ssh_resolves_tilde_to_absolute_before_writing():
     # mkdir and the SFTP write must target the SAME resolved directory: SFTP
     # has no shell, so it cannot expand `~` the way `mkdir -p "$HOME"/...`
@@ -76,7 +95,7 @@ async def test_stage_config_ssh_resolves_tilde_to_absolute_before_writing():
         'mkdir -p "$HOME"/base/CRAB/.web_staging && cd "$HOME"/base/CRAB/.web_staging '
         "&& (chmod 700 . ; pwd)"
     ]
-    assert path == "/home/researcher/base/CRAB/.web_staging/my-run.json"
+    assert _without_suffix(path) == "/home/researcher/base/CRAB/.web_staging/my-run.json"
     assert json.loads(transport.written_files[path]) == config
 
 
@@ -92,7 +111,7 @@ async def test_stage_config_crab_command_profile_stages_under_the_base_dir():
         'mkdir -p "$HOME"/base/.crab_web_staging && cd "$HOME"/base/.crab_web_staging '
         "&& (chmod 700 . ; pwd)"
     ]
-    assert path == "/home/researcher/base/.crab_web_staging/demo.json"
+    assert _without_suffix(path) == "/home/researcher/base/.crab_web_staging/demo.json"
 
 
 def test_staging_dir_for_a_crab_command_profile_defaults_to_the_home_dir():
@@ -111,7 +130,7 @@ async def test_stage_config_local_uses_data_dir(tmp_path: Path):
     path = await stage_config(transport, _local_profile(), config, "demo", settings=settings)
 
     assert transport.run_calls == [f"mkdir -p {resolved} && cd {resolved} && (chmod 700 . ; pwd)"]
-    assert path == f"{resolved}/demo.json"
+    assert _without_suffix(path) == f"{resolved}/demo.json"
     assert json.loads(transport.written_files[path]) == config
 
 
@@ -120,7 +139,7 @@ async def test_stage_config_slugifies_name():
 
     path = await stage_config(transport, _ssh_profile(), {}, "  Weird / Name!! ")
 
-    assert path.endswith("/weird-name.json")
+    assert _without_suffix(path).endswith("/weird-name.json")
 
 
 async def test_stage_config_mkdir_failure_raises():

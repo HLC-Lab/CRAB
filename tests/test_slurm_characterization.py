@@ -97,7 +97,7 @@ def _submit(tmp_path: Path, crab_root: Path, **global_options: Any) -> tuple[dic
     return result, text.replace(data_dir, "<DATA>").replace(str(crab_root), "<ROOT>")
 
 
-_WORKER_LINE = "/opt/venv/bin/python /opt/crab/bin/crab worker --workdir <DATA>\n"
+_WORKER_LINE = "exec /opt/venv/bin/python /opt/crab/bin/crab worker --workdir <DATA>\n"
 
 
 # --------------------------------------------------------------------------- #
@@ -262,6 +262,79 @@ def test_header_drops_managed_directives():
     ]
 
 
+def test_header_drops_attached_short_options_and_skips_empty_directives():
+    from crab.core.execution.scheduler.slurm import SlurmScheduler
+
+    header = SlurmScheduler(MagicMock(), "/opt/crab").generate_header(
+        {
+            "numnodes": 2,
+            "ppn": 4,
+            "system_sbatch": ["-N9", "", "-pboost"],
+            "sbatch_directives": ["-N4", "-n8", "", "--", "-p debug", "--comment=a b"],
+        },
+        "/d",
+    )
+    assert header[4:] == [
+        "#SBATCH --nodes=2",
+        "#SBATCH --ntasks-per-node=4",
+        "#SBATCH -p debug",
+        "#SBATCH --comment=a b",
+    ]
+
+
+def _options_after_the_defaults(**options: Any) -> list[str]:
+    from crab.core.execution.scheduler.slurm import SlurmScheduler
+
+    scheduler = SlurmScheduler(MagicMock(), "/opt/crab")
+    return scheduler.generate_header({"numnodes": 2, "ppn": 4, **options}, "/d")
+
+
+def test_header_a_user_option_replaces_the_presets_in_either_spelling():
+    header = _options_after_the_defaults(
+        system_sbatch=["-t 00:30:00", "-A preset", "--qos=normal"],
+        sbatch_directives=["--time=01:00:00", "--account=mine", "-q high"],
+    )
+    assert header[3:] == [
+        "#SBATCH --time=01:00:00",
+        "#SBATCH --nodes=2",
+        "#SBATCH --ntasks-per-node=4",
+        "#SBATCH --account=mine",
+        "#SBATCH -q high",
+    ]
+
+
+def test_header_reads_every_option_of_a_directive():
+    header = _options_after_the_defaults(
+        system_sbatch=["-A preset --mem=1G"],
+        sbatch_directives=[
+            "--exclusive -N4",
+            "--mem 8G -A 'my lab' -HN9",
+            "--comment='a -N4 b'  # not -n 3",
+            "--constraint a&b",
+        ],
+    )
+    assert header[4:] == [
+        "#SBATCH --nodes=2",
+        "#SBATCH --ntasks-per-node=4",
+        "#SBATCH -A 'my lab'",
+        "#SBATCH --mem 8G",
+        "#SBATCH --exclusive",
+        "#SBATCH -H",
+        "#SBATCH --comment='a -N4 b'  # not -n 3",
+        "#SBATCH --constraint a&b",
+    ]
+
+
+def test_header_writes_a_short_key_of_the_dict_form_as_an_option():
+    header = _options_after_the_defaults(sbatch_directives={"p": "debug", "H": True, "N": 9})
+    assert header[4:] == [
+        "#SBATCH --nodes=2",
+        "#SBATCH --ntasks-per-node=4",
+        "#SBATCH --partition=debug",
+        "#SBATCH --hold",
+    ]
+
+
 def test_script_user_dict_directives(tmp_path, crab_root, sbatch):
     _, script = _submit(
         tmp_path,
@@ -286,7 +359,7 @@ def test_script_user_dict_directives(tmp_path, crab_root, sbatch):
     )
 
 
-def test_script_short_job_name_flag_does_not_replace_job_name(tmp_path, crab_root, sbatch):
+def test_script_short_job_name_flag_replaces_job_name(tmp_path, crab_root, sbatch):
     _, script = _submit(
         tmp_path,
         crab_root,
@@ -295,18 +368,15 @@ def test_script_short_job_name_flag_does_not_replace_job_name(tmp_path, crab_roo
         extrainfo="bench",
         sbatch_directives=["-J myname"],
     )
-    # As it is today: "-J name" has the key "J", so it does not replace --job-name and both
-    # lines are written.
     assert script == (
         "#!/bin/bash\n"
         "\n"
-        "#SBATCH --job-name=crab_bench\n"
+        "#SBATCH -J myname\n"
         "#SBATCH --output=<DATA>/slurm_output.log\n"
         "#SBATCH --error=<DATA>/slurm_error.log\n"
         "#SBATCH --time=00:10:00\n"
         "#SBATCH --nodes=2\n"
         "#SBATCH --ntasks-per-node=4\n"
-        "#SBATCH -J myname\n"
         "\n" + _WORKER_LINE
     )
 
@@ -619,8 +689,8 @@ def test_status_squeue_blank_line_and_empty_states(tmp_path):
     [
         (
             "50|CANCELLED by 12345|0:0\n50.batch|CANCELLED|0:15\n",
-            # As it is today: the "by <uid>" suffix is passed through unchanged.
-            {"job_id": "50", "state": "CANCELLED by 12345", "exit_code": "0:0", "source": "sacct"},
+            # Without the "by <uid>" suffix, so a client sees the final state CANCELLED.
+            {"job_id": "50", "state": "CANCELLED", "exit_code": "0:0", "source": "sacct"},
         ),
         (
             "50|TIMEOUT|0:0\n50.batch|CANCELLED|0:15\n",

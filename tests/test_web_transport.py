@@ -200,6 +200,19 @@ async def test_ssh_transport_run_executes_a_real_command():
             await transport.close()
 
 
+async def test_ssh_transport_run_survives_output_that_is_not_utf8():
+    async with local_ssh_server(run_real_commands=True) as port:
+        conn = await connect_local(port)
+        transport = SSHTransport(conn)
+        try:
+            result = await transport.run(r"printf 'caf\351 ok'; printf 'err\377' >&2")
+            assert (result.rc, result.stdout, result.stderr) == (0, "caf\ufffd ok", "err\ufffd")
+            assert transport.alive
+            assert (await transport.run("echo again")).stdout == "again\n"
+        finally:
+            await transport.close()
+
+
 async def test_ssh_transport_run_reports_a_real_nonzero_exit():
     async with local_ssh_server(run_real_commands=True) as port:
         conn = await connect_local(port)
