@@ -402,12 +402,14 @@ def test_partition_is_the_users_then_the_presets() -> None:
     preset = {"system_sbatch": ["--partition=preset-part"]}
     assert partition_from(preset) == "preset-part"
     assert partition_from({**preset, "sbatch_directives": ["-p user-part"]}) == "user-part"
+    assert partition_from({**preset, "sbatch_directives": ["-puser-part"]}) == "user-part"
     assert partition_from({"sbatch_directives": ["--account=x"]}) is None
 
 
 def test_a_user_nodelist_or_w_is_recognized() -> None:
     assert sets_nodelist({"sbatch_directives": ["--nodelist=node001"]}) is True
     assert sets_nodelist({"sbatch_directives": ["-w node001"]}) is True
+    assert sets_nodelist({"sbatch_directives": ["-wnode001"]}) is True
     assert sets_nodelist({"sbatch_directives": {"nodelist": "node001"}}) is True
     assert sets_nodelist({"sbatch_directives": ["--switches=2@01:00:00"]}) is True
     assert sets_nodelist({"sbatch_directives": ["--partition=x"]}) is False

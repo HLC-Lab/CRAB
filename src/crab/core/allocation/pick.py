@@ -30,6 +30,7 @@ from crab.core.allocation.topology import (
     facts_from_switch_map,
     parse_slurm_topology,
 )
+from crab.core.execution.placement_parse import directive_key
 from crab.core.execution.settings import ExecutionSettings
 from crab.log import CrabLogger
 
@@ -232,17 +233,13 @@ def directive_texts(directives: Any) -> list[str]:
     return []
 
 
-def directive_key(directive: str) -> str:
-    """The option name of one directive, parsed as `generate_header` parses it."""
-    clean = directive.strip().lstrip("-")
-    if not clean:
-        return ""
-    return clean.split("=")[0] if "=" in clean else clean.split()[0]
-
-
 def _directive_value(directive: str) -> str | None:
-    """The value after `=` or the first space of a directive, when it has one."""
-    clean = directive.strip().lstrip("-")
+    """The value of a directive, when it has one: `--partition=p`, `-p p` or the attached `-pp`."""
+    text = directive.strip()
+    words = text.split()
+    if words and words[0][0] == "-" and words[0][1:2] != "-" and len(words[0]) > 2:
+        return text[2:].lstrip("=").strip() or None
+    clean = text.lstrip("-")
     if "=" in clean:
         value = clean.split("=", 1)[1].strip()
     else:
