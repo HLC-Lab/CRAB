@@ -565,7 +565,6 @@ class Engine:
                 try:
                     runner.setup()
                     runner.execute(output_dir)
-                    runner.save_results()
                 except Exception as e:
                     self.log.error(f"Experiment {exp_id} failed: {e}")
                     import traceback

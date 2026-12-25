@@ -42,7 +42,6 @@ def _run(tmp_path: Path, monkeypatch, wrapper: Path) -> ExperimentRunner:
     )
     runner.setup()
     runner.execute(str(output_dir))
-    runner.save_results()  # the engine saves after execute returns
     return runner
 
 

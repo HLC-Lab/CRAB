@@ -26,6 +26,7 @@ from crab.log import CrabLogger
 
 from ..data import check_CI
 from ..process import cancel_leftover_steps, stop_processes
+from ..process.signals import hold_sigterm
 from .app_output import save_app_output
 from .apps import load_apps
 from .artifacts import copy_artifacts
@@ -266,7 +267,7 @@ class ExperimentRunner:
         self.log.info(f"Node check passed on {len(nodes)} node(s)")
 
     def execute(self, data_path):
-        """Main execution loop (Setup -> Run -> Wait -> Converge)."""
+        """Main execution loop (Run -> Wait -> Converge), then the results and the registry row."""
         self.log.info("Execution started")
 
         # Tracking states initialized before the loop iterations begin
@@ -291,6 +292,7 @@ class ExperimentRunner:
         self.started_at = global_start
         converged = False
         run_open = False  # a run has started and is not counted yet
+        recorded = False  # the data and the registry row are written
 
         try:
             while True:
@@ -388,27 +390,35 @@ class ExperimentRunner:
                     if converged:
                         self.log.info(f"Converged at run {runs} ({ok_runs} successful)")
 
+            # Before the teardown below: a cancel that lands there finds everything written.
+            with hold_sigterm():
+                self.save_results()
+                self._write_to_registry(experiment_status, runs, failed_runs)
+                recorded = True
+
         except BaseException as e:
             # Keep what the completed runs measured; the run that raised counts as failed.
             # BaseException: a cancel or a walltime reaches the worker as WorkerTerminated.
-            completed_runs = runs
-            if not isinstance(e, Exception):
-                self._drop_samples_after(completed_runs)
-            if run_open:
-                runs += 1
-                failed_runs += 1
-            self.log.error(f"Experiment stopped in run {runs}: {str(e) or type(e).__name__}")
-            if completed_runs:
-                try:
-                    self.save_results()
-                except Exception as save_error:
-                    self.log.error(f"Could not save the completed runs: {save_error}")
-            self._write_to_registry(status="FAILED", total_runs=runs, failed_runs=failed_runs)
+            if not recorded:
+                with hold_sigterm():
+                    completed_runs = runs
+                    if not isinstance(e, Exception):
+                        self._drop_samples_after(completed_runs)
+                    if run_open:
+                        runs += 1
+                        failed_runs += 1
+                    self.log.error(
+                        f"Experiment stopped in run {runs}: {str(e) or type(e).__name__}"
+                    )
+                    if completed_runs:
+                        try:
+                            self.save_results()
+                        except Exception as save_error:
+                            self.log.error(f"Could not save the completed runs: {save_error}")
+                    self._write_to_registry("FAILED", runs, failed_runs)
             raise
         finally:
             self.teardown()
-
-        self._write_to_registry(status=experiment_status, total_runs=runs, failed_runs=failed_runs)
 
     def teardown(self):
         """Stops every app still running (SIGTERM, then SIGKILL after one shared grace)."""

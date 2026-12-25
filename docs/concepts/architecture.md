@@ -129,9 +129,10 @@ Inside the worker, `ExperimentRunner` manages one experiment at a time:
    event loop that starts/stops applications on schedule, polls their processes, and resolves
    "start after app N finishes" dependencies. After `minruns` successful runs, the loop stops early once metrics
    reach statistical convergence (`core/data/utils.py::check_CI`, the confidence-interval
-   width is smaller than `beta × mean`).
-3. `save_results()`: write per-application CSV files.
-4. `teardown()`: guarantee every process is killed before the next experiment.
+   width is smaller than `beta × mean`). It then writes the per-application CSV files
+   (`save_results()`) and the row in `metadata.csv`, also when an error, a cancel or the time limit
+   ends the loop early: the completed runs are kept.
+3. `teardown()`: guarantee every process is killed before the next experiment.
 
 A single application launch (`core/process/manager.py::run_job`) writes a per-app bash script
 under `<run_dir>/.wrappers/`, sources the cluster's module system, runs any `pre_run` hooks, and
