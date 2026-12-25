@@ -603,6 +603,48 @@ def test_rename_closes_the_stale_connection(tmp_path: Path):
         assert client.get("/api/remotes").json()[0]["name"] == "leo2"
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"host": "other.cluster.example.org"},
+        {"port": 2222},
+        {"user": "someone"},
+        {"auth": "key", "key_path": "/keys/k"},
+        {"hostkey_policy": "strict"},
+        {"transport": "local"},
+    ],
+    ids=lambda change: next(iter(change)),
+)
+def test_changing_a_connection_field_closes_the_live_connection(tmp_path: Path, change: dict):
+    # `connect` reuses a live transport by name, so it would keep talking to the old host.
+    transport = _CountingTransport()
+    with _counting_client(tmp_path, transport) as client:
+        payload = _leonardo().model_dump()
+        assert client.post("/api/remotes", json=payload).status_code == 201
+        assert client.post("/api/remotes/leonardo/connect").status_code == 200
+
+        assert client.put("/api/remotes/leonardo", json={**payload, **change}).status_code == 200
+
+        assert transport.close_calls == 1
+        assert client.get("/api/remotes").json()[0]["connected"] is False
+
+
+def test_changing_another_field_or_a_refused_update_keeps_the_connection(tmp_path: Path):
+    transport = _CountingTransport()
+    with _counting_client(tmp_path, transport) as client:
+        payload = _leonardo().model_dump()
+        assert client.post("/api/remotes", json=payload).status_code == 201
+        assert client.post("/api/remotes/leonardo/connect").status_code == 200
+
+        kept = {**payload, "preset": "other", "remote_setup": ["module load python"]}
+        assert client.put("/api/remotes/leonardo", json=kept).status_code == 200
+        refused = client.put("/api/remotes/leonardo", json={**payload, "host": "bad host"})
+        assert refused.status_code == 422
+
+        assert transport.close_calls == 0
+        assert client.get("/api/remotes").json()[0]["connected"] is True
+
+
 # --------------------------------------------------------------------------- #
 # Connect: a failed CRAB check must not leave the cluster shown as connected
 # --------------------------------------------------------------------------- #

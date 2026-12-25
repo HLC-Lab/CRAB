@@ -29,6 +29,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/remotes", tags=["remotes"])
 
 
+# The profile fields an open connection depends on; the others are read again by every command.
+_CONNECTION_FIELDS = ("transport", "host", "port", "user", "auth", "key_path", "hostkey_policy")
+
+
 class ConnectRequest(BaseModel):
     password: str | None = None
 
@@ -85,17 +89,22 @@ async def add_remote(profile: Profile, request: Request) -> Profile:
 @router.put("/{name}")
 async def update_remote(name: str, profile: Profile, request: Request) -> Profile:
     store = _store(request)
+    manager = getattr(request.app.state, "manager", None)
     if profile.name != name:
         # Renaming: the new name must be free, and any live connection is keyed
         # by the old name: close it so it can't linger unreachable.
         if any(p.name == profile.name for p in store.list()):
             raise ConflictError(duplicate_name_message(profile.name))
         updated = store.update(name, profile)
-        manager = getattr(request.app.state, "manager", None)
         if manager:
             await manager.disconnect(name)
         return updated
-    return store.update(name, profile)
+    before = store.get(name)
+    updated = store.update(name, profile)
+    # `connect` reuses a live connection by name, so one to the old host must not stay open.
+    if manager and any(getattr(before, f) != getattr(updated, f) for f in _CONNECTION_FIELDS):
+        await manager.disconnect(name)
+    return updated
 
 
 @router.delete("/{name}", status_code=204)
